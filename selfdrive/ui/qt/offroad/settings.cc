@@ -691,7 +691,9 @@ CarrotPanel::CarrotPanel(QWidget* parent) : QWidget(parent) {
        "2·3번은 두 앞차 모두 50m 밖에 있거나 앞차가 없을 때 약 -0.5m/s²까지 보조하며, 완전 정지를 보장하지 않습니다. "
        "내비 녹색만으로 출발을 허가하거나 기존 카메라·모델의 적색 정지를 해제하지 않습니다. "
        "인식 표시는 독립적으로 동작하며, 보조 제어는 기존 신호감지·주행모드 제한을 따릅니다. "
-       "표시의 바깥 원은 인식 색상, 안쪽 점은 실제 보조 개입이며 흐린 표시는 최대 2초 전 결과입니다."), 0, 3, 1));
+       "표시의 바깥 원은 인식 색상, 안쪽 점은 실제 보조 개입이며 흐린 표시는 최대 2초 전 결과입니다. "
+       "4: 신호보조 인식·알림·감속·정차 중 출발제한 기능은 끄고, 당근내비에서 수신한 최신 신호등 정보만 표시용으로 우선 참고합니다. "
+       "4번은 신호등을 근거로 차량 제어를 하지 않으며 내비 데이터가 유효하지 않으면 신호 미확인으로 표시합니다."), 0, 4, 1));
   cruiseToggles->addItem(new CValueControl("AChangeCostStarting", tr("AChangeCostStarting"), "", 0, 200, 10));
   cruiseToggles->addItem(new CValueControl("TrafficStopDistanceAdjust", tr("TrafficStopDistanceAdjust"), "", -600, 600, 50));
   //cruiseToggles->addItem(new CValueControl("CruiseSpeedMin", "CRUISE: Speed Lower limit(10)", "Cruise control MIN speed", 5, 50, 1));
