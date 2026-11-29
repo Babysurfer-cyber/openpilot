@@ -777,6 +777,15 @@ class CarrotPlanner:
                                and abs(carstate.steeringAngleDeg) <= 20)
     navi = self._update_navi_signal(sm, assist_mode, traffic_control_allowed, suspended,
                                     lead_in_stop_range, navi_observation, navi_context)
+    # Mode 4 participates in the existing Comma signal *recognition*.
+    # A confirmed red/yellow navigation reference can veto an apparent model
+    # green, avoiding an uncorroborated green departure. It cannot create a
+    # new red stop, a braking target or a green start from navigation alone.
+    # TrafficLightDetectMode and all usual model/driver guards remain in charge.
+    if (assist_mode == 4 and traffic_control_allowed and not suspended
+        and navi is not None and navi.available and navi.confirmed
+        and navi.color in ('red', 'yellow') and self.trafficState == TrafficState.green):
+      self.trafficState = TrafficState.off
     start_hold = False
     camera_start_hold = False
     self.signal_observation_color = 0
