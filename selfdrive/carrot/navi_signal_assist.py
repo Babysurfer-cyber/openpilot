@@ -185,27 +185,55 @@ class NaviSignalAssist:
     if finite_now and not math.isfinite(self.mode_since):
       self.mode_since = now
     if mode == 4:
-      # Read-only reference: zero state memory and no red hold, warnings,
-      # green release or any acceleration/deceleration permission.
-      self.reset()
+      # No red stop-latch, departure veto, warnings, releases or deceleration.
+      # Only fresh and temporally stable navigation colors may corroborate
+      # the existing model/camera classification.
       self.last_now = now if finite_now else -math.inf
-      if not finite_now or not valid or not isinstance(received_s, (int, float)) or not math.isfinite(received_s):
-        return NaviSignalDecision(reason='invalid_context')
-      if not 0 <= now - received_s <= MAX_SERVICE_AGE or not drive:
+      if (not finite_now or not valid or not isinstance(received_s, (int, float))
+          or not math.isfinite(received_s) or not 0 <= now - received_s <= MAX_SERVICE_AGE
+          or not drive):
+        self.reset()
         return NaviSignalDecision(reason='invalid_context')
       if turning or direction not in ('STRAIGHT', 'LEFT'):
+        self.reset()
         return NaviSignalDecision(reason='turning_or_unknown_direction')
       try:
         observation, reason = self._observation(navi, now, direction, require_guidance=False)
       except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
-        return NaviSignalDecision(reason='malformed')
-      # Do not render the mode-3 *synthetic* left-turn red veto as a real
-      # navigation lamp in mode 4; it is not an observed signal.
+        observation, reason = None, 'malformed'
       if observation is None or reason != 'navigation_reference':
+        self.reset()
         return NaviSignalDecision(reason=reason)
-      key, color, sequence, _, _, _ = observation
-      return NaviSignalDecision(available=True, color=color, reason='navigation_reference_only',
-                                sequence=sequence, session=key[0])
+      key, color, sequence, stamp, _, receipt = observation
+      if receipt < self.mode_since:
+        self.reset()
+        return NaviSignalDecision(reason='pre_mode_observation')
+      if key != self.key:
+        self.reset()
+        self.key = key
+      if (sequence < self.sequence or stamp < self.source_stamp or receipt < self.received):
+        self.reset()
+        return NaviSignalDecision(reason='reordered_source')
+      distinct = sequence > self.sequence and stamp > self.source_stamp
+      if not distinct:
+        # A repeated frame must never re-arm a confirmation or alter its color.
+        if (sequence != self.sequence or stamp != self.source_stamp
+            or color != self.color or now - self.last_distinct_receipt > MAX_SOURCE_AGE):
+          self.reset()
+          return NaviSignalDecision(reason='repeated_or_stale_source')
+      else:
+        gap = receipt - self.last_distinct_receipt
+        if color != self.pending or gap > MAX_SOURCE_AGE:
+          self.pending, self.pending_since, self.count = color, receipt, 0
+        self.count += 1
+        self.last_distinct_receipt = receipt
+        self.color = color
+        duration = GREEN_CONFIRM if color == 'green' else RED_CONFIRM
+        self.confirmed = self.count >= 2 and receipt - self.pending_since >= duration - 1e-9
+      self.sequence, self.source_stamp, self.received = sequence, stamp, receipt
+      return NaviSignalDecision(available=True, color=color, confirmed=self.confirmed,
+                                reason='navigation_reference_only', sequence=sequence,
+                                session=key[0])
     if mode != 3 or not enabled or not drive:
       self.reset()
       self.last_now = now if finite_now else -math.inf
