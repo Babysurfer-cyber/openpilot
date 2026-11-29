@@ -362,11 +362,12 @@ class VCruiseCarrot:
                              and self.carrot_cmd in ("CRUISE", "SPEED"))
     v_cruise_kph = self._update_cruise_buttons(CS, CC, self.v_cruise_kph)
 
-    # Naver traffic is a low-confidence road preview, not an obstacle sensor.
-    # In mode 5, two fresh route messages must confirm slow within 200m (90)
-    # or congestion within 300m (70). Existing lower speeds never rise.
-    v_cruise_kph, traffic_reduced = self.route_congestion_cap.update(
-      float(v_cruise_kph), float(CS.vEgo) * CV.MS_TO_KPH, sm,
+    # Navigation traffic is a one-shot preview, not a continuous speed clamp.
+    # After an entry event, manual +/- may change the speed without rearming
+    # that same section. A NEW slow/jam section is evaluated independently.
+    before_traffic_speed = float(v_cruise_kph)
+    v_cruise_kph, traffic_action = self.route_congestion_cap.update(
+      before_traffic_speed, float(CS.vEgo) * CV.MS_TO_KPH, sm,
       engaged=(self.current_driving_mode == 5 and CC.enabled and CS.cruiseState.available
                and CS.gearShifter == GearShifter.drive and CS.canValid
                and not CS.brakePressed and not CS.regenBraking
@@ -374,28 +375,22 @@ class VCruiseCarrot:
                and (not self.CP.pcmCruise or self.speed_from_pcm != 1)),
       manual_speed_change=self._auto_mode_manual_speed_change,
       gas_pressed=CS.gasPressed,
+      clear_target_kph=self._route_clear_target(CS),
     )
-    if traffic_reduced:
-      # The navigation-triggered cap is another automatic mode-5 target
-      # change. The shared notification below avoids double chimes if a
-      # camera/road-limit change happened on the same update.
-      self._add_log(f"Auto traffic cap: {int(v_cruise_kph)} km/h")
+    traffic_changed = abs(float(v_cruise_kph) - before_traffic_speed) >= 0.5
+    if traffic_action:
+      self._add_log(f"Auto traffic {traffic_action}: {before_traffic_speed:g} -> {float(v_cruise_kph):g} km/h")
 
-    # Notify once for every *actual* automatic mode-5 set-speed change:
-    # road limit/camera, tollgate entry/exit, and upcoming traffic.
-    # Existing mode-5 prompts already issue audio10 through CarrotServ.
-    # Emit a direct audio10 only when no prompt was sent on this update.
-    # Do not chime for a manual speed choice, a disengaged cruise, or a
-    # policy which leaves the requested target unchanged.
-    if ((self._auto_mode_automatic_target_change or traffic_reduced)
+    # The common mode-5 audio event fires for real, automatic setpoint changes.
+    # In particular, a validated good-section return can increase speed once.
+    if ((self._auto_mode_automatic_target_change or traffic_changed)
         and not self._auto_mode_notification_sent
         and not self._auto_mode_manual_speed_change
         and self.current_driving_mode == 5 and CC.enabled and CS.cruiseState.available
         and CS.gearShifter == GearShifter.drive and CS.canValid
         and not CS.brakePressed and not CS.regenBraking and not self._cruise_cancel_state
         and self._activate_cruise >= 0):
-      if not traffic_reduced:
-        # The HUD uses this event to blink AUTO even without a text prompt.
+      if not traffic_changed:
         self._add_log(f"Auto target change: {self.v_cruise_kph:g} -> {float(v_cruise_kph):g} km/h")
       self._auto_mode_chime()
 
@@ -982,6 +977,42 @@ class VCruiseCarrot:
   @staticmethod
   def _auto_road_limit(value):
     return float(value) if math.isfinite(value) and 30 <= value <= 160 else 0.0
+
+  def _route_clear_target(self, CS):
+    """Fresh posted limit + saved mode-5 offset, only when return is safe.
+
+    Use the same 4A3 (mainline) / 4BE (IC/JC) source as normal Auto Mode.
+    A stale/unknown limit, camera, tollgate, speed section or Carrot Cruise
+    hold cannot be overridden by a good-color route observation.
+    """
+    if (not CS.canValid or not getattr(CS, "navDataValid", False)
+        or CS.gasPressed or self.carrot_cruise_active or self.camera_pending
+        or self.prev_is_tollgate or self.auto_sync_speed is not None
+        or self._carrot_restore_deferred_target is not None
+        or CS.mapSource == 2
+        or (getattr(CS, "navSectionValid", False) and getattr(CS, "navSectionActive", False))
+        or (CS.navTollExist == 1 and CS.navLinkClass == 1)):
+      return None
+
+    if CS.navLinkClass == 1:
+      pure = True
+    elif CS.navLinkClass in (2, 3):
+      pure = False
+    elif self.auto_source_high is not None:
+      pure = self.auto_source_high
+    else:
+      return None  # Unknown road class: never guess a restore limit.
+
+    if pure:
+      limit = self._auto_road_limit(CS.navSpeedLimit)
+    elif getattr(CS, "speedLimitDataValid", False):
+      limit = self._auto_road_limit(CS.speedLimit)
+    else:
+      return None
+
+    if limit <= 0:
+      return None
+    return min(110.0, limit + max(0.0, self.auto_speed_offset))
 
   def _auto_mode_prompt(self, text):
     # CarrotServ consumes the text and emits one audio10 chime.
