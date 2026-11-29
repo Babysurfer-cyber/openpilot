@@ -1,8 +1,9 @@
-"""Mode-5 cruise set-speed caps for confirmed upcoming slow and congested route sections.
+"""One-shot mode-5 set-speed actions at Naver route traffic transitions.
 
-Naver route traffic predicts general road flow; it is NOT an obstacle sensor.
-Only the requested cruise set speed is capped. Normal lead, collision and
-vehicle acceleration/braking limits remain authoritative.
+Traffic is a road-flow preview, not an obstacle sensor. A confirmed slow/jam
+section may lower the cruise setpoint once. Entering a confirmed clear section
+may restore the normal posted-limit-plus-offset mode-5 target once.
+Camera, tollgate, lead and actuator safety paths remain authoritative.
 """
 from __future__ import annotations
 
@@ -19,7 +20,6 @@ SERVICE_TIMEOUT_S = 1.0
 ITEM_TIMEOUT_S = 3.0
 MAX_SECTIONS = 128
 
-# Naver congestionCode: 0 unknown, 1 good, 2 slow, 3 congested.
 TRAFFIC_CAPS = {
   2: (SLOW_TRIGGER_DISTANCE_M, SLOW_MAX_SET_SPEED_KPH),
   3: (JAM_TRIGGER_DISTANCE_M, JAM_MAX_SET_SPEED_KPH),
@@ -34,6 +34,29 @@ class JamAhead:
   cap_kph: float
 
 
+@dataclass(frozen=True)
+class TrafficSection:
+  start_m: int
+  length_m: int
+  code: int
+
+  @property
+  def end_m(self) -> int:
+    return self.start_m + self.length_m
+
+
+@dataclass(frozen=True)
+class RouteTrafficSnapshot:
+  session_id: str
+  total_m: int
+  progress_m: int
+  sequence: int
+  sections: tuple[TrafficSection, ...]
+
+  def key(self, section: TrafficSection) -> tuple[str, int, int, int, int]:
+    return self.session_id, self.total_m, section.start_m, section.length_m, section.code
+
+
 def _fresh(meta: Any, now_s: float) -> bool:
   if getattr(meta, "present", False) is not True:
     return False
@@ -44,12 +67,7 @@ def _fresh(meta: Any, now_s: float) -> bool:
   return 0 <= age <= ITEM_TIMEOUT_S
 
 
-def _imminent_route_traffic(sm: Any, *, now_s: float | None, allowed_codes: tuple[int, ...]) -> JamAhead | None:
-  """Select the most restrictive section approaching within its own distance.
-
-  Validate the entire current route before using any traffic section. Route
-  section offsets are measured from the beginning of the active Naver route.
-  """
+def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | None:
   if now_s is None:
     now_s = time.monotonic()
   try:
@@ -61,115 +79,225 @@ def _imminent_route_traffic(sm: Any, *, now_s: float | None, allowed_codes: tupl
     nav = sm[service]
     if not (nav.connected and nav.sessionId):
       return None
-    status = nav.navigationStatus
-    route = nav.route
+    status, route = nav.navigationStatus, nav.route
     if not (_fresh(status.meta, now_s) and status.guidanceActive and not status.offRoute
             and status.routePresent and _fresh(route.meta, now_s) and route.trafficPresent):
       return None
-
-    total = route.totalDistanceM
-    remaining = route.remainingDistanceM
+    total, remaining = route.totalDistanceM, route.remainingDistanceM
     if (type(total) is not int or type(remaining) is not int
         or not 0 < total <= 2_000_000 or not 0 <= remaining <= total):
       return None
-    progress = total - remaining
-
-    sections = route.trafficSections
-    if not 1 <= len(sections) <= MAX_SECTIONS:
+    raw_sections = route.trafficSections
+    if not 1 <= len(raw_sections) <= MAX_SECTIONS:
       return None
+    sections = []
     last_end = 0
-    near: JamAhead | None = None
-    for section in sections:
+    for section in raw_sections:
       start, length, code = section.startDistanceM, section.lengthM, section.congestionCode
       if (type(start) is not int or type(length) is not int or type(code) is not int
           or start < last_end or length <= 0 or start + length > total or code not in (0, 1, 2, 3)):
         return None
+      # Adjacent sections with the same restrictive status are a single
+      # continuous slow/jam area, even when the navigation renderer splits them.
+      if code in (2, 3) and sections and sections[-1].code == code and sections[-1].end_m == start:
+        prior = sections[-1]
+        sections[-1] = TrafficSection(prior.start_m, prior.length_m + length, code)
+      else:
+        sections.append(TrafficSection(start, length, code))
       last_end = start + length
-      if code not in allowed_codes:
-        continue
-      trigger_m, cap_kph = TRAFFIC_CAPS[code]
-      distance = start - progress
-      if 0 <= distance <= trigger_m:
-        candidate = JamAhead((str(nav.sessionId), total, start, length, code),
-                             int(route.meta.sequence), distance, cap_kph)
-        # Congestion (70 km/h) wins over slow (90 km/h) if both are ahead.
-        # Within the same severity, choose the nearest upcoming section.
-        if near is None or (candidate.cap_kph, candidate.distance_m) < (near.cap_kph, near.distance_m):
-          near = candidate
-    return near
+    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections))
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
     return None
 
 
+def _approaching(snapshot: RouteTrafficSnapshot, allowed_codes: tuple[int, ...]) -> TrafficSection | None:
+  """Find the most restrictive section, from preparation distance to end."""
+  near = None
+  for section in snapshot.sections:
+    if section.code not in allowed_codes:
+      continue
+    trigger_m, cap_kph = TRAFFIC_CAPS[section.code]
+    distance = section.start_m - snapshot.progress_m
+    if -section.length_m < distance <= trigger_m:
+      if near is None or (cap_kph, abs(distance)) < (TRAFFIC_CAPS[near.code][1], abs(near.start_m - snapshot.progress_m)):
+        near = section
+  return near
+
+
+def _imminent_route_traffic(sm: Any, *, now_s: float | None, allowed_codes: tuple[int, ...]) -> JamAhead | None:
+  snapshot = _snapshot(sm, now_s)
+  section = _approaching(snapshot, allowed_codes) if snapshot is not None else None
+  if snapshot is None or section is None:
+    return None
+  return JamAhead(snapshot.key(section), snapshot.sequence, section.start_m - snapshot.progress_m,
+                  TRAFFIC_CAPS[section.code][1])
+
+
 def imminent_route_traffic(sm: Any, *, now_s: float | None = None) -> JamAhead | None:
-  """Find slow within 200m or congestion within 300m, if verified."""
   return _imminent_route_traffic(sm, now_s=now_s, allowed_codes=(2, 3))
 
 
 def imminent_route_jam(sm: Any, *, now_s: float | None = None) -> JamAhead | None:
-  """Compatibility helper: only congestion within 300m."""
   return _imminent_route_traffic(sm, now_s=now_s, allowed_codes=(3,))
 
 
-class RouteCongestionCruiseCap:
-  """Latch non-increasing route caps (90 then optionally 70) per cruise session.
+@dataclass
+class ProcessedTrafficZone:
+  """A logical traffic area tracked across moving section boundaries."""
+  start_m: int
+  end_m: int
+  strongest_code: int  # Most restrictive action already issued (2 or 3).
+  clear_done: bool = False
 
-  Confirm each distinct severity/section via two different current route
-  messages. Never automatically restore speed when traffic improves or
-  navigation disappears. A manual/remote speed choice releases the cap until
-  cruise is disengaged and engaged again.
+
+def _same_traffic_area(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
+  """Substantial physical overlap, not equality of start/length/code.
+
+  Boundary movement is expected on each map refresh. Tiny shared edges are
+  not enough to merge two nearby but distinct traffic areas.
+  """
+  overlap = min(end_a, end_b) - max(start_a, start_b)
+  if overlap <= 0:
+    return False
+  shorter = min(end_a - start_a, end_b - start_b)
+  return overlap >= min(50., max(8., shorter * 0.25))
+
+
+class RouteCongestionCruiseCap:
+  """One-shot route events, stable across section movement and status changes.
+
+  An existing zone may become more severe (slow -> jam), but improvement to
+  slow never raises the setpoint. Restoration requires a confirmed *current*
+  good section. No manual choice globally blocks a later zone.
   """
   def __init__(self) -> None:
     self.reset()
 
   def reset(self) -> None:
-    self.active = False
-    self.cap_kph: float | None = None
-    self.manual_override = False
-    self.candidate_key: tuple[str, int, int, int, int] | None = None
+    self.route_key: tuple[str, int] | None = None
+    self.processed_zones: list[ProcessedTrafficZone] = []
+    self.restricted_zone: ProcessedTrafficZone | None = None
+    self.candidate_section: TrafficSection | None = None
+    self.candidate_action: str = ""
     self.candidate_sequence: int | None = None
 
   def _clear_candidate(self) -> None:
-    self.candidate_key = None
+    self.candidate_section = None
+    self.candidate_action = ""
     self.candidate_sequence = None
+
+  def _match_zone(self, section: TrafficSection) -> ProcessedTrafficZone | None:
+    matches = [z for z in self.processed_zones
+               if _same_traffic_area(z.start_m, z.end_m, section.start_m, section.end_m)]
+    if not matches:
+      return None
+    # Prefer the record with the largest intersection; adjacent zones must
+    # remain independent even if a new update moves a boundary a few metres.
+    return max(matches, key=lambda z: min(z.end_m, section.end_m) - max(z.start_m, section.start_m))
+
+  def _refresh_boundaries(self, snapshot: RouteTrafficSnapshot) -> None:
+    """Track each processed area's latest location, even when already handled."""
+    for zone in self.processed_zones:
+      matches = [(min(zone.end_m, s.end_m) - max(zone.start_m, s.start_m), s)
+                 for s in snapshot.sections if s.code in (2, 3)
+                 and _same_traffic_area(zone.start_m, zone.end_m, s.start_m, s.end_m)]
+      if matches:
+        # A traffic update may split the old section into adjacent pieces.
+        # Preserve their combined area instead of treating a split remainder
+        # as a brand-new section and repeating the speed change.
+        zone.start_m = min(section.start_m for _, section in matches)
+        zone.end_m = max(section.end_m for _, section in matches)
+
+  def _select_action(self, snapshot: RouteTrafficSnapshot, clear_target_kph: float | None) -> tuple[TrafficSection | None, str]:
+    available = []
+    any_active_restriction = False
+    for section in snapshot.sections:
+      if section.code not in (2, 3):
+        continue
+      distance = section.start_m - snapshot.progress_m
+      trigger, cap_kph = TRAFFIC_CAPS[section.code]
+      if not -section.length_m < distance <= trigger:
+        continue
+      any_active_restriction = True
+      zone = self._match_zone(section)
+      if zone is not None and zone.strongest_code >= section.code:
+        continue  # Already handled this severity in the *same logical area*.
+      available.append((cap_kph, abs(distance), section))
+
+    if available:
+      _, _, section = min(available, key=lambda item: (item[0], item[1]))
+      return section, "jam" if section.code == 3 else "slow"
+
+    # A nearby (or currently occupied) slow/jam area blocks a premature
+    # acceleration over a short good-colored gap.
+    zone = self.restricted_zone
+    if (zone is None or zone.clear_done or any_active_restriction or clear_target_kph is None
+        or not math.isfinite(clear_target_kph)):
+      return None, ""
+
+    for good in snapshot.sections:
+      if (good.code == 1 and good.start_m <= snapshot.progress_m < good.end_m
+          and snapshot.progress_m >= zone.start_m
+          and good.end_m > zone.start_m):
+        return good, "clear"
+    return None, ""
 
   def update(self, target_kph: float, ego_kph: float, sm: Any, *, engaged: bool,
              manual_speed_change: bool = False, gas_pressed: bool = False,
-             now_s: float | None = None) -> tuple[float, bool]:
-    """Return (possibly capped set speed, whether it was lowered this update)."""
-    if not engaged:
+             clear_target_kph: float | None = None, now_s: float | None = None) -> tuple[float, str]:
+    """Return (setpoint, action): action is slow/jam/clear or an empty string."""
+    if (not engaged or manual_speed_change or gas_pressed
+        or not (math.isfinite(target_kph) and math.isfinite(ego_kph))):
+      self._clear_candidate()
+      return target_kph, ""
+    snapshot = _snapshot(sm, now_s)
+    if snapshot is None:
+      self._clear_candidate()
+      return target_kph, ""
+
+    route_key = (snapshot.session_id, snapshot.total_m)
+    if self.route_key != route_key:
       self.reset()
-      return target_kph, False
-    if manual_speed_change:
-      self.active = False
-      self.cap_kph = None
-      self.manual_override = True
+      self.route_key = route_key
+
+    self._refresh_boundaries(snapshot)
+    section, action = self._select_action(snapshot, clear_target_kph)
+    if section is None:
       self._clear_candidate()
-      return target_kph, False
-    if self.manual_override:
-      return target_kph, False
+      return target_kph, ""
 
-    current_target = min(target_kph, self.cap_kph) if self.cap_kph is not None else target_kph
+    # Match the candidate by interval overlap across successive route updates,
+    # not by exact boundaries (which can change between heartbeats).
+    if (self.candidate_section is None or self.candidate_action != action
+        or not _same_traffic_area(self.candidate_section.start_m, self.candidate_section.end_m,
+                                  section.start_m, section.end_m)):
+      self.candidate_section, self.candidate_action = section, action
+      self.candidate_sequence = snapshot.sequence
+      return target_kph, ""
+    if self.candidate_sequence == snapshot.sequence:
+      return target_kph, ""
+    self._clear_candidate()
 
-    # No minimum ego-speed requirement: the map threshold is solely distance.
-    # Keep a previously confirmed cap even when navigation/inputs are stale.
-    if (gas_pressed or not math.isfinite(ego_kph) or not math.isfinite(target_kph)):
-      self._clear_candidate()
-      return current_target, False
+    if action == "clear":
+      if self.restricted_zone is None:
+        return target_kph, ""
+      self.restricted_zone.clear_done = True
+      self.restricted_zone = None
+      return float(clear_target_kph), "clear"
 
-    section = imminent_route_traffic(sm, now_s=now_s)
-    if section is None or (self.cap_kph is not None and section.cap_kph >= self.cap_kph):
-      self._clear_candidate()
-      return current_target, False
-
-    if self.candidate_key == section.key:
-      if self.candidate_sequence != section.route_sequence:
-        self.cap_kph = section.cap_kph if self.cap_kph is None else min(self.cap_kph, section.cap_kph)
-        self.active = True
-        self._clear_candidate()
-        updated_target = min(target_kph, self.cap_kph)
-        return updated_target, updated_target < current_target - 1e-6
+    zone = self._match_zone(section)
+    if zone is None:
+      zone = ProcessedTrafficZone(section.start_m, section.end_m, section.code)
+      self.processed_zones.append(zone)
+      # Avoid unbounded state if a long route is revised many times; completed
+      # areas far behind the vehicle cannot become current again on this route.
+      self.processed_zones = [z for z in self.processed_zones
+                              if z.end_m + 2000 >= snapshot.progress_m]
     else:
-      self.candidate_key = section.key
-      self.candidate_sequence = section.route_sequence
-    return current_target, False
+      if zone.strongest_code >= section.code:
+        return target_kph, ""  # Defensive recheck after boundary updates.
+      zone.strongest_code = section.code
+      zone.start_m, zone.end_m = section.start_m, section.end_m
+      zone.clear_done = False
+    self.restricted_zone = zone
+    return min(target_kph, TRAFFIC_CAPS[section.code][1]), action
