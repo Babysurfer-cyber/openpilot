@@ -137,5 +137,78 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(29883, 1135), (70., 'jam'))
 
 
+  def test_refresh_moves_jam_boundary_without_repeating(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1180), (70., 'jam'))
+    for seq, progress, start, length in ((3, 1190, 1370, 260),
+                                         (4, 1210, 1350, 300),
+                                         (5, 1250, 1330, 300)):
+      self.sm.move(progress, seq, [(0, start, 1), (start, length, 3),
+                                   (start + length, 2000 - start - length, 1)])
+      self.assertEqual(self.act(seq, progress, 103.), (103., ''))
+
+  def test_refresh_between_two_messages_still_confirms_jam(self):
+    self.assertEqual(self.act(1, 1100), (110., ''))
+    self.sm.move(1120, 2, [(0, 1380, 1), (1380, 240, 3), (1620, 380, 1)])
+    self.assertEqual(self.act(2, 1120), (70., 'jam'))
+    self.assertEqual(self.act(3, 1140, 100.), (100., ''))
+
+  def test_jam_improving_to_slow_does_not_restore(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1160), (70., 'jam'))
+    self.sm.move(1200, 3, [(0, 1390, 1), (1390, 200, 2), (1590, 410, 1)])
+    self.assertEqual(self.act(3, 1200, 100.), (100., ''))
+    self.assertEqual(self.act(4, 1210, 100.), (100., ''))
+    self.sm.move(1470, 5, [(0, 1390, 1), (1390, 200, 1), (1590, 410, 1)])
+    self.assertEqual(self.act(5, 1470, 70., clear=110.), (70., ''))
+    self.assertEqual(self.act(6, 1475, 70., clear=110.), (110., 'clear'))
+    self.assertEqual(self.act(7, 1480, 95., clear=110.), (95., ''))
+
+  def test_same_slow_area_worsening_to_jam_reduces_once_again(self):
+    self.assertEqual(self.act(1, 820), (110., ''))
+    self.assertEqual(self.act(2, 840), (90., 'slow'))
+    self.sm.move(850, 3, [(0, 980, 1), (980, 440, 3),
+                           (1420, 180, 3), (1600, 400, 1)])
+    self.assertEqual(self.act(3, 850), (110., ''))
+    self.assertEqual(self.act(4, 860), (70., 'jam'))
+    self.assertEqual(self.act(5, 880, 100.), (100., ''))
+
+  def test_two_physically_separate_jams_both_trigger(self):
+    self.sm.move(900, 1, [(0, 1000, 1), (1000, 200, 3), (1200, 90, 1),
+                           (1290, 260, 3), (1550, 450, 1)])
+    self.assertEqual(self.act(1, 900), (110., ''))
+    self.assertEqual(self.act(2, 930), (70., 'jam'))
+    self.assertEqual(self.act(3, 1110, 100.), (100., ''))
+    self.assertEqual(self.act(4, 1120, 100.), (70., 'jam'))
+    self.assertEqual(self.act(5, 1140, 110.), (110., ''))
+
+  def test_traffic_section_split_does_not_repeat_jam(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1160), (70., 'jam'))
+    self.sm.move(1250, 3, [(0, 1400, 1), (1400, 100, 3),
+                            (1500, 100, 3), (1600, 400, 1)])
+    self.assertEqual(self.act(3, 1250, 105.), (105., ''))
+    self.assertEqual(self.act(4, 1260, 105.), (105., ''))
+    self.assertEqual(self.act(5, 1505, 105.), (105., ''))
+
+  def test_tiny_overlap_does_not_join_distinct_jams(self):
+    self.sm.move(1000, 1, [(0, 1100, 1), (1100, 180, 3), (1280, 180, 1),
+                            (1460, 180, 3), (1640, 360, 1)])
+    self.assertEqual(self.act(1, 1000), (110., ''))
+    self.assertEqual(self.act(2, 1020), (70., 'jam'))
+    self.sm.move(1330, 3, [(0, 1100, 1), (1100, 181, 3), (1281, 178, 1),
+                            (1459, 181, 3), (1640, 360, 1)])
+    self.assertEqual(self.act(3, 1330, 110.), (110., ''))
+    self.assertEqual(self.act(4, 1340, 110.), (70., 'jam'))
+
+  def test_good_restores_at_updated_jam_end(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1160), (70., 'jam'))
+    self.sm.move(1500, 3, [(0, 1370, 1), (1370, 250, 3), (1620, 380, 1)])
+    self.assertEqual(self.act(3, 1500, 70., clear=100.), (70., ''))
+    self.assertEqual(self.act(4, 1630, 70., clear=100.), (70., ''))
+    self.assertEqual(self.act(5, 1650, 70., clear=100.), (100., 'clear'))
+
+
 if __name__ == '__main__':
   unittest.main()
