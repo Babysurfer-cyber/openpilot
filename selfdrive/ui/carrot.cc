@@ -134,7 +134,7 @@ static void ui_draw_text_vg(NVGcontext* vg, float x, float y, const char* string
 }
 static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   const int assist_mode = ui_signal_assist_mode();
-  if (assist_mode < 1 || assist_mode > 3) return;
+  if (assist_mode < 1 || assist_mode > 4) return;
   const auto &display = ui_signal_display_state();
   const double now = double(nanos_monotonic()) / 1e9;
   const SubMaster &sm = *s->sm;
@@ -142,7 +142,8 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   const bool plan_valid = sm.valid("longitudinalPlan") && sm.alive("longitudinalPlan") && plan_age >= 0 && plan_age <= .25;
   const auto plan = sm["longitudinalPlan"].getLongitudinalPlan();
   const bool paused = plan_valid && plan.getSignalDetectionSuspended();
-  const int action = plan_valid && !paused ? plan.getSignalAssistAction() : 0;
+  // Mode 4 displays navigation evidence only. Never show a control-active dot.
+  const int action = assist_mode != 4 && plan_valid && !paused ? plan.getSignalAssistAction() : 0;
   const NVGcolor palette[] = {nvgRGBA(160, 165, 170, 255), nvgRGBA(255, 75, 75, 255),
                               nvgRGBA(60, 255, 120, 255), nvgRGBA(255, 185, 40, 255)};
   cx = std::min(cx, float(s->fb_w - 36));
@@ -151,9 +152,9 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   nvgCircle(s->vg, cx, cy, 26);
   nvgFillColor(s->vg, nvgRGBA(20, 25, 30, 200));
   nvgFill(s->vg);
-  // Mode 3's planner observation follows the selected movement and current
-  // source priority; camera display memory must not recolour or dim it.
-  const bool use_plan_color = assist_mode == 3 && plan_valid;
+  // Modes 3 and 4 prioritize the selected movement's navigation reference.
+  // Mode 4 never falls back to camera evidence and cannot command the car.
+  const bool use_plan_color = (assist_mode == 3 || assist_mode == 4) && plan_valid;
   const int observed = use_plan_color ? plan.getSignalObservationColor() : int(display.color(now));
   NVGcolor ring = palette[paused || observed < 0 || observed > 3 ? 0 : observed];
   if (!use_plan_color && display.held(now) && !paused) {
@@ -178,7 +179,8 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
     nvgFill(s->vg);
   }
   nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
-  ui_draw_text(s, cx, cy + 27, "신호보조", 19, COLOR_WHITE_ALPHA(200), BOLD, 1.);
+  ui_draw_text(s, cx, cy + 27, assist_mode == 4 ? "내비신호" : "신호보조",
+               19, COLOR_WHITE_ALPHA(200), BOLD, 1.);
   nvgRestore(s->vg);
 }
 
