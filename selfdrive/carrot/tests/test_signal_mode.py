@@ -118,11 +118,12 @@ def test_menu_default_and_registration():
   qt = (REPO/'selfdrive/ui/qt/offroad/settings.cc').read_text()
   assert '"SignalAssistMode"' in qt
   ui = (REPO/'selfdrive/ui/carrot.cc').read_text()
-  assert '"내비신호"' in ui
+  assert '"내비/콤마"' in ui
   assert '(assist_mode == 3 || assist_mode == 4) && plan_valid' in ui
   assert 'const int action = assist_mode != 4 && plan_valid' in ui
+  assert 'plan.getTrafficState()' in ui  # Inner ring is Comma recognition.
   assert 'return mode >= 1 && mode <= 3;' in ui  # No camera tracking in mode 4.
-  assert '"4: 신호보조 인식·알림·감속·정차 중 출발제한 기능은 끄고' in qt
+  assert '"4: 기존 신호보조 인식·알림·보조 감속·출발제한은 끄고' in qt
   assert '), 0, 4, 1));' in qt
   assert '{"SignalAssistMode", {PERSISTENT, INT, "0"}}' in (REPO/'common/params_keys.h').read_text()
 
