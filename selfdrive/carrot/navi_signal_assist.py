@@ -1,4 +1,4 @@
-"""Mode-3 navigation reference and its own stopped-car veto.
+"""Mode-3 navigation assistance and mode-4 read-only signal reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
 countdown or its colour priority. A green reference never grants acceleration
@@ -86,7 +86,7 @@ class NaviSignalAssist:
     return NaviSignalDecision(hold=self.hold, reason=reason)
 
   @staticmethod
-  def _observation(navi, now, direction='STRAIGHT'):
+  def _observation(navi, now, direction='STRAIGHT', *, require_guidance=True):
     """Require provenance shared with the direct traffic_signal item.
 
     signalHud alone can contain legacy/global or nested-route observations.
@@ -105,12 +105,16 @@ class NaviSignalAssist:
     receipt = direct_meta[2] / 1e9
     if not 0 <= now - receipt <= MAX_SOURCE_AGE:
       return None, 'source_stale'
-    status = _get(navi, 'navigationStatus')
-    status_meta = _meta(_get(status, 'meta'))
-    if (status_meta is None or not 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
-        or _get(status, 'mode') != 'guidance' or _get(status, 'guidanceActive') is not True
-        or _get(status, 'offRoute') is not False):
-      return None, 'not_live_guidance'
+    if require_guidance:
+      # Mode 3 retains strict active-guidance gates for any vehicle intervention.
+      status = _get(navi, 'navigationStatus')
+      status_meta = _meta(_get(status, 'meta'))
+      if (status_meta is None or not 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
+          or _get(status, 'mode') != 'guidance' or _get(status, 'guidanceActive') is not True
+          or _get(status, 'offRoute') is not False):
+        return None, 'not_live_guidance'
+    # Mode 4 is display-only: allow fresh direct observations with no active
+    # guidance (including safety driving) but NEVER use them for control.
     vehicle = _get(navi, 'vehicle')
     if _get(_get(vehicle, 'meta'), 'present') is True and _get(vehicle, 'virtualGps') is not False:
       return None, 'virtual_gps'
@@ -180,6 +184,28 @@ class NaviSignalAssist:
       self.cooldown = -math.inf
     if finite_now and not math.isfinite(self.mode_since):
       self.mode_since = now
+    if mode == 4:
+      # Read-only reference: zero state memory and no red hold, warnings,
+      # green release or any acceleration/deceleration permission.
+      self.reset()
+      self.last_now = now if finite_now else -math.inf
+      if not finite_now or not valid or not isinstance(received_s, (int, float)) or not math.isfinite(received_s):
+        return NaviSignalDecision(reason='invalid_context')
+      if not 0 <= now - received_s <= MAX_SERVICE_AGE or not drive:
+        return NaviSignalDecision(reason='invalid_context')
+      if turning or direction not in ('STRAIGHT', 'LEFT'):
+        return NaviSignalDecision(reason='turning_or_unknown_direction')
+      try:
+        observation, reason = self._observation(navi, now, direction, require_guidance=False)
+      except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        return NaviSignalDecision(reason='malformed')
+      # Do not render the mode-3 *synthetic* left-turn red veto as a real
+      # navigation lamp in mode 4; it is not an observed signal.
+      if observation is None or reason != 'navigation_reference':
+        return NaviSignalDecision(reason=reason)
+      key, color, sequence, _, _, _ = observation
+      return NaviSignalDecision(available=True, color=color, reason='navigation_reference_only',
+                                sequence=sequence, session=key[0])
     if mode != 3 or not enabled or not drive:
       self.reset()
       self.last_now = now if finite_now else -math.inf
@@ -269,7 +295,7 @@ class NaviSignalRuntime:
     self.sm = None
 
   def read(self, mode, now=None):
-    if mode != 3:
+    if mode not in (3, 4):
       self.sm = None
       return None, False, 0., time.monotonic() if now is None else now
     try:
