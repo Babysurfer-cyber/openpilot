@@ -210,5 +210,15 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(5, 1650, 70., clear=100.), (100., 'clear'))
 
 
+  def test_adjacent_same_status_segments_form_one_zone(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1160), (70., 'jam'))
+    self.sm.move(1200, 3, [(0, 1400, 1), (1400, 150, 3),
+                            (1550, 250, 3), (1800, 200, 1)])
+    self.assertEqual(self.act(3, 1200, 110.), (110., ''))
+    self.assertEqual(self.act(4, 1350, 110.), (110., ''))
+    self.assertEqual(self.act(5, 1600, 110.), (110., ''))
+
+
 if __name__ == '__main__':
   unittest.main()
