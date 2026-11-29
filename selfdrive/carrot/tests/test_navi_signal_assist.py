@@ -477,3 +477,15 @@ def test_mode_four_changed_nav_color_requires_fresh_confirmation_again():
   assert not changed.hold and not changed.released
   confirmed = step(helper, 11.3, packet(11.3, 'GREEN'), mode=4)
   assert confirmed.confirmed and not confirmed.released
+
+
+
+def test_mode_four_clock_rollback_retires_confirmation_without_a_hold():
+  helper = NaviSignalAssist()
+  step(helper, 10., packet(10., 'RED'), mode=4)
+  assert step(helper, 10.3, packet(10.3, 'RED'), mode=4).confirmed
+  rollback = step(helper, 10.2, packet(10.2, 'RED'), mode=4)
+  assert not rollback.available and rollback.reason == 'clock_discontinuity'
+  assert not rollback.hold and not rollback.released
+  fresh = step(helper, 10.4, packet(10.4, 'RED'), mode=4)
+  assert fresh.available and not fresh.confirmed
