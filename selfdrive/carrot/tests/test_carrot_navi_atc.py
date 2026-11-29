@@ -146,6 +146,48 @@ def test_navigation_control_speed_camera_reaches_published_deceleration(navi_dri
   assert 60 <= result.desiredSpeed < 100
 
 
+@pytest.mark.parametrize('secondary', (False, True))
+def test_carrot_navi_speed_bump_is_ignored_in_both_sdi_slots(navi_drive, secondary):
+  message = navigation_message(sdi=not secondary)
+  message.guidanceCurrent.meta.present = False
+  message.laneCurrent.roadCategory = 2  # Existing app bump path is eligible off highways.
+  original_get_int = navi_drive.serv.params.get_int
+  navi_drive.serv.params.get_int = lambda key: 2 if key == 'AutoNaviSpeedCtrlMode' else original_get_int(key)
+  if secondary:
+    message.speed.secondarySdiPresent = True
+    message.speed.secondarySdiType = 22
+    message.speed.secondarySdiDistanceM = 100
+    message.speed.secondarySdiSpeedLimitKph = 30
+  else:
+    message.speed.sdiType = 22
+    message.speed.sdiDistanceM = 100
+    message.speed.sdiSpeedLimitKph = 30
+
+  result = navi_drive.update(message=message)
+  assert result.xSpdType == -1
+  assert result.xSpdDist == 0
+  assert result.desiredSource != 'bump'
+  assert navi_drive.serv.nSdiType != 22
+  assert navi_drive.serv.nSdiPlusType != 22
+  assert navi_drive.serv.nRoadLimitSpeed == 80
+
+
+def test_carrot_navi_camera_is_preserved_when_secondary_sdi_is_bump(navi_drive):
+  message = navigation_message(sdi=True)
+  message.guidanceCurrent.meta.present = False
+  message.speed.secondarySdiPresent = True
+  message.speed.secondarySdiType = 22
+  message.speed.secondarySdiDistanceM = 100
+  navi_drive.sm.data['carState'].vEgo = navi_drive.sm.data['carState'].vEgoCluster = 100. / 3.6
+
+  result = navi_drive.update(message=message)
+  assert result.xSpdType == 1
+  assert result.xSpdLimit == 60
+  assert result.xSpdDist == 100
+  assert result.desiredSource == 'CAM'
+  assert navi_drive.serv.nSdiPlusType == -1
+
+
 @pytest.mark.parametrize('loss', ('invalid', 'stale', 'disconnected', 'empty_session', 'off_route', 'absent_items'))
 def test_lost_or_withdrawn_navigation_clears_automatic_turn_and_sdi(navi_drive, loss):
   message = navigation_message(sdi=True)
