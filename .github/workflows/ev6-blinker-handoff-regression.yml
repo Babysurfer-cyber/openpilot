@@ -1,0 +1,88 @@
+name: EV6 pending one-touch blinker guard
+
+on:
+  pull_request:
+    branches: [ms-xy-radar3]
+    paths:
+      - .github/workflows/ev6-blinker-handoff-regression.yml
+      - opendbc_repo/opendbc/car/car.capnp
+      - opendbc_repo/opendbc/car/hyundai/carcontroller.py
+      - opendbc_repo/opendbc/car/hyundai/carstate.py
+      - opendbc_repo/opendbc/car/hyundai/hyundaicanfd.py
+      - opendbc_repo/opendbc/car/hyundai/blocked_lane_change_blinker.py
+      - opendbc_repo/opendbc/car/hyundai/tests/test_blocked_lane_change_blinker.py
+      - selfdrive/controls/lib/desire_helper.py
+      - selfdrive/controls/lib/desire_lib/one_touch_lamp_guard.py
+      - selfdrive/controls/tests/test_one_touch_lamp_guard.py
+      - selfdrive/controls/tests/test_pre_lane_change_blocked.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve the shared car.capnp symlink
+        run: |
+          test -L cereal/car.capnp
+          test "$(readlink cereal/car.capnp)" = "../opendbc_repo/opendbc/car/car.capnp"
+      - name: Syntax check updated Python and regression tests
+        run: |
+          python3 -m py_compile \
+            opendbc_repo/opendbc/car/hyundai/carcontroller.py \
+            opendbc_repo/opendbc/car/hyundai/carstate.py \
+            opendbc_repo/opendbc/car/hyundai/hyundaicanfd.py \
+            opendbc_repo/opendbc/car/hyundai/tests/test_blocked_lane_change_blinker.py \
+            selfdrive/controls/lib/desire_helper.py \
+            selfdrive/controls/lib/desire_lib/one_touch_lamp_guard.py \
+            selfdrive/controls/tests/test_one_touch_lamp_guard.py \
+            selfdrive/controls/tests/test_pre_lane_change_blocked.py
+      - name: Standalone physical lamp guard behavior (without vehicle dependencies)
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          import pathlib
+          import sys
+          path = pathlib.Path("selfdrive/controls/lib/desire_lib/one_touch_lamp_guard.py")
+          spec = importlib.util.spec_from_file_location("ev6_blinker_guard", path)
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = module
+          spec.loader.exec_module(module)
+
+          def tick(g, on, *, frames=1, valid=True):
+            for _ in range(frames):
+              g.update(.05, feedback_valid=valid, left_on=on, right_on=False)
+
+          g = module.OneTouchLampGuard()
+          g.begin(1, monitor_available=True)
+          tick(g, True)
+          for _ in range(2):
+            tick(g, False, frames=7)
+            tick(g, True, frames=7)
+          tick(g, False)
+          assert g.waiting_for_fourth_flash and not g.start_allowed
+          tick(g, False, frames=11)
+          assert g.expired and not g.start_allowed
+
+          g.begin(1, monitor_available=True)
+          tick(g, True)
+          for _ in range(2):
+            tick(g, False, frames=7)
+            tick(g, True, frames=7)
+          tick(g, False)
+          assert not g.start_allowed
+          tick(g, True)
+          assert g.start_allowed
+          tick(g, True, valid=False, frames=6)
+          assert g.expired and not g.start_allowed
+
+          other = module.OneTouchLampGuard()
+          other.begin(1, monitor_available=False)
+          tick(other, False, frames=20, valid=False)
+          assert other.start_allowed
+          print("Standalone lamp guard cases PASS")
+          PY

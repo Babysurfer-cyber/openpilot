@@ -290,6 +290,85 @@ def test_completed_automatic_change_cannot_restart_from_remaining_lamps(rig):
   assert rig.helper.lane_change_blocked == 0
 
 
+def _arm_raw_one_touch_blocked(rig, block):
+  # Expose physical lamp pulses (separate from debounced CarState blinkers).
+  rig.state.blinkerLampMonitorAvailable = True
+  rig.state.blinkerLampFeedbackValid = True
+  if rig.side == 'left':
+    rig.state.leftBlinkerLampRaw = True
+  else:
+    rig.state.rightBlinkerLampRaw = True
+  if block == 'bsd':
+    rig.blindspot()
+  else:
+    rig.solid()
+  assert rig.tap() == LCS.preLaneChange
+  assert rig.helper.lane_change_blocked == (1 if block == 'bsd' else 2)
+
+
+def _raw_lamp_phase(rig, on, frames=7):
+  if rig.side == 'left':
+    rig.state.leftBlinkerLampRaw = on
+  else:
+    rig.state.rightBlinkerLampRaw = on
+  rig.step(frames)
+
+
+@pytest.mark.parametrize('block', ('bsd', 'solid'))
+def test_raw_factory_three_flashes_no_fourth_prevents_delayed_lane_start(rig, block):
+  _arm_raw_one_touch_blocked(rig, block)
+  for _ in range(2):
+    _raw_lamp_phase(rig, False)
+    _raw_lamp_phase(rig, True)
+  _raw_lamp_phase(rig, False)  # Third OFF, factory signal is about to stop.
+  assert rig.helper.one_touch_lamp_guard.waiting_for_fourth_flash
+  if block == 'bsd':
+    rig.blindspot(False)
+  else:
+    rig.solid(0)
+  # A newly available lane must not trigger an un-signaled lane change.
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.step(12)  # No fourth observed ON, even though debounced indicator stays on.
+  assert rig.helper.one_touch_completed
+  assert rig.helper.lane_change_state == LCS.off
+  assert not rig.helper.one_touch_triggered
+  assert rig.step(5) == LCS.off
+
+
+@pytest.mark.parametrize('block', ('bsd', 'solid'))
+def test_raw_fourth_flash_allows_existing_one_touch_to_start(rig, block):
+  _arm_raw_one_touch_blocked(rig, block)
+  for _ in range(2):
+    _raw_lamp_phase(rig, False)
+    _raw_lamp_phase(rig, True)
+  _raw_lamp_phase(rig, False)
+  if block == 'bsd':
+    rig.blindspot(False)
+    # Model the last 50 ms of the normal 1s BSD hold timer; the
+    # clearance timing, rather than a second stalk tap, is what matters.
+    rig.helper.left.bsd_hold_counter = 1 if rig.side == 'left' else rig.helper.left.bsd_hold_counter
+    rig.helper.right.bsd_hold_counter = 1 if rig.side == 'right' else rig.helper.right.bsd_hold_counter
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.preLaneChange
+    _raw_lamp_phase(rig, True)
+  else:
+    rig.solid(0)
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.preLaneChange
+    _raw_lamp_phase(rig, True)
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert not rig.helper.one_touch_lamp_guard.waiting_for_fourth_flash
+
+
+def test_raw_lamp_feedback_loss_cancels_only_pending_physical_one_touch(rig):
+  _arm_raw_one_touch_blocked(rig, 'solid')
+  rig.state.blinkerLampFeedbackValid = False
+  rig.step(7)
+  assert rig.helper.one_touch_completed
+  assert rig.helper.lane_change_state == LCS.off
+
+
 @pytest.mark.parametrize('block', ('bsd', 'solid'))
 def test_real_dh_reason_drives_extension_until_block_clears_during_extra_flashes(rig, block):
   extension = BlockedLaneChangeBlinker()

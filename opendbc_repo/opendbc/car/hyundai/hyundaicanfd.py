@@ -714,6 +714,13 @@ def _get_desire_and_lane_changing(md):
       #if ds[2] > 0.9: lane_changing = 2
       if ds[3] > 0.9: lane_changing = 3
       if ds[4] > 0.9: lane_changing = 4
+    # The OEM hold needs a continuous lane-change state, not a brief >0.9
+    # network probability spike. The FSM is authoritative once STARTING.
+    # Without this handoff the third stock flash can end while the car moves.
+    state = getattr(md.meta.laneChangeState, "raw", md.meta.laneChangeState)
+    direction = getattr(md.meta.laneChangeDirection, "raw", md.meta.laneChangeDirection)
+    if state in (2, 3) and direction in (1, 2):
+      lane_changing = 3 if direction == 1 else 4
   return desire, lane_changing
 
 def _apply_lane_desire(values, desire):
@@ -1095,10 +1102,13 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
 
         values['AUTOLANECHANGE_MSG'] = alc_msg
 
-        # blinker hold
+        # Hand off the pending one-touch extension to FSM-based lane-change
+        # hold with no probability threshold gap. Stale model and disengaged
+        # lateral control must never sustain a software hold request.
         blocked_hold = getattr(CS, 'blocked_blinker_hold', 0)
-        values['LEFT_BLINK_HOLD'] = 1 if lane_changing == 3 or (lane_changing == 0 and blocked_hold == 1) else 0
-        values['RIGHT_BLINK_HOLD'] = 1 if lane_changing == 4 or (lane_changing == 0 and blocked_hold == 2) else 0
+        normal_hold = lane_changing if lat_active and getattr(CS, 'MD_valid', True) else 0
+        values['LEFT_BLINK_HOLD'] = 1 if normal_hold == 3 or (normal_hold == 0 and blocked_hold == 1) else 0
+        values['RIGHT_BLINK_HOLD'] = 1 if normal_hold == 4 or (normal_hold == 0 and blocked_hold == 2) else 0
 
         # BSD 위험 경고(HDA_MODE2=2) 역시 차선 변경 전 경고 유효 상태에서만 띄움
         bsd_warning_active = blinker_valid and (

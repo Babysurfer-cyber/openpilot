@@ -613,6 +613,29 @@ class CarState(CarStateBase):
     ret.leftBlinkerStalkCount = self.left_blinker_stalk_count
     ret.rightBlinkerStalkCount = self.right_blinker_stalk_count
 
+  def _update_blinker_lamp_feedback(self, ret):
+    """Expose fresh raw turn-lamp bits to modeld; never synthesize lamp ON."""
+    cp = self.cp
+    ret.blinkerLampMonitorAvailable = self.blinker_stalks is not None
+    if not ret.blinkerLampMonitorAvailable:
+      return
+    now_ns = getattr(cp, "_last_update_nanos", 0)
+
+    def fresh(message_name):
+      stamp = max(cp.ts_nanos.get(message_name, {}).values(), default=0)
+      return stamp > 0 and 0 <= now_ns - stamp <= 250_000_000
+
+    if not fresh("BLINKER_STALKS"):
+      return
+    for message_name in ("BLINKERS", "BLINKERS_ALT"):
+      if not fresh(message_name):
+        continue
+      lamps = cp.vl[message_name]
+      ret.blinkerLampFeedbackValid = True
+      ret.leftBlinkerLampRaw = bool(lamps.get("LEFT_LAMP", 0) or lamps.get("LEFT_LAMP_ALT", 0))
+      ret.rightBlinkerLampRaw = bool(lamps.get("RIGHT_LAMP", 0) or lamps.get("RIGHT_LAMP_ALT", 0))
+      return
+
   
   def _update_vehicle_navi_events(self, cp):
     if not getattr(self, 'vehicleNaviCanControl', False):
@@ -773,6 +796,7 @@ class CarState(CarStateBase):
 
     # ▼▼▼ 레버 상태 업데이트 함수 호출 추가 ▼▼▼
     self._update_blinker_stalks(ret)
+    self._update_blinker_lamp_feedback(ret)
 
     # ▼▼▼ 기존 램프 처리 로직을 BLINKERS_ALT도 지원하도록 보강 ▼▼▼
     blinkers_info = self.blinkers if self.blinkers is not None else self.blinkers_alt if self.blinkers_alt is not None else None

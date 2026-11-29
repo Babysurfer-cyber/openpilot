@@ -13,6 +13,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
+from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -161,6 +162,7 @@ class DesireHelper:
     self.stalk_press_timer = 2.0  # 초기값은 동작 시간(0.15초)을 넘겨서 세팅
     self.stalk_max_level = 0
     self.one_touch_triggered = False
+    self.one_touch_lamp_guard = OneTouchLampGuard()
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     # BSD로 취소한 입력은 새로운 레버 조작/ATC 요청 전까지 다시 사용하지 않습니다.
@@ -460,6 +462,10 @@ class DesireHelper:
       self.one_touch_completed = False
       self.stalk_direction = BLINKER_LEFT if left_stalk_changed and not right_stalk_changed else \
                              BLINKER_RIGHT if right_stalk_changed and not left_stalk_changed else BLINKER_NONE
+      self.one_touch_lamp_guard.begin(
+        self.stalk_direction,
+        monitor_available=getattr(carstate, 'blinkerLampMonitorAvailable', False),
+      )
       self.manual_crossing.reset()
       self.manual_crossed = False
       self.prev_left_stalk_count = carstate.leftBlinkerStalkCount
@@ -490,6 +496,19 @@ class DesireHelper:
     # 완전 체결(2)이 감지되었다면 원터치 동작은 무조건 취소 (메뉴얼 턴/수동 조향용)
     if self.stalk_max_level == 2:
       self.one_touch_triggered = False
+      self.one_touch_lamp_guard.reset()
+    else:
+      # The debounced carState blinkers may remain true after the factory's
+      # third/final flash. Track fresh physical CAN lamp edges independently.
+      self.one_touch_lamp_guard.update(
+        DT_MDL, feedback_valid=getattr(carstate, 'blinkerLampFeedbackValid', False),
+        left_on=getattr(carstate, 'leftBlinkerLampRaw', False),
+        right_on=getattr(carstate, 'rightBlinkerLampRaw', False),
+      )
+      if (self.one_touch_triggered and carstate.blinkerLever == 0
+          and self.one_touch_lamp_guard.expired
+          and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)):
+        self._consume_lane_change_request(carrotMan, "One-touch lamp ended before lane change")
 
     # 💡 [핵심 수정] 깜빡이 램프가 모두 꺼졌을 때의 처리
     # 차선 변경 로직이 완전히 종료(off)된 상태에서 깜빡이가 꺼져 있어야만 트리거 해제
@@ -706,7 +725,15 @@ class DesireHelper:
               start_gate = (side.lane_change_available_geom and self.lane_change_delay == 0) or \
                            side.lane_line_info_edge_detect or solid_line_blocked or block_released_auto or atc_line_release
 
-              if start_gate:
+              # After the third physical OFF edge, do not launch a delayed
+              # one-touch lane change until a *fourth actual ON* is observed.
+              # A mere transmitted hold bit is not proof the OEM lamp obeyed.
+              physical_lamp_ready = (
+                carstate.blinkerLever == 2
+                or not self.one_touch_triggered
+                or self.one_touch_lamp_guard.start_allowed
+              )
+              if start_gate and physical_lamp_ready:
                 if solid_line_blocked:
                   if atc_line_release or (torque_applied and not (bsd_active and block_lanechange_bsd)):
                     self.lane_change_state = LaneChangeState.laneChangeStarting
