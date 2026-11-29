@@ -188,8 +188,12 @@ class NaviSignalAssist:
       # No red stop-latch, departure veto, warnings, releases or deceleration.
       # Only fresh and temporally stable navigation colors may corroborate
       # the existing model/camera classification.
-      self.last_now = now if finite_now else -math.inf
-      if (not finite_now or not valid or not isinstance(received_s, (int, float))
+      if not finite_now or now < self.last_now:
+        self.reset()
+        self.last_now = now if finite_now else -math.inf
+        return NaviSignalDecision(reason='clock_discontinuity')
+      self.last_now = now
+      if (not valid or not isinstance(received_s, (int, float))
           or not math.isfinite(received_s) or not 0 <= now - received_s <= MAX_SERVICE_AGE
           or not drive):
         self.reset()
