@@ -26,25 +26,30 @@ class _ZipOutput:
     return chunks
 
 
-def stream_rlog_zip(segment_files, chunk_size=512 * 1024):
-  """Yield a ZIP with ``<segment>/rlog.zst`` for every available segment.
+def stream_selected_zip(segment_files, chunk_size=512 * 1024):
+  """Stream an archive of (safe segment, absolute path, original filename).
 
-  ``segment_files`` is an iterable of (safe segment name, absolute file path).
-  Callers validate route IDs and select the available files before streaming.
-  The ZIP uses stored entries because .zst files are compressed already.
+  Video files (.hevc/.ts) and rlogs (.zst) are stored without re-encoding.
+  ZIP64 allows recordings larger than 4 GiB. No temporary ZIP is written.
   """
   output = _ZipOutput()
   with zipfile.ZipFile(output, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
-    for segment, path in segment_files:
+    for segment, path, filename in segment_files:
       try:
         source = open(path, "rb")
       except FileNotFoundError:
-        # Storage cleanup may remove a segment after the route was listed.
+        # A recording can disappear when the logger rotates old segments.
         continue
       with source:
-        with archive.open(f"{segment}/rlog.zst", mode="w", force_zip64=True) as member:
+        with archive.open(f"{segment}/{filename}", mode="w", force_zip64=True) as member:
           for data in iter(lambda: source.read(chunk_size), b""):
             member.write(data)
             yield from output.drain()
         yield from output.drain()
   yield from output.drain()
+
+
+def stream_rlog_zip(segment_files, chunk_size=512 * 1024):
+  """Preserve existing whole-route rlog ZIP download API."""
+  yield from stream_selected_zip(((segment, path, "rlog.zst") for segment, path in segment_files),
+                                 chunk_size=chunk_size)

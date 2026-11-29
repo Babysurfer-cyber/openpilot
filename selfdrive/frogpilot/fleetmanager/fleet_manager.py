@@ -34,7 +34,8 @@ from flask import Flask, jsonify, render_template, Response, request, send_from_
 from openpilot.common.realtime import set_core_affinity
 import openpilot.selfdrive.frogpilot.fleetmanager.helpers as fleet
 from openpilot.selfdrive.frogpilot.fleetmanager.thumbnail import PREVIEW_NAME, PREVIEW_SEEK_TIMES, preferred_preview_segment, preview_ffmpeg_command
-from openpilot.selfdrive.frogpilot.fleetmanager.rlog_archive import stream_rlog_zip
+from openpilot.selfdrive.frogpilot.fleetmanager.rlog_archive import stream_rlog_zip, stream_selected_zip
+from openpilot.selfdrive.frogpilot.fleetmanager.selected_archive import collect_selected_files
 from openpilot.system.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 import traceback
@@ -182,6 +183,26 @@ def internal_error(exception):
   print('500 error caught')
   tberror = traceback.format_exc()
   return render_template("error.html", error=tberror)
+
+@app.route("/footage/selected/<route>/<kind>", methods=["POST"])
+def download_selected_segments(route, kind):
+  """Single streamed ZIP for checked route segments (logs, videos or both)."""
+  if not ROUTE_PATTERN.fullmatch(route):
+    abort(404)
+  try:
+    files = collect_selected_files(route, request.form.getlist("segments"),
+                                   fleet.segments_in_route(route), kind, Paths.log_root())
+  except ValueError as exc:
+    abort(400, description=str(exc))
+  except FileNotFoundError:
+    abort(404, description="Selected recording files are unavailable")
+
+  name = f"{route}-selected-{kind}.zip"
+  return Response(stream_selected_zip(files), status=200, mimetype="application/zip",
+                  headers={"Content-Disposition": f'attachment; filename="{name}"',
+                           "Cache-Control": "no-store",
+                           "X-Content-Type-Options": "nosniff"})
+
 
 @app.route("/footage/full/<cameratype>/<route>")
 def full(cameratype, route):
