@@ -729,7 +729,7 @@ class DesireHelper:
               # one-touch lane change until a *fourth actual ON* is observed.
               # A mere transmitted hold bit is not proof the OEM lamp obeyed.
               physical_lamp_ready = (
-                not driver_enabled or carstate.blinkerLever == 2
+                carstate.blinkerLever == 2
                 or not self.one_touch_triggered
                 or self.one_touch_lamp_guard.start_allowed
               )
