@@ -387,3 +387,59 @@ def test_fresh_optional_service_is_usable_before_frequency_tracker_warms_up():
   sm.freq_ok = {'carrotNavi': False}
   navi, valid, receipt, now = NaviSignalRuntime(sm_factory=lambda: sm).read(3, 10.)
   assert navi is sm['carrotNavi'] and valid and receipt == now == 10.
+
+
+
+@pytest.mark.parametrize('state,color', [('RED','red'), ('YELLOW','yellow'), ('GREEN','green')])
+def test_mode_four_is_fresh_navigation_reference_only_even_without_guidance(state, color):
+  helper = NaviSignalAssist()
+  navi = packet(10., state)
+  navi.navigationStatus.mode = 'safe_driving'
+  navi.navigationStatus.guidanceActive = False
+  for now in (10., 10.1):
+    result = step(helper, now, navi, mode=4, enabled=False, speed=15.)
+    assert result.available and result.color == color
+    assert not result.confirmed and not result.hold and not result.warn and not result.released
+    assert result.reason == 'navigation_reference_only'
+    assert not helper.hold
+
+
+@pytest.mark.parametrize('changes', [
+  dict(received_s=8.),
+  dict(valid=False),
+  dict(drive=False),
+  dict(turning=True),
+])
+def test_mode_four_never_shows_invalid_context(changes):
+  result = step(NaviSignalAssist(), 10., packet(10.), mode=4, **changes)
+  assert not result.available and not result.hold and not result.released
+
+
+def test_mode_four_rejects_stale_direct_signal_even_if_service_is_fresh():
+  result = step(NaviSignalAssist(), 12., packet(10.), mode=4, received_s=12.)
+  assert not result.available and result.reason == 'source_stale'
+
+
+def test_mode_four_does_not_fabricate_left_red_from_straight_indication():
+  result = step(NaviSignalAssist(), 10., packet(10., 'GREEN'),
+                mode=4, direction='LEFT')
+  assert not result.available and result.reason == 'left_turn_not_allowed'
+  assert not result.hold and not result.warn
+
+
+def test_mode_three_stopped_red_does_not_carry_a_veto_into_mode_four():
+  helper, decision = red_hold()
+  assert decision.hold
+  result = step(helper, 10.4, packet(10.4, 'RED'), mode=4, enabled=False)
+  assert result.available and result.color == 'red'
+  assert not result.hold and not result.warn and not result.released
+  assert not helper.hold and helper.release_key is None
+
+
+def test_mode_four_subscribes_without_mode_three_controls():
+  sm = RuntimeInputs()
+  runtime = NaviSignalRuntime(sm_factory=lambda: sm)
+  navi, valid, received_s, now = runtime.read(4, 10.)
+  assert navi is sm['carrotNavi'] and valid and received_s == now == 10.
+  assert runtime.read(0, 10.1)[:3] == (None, False, 0.)
+  assert runtime.sm is None
