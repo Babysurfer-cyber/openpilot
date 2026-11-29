@@ -280,6 +280,12 @@ struct CarState {
   navSectionValid @92 :Bool;   # 0x4B4 is recent and its average-speed value is valid
   navDataValid @93 :Bool;      # current 0x4A3 road/camera metadata was received within one second
   speedLimitDataValid @94 :Bool;  # the source of speedLimit was received within one second
+  # Fresh raw CAN turn-lamp feedback, separate from the debounced left/rightBlinker.
+  # Only vehicles with a monitored BLINKER_STALKS source set monitorAvailable.
+  blinkerLampMonitorAvailable @96 :Bool;
+  blinkerLampFeedbackValid @97 :Bool;
+  leftBlinkerLampRaw @98 :Bool;
+  rightBlinkerLampRaw @99 :Bool;
 
   struct Tpms {
     fl @0 :Float32;
