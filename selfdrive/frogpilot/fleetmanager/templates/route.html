@@ -9,7 +9,7 @@
     <br>
     <h1>Dashcam Segments (one per minute)</h1>
     <br>
-    <div class="position-relative mx-auto" style="width:min(100%, 640px);">
+    <div id="videoPlayerContainer" class="position-relative mx-auto" style="width:min(100%, 640px); scroll-margin-top:16px;">
       <video id="video" width="640" height="480" controls playsinline preload="metadata"
              style="display:block; width:100%; height:auto; background:black"></video>
       <div id="videoSegmentLabel" class="position-absolute text-white fw-semibold"
@@ -218,14 +218,21 @@
           switchSegment(currentSegmentIndex + delta);
         }
 
-        // Clicking one of the one-minute segment labels also switches
-        // immediately without reloading the full Fleet Manager page.
+        // Only an explicit Segment List click moves the page up to the video.
+        // Automatic next-clip playback and previous/next buttons never scroll.
         document.querySelectorAll('a[data-clip-link]').forEach(link => {
           link.addEventListener('click', event => {
             const index = playableSegments.indexOf(link.dataset.clipLink);
             if (index === -1) return;
             event.preventDefault();
             switchSegment(index);
+            requestAnimationFrame(() => {
+              const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+              document.getElementById('videoPlayerContainer').scrollIntoView({
+                behavior: reduceMotion ? 'auto' : 'smooth',
+                block: 'start'
+              });
+            });
           });
         });
 
