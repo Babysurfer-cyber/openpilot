@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, jsonify, render_template, Response, request, send_from_directory, redirect, url_for, abort
 from openpilot.common.realtime import set_core_affinity
 import openpilot.selfdrive.frogpilot.fleetmanager.helpers as fleet
+from openpilot.selfdrive.frogpilot.fleetmanager.rlog_archive import stream_rlog_zip
 from openpilot.system.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 import traceback
@@ -190,6 +191,25 @@ def internal_error(exception):
 
 @app.route("/footage/full/<cameratype>/<route>")
 def full(cameratype, route):
+  if cameratype == "rlog":
+    if not ROUTE_PATTERN.fullmatch(route):
+      abort(404)
+    log_root = Paths.log_root()
+    rlogs = []
+    for segment in sorted(fleet.segments_in_route(route), key=lambda item: int(item.rsplit("--", 1)[-1])):
+      file_path = os.path.join(log_root, segment, "rlog.zst")
+      try:
+        if os.path.isfile(file_path) and os.path.getsize(file_path) > 0:
+          rlogs.append((segment, file_path))
+      except OSError:
+        # Old logs may disappear during automatic storage cleanup.
+        continue
+    if not rlogs:
+      abort(404)
+    return Response(stream_rlog_zip(rlogs), status=200, mimetype="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{route}-rlogs.zip"',
+                             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
   chunk_size = 1024 * 512  
   file_name = cameratype + (".ts" if cameratype == "qcamera" else ".hevc")
   vidlist = "|".join(Paths.log_root() + "/" + segment + "/" + file_name for segment in fleet.segments_in_route(route))
