@@ -186,7 +186,8 @@ def test_all_json_item_streams_reach_native_cereal_and_navigation_control():
       assert parsed.current.main_text == "판교" and parsed.next.distance_m == 450
       assert parsed.speed.present and parsed.speed.road_limit_kph == 80
       assert parsed.speed.sdi_present and (parsed.speed.sdi_type, parsed.speed.sdi_distance_m, parsed.speed.sdi_speed_limit_kph) == (7, 210, 60)
-      assert parsed.speed.secondary_sdi_present and parsed.speed.secondary_sdi_type == 22
+      assert payload["speed"]["secondarySdiPresent"] and payload["speed"]["secondarySdiType"] == 22
+      assert not parsed.speed.secondary_sdi_present and parsed.speed.secondary_sdi_type == -1
       assert parsed.speed.section_active and parsed.speed.section_remaining_distance_m == 1000
       assert parsed.route.present and parsed.route.polyline == ((37.5, 127.1), (37.51, 127.11))
       assert parsed.traffic.present and parsed.traffic.lamp == "red" and parsed.traffic.remain_sec == 7
