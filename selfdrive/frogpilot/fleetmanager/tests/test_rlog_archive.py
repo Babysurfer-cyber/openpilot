@@ -11,7 +11,7 @@ ROUTE = "00000d3f--5a12c700c9"
 
 def test_stream_rlogs_preserves_segments_and_bytes(tmp_path):
   segment_files = []
-  for index, payload in [(0, b"original data 0"), (2, b"\\x28\\xb5\\x2f\\xfd" * 128)]:
+  for index, payload in [(0, b"original data 0"), (2, bytes.fromhex("28b52ffd") * 128)]:
     segment = f"{ROUTE}--{index}"
     folder = tmp_path / segment
     folder.mkdir()
@@ -23,7 +23,7 @@ def test_stream_rlogs_preserves_segments_and_bytes(tmp_path):
   with zipfile.ZipFile(BytesIO(archive_bytes)) as archive:
     assert archive.namelist() == [f"{ROUTE}--0/rlog.zst", f"{ROUTE}--2/rlog.zst"]
     assert archive.read(f"{ROUTE}--0/rlog.zst") == b"original data 0"
-    assert archive.read(f"{ROUTE}--2/rlog.zst") == b"\\x28\\xb5\\x2f\\xfd" * 128
+    assert archive.read(f"{ROUTE}--2/rlog.zst") == bytes.fromhex("28b52ffd") * 128
     assert all(info.compress_type == zipfile.ZIP_STORED for info in archive.infolist())
 
 
