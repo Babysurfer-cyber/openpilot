@@ -97,7 +97,13 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
       if (type(start) is not int or type(length) is not int or type(code) is not int
           or start < last_end or length <= 0 or start + length > total or code not in (0, 1, 2, 3)):
         return None
-      sections.append(TrafficSection(start, length, code))
+      # Adjacent sections with the same restrictive status are a single
+      # continuous slow/jam area, even when the navigation renderer splits them.
+      if code in (2, 3) and sections and sections[-1].code == code and sections[-1].end_m == start:
+        prior = sections[-1]
+        sections[-1] = TrafficSection(prior.start_m, prior.length_m + length, code)
+      else:
+        sections.append(TrafficSection(start, length, code))
       last_end = start + length
     return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections))
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
