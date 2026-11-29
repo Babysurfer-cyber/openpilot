@@ -787,7 +787,7 @@ class CarrotPlanner:
       context = start_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       from openpilot.selfdrive.carrot.signal_start_guard import observation_color
       self.signal_observation_color = observation_color(
-        start_observation, context['now'], enabled=context['enabled'] and not suspended,
+        start_observation, context['now'], enabled=context['enabled'] and not suspended and assist_mode != 4,
         valid=context['valid'], drive=context['drive'])
       self.start_decision = self.start_guard.update(
         context['now'], start_observation,
