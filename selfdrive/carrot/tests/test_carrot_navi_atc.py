@@ -235,6 +235,31 @@ def test_legacy_navigation_still_drives_the_existing_atc_path(navi_drive):
   assert not serv.carrot_navi_active
 
 
+@pytest.mark.parametrize('secondary', (False, True))
+def test_legacy_external_speed_bumps_are_not_used_for_deceleration(navi_drive, secondary):
+  navi_drive.sm.seen['carrotNavi'] = False
+  serv = navi_drive.serv
+  original_get_int = serv.params.get_int
+  serv.params.get_int = lambda key: 2 if key == 'AutoNaviSpeedCtrlMode' else original_get_int(key)
+  serv.update_params()
+  serv.active_count = serv.active_sdi_count = 80
+  serv.roadcate = 2
+  if secondary:
+    serv.nSdiPlusType = 22
+    serv.nSdiPlusDist = 100
+  else:
+    serv.nSdiType = 22
+    serv.nSdiDist = 100
+  serv._update_sdi()
+
+  assert serv.xSpdType == -1
+  assert serv.xSpdLimit == 0
+  assert serv.xSpdDist == 0
+  result = navi_drive.update(received=False)
+  assert result.xSpdType == -1
+  assert result.desiredSource != 'bump'
+
+
 def test_section_control_reaches_existing_section_speed_path(navi_drive):
   message = navigation_message()
   message.guidanceCurrent.meta.present = False
