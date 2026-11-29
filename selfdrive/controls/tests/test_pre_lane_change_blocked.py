@@ -345,13 +345,13 @@ def test_raw_fourth_flash_allows_existing_one_touch_to_start(rig, block):
   _raw_lamp_phase(rig, False)
   if block == 'bsd':
     rig.blindspot(False)
-    # BSD has a 1s hold. Keep real pulses through the hold window.
+    # Model the last 50 ms of the normal 1s BSD hold timer; the
+    # clearance timing, rather than a second stalk tap, is what matters.
+    rig.helper.left.bsd_hold_counter = 1 if rig.side == 'left' else rig.helper.left.bsd_hold_counter
+    rig.helper.right.bsd_hold_counter = 1 if rig.side == 'right' else rig.helper.right.bsd_hold_counter
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.preLaneChange
     _raw_lamp_phase(rig, True)
-    for _ in range(2):
-      _raw_lamp_phase(rig, False, frames=5)
-      _raw_lamp_phase(rig, True, frames=5)
-      if rig.helper.lane_change_state == LCS.laneChangeStarting:
-        break
   else:
     rig.solid(0)
     rig.step()
