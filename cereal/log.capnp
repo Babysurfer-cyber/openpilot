@@ -132,6 +132,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     softHold @115;
     trafficStopping @116;
     audioPrompt @117;
+    radarStationaryLead @124;  # advisory only, independent front/corner stationary obstacle
     audioRefuse @96;
     stopStop @97;
     audioLaneChange @98;
