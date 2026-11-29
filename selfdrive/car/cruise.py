@@ -922,7 +922,7 @@ class VCruiseCarrot:
 
     # Apply mode 5 after the ordinary button/pedal handling so learning uses
     # the actual selected speed, and legacy auto-speed calculations cannot
-    # overwrite camera/toll decisions afterwards.
+    # overwrite camera/road-limit decisions afterwards.
     before_state_speed = v_cruise_kph
     v_cruise_kph = self._update_cruise_state(CS, CC, v_cruise_kph)
     if self.current_driving_mode == 5:
@@ -968,11 +968,6 @@ class VCruiseCarrot:
     self.auto_engage_timer = 0
     self.memorized_nav_limit = 0
     self.nav_limit_timer = 0
-    self.prev_is_tollgate = False
-    self.v_cruise_before_tollgate = 0
-    self.expected_tollgate_speed = 0
-    self.tollgate_speed_changed = False
-    self.tollgate_nav_limit = 0
 
   @staticmethod
   def _auto_road_limit(value):
@@ -982,12 +977,12 @@ class VCruiseCarrot:
     """Fresh posted limit + saved mode-5 offset, only when return is safe.
 
     Use the same 4A3 (mainline) / 4BE (IC/JC) source as normal Auto Mode.
-    A stale/unknown limit, camera, tollgate, speed section or Carrot Cruise
-    hold cannot be overridden by a good-color route observation.
+    A stale/unknown limit, camera, speed section or Carrot Cruise hold
+    cannot be overridden by a good-color route observation.
     """
     if (not CS.canValid or not getattr(CS, "navDataValid", False)
         or CS.gasPressed or self.carrot_cruise_active or self.camera_pending
-        or self.prev_is_tollgate or self.auto_sync_speed is not None
+        or self.auto_sync_speed is not None
         or self._carrot_restore_deferred_target is not None
         or CS.mapSource == 2
         or (getattr(CS, "navSectionValid", False) and getattr(CS, "navSectionActive", False))
@@ -1081,7 +1076,7 @@ class VCruiseCarrot:
       if shadow_target is not None:
         v_cruise_kph = shadow_target
       # The lower coasting speed must not cap a normal automatic restore.
-      # Keep the original safety hold path for camera/section/toll states.
+      # Keep the safety hold path for camera/section/coasting states.
       section_active = bool(getattr(CS, "navSectionValid", False)
                             and getattr(CS, "navSectionActive", False))
       toll_active = (getattr(CS, "navTollExist", 0) == 1
@@ -1094,7 +1089,7 @@ class VCruiseCarrot:
         # the independent auto-mode target so it can recover after clearance.
         if math.isfinite(v_cruise_kph) and v_cruise_kph > 0:
           self._carrot_restore_deferred_target = v_cruise_kph
-      if ((nav_valid and not (camera_active or section_active or toll_active or self.prev_is_tollgate))
+      if ((nav_valid and not (camera_active or section_active or toll_active))
           or (not nav_valid and not self.camera_pending)):
         restore_speed = None
 
@@ -1159,8 +1154,6 @@ class VCruiseCarrot:
       self.auto_mode_needs_sync = False
       self.auto_sync_speed = None
       self.auto_baseline_pending = True
-    if manual_speed_change and self.prev_is_tollgate:
-      self.tollgate_speed_changed = True
     if physical_speed_button and CS.mapSource == 2:
       self.auto_camera_override = True
     self.nav_limit_timer = max(0, self.nav_limit_timer - 1)
@@ -1209,7 +1202,6 @@ class VCruiseCarrot:
     elif self.nav_limit_timer > 0:
       speed_limit_pure = self.memorized_nav_limit
 
-    is_tollgate = CS.navTollExist == 1 and CS.navLinkClass == 1
     if CS.navLinkClass == 1:
       self.auto_source_high = True
     elif CS.navLinkClass in (2, 3):
@@ -1220,7 +1212,7 @@ class VCruiseCarrot:
     # For unknown road classes, retain the driver's reference rather than
     # reclassifying the road from this function's own output. A right lane
     # change alone is not proof that the vehicle has taken an exit.
-    use_pure = not is_tollgate and CS.navLinkClass not in (2, 3) and (
+    use_pure = CS.navLinkClass not in (2, 3) and (
       CS.navLinkClass == 1 or self.auto_source_high
     )
     target_raw_limit = (speed_limit_pure if use_pure else
@@ -1233,26 +1225,20 @@ class VCruiseCarrot:
       self.auto_mode_needs_sync = False
       self.auto_baseline_pending = True
       self.auto_can_resume = False
-      if is_tollgate:
-        # A restart inside the toll is not another physical entry. The old
-        # session's pre-toll backup is unknown; never guess a restore speed.
-        self.prev_is_tollgate = True
-        self.v_cruise_before_tollgate = self.expected_tollgate_speed = v_cruise_kph
-        self.tollgate_speed_changed = True
 
     if map_source != 2 and getattr(self, "auto_camera_seen", False):
       # Fixed-camera clearance may leave the exact same 4A3 speed limit as
       # before the announcement. Re-evaluate once even if auto_prev_limit
       # is unchanged, but never use mixed 4BE, stale/zero data, or an
       # unconfirmed section exit to infer a fixed-camera pass.
-      if (use_pure and observed_pure_limit > 0 and not is_tollgate
+      if (use_pure and observed_pure_limit > 0
           and not getattr(self, "auto_camera_section_seen", False)
           and not camera_was_overridden and not manual_speed_change):
         self.auto_mode_needs_sync = True
         self._add_log(f"Auto 4A3 fixed camera cleared: resync {observed_pure_limit:g} km/h")
       # Keep the pending marker across zero/unknown 4A3 speed values;
       # no automatic setpoint is permitted from a remembered fallback.
-      if observed_pure_limit > 0 or not use_pure or is_tollgate or manual_speed_change:
+      if observed_pure_limit > 0 or not use_pure or manual_speed_change:
         self.auto_camera_seen = False
         self.auto_camera_section_seen = False
 
@@ -1266,56 +1252,7 @@ class VCruiseCarrot:
         self.auto_speed_offset = float(np.clip(v_cruise_kph - target_raw_limit, 0.0, 10.0))
         self._add_log(f"Auto Offset Saved: +{self.auto_speed_offset}")
       if restore_speed is None:
-        # An explicit speed selection also cancels a toll entry on this frame.
-        if is_tollgate and not self.prev_is_tollgate:
-          self.v_cruise_before_tollgate = v_cruise_kph
-          self.expected_tollgate_speed = v_cruise_kph
-          self.tollgate_speed_changed = True
-          self.tollgate_nav_limit = speed_limit_pure
-        self.prev_is_tollgate = is_tollgate
         return v_cruise_kph
-
-    if is_tollgate and not self.prev_is_tollgate:
-      self.v_cruise_before_tollgate = v_cruise_kph
-      self.tollgate_speed_changed = False
-      reduced = math.floor(v_cruise_kph * 0.8 / 5.0 + 0.5) * 5.0
-      v_cruise_kph = min(v_cruise_kph, max(30.0, reduced), 110.0)
-      self.expected_tollgate_speed = v_cruise_kph
-      self.tollgate_nav_limit = speed_limit_pure
-      self.prev_is_tollgate = True
-      self._add_log(f"Tollgate IN: Speed -20% ({v_cruise_kph}km/h)")
-      self._auto_mode_prompt(f"톨게이트 진입: {int(v_cruise_kph)}km/h 🔔")
-      return v_cruise_kph
-    if is_tollgate:
-      # Neither ordinary limit updates nor synthetic restores may undo the
-      # toll reduction. Only an actual driver speed choice cancels its hold.
-      return v_cruise_kph if self.tollgate_speed_changed else min(v_cruise_kph, self.expected_tollgate_speed)
-    if self.prev_is_tollgate:
-      deferred_restore = self.auto_sync_speed is not None
-      road_changed = (not self.tollgate_speed_changed and target_raw_limit > 0
-                      and self.tollgate_nav_limit > 0 and target_raw_limit != self.tollgate_nav_limit)
-      if road_changed:
-        # A genuinely changed road limit takes precedence over an old backup.
-        self.auto_mode_needs_sync = True
-        if self.auto_sync_speed is None:
-          self.auto_sync_speed = v_cruise_kph
-      elif not self.tollgate_speed_changed:
-        v_cruise_kph = min(110.0, max(v_cruise_kph, self.v_cruise_before_tollgate))
-        # During a coast the wrapper caps only the real setpoint. Do not
-        # apply the coast clamp to this shadow auto-mode target.
-        self._add_log(f"Tollgate OUT: Restore Speed ({v_cruise_kph}km/h)")
-      self.prev_is_tollgate = False
-      self.v_cruise_before_tollgate = self.expected_tollgate_speed = 0
-      self.tollgate_nav_limit = 0
-      self.tollgate_speed_changed = False
-      if not deferred_restore and not road_changed:
-        self.auto_mode_needs_sync = False
-        self.auto_baseline_pending = target_raw_limit <= 0
-        if target_raw_limit > 0:
-          self.auto_prev_limit = target_raw_limit
-        return v_cruise_kph
-      # The toll held an explicit coast-restore synchronization request.
-      # Complete it now instead of silently consuming it as a road baseline.
 
     if self.camera_pending or CS.gasPressed or target_raw_limit <= 0:
       return min(v_cruise_kph, self.auto_sync_speed) if self.auto_sync_speed is not None else v_cruise_kph
@@ -1364,7 +1301,7 @@ class VCruiseCarrot:
   def _auto_speed_up(self, v_cruise_kph):
     if self.current_driving_mode == 5:
       # Mode 5 owns its target. Lead/model/road auto-speed paths must not
-      # bypass its camera hold, toll priority or automatic speed ceiling.
+      # bypass its camera hold or automatic speed ceiling.
       self.road_limit_kph = self.nRoadLimitSpeed * self.autoSpeedUptoRoadSpeedLimit
       self.nRoadLimitSpeed_last = self.nRoadLimitSpeed
       return v_cruise_kph
