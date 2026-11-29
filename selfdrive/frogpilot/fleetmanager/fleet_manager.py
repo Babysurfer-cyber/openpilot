@@ -512,8 +512,8 @@ def footage():
     camera, playable = fleet.preferred_camera_segments(route_segments, Paths.log_root())
     play_segment = playable[0] if playable else None
     previews = fleet.playable_camera_segments(route_segments, "qcamera", Paths.log_root())
-    # Avoid segment 0 startup exposure when a later recording is available.
-    # On fcamera-only routes, still provide a thumbnail source.
+    # Preview the first recording segment, but sample 5 seconds in so
+    # startup exposure has time to settle. fcamera-only routes also work.
     fcamera_previews = fleet.playable_camera_segments(route_segments, "fcamera", Paths.log_root()) if not previews else []
     segment = preferred_preview_segment(previews, fcamera_previews)
     try:
