@@ -14,7 +14,7 @@ from tools.signal_analysis.replay_signal_assist import planner_class, REPO
 from tools.signal_analysis.test_signal_assist_planner import inputs
 
 
-@pytest.mark.parametrize('value,expected', [(0,0),(1,1),(2,2),(3,3),(-1,0),(4,0),(None,0),('bad',0)])
+@pytest.mark.parametrize('value,expected', [(0,0),(1,1),(2,2),(3,3),(4,4),(-1,0),(5,0),(None,0),('bad',0)])
 def test_mode_values_fail_closed(value,expected):
   assert policy.read_mode(NS(get_int=lambda k:value))==expected
 
@@ -25,16 +25,16 @@ def test_missing_native_key_is_off_until_rebuild():
   assert policy.read_mode(OldParams())==0
 
 
-@pytest.mark.parametrize('mode', [0,1,2,3])
+@pytest.mark.parametrize('mode', [0,1,2,3,4])
 def test_mode_owns_all_production_flags(monkeypatch,mode):
   from openpilot.selfdrive.modeld.signal_color_shadow import requested as observer
   from openpilot.selfdrive.modeld.signal_tracking_shadow import tracking_requested
   from openpilot.selfdrive.carrot.signal_display import display_requested
   from openpilot.selfdrive.carrot.signal_assist_runtime import requested
   monkeypatch.setattr(policy,'signal_mode',lambda:mode)
-  assert observer()==tracking_requested()==display_requested()==(mode>0)
+  assert observer()==tracking_requested()==display_requested()==(mode in (1,2,3))
   for name in ('start_guard_enabled','stop_prepare_enabled'):
-    assert requested(policy.DIRECTORY/name)==(mode>0)
+    assert requested(policy.DIRECTORY/name)==(mode in (1,2,3))
   assert not requested(policy.DIRECTORY/'assist_enabled')
 
 
@@ -115,5 +115,24 @@ def test_prepare_mode_change_requires_new_observation(monkeypatch,next_mode):
 
 def test_menu_default_and_registration():
   # This branch uses a Qt settings panel rather than carrot-wip's JSON catalog.
-  assert '"SignalAssistMode"' in (REPO/'selfdrive/ui/qt/offroad/settings.cc').read_text()
+  qt = (REPO/'selfdrive/ui/qt/offroad/settings.cc').read_text()
+  assert '"SignalAssistMode"' in qt
+  assert '"내비신호"' in (REPO/'selfdrive/ui/carrot.cc').read_text()
+  assert '"4: 신호보조 인식·알림·감속·정차 중 출발제한 기능은 끄고' in qt
+  assert '), 0, 4, 1));' in qt
   assert '{"SignalAssistMode", {PERSISTENT, INT, "0"}}' in (REPO/'common/params_keys.h').read_text()
+
+
+def test_mode_four_disables_every_auxiliary_transport_even_if_legacy_flags_exist(monkeypatch):
+  # Legacy shadow files must not reactivate any control/display camera helper.
+  from openpilot.selfdrive.carrot.signal_assist_runtime import requested
+  from openpilot.selfdrive.modeld.signal_color_shadow import requested as observer
+  from openpilot.selfdrive.modeld.signal_tracking_shadow import tracking_requested
+  from openpilot.selfdrive.carrot.signal_display import display_requested
+  monkeypatch.setattr(policy, 'signal_mode', lambda:4)
+  for name in ('enabled', 'tracking_enabled', 'display_enabled',
+               'start_guard_enabled', 'stop_prepare_enabled', 'assist_enabled'):
+    assert not requested(policy.DIRECTORY/name)
+  assert not observer()
+  assert not tracking_requested()
+  assert not display_requested()
