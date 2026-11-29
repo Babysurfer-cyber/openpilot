@@ -9,8 +9,16 @@
     <br>
     <h1>Dashcam Segments (one per minute)</h1>
     <br>
-    <video id="video" width="640" height="480" controls playsinline preload="metadata"
-           style="background:black; max-width:100%; height:auto"></video>
+    <div class="position-relative mx-auto" style="width:min(100%, 640px);">
+      <video id="video" width="640" height="480" controls playsinline preload="metadata"
+             style="display:block; width:100%; height:auto; background:black"></video>
+      <div id="videoSegmentLabel" class="position-absolute text-white fw-semibold"
+           aria-live="polite"
+           style="top:12px; left:12px; z-index:2; pointer-events:none; padding:5px 10px;
+                  border-radius:6px; background:rgba(0,0,0,0.74); font-size:0.9rem;">
+        세그먼트 --
+      </div>
+    </div>
     <section class="mx-auto mt-2 mb-3 px-2" style="max-width:700px" aria-label="영상 탐색">
       <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 mb-2">
         <button type="button" id="prevSegment" class="btn btn-outline-primary btn-sm" aria-label="이전 1분 영상">◀ 이전 영상</button>
@@ -83,6 +91,20 @@
             <div id="selectedCount" class="text-muted">0 segments selected</div>
         </div>
         
+        <div class="mb-3 p-3 rounded border text-start" aria-label="선택 세그먼트 다운로드">
+          <div class="fw-semibold mb-2">선택 세그먼트 일괄 다운로드 (ZIP)</div>
+          <div class="d-flex flex-wrap gap-2" id="selectedDownloadButtons">
+            <button type="button" class="btn btn-outline-primary btn-sm" data-selected-download="rlog" disabled>rlog</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-selected-download="qcamera" disabled>qcamera</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-selected-download="fcamera" disabled>fcamera</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-selected-download="dcamera" disabled>dcamera</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-selected-download="ecamera" disabled>ecamera</button>
+            <button type="button" class="btn btn-primary btn-sm" data-selected-download="all" disabled>전체 파일</button>
+          </div>
+          <div class="small text-muted mt-2">체크한 세그먼트만 ZIP으로 묶습니다. 영상은 원본 .ts/.hevc, 로그는 .zst로 저장되며 MP4 변환은 하지 않습니다.</div>
+          <div id="selectedDownloadStatus" class="small mt-2" role="status" aria-live="polite"></div>
+        </div>
+
         <div class="segment-list" style="max-height: 400px; overflow-y: auto;">
             {% for segment in segments.split(',') %}
             {% set clean_segment = segment.strip().strip("'") %}
@@ -166,6 +188,8 @@
         function showSegment() {
           const number = segmentNumber(currentSegment);
           document.getElementById('currentsegment').textContent = currentSegment;
+          // Overlay refers to the clip actually being streamed, not a checked list row.
+          document.getElementById('videoSegmentLabel').textContent = '세그먼트 #' + number + ' · ' + cameraType;
           document.getElementById('currentview').textContent = cameraType;
           prevButton.disabled = currentSegmentIndex === 0;
           nextButton.disabled = currentSegmentIndex === playableSegments.length - 1;
@@ -251,7 +275,49 @@
         function updateSelectionCount() {
             const count = document.querySelectorAll('.segment-checkbox:checked').length;
             document.getElementById('selectedCount').textContent = `${count} segments selected`;
+            document.querySelectorAll('[data-selected-download]').forEach(button => {
+                button.disabled = count === 0;
+            });
         }
+
+        // Use a native form POST. Fetching a multi-GB ZIP as a browser Blob
+        // would exhaust mobile memory and delay the download until completion.
+        function downloadSelectedSegments(kind) {
+            const selected = Array.from(document.querySelectorAll('.segment-checkbox:checked'))
+                                  .map(cb => cb.value);
+            const status = document.getElementById('selectedDownloadStatus');
+            const allowed = ['rlog', 'qcamera', 'fcamera', 'dcamera', 'ecamera', 'all'];
+            if (!allowed.includes(kind) || selected.length === 0) {
+                status.textContent = '먼저 세그먼트를 선택하세요.';
+                return;
+            }
+            if (selected.length > 120) {
+                status.textContent = '한 번에 최대 120개 세그먼트까지 선택할 수 있습니다.';
+                return;
+            }
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = '/footage/selected/' + encodeURIComponent(routeId) + '/' + kind;
+            form.style.display = 'none';
+            for (const segment of selected) {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'segments';
+                input.value = segment;
+                form.appendChild(input);
+            }
+            document.body.appendChild(form);
+            status.textContent = selected.length + '개 세그먼트의 ' + kind + ' ZIP 다운로드 요청 중…';
+            form.submit();
+            window.setTimeout(() => form.remove(), 1000);
+        }
+
+        document.querySelectorAll('[data-selected-download]').forEach(button => {
+            button.addEventListener('click', () => downloadSelectedSegments(button.dataset.selectedDownload));
+        });
+        document.querySelectorAll('.segment-checkbox').forEach(checkbox => {
+            checkbox.addEventListener('change', updateSelectionCount);
+        });
 
         async function getFolderInfo(folderPath) {
             try {
