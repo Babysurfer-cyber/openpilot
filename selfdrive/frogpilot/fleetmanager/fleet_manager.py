@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, jsonify, render_template, Response, request, send_from_directory, redirect, url_for, abort
 from openpilot.common.realtime import set_core_affinity
 import openpilot.selfdrive.frogpilot.fleetmanager.helpers as fleet
+from openpilot.selfdrive.frogpilot.fleetmanager.thumbnail import PREVIEW_NAME, PREVIEW_SEEK_TIMES, preferred_preview_segment, preview_ffmpeg_command
 from openpilot.selfdrive.frogpilot.fleetmanager.rlog_archive import stream_rlog_zip
 from openpilot.system.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
@@ -85,27 +86,20 @@ def _create_preview(segment):
   # Prefer cheap qcamera decoding, but recordings may contain only fcamera.
   # Falling back also handles a corrupt / empty qcamera in a mixed segment.
   sources = [os.path.join(segment_dir, name) for name in ("qcamera.ts", "fcamera.hevc")]
-  preview = os.path.join(segment_dir, "preview.gif")
-  temporary = os.path.join(segment_dir, "preview.part.gif")
+  preview = os.path.join(segment_dir, PREVIEW_NAME)
+  temporary = os.path.join(segment_dir, PREVIEW_NAME.replace(".gif", ".part.gif"))
   success = False
 
   try:
     for source in sources:
       if not os.path.isfile(source) or os.path.getsize(source) == 0:
         continue
-      # Decode the first available frame, avoiding failures when the source
-      # lasts less than two seconds. A 2s fallback can bypass a damaged
-      # leading qcamera frame.
-      seek_times = (0,) if source.endswith(".hevc") else (0, 2)
+      # Prefer a frame after startup exposure settles; short clips fall back
+      # to an earlier timestamp and finally the first frame.
+      seek_times = PREVIEW_SEEK_TIMES
       for seek_at in seek_times:
         try:
-          command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1"]
-          if source.endswith(".hevc"):
-            command += ["-f", "hevc", "-r", "20"]
-          command += ["-i", source]
-          if seek_at:
-            command += ["-ss", str(seek_at)]
-          command += ["-an", "-vf", "scale=480:-2", "-frames:v", "1", "-y", temporary]
+          command = preview_ffmpeg_command(source, temporary, seek_at)
           subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          timeout=12, check=True)
           if _valid_preview_image(temporary):
@@ -146,7 +140,7 @@ def preview_thumbnail(segment):
     abort(404)
 
   preview_dir = os.path.join(Paths.log_root(), segment)
-  preview_name = "preview.gif"
+  preview_name = PREVIEW_NAME
   preview_path = os.path.join(preview_dir, preview_name)
 
   if _valid_preview_image(preview_path):
@@ -518,8 +512,10 @@ def footage():
     camera, playable = fleet.preferred_camera_segments(route_segments, Paths.log_root())
     play_segment = playable[0] if playable else None
     previews = fleet.playable_camera_segments(route_segments, "qcamera", Paths.log_root())
-    # fcamera-only routes still have a thumbnail source even without qcamera.
-    segment = previews[0] if previews else play_segment
+    # Preview the first recording segment, but sample 5 seconds in so
+    # startup exposure has time to settle. fcamera-only routes also work.
+    fcamera_previews = fleet.playable_camera_segments(route_segments, "fcamera", Paths.log_root()) if not previews else []
+    segment = preferred_preview_segment(previews, fcamera_previews)
     try:
       date_folder = os.path.join(Paths.log_root(), f"{name}--{numbers[0]}")
       date_text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.stat(date_folder).st_ctime))
