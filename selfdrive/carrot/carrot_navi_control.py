@@ -12,6 +12,8 @@ ROAD_LIMIT_STEP_KPH = 10
 CARROT_NAVI_TIMEOUT = 1.0
 # Matches the receiver's per-item heartbeat timeout, independently of service publication.
 CARROT_NAVI_ITEM_TIMEOUT = 3.0
+# OEM navigation provides speed-bump control; ignore only the app's SDI type 22.
+CARROT_NAVI_SPEED_BUMP_SDI_TYPE = 22
 
 
 @dataclass(frozen=True)
@@ -244,9 +246,14 @@ def parse_carrot_navi_control(data: Any, now_s: float | None = None) -> CarrotNa
   speed_present, speed_sequence = _meta(speed_item, now_s)
   road_limit_kph = _valid_road_limit_kph(speed_item) if speed_present else None
 
-  sdi_present = speed_present and bool(_get(speed_item, "sdiPresent", False)) and status_present and not off_route
+  # Keep other SDI warnings/cameras and section control, but never use Carrot Navi
+  # speed-bump events (primary or secondary) for openpilot speed control.
+  sdi_present = (speed_present and bool(_get(speed_item, "sdiPresent", False))
+                 and status_present and not off_route
+                 and _int(speed_item, "sdiType", -1) != CARROT_NAVI_SPEED_BUMP_SDI_TYPE)
   secondary_sdi_present = (
     speed_present and bool(_get(speed_item, "secondarySdiPresent", False)) and status_present and not off_route
+    and _int(speed_item, "secondarySdiType", -1) != CARROT_NAVI_SPEED_BUMP_SDI_TYPE
   )
   section_present = speed_present and bool(_get(speed_item, "sectionPresent", False))
   section_active = (
