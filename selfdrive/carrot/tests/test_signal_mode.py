@@ -117,7 +117,11 @@ def test_menu_default_and_registration():
   # This branch uses a Qt settings panel rather than carrot-wip's JSON catalog.
   qt = (REPO/'selfdrive/ui/qt/offroad/settings.cc').read_text()
   assert '"SignalAssistMode"' in qt
-  assert '"내비신호"' in (REPO/'selfdrive/ui/carrot.cc').read_text()
+  ui = (REPO/'selfdrive/ui/carrot.cc').read_text()
+  assert '"내비신호"' in ui
+  assert '(assist_mode == 3 || assist_mode == 4) && plan_valid' in ui
+  assert 'const int action = assist_mode != 4 && plan_valid' in ui
+  assert 'return mode >= 1 && mode <= 3;' in ui  # No camera tracking in mode 4.
   assert '"4: 신호보조 인식·알림·감속·정차 중 출발제한 기능은 끄고' in qt
   assert '), 0, 4, 1));' in qt
   assert '{"SignalAssistMode", {PERSISTENT, INT, "0"}}' in (REPO/'common/params_keys.h').read_text()
@@ -136,3 +140,16 @@ def test_mode_four_disables_every_auxiliary_transport_even_if_legacy_flags_exist
   assert not observer()
   assert not tracking_requested()
   assert not display_requested()
+
+
+
+def test_mode_four_does_not_enable_moving_deceleration(monkeypatch):
+  from openpilot.selfdrive.carrot.signal_assist_runtime import SignalAssistRuntime
+  from openpilot.selfdrive.carrot.signal_stop_prepare_runtime import SignalPrepareRuntime
+  monkeypatch.setattr(policy, 'signal_mode', lambda:4)
+  monkeypatch.setattr(SignalAssistRuntime, 'read',
+                      lambda *args:(observation(10.), dict(now=10.,enabled=True,valid=True,drive=True)))
+  runtime = SignalPrepareRuntime()
+  _, ctx = runtime.read({})
+  assert ctx['actuate'] is False
+  assert runtime.mode == 4
