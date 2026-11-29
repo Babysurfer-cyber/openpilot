@@ -21,6 +21,8 @@ from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 from openpilot.selfdrive.controls.lib.latcontrol import MIN_LATERAL_CONTROL_SPEED
+from openpilot.selfdrive.controls.lib.radar_only_warning import RadarOnlyWarning
+from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
 
 from openpilot.system.hardware import HARDWARE
 from openpilot.system.version import get_build_metadata
@@ -74,7 +76,8 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug']
+    # Advisory-only radar points must not affect controls readiness/communication faults.
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'liveTracks']
     if SIMULATION:
       ignore += ['driverCameraState', 'managerState']
     elif self.disable_dm > 0:
@@ -86,7 +89,7 @@ class SelfdriveD:
       ignore += ['roadCameraState', 'wideRoadCameraState']
     self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'liveCalibration',
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'livePose', # 'liveDelay',
-                                   'managerState', 'liveParameters', 'radarState', 'liveTorqueParameters',
+                                   'managerState', 'liveParameters', 'radarState', 'liveTracks', 'liveTorqueParameters',
                                    'carrotMan',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
@@ -127,6 +130,7 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     self.atc_type_last = ""
+    self.radar_only_warning = RadarOnlyWarning(front_radar_distance_delay_s(self.CP))
 
 
     # some comma three with NVMe experience NVMe dropouts mid-drive that
@@ -186,6 +190,15 @@ class SelfdriveD:
       self.events.add_from_msg(self.sm['driverMonitoringState'].events)
 
     self.events.add_from_msg(self.sm['longitudinalPlan'].events)  ## carrot
+
+    # Advisory only: never promote the radar pair to leadOne/leadTwo or change braking.
+    # TimestampEof is the replay clock; on-road freshness uses monotonic time.
+    radar_warning_time = self.sm['modelV2'].timestampEof * 1e-9 if REPLAY else time.monotonic()
+    if self.radar_only_warning.update_live(
+      radar_warning_time, CS, self.sm,
+      self.enabled and self.CP.openpilotLongitudinalControl,
+    ):
+      self.events.add(EventName.radarStationaryLead)
 
     # Add car events, ignore if CAN isn't valid
     if CS.canValid:
