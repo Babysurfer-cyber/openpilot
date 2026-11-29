@@ -2,14 +2,14 @@
 
 # New name invalidates cached previews captured from the startup frame.
 PREVIEW_NAME = "preview_v2.gif"
-PREVIEW_SEEK_TIMES = (20, 8, 0)
+PREVIEW_SEEK_TIMES = (5, 2, 0)
 
 
 def preferred_preview_segment(qcamera_segments, fcamera_segments):
-  """Use a warmed-up segment when possible; prefer low-cost qcamera."""
+  """Prefer the first available qcamera segment, otherwise fcamera."""
   for segments in (qcamera_segments, fcamera_segments):
     if segments:
-      return next((segment for segment in segments if int(segment.rsplit("--", 1)[-1]) > 0), segments[0])
+      return segments[0]
   return None
 
 
