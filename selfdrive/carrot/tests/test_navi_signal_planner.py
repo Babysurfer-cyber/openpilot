@@ -366,3 +366,62 @@ def test_mode_four_ignores_stale_navigation_without_reactivating_camera_control(
   assert planner.signal_observation_color == 0
   assert not planner.start_decision.hold
   assert not planner.prepare_control_active
+
+
+
+@pytest.mark.parametrize('model,nav,expected', [
+  ('green', 'RED', 'off'),
+  ('green', 'YELLOW', 'off'),
+  ('green', 'GREEN', 'green'),
+  ('red', 'GREEN', 'red'),
+  ('red', 'RED', 'red'),
+  ('off', 'RED', 'off'),
+  ('off', 'GREEN', 'off'),
+])
+def test_mode_four_corrobates_model_recognition_without_nav_only_stops(monkeypatch, model, nav, expected):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
+  enum = namespace['TrafficState']
+  # Keep the actual state-machine update, substituting only a known model
+  # classification so conflicting camera/navigation evidence is deterministic.
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', getattr(enum, model))
+  acquire(planner, sm, nav=nav, count=25)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.trafficState == getattr(enum, expected)
+  assert planner.signal_observation_color == {'RED': 1, 'GREEN': 2, 'YELLOW': 3}[nav]
+  assert not planner.start_decision.hold and not planner.start_decision.warn
+  assert not planner.prepare_control_active and not planner.prepare_decision.active
+  assert not planner.navi_signal_decision.hold and not planner.navi_signal_decision.released
+  assert planner.xState.name != 'e2eStopPrepare'
+
+
+def test_mode_four_unconfirmed_red_does_not_override_existing_camera_green(monkeypatch):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
+  enum = namespace['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  update(planner, sm, 10., nav='RED')
+  assert planner.navi_signal_decision.available and not planner.navi_signal_decision.confirmed
+  assert planner.trafficState == enum.green
+  update(planner, sm, 10.3, nav='RED')
+  assert planner.navi_signal_decision.confirmed and planner.trafficState == enum.off
+
+
+def test_mode_four_stale_nav_does_not_change_model_recognition(monkeypatch):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
+  enum = namespace['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  acquire(planner, sm, nav='RED')
+  assert planner.trafficState == enum.off
+  update(planner, sm, 12.0, nav_packet=packet(10.), nav_valid=True)
+  assert not planner.navi_signal_decision.available
+  assert planner.trafficState == enum.green
+
+
+def test_mode_four_is_inert_when_original_traffic_detection_is_off(monkeypatch):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
+  enum = namespace['TrafficState']
+  planner.trafficLightDetectMode = 0
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  acquire(planner, sm, nav='RED')
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.trafficState == enum.off
+  assert not planner.prepare_control_active and not planner.start_decision.hold
