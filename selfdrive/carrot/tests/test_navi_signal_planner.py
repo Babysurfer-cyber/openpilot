@@ -161,7 +161,7 @@ def test_navigation_red_stopped_veto_is_visible_to_the_final_start_guard(monkeyp
   assert planner.v_cruise == 0. and not planner.start_decision.green_confirmed
 
 
-@pytest.mark.parametrize('next_mode', [0, 1, 2])
+@pytest.mark.parametrize('next_mode', [0, 1, 2, 4])
 def test_switching_away_from_mode_three_retires_only_the_navigation_owned_stop(monkeypatch, next_mode):
   planner, sm, selected, _ = setup(monkeypatch, speed=0.)
   acquire(planner, sm)
@@ -329,3 +329,40 @@ def test_green_can_release_navigation_memory_without_cancelling_a_new_model_stop
   assert not planner.navi_signal_decision.hold
   assert planner.trafficState.name == 'red' and planner.xState.name == 'e2eStopped'
   assert planner.v_cruise == 0. and not planner.start_decision.green_confirmed
+
+
+
+@pytest.mark.parametrize('state,color_code', [('RED',1), ('YELLOW',3), ('GREEN',2)])
+def test_mode_four_prioritizes_navigation_color_but_never_controls_vehicle(monkeypatch, state, color_code):
+  planner, sm, _, _ = setup(monkeypatch, mode=4, speed=15.)
+  acquire(planner, sm, nav=state, camera='green', count=25)
+  result = planner.navi_signal_decision
+  assert result.available and result.color == state.lower()
+  assert planner.signal_observation_color == color_code
+  assert not result.hold and not result.warn and not result.released
+  assert not planner.start_decision.hold and not planner.start_decision.warn
+  assert not planner.start_decision.green_confirmed and not planner.signal_green_active
+  assert not planner.prepare_control_active and not planner.prepare_decision.active
+  assert planner.xState.name != 'e2eStopPrepare'
+  assert not planner._navi_prepare_active
+
+
+def test_mode_four_without_navigation_uses_no_camera_fallback(monkeypatch):
+  planner, sm, _, _ = setup(monkeypatch, mode=4, speed=15.)
+  acquire(planner, sm, nav=None, camera='red', count=25)
+  assert not planner.navi_signal_decision.available
+  assert planner.signal_observation_color == 0
+  assert not planner.start_decision.hold
+  assert not planner.prepare_control_active
+  assert planner.xState.name != 'e2eStopPrepare'
+
+
+def test_mode_four_ignores_stale_navigation_without_reactivating_camera_control(monkeypatch):
+  planner, sm, _, _ = setup(monkeypatch, mode=4, speed=15.)
+  acquire(planner, sm, nav='RED', camera='red', count=25)
+  assert planner.signal_observation_color == 1
+  update(planner, sm, 12., nav_packet=packet(10.), camera='red')
+  assert not planner.navi_signal_decision.available
+  assert planner.signal_observation_color == 0
+  assert not planner.start_decision.hold
+  assert not planner.prepare_control_active
