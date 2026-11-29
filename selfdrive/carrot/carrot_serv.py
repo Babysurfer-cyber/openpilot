@@ -671,10 +671,8 @@ class CarrotServ:
         self.xSpdType = 4
       elif self.nSdiType == 7 and self.autoNaviSpeedCtrlMode < 3: #이동식카메라
         self.xSpdLimit = self.xSpdDist = 0
-    elif (self.nSdiPlusType == 22 or self.nSdiType == 22) and self.roadcate > 1 and self.autoNaviSpeedCtrlMode >= 2: # speed bump, roadcate:0,1: highway
-      self.xSpdLimit = self.autoNaviSpeedBumpSpeed
-      self.xSpdDist = self.nSdiPlusDist if self.nSdiPlusType == 22 else self.nSdiDist
-      self.xSpdType = 22
+    # External SDI type 22 (speed bump) is intentionally ignored, including
+    # the legacy navigation fallback. OEM CAN bump control below remains active.
     else:
       self.xSpdLimit = 0
       self.xSpdType = -1
