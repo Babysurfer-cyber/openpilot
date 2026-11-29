@@ -405,6 +405,51 @@ def test_native_lane_change_start_releases_helper_and_preserves_existing_normal_
   assert feed.helper_output == 0
 
 
+@pytest.mark.parametrize("side", (1, 2))
+def test_fsm_handoff_does_not_require_model_desire_state_above_point_nine(native_feed, side):
+  feed = native_feed(side, "BLINKERS")
+  expected = (1, 0) if side == 1 else (0, 1)
+  feed.step(True, lever=1, dt=.01)
+  feed.step(True, dt=.10)
+  assert feed.step(False) == expected
+  assert feed.helper_output == side
+  # Real FSM STARTING may precede the model's >.9 desireState output.
+  assert feed.step(True, state="laneChangeStarting", blocked=0) == expected
+  assert feed.helper_output == 0
+  assert feed.model.meta.desireState[3 if side == 1 else 4] == 0.
+  feed.model.meta.laneChangeState = "laneChangeFinishing"
+  assert feed.step(False, dt=.10) == expected
+  feed.model.meta.laneChangeState = "off"
+  assert feed.step(True, dt=.10) == (0, 0)
+
+
+@pytest.mark.parametrize("side", (1, 2))
+def test_stale_model_does_not_keep_fsm_hold_alive(native_feed, side):
+  feed = native_feed(side, "BLINKERS")
+  feed.step(True, lever=1, dt=.01)
+  feed.step(True, dt=.10)
+  feed.step(False)
+  assert feed.step(True, state="laneChangeStarting", blocked=0, model_age=.30) == (0, 0)
+
+
+@pytest.mark.parametrize("lamp_message", ("BLINKERS", "BLINKERS_ALT"))
+def test_ev6_carstate_exposes_actual_fresh_raw_lamp_bits(native_feed, lamp_message):
+  feed = native_feed(1, lamp_message)
+  feed.step(True, lever=1, dt=.01)
+  host = NS(cp=feed.parser, blinker_stalks=feed.parser.vl["BLINKER_STALKS"])
+  state = structs.CarState()
+  carstate.CarState._update_blinker_lamp_feedback(host, state)
+  assert state.blinkerLampMonitorAvailable
+  assert state.blinkerLampFeedbackValid
+  assert state.leftBlinkerLampRaw and not state.rightBlinkerLampRaw
+  feed.step(False, lever=0, dt=.15)
+  state = structs.CarState()
+  carstate.CarState._update_blinker_lamp_feedback(host, state)
+  assert state.blinkerLampFeedbackValid
+  assert not state.leftBlinkerLampRaw
+  assert not state.rightBlinkerLampRaw
+
+
 @pytest.mark.parametrize("normal_side", (1, 2))
 def test_normal_model_hold_takes_precedence_over_opposite_supplement(native_feed, normal_side):
   feed = native_feed(normal_side, "BLINKERS")
