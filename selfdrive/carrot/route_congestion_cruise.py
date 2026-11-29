@@ -238,7 +238,7 @@ class RouteCongestionCruiseCap:
     for good in snapshot.sections:
       if (good.code == 1 and good.start_m <= snapshot.progress_m < good.end_m
           and snapshot.progress_m >= zone.start_m
-          and zone.start_m <= good.start_m <= zone.end_m + 100):
+          and good.end_m > zone.start_m):
         return good, "clear"
     return None, ""
 
