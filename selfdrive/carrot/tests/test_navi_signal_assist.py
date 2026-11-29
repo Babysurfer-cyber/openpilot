@@ -443,3 +443,37 @@ def test_mode_four_subscribes_without_mode_three_controls():
   assert navi is sm['carrotNavi'] and valid and received_s == now == 10.
   assert runtime.read(0, 10.1)[:3] == (None, False, 0.)
   assert runtime.sm is None
+
+
+
+@pytest.mark.parametrize('color,delta', [('RED', .3), ('YELLOW', .3), ('GREEN', .8)])
+def test_mode_four_requires_distinct_confirmed_navigation_updates(color, delta):
+  helper = NaviSignalAssist()
+  first = step(helper, 10., packet(10., color), mode=4)
+  duplicate = step(helper, 10.1, packet(10., color), mode=4, received_s=10.1)
+  second = step(helper, 10.+delta, packet(10.+delta, color), mode=4)
+  assert first.available and duplicate.available and not first.confirmed and not duplicate.confirmed
+  assert second.available and second.confirmed and second.color == color.lower()
+  assert all(not d.hold and not d.warn and not d.released for d in (first, duplicate, second))
+
+
+def test_mode_four_rejects_out_of_order_nav_and_revokes_confirmation():
+  helper = NaviSignalAssist()
+  step(helper, 10., packet(10., 'RED'), mode=4)
+  confirmed = step(helper, 10.3, packet(10.3, 'RED'), mode=4)
+  assert confirmed.confirmed
+  stale = step(helper, 10.4, packet(10.1, 'RED'), mode=4)
+  assert not stale.available and not stale.confirmed and not stale.hold
+  recovery = step(helper, 10.5, packet(10.5, 'RED'), mode=4)
+  assert recovery.available and not recovery.confirmed
+
+
+def test_mode_four_changed_nav_color_requires_fresh_confirmation_again():
+  helper = NaviSignalAssist()
+  step(helper, 10., packet(10., 'RED'), mode=4)
+  assert step(helper, 10.3, packet(10.3, 'RED'), mode=4).confirmed
+  changed = step(helper, 10.5, packet(10.5, 'GREEN'), mode=4)
+  assert changed.available and changed.color == 'green' and not changed.confirmed
+  assert not changed.hold and not changed.released
+  confirmed = step(helper, 11.3, packet(11.3, 'GREEN'), mode=4)
+  assert confirmed.confirmed and not confirmed.released
