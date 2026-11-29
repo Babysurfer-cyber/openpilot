@@ -220,5 +220,21 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(5, 1600, 110.), (110., ''))
 
 
+  def test_good_section_absorbing_previous_jam_restores_once(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1160), (70., 'jam'))
+    self.sm.move(1500, 3, [(0, 2000, 1)])
+    self.assertEqual(self.act(3, 1500, 70., clear=110.), (70., ''))
+    self.assertEqual(self.act(4, 1520, 70., clear=110.), (110., 'clear'))
+    self.assertEqual(self.act(5, 1530, 100., clear=110.), (100., ''))
+
+  def test_good_section_cannot_restore_before_former_jam_start(self):
+    self.act(1, 1150)
+    self.assertEqual(self.act(2, 1160), (70., 'jam'))
+    self.sm.move(1300, 3, [(0, 2000, 1)])
+    self.assertEqual(self.act(3, 1300, 70., clear=110.), (70., ''))
+    self.assertEqual(self.act(4, 1310, 70., clear=110.), (70., ''))
+
+
 if __name__ == '__main__':
   unittest.main()
