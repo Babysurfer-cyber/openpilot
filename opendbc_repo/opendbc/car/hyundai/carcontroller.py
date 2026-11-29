@@ -362,6 +362,7 @@ class CarController(CarControllerBase):
     now_s = now_nanos / 1e9
     model_valid = (self.sm.seen['modelV2'] and self.sm.valid['modelV2'] and self.sm.alive['modelV2']
                    and 0 <= time.monotonic() - self.sm.recv_time['modelV2'] <= 0.25)
+    CS.MD_valid = model_valid
     left_lamp, right_lamp, lamp_valid, source = read_blinker_feedback(CS, now_nanos)
     # Switching lamp sources mid-request could count an artificial edge.
     if self.blocked_blinker_source is not None and source != self.blocked_blinker_source:
