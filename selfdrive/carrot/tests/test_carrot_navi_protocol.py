@@ -1,5 +1,6 @@
 """Real WebSocket v2 navigation sessions reach the native typed control parser."""
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -23,6 +24,49 @@ IMAGE_NAMES = (
   "center_tbt_icon", "center_tbt_text", "center_tbt_fee",
 )
 CATALOG = tuple(("json", name) for name in JSON_NAMES) + tuple(("image", name) for name in IMAGE_NAMES) + (("render", "map_main"),)
+
+
+@pytest.mark.parametrize('targets', [
+  (("192.168.50.154", "192.168.50.255"),),
+  (("192.168.50.154", "192.168.50.255"), ("10.0.0.8", "10.0.0.255")),
+])
+def test_navigation_discovery_preserves_carrotman_udp_destination(monkeypatch, targets):
+  """CarrotMan treats a missing port as zero on the shared discovery channel."""
+  sockets = []
+
+  class Datagram:
+    def __init__(self, family, kind):
+      assert family == protocol.socket.AF_INET and kind == protocol.socket.SOCK_DGRAM
+      self.options = []
+      self.bound = self.sent = None
+      self.closed = False
+      sockets.append(self)
+
+    def setsockopt(self, *option):
+      self.options.append(option)
+
+    def bind(self, address):
+      self.bound = address
+
+    def sendto(self, body, address):
+      self.sent = json.loads(body), address
+
+    def close(self):
+      self.closed = True
+
+  monkeypatch.setattr(protocol, 'discovery_targets', lambda _: targets)
+  monkeypatch.setattr(protocol.socket, 'socket', Datagram)
+  protocol.CarrotNaviDiscoveryBeacon().broadcast_once()
+
+  assert len(sockets) == len(targets)
+  for sock, (source_ip, broadcast_ip) in zip(sockets, targets):
+    payload, destination = sock.sent
+    assert payload['ip'] == source_ip and payload['navi_debug'] == 0
+    assert payload.get('port', 0) == 7706
+    assert destination == (broadcast_ip, 7705)
+    assert sock.bound == (source_ip, 0) and sock.closed
+    assert (protocol.socket.SOL_SOCKET, protocol.socket.SO_BROADCAST, 1) in sock.options
+  assert protocol.DEFAULT_PORT == 7714
 
 
 def requirements():

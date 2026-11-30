@@ -128,7 +128,8 @@ class CarrotNaviDiscoveryBeacon:
 
   def broadcast_once(self) -> None:
     for source_ip, broadcast_ip in discovery_targets(self.advertise_ip):
-      body = json.dumps({"ip": source_ip, "navi_debug": 0}).encode("utf-8")
+      # CarrotMan shares discovery and defaults an omitted UDP destination to port 0.
+      body = json.dumps({"ip": source_ip, "port": 7706, "navi_debug": 0}).encode("utf-8")
       sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
       try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
