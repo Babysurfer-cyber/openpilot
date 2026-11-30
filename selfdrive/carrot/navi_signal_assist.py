@@ -249,7 +249,9 @@ class NaviSignalAssist:
       and _get(status, 'mode') == 'safe_driving'
       and _get(status, 'guidanceActive') is False
       and _get(status, 'offRoute') is not True)
-    reference_only = mode == 4 or safe_driving
+    # Mode 3 remains recognition-only when cruise/control is not enabled;
+    # it must never acquire NAV-owned stop authority from an inactive system.
+    reference_only = mode == 4 or safe_driving or (mode == 3 and not enabled)
     if reference_only != self.reference_only:
       # Never inherit a previously guided red hold or confirmed observation
       # when changing to/from safe-driving reference-only recognition.
