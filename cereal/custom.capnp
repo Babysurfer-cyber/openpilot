@@ -172,6 +172,9 @@ struct CarrotNaviState @0xaedffd8f31e7b55d {
 		uturnRemainSec @18 :Int16;
 		uiCounterValid @19 :Bool;
 		uiCounterRemainSec @20 :Int16;
+		# True only if this exact signal payload explicitly supplies its own distance_m.
+		# Legacy packets default distanceM to zero; zero is NOT evidence of 0 meters.
+		distanceValid @21 :Bool;
 	}
 
 
