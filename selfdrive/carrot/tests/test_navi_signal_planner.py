@@ -123,6 +123,40 @@ def test_only_fully_latched_left_stalk_selects_the_protected_left_reference(monk
   assert not planner.signal_green_active and not planner.start_decision.green_confirmed
 
 
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('lever,straight,left,expected', [
+  (0, 'RED', 'GREEN', 'red'),    # No blinker: use straight.
+  (1, 'RED', 'GREEN', 'red'),    # One-touch left is lane-change intent.
+  (2, 'RED', 'GREEN', 'green'),  # Fully latched left: use LEFT green.
+  (2, 'GREEN', 'RED', 'red'),    # Fully latched left: use LEFT red, not straight green.
+  (1, 'GREEN', 'RED', 'green'),  # One-touch still uses straight green.
+  (2, 'RED', 'RED', 'red'),
+  (2, 'GREEN', 'GREEN', 'green'),
+])
+def test_driver_stalk_intent_selects_correct_nav_final_recognition_in_both_modes(
+    monkeypatch, mode, lever, straight, left, expected):
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=4., distance=30.)
+  enum = ns['TrafficState']
+  # Oppose the selected navigation color to test genuine navigation priority.
+  baseline = enum.red if expected == 'green' else enum.green
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', baseline)
+  sm['carState'].leftBlinker = lever != 0
+  sm['carState'].blinkerLever = lever
+  for frame in range(25):
+    now = 10. + frame * .05
+    navi = packet(now, candidates=[
+      candidate('STRAIGHT', straight),
+      candidate('LEFT', left, index=1),
+    ])
+    update(planner, sm, now, nav_packet=navi)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.navi_signal_decision.color == expected
+  assert planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.preferred == expected
+  # The recognized color can differ from safety-gated physical trafficState;
+  # this test does not authorize any vehicle motion.
+
+
 def test_fully_latched_left_cannot_treat_straight_only_green_as_permission(monkeypatch):
   planner, sm, _, _ = setup(monkeypatch, speed=0.)
   sm['carState'].leftBlinker, sm['carState'].blinkerLever = True, 2
