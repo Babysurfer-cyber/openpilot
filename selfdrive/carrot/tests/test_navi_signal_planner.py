@@ -25,12 +25,17 @@ def setup(monkeypatch, *, mode=3, speed=15., distance=160.):
 
 
 def update(planner, sm, now, *, nav='RED', camera=None, mode='acc', motion_valid=True,
-           nav_valid=True, nav_packet=None, source_age=0., context_changes=None):
+           nav_valid=True, nav_packet=None, source_age=0., context_changes=None,
+           distance_m=None, direction_verified=False):
   ctx = dict(now=now, enabled=True, valid=True, drive=True)
   nctx = dict(ctx, valid=nav_valid, received_s=now, turning=False)
   if context_changes:
     nctx.update(context_changes)
   navi = packet(now - source_age, nav) if nav is not None and nav_packet is None else nav_packet
+  if navi is not None and distance_m is not None:
+    navi.trafficSignal.distanceM = distance_m
+    navi.trafficSignal.distanceValid = True
+    navi.signalHud.directionMatchVerified = direction_verified
   planner.update(sm, 80., mode,
     start_observation=start_observation(now, camera) if camera else None,
     start_context=ctx,
@@ -384,7 +389,7 @@ def test_mode_four_corrobates_model_recognition_without_nav_only_stops(monkeypat
   # Keep the actual state-machine update, substituting only a known model
   # classification so conflicting camera/navigation evidence is deterministic.
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', getattr(enum, model))
-  acquire(planner, sm, nav=nav, count=25)
+  acquire(planner, sm, nav=nav, count=25, distance_m=30, direction_verified=True)
   assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
   assert planner.trafficState == getattr(enum, expected)
   assert planner.signal_observation_color == {'RED': 1, 'GREEN': 2, 'YELLOW': 3}[nav]
@@ -398,10 +403,10 @@ def test_mode_four_unconfirmed_red_does_not_override_existing_camera_green(monke
   planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
   enum = namespace['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
-  update(planner, sm, 10., nav='RED')
+  update(planner, sm, 10., nav='RED', distance_m=50, direction_verified=True)
   assert planner.navi_signal_decision.available and not planner.navi_signal_decision.confirmed
   assert planner.trafficState == enum.green
-  update(planner, sm, 10.3, nav='RED')
+  update(planner, sm, 10.3, nav='RED', distance_m=50, direction_verified=True)
   assert planner.navi_signal_decision.confirmed and planner.trafficState == enum.off
 
 
@@ -409,7 +414,7 @@ def test_mode_four_stale_nav_does_not_change_model_recognition(monkeypatch):
   planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
   enum = namespace['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
-  acquire(planner, sm, nav='RED')
+  acquire(planner, sm, nav='RED', distance_m=50, direction_verified=True)
   assert planner.trafficState == enum.off
   update(planner, sm, 12.0, nav_packet=packet(10.), nav_valid=True)
   assert not planner.navi_signal_decision.available
@@ -425,3 +430,37 @@ def test_mode_four_is_inert_when_original_traffic_detection_is_off(monkeypatch):
   assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
   assert planner.trafficState == enum.off
   assert not planner.prepare_control_active and not planner.start_decision.hold
+
+
+
+@pytest.mark.parametrize('distance,verified,expected', [
+  (None, True, 'green'),   # Current PR72 APK omits distance_m.
+  (0, True, 'off'),
+  (1, True, 'off'),
+  (49, True, 'off'),
+  (50, True, 'off'),
+  (51, True, 'green'),
+  (500, True, 'green'),
+  (30, False, 'green'),   # Current PR72 APK does not verify movement/road lane.
+])
+def test_mode_four_50m_and_direction_gate_for_nav_model_conflicts(monkeypatch, distance, verified, expected):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
+  enum = namespace['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  acquire(planner, sm, nav='RED', distance_m=distance, direction_verified=verified)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.trafficState == getattr(enum, expected)
+  assert planner.mode4_signal_vote.eligible == (expected == 'off')
+  assert not planner.prepare_control_active and not planner.start_decision.hold
+
+
+def test_mode_four_without_valid_distance_never_uses_weighted_control(monkeypatch):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
+  enum = namespace['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  acquire(planner, sm, nav='RED')
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.signal_observation_color == 1  # Independent read-only HUD.
+  assert not planner.navi_signal_decision.distance_valid
+  assert not planner.mode4_signal_vote.eligible
+  assert planner.trafficState == enum.green
