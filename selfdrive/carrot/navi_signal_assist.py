@@ -1,4 +1,4 @@
-"""Mode-3 navigation assistance and mode-4 read-only signal reference.
+"""Mode-3 navigation assistance and mode-4 distance-gated recognition reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
 countdown or its colour priority. A green reference never grants acceleration
