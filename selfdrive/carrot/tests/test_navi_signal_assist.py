@@ -734,6 +734,19 @@ def test_local_movement_match_selects_driver_direction_and_rejects_ambiguity(mod
 
 
 
+@pytest.mark.parametrize('comma', ['off', 'red'])
+def test_confirmed_nav_green_can_replace_rolling_model_unknown_or_red_only_with_verification(comma):
+  valid = NaviSignalDecision(available=True, confirmed=True, color='green',
+                             distance_m=30, distance_valid=True, direction_verified=True)
+  without_distance = NaviSignalDecision(available=True, confirmed=True, color='green',
+                                        distance_m=-1, distance_valid=False, direction_verified=True)
+  assert mode4_weighted_signal(comma, valid).safe_state == comma
+  granted = mode4_weighted_signal(comma, valid, allow_green_release=True)
+  assert granted.eligible and granted.preferred == 'green' and granted.safe_state == 'green'
+  denied = mode4_weighted_signal(comma, without_distance, allow_green_release=True)
+  assert denied.eligible and denied.preferred == 'green' and denied.safe_state == comma
+
+
 def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
   nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
     distance_m=30, distance_valid=True, direction_verified=True)
@@ -742,7 +755,8 @@ def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
   allowed = mode4_weighted_signal('red', nav_green, allow_green_release=True)
   assert allowed.eligible and allowed.nav_weight == .7 and allowed.comma_weight == .3
   assert allowed.preferred == 'green' and allowed.safe_state == 'green'
-  assert mode4_weighted_signal('off', nav_green, allow_green_release=True).safe_state == 'off'
+  assert mode4_weighted_signal('off', nav_green, allow_green_release=True).safe_state == 'green'
+  assert mode4_weighted_signal('off', nav_green).safe_state == 'off'
 
 
 @pytest.mark.parametrize('distance,direction_verified,confirmed,expected', [
