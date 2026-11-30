@@ -274,6 +274,7 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
       "meta": _meta(traffic_record),
       "visible": bool(traffic.get("visible", False)),
       "distanceM": _integer(traffic.get("distance_m"), minimum=0, maximum=100_000),
+      "distanceValid": type(traffic.get("distance_m")) is int and 0 <= traffic["distance_m"] <= 100_000,
       "source": _text(traffic.get("source"), 32),
       "redValid": red_valid,
       "redOn": red_on,
