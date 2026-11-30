@@ -454,6 +454,45 @@ def test_mode_four_navigation_priority_has_no_distance_gate(monkeypatch, distanc
   assert not planner.prepare_control_active and not planner.start_decision.hold
 
 
+@pytest.mark.parametrize('nav,preferred,control_state', [
+  ('RED', 'red', 'off'), ('YELLOW', 'red', 'off'), ('GREEN', 'green', 'green'),
+])
+def test_mode_three_safe_driving_navigation_is_final_recognition_without_nav_owned_stop(
+    monkeypatch, nav, preferred, control_state):
+  planner, sm, _, ns = setup(monkeypatch, mode=3, speed=15., distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  for frame in range(25):
+    now = 10. + frame * .05
+    navi = packet(now, nav)
+    navi.navigationStatus.mode = 'safe_driving'
+    navi.navigationStatus.guidanceActive = False
+    update(planner, sm, now, nav_packet=navi)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner._navi_signal_assist.reference_only
+  assert planner.mode4_signal_vote.eligible and planner.mode4_signal_vote.preferred == preferred
+  assert planner.trafficState == getattr(enum, control_state)
+  assert not planner.navi_signal_decision.hold and not planner.navi_signal_decision.warn
+  assert not planner._navi_stop_owned and not planner._navi_prepare_active
+
+
+def test_mode_three_safe_driving_recognition_survives_disabled_traffic_control(monkeypatch):
+  planner, sm, _, ns = setup(monkeypatch, mode=3, speed=15., distance=30.)
+  enum = ns['TrafficState']
+  planner.trafficLightDetectMode = 0
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  for frame in range(25):
+    now = 10. + frame * .05
+    navi = packet(now, 'RED')
+    navi.navigationStatus.mode = 'safe_driving'
+    navi.navigationStatus.guidanceActive = False
+    update(planner, sm, now, nav_packet=navi)
+  assert planner.navi_signal_decision.confirmed
+  assert planner._navi_signal_assist.reference_only
+  assert planner.mode4_signal_vote.eligible and planner.mode4_signal_vote.preferred == 'red'
+  assert planner.trafficState == enum.off  # Control remains disabled.
+
+
 def test_mode_four_without_valid_distance_vetoes_unverified_comma_green(monkeypatch):
   planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
   enum = namespace['TrafficState']
