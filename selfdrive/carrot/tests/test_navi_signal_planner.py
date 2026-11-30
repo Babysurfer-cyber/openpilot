@@ -507,6 +507,34 @@ def test_mode_four_without_valid_distance_vetoes_unverified_comma_green(monkeypa
 
 
 
+@pytest.mark.parametrize('mode', [3, 4])
+def test_navigation_green_resumes_only_verified_rolling_unknown_model_stop(monkeypatch, mode):
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=4., distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.off)
+  planner.xState = ns['XState'].e2eStop
+  acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=True)
+  assert planner.navi_signal_decision.confirmed
+  assert planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.preferred == 'green'
+  assert planner.mode4_signal_vote.safe_state == 'green'
+  assert planner.trafficState == enum.green
+  assert planner.xState.name == 'e2eCruise'
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+def test_navigation_green_without_stopline_match_cannot_release_rolling_unknown(monkeypatch, mode):
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=4., distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.off)
+  planner.xState = ns['XState'].e2eStop
+  acquire(planner, sm, nav='GREEN')
+  assert planner.navi_signal_decision.confirmed and planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.preferred == 'green'
+  assert planner.mode4_signal_vote.safe_state == 'off'
+  assert planner.trafficState == enum.off
+
+
 def test_mode_four_verified_green_releases_only_rolling_model_red_stop(monkeypatch):
   planner, sm, _, ns = setup(monkeypatch, mode=4, speed=4., distance=30.)
   enum = ns['TrafficState']
