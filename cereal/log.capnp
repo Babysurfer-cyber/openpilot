@@ -1319,6 +1319,8 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   signalDetectionSuspended @49 :Bool;
   signalObservationColor @50 :UInt8; # 0 unknown, 1 red, 2 green, 3 mixed
   signalAssistAction @51 :UInt8; # 0 none, 1 departure veto, 2 preparation, 3 confirmed green
+  signalFusionApplied @52 :Bool; # mode 4, verified same-direction nav reference at <=50m
+  signalFusionDistanceM @53 :Int16; # -1 if not active; for HUD display only
 
   solverExecutionTime @35 :Float32;
 
