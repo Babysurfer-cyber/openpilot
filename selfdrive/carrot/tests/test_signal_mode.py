@@ -121,15 +121,21 @@ def test_menu_default_and_registration():
   assert '"내비/콤마"' in ui
   assert '(assist_mode == 3 || assist_mode == 4) && plan_valid' in ui
   assert 'const int action = assist_mode != 4 && plan_valid' in ui
-  assert 'plan.getTrafficState()' in ui  # Inner ring is Comma recognition.
+  assert 'plan.getTrafficState()' in ui  # Control state remains the fallback.
+  assert 'plan.getSignalFusionPreferredColor()' in ui  # Inner ring prefers valid NAV recognition.
+  assert 'nav_priority ? int(plan.getSignalFusionPreferredColor()) : int(plan.getTrafficState())' in ui
   assert 'plan.getSignalFusionApplied()' in ui
   assert 'plan.getSignalFusionDistanceM()' in ui
   assert '7:3 / ' in ui
+  assert 'distance <= 50' not in ui  # Missing or >50 m must display as NAV eligible.
+  assert '거리미상' in ui
   planner_source = (REPO/'selfdrive/controls/lib/longitudinal_planner.py').read_text()
   assert 'longitudinalPlan.signalFusionApplied = fusion_active' in planner_source
   assert 'longitudinalPlan.signalFusionDistanceM' in planner_source
   assert 'return mode >= 1 && mode <= 3;' in ui  # No camera tracking in mode 4.
-  assert '"3·4번 공통: 당근내비 신호를 콤마 기본 신호 인식에 내비 70%:콤마 30%' in qt
+  assert '"3·4번 공통: 현재 진행방향에 맞는 최신 당근내비 신호가 있으면 최종 인식 판단에서 내비 70%:콤마 30%' in qt
+  assert '인식 우선순위에는 50m 제한이 없고' in qt
+  assert '3.6~20km/h' not in qt
   assert '(assist_mode == 3 || assist_mode == 4)' in ui
   assert 'if (assist_mode == 3 && action >= 1 && action <= 3)' in ui
   assert 'if (assist_mode == 3 || assist_mode == 4) {' in ui
