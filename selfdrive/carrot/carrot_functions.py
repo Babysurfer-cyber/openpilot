@@ -781,13 +781,31 @@ class CarrotPlanner:
     # calibrated probability. It is eligible only with explicit fresh distance
     # from the same signal (0..50 m) and verified travel direction. Legacy
     # custom APKs omit distance_m; no fusion is applied in that case.
-    # Safety envelope: nav red/yellow may veto an apparent Comma green to
-    # UNKNOWN, but cannot make a new red braking target. Nav green never
-    # overrides an existing red stop, and absence keeps the original result.
+    # Safety envelope: nav red/yellow may veto apparent Comma green to
+    # UNKNOWN, without creating a new braking target. A confirmed nav GREEN
+    # may also release an existing *rolling model-based signal stop*, but
+    # never a standstill, lead-obstacle, soft/manual/driver, or camera-owned
+    # red hold. Spatial agreement with the model stop point is also required.
     self.mode4_signal_vote = None
     if assist_mode == 4 and traffic_control_allowed and not suspended:
       from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
-      self.mode4_signal_vote = mode4_weighted_signal(self.trafficState.name, navi)
+      nav_distance = navi.distance_m if navi is not None and navi.distance_valid else -1
+      model_distance_agrees = (
+        np.isfinite(stop_model_x_rl) and 0. <= stop_model_x_rl <= 70.
+        and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
+      rolling_green_release = (
+        1.0 <= v_ego <= (20. / 3.6) and not carstate.standstill
+        and self.xState in (XState.e2eStop, XState.e2eCruise)
+        and model_distance_agrees and not (lead_detected or radarstate.leadTwo.status)
+        and not (carstate.brakePressed or carstate.gasPressed)
+        and not (carstate.leftBlinker or carstate.rightBlinker)
+        and self.soft_hold_active == 0 and self.user_stop_distance < 0
+        and not self.carrot_stay_stop and not self._signal_stop_owned
+        and not self._navi_stop_owned
+        and not (self.start_guard is not None and self.start_guard.hold)
+        and not (self.signal_assist is not None and self.signal_assist.hold))
+      self.mode4_signal_vote = mode4_weighted_signal(
+        self.trafficState.name, navi, allow_green_release=rolling_green_release)
       if self.mode4_signal_vote.eligible:
         self.trafficState = TrafficState[self.mode4_signal_vote.safe_state]
     start_hold = False
