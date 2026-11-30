@@ -557,3 +557,32 @@ def test_typed_receiver_keeps_explicit_signal_distance_validity():
     with log.Event.from_bytes(msg.to_bytes()) as parsed:
       sig = parsed.carrotNavi.trafficSignal
       assert sig.distanceValid and sig.distanceM == expected
+
+
+
+def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
+  nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
+    distance_m=30, distance_valid=True, direction_verified=True)
+  guarded = mode4_weighted_signal('red', nav_green)
+  assert guarded.eligible and guarded.preferred == 'green' and guarded.safe_state == 'red'
+  allowed = mode4_weighted_signal('red', nav_green, allow_green_release=True)
+  assert allowed.eligible and allowed.nav_weight == .7 and allowed.comma_weight == .3
+  assert allowed.preferred == 'green' and allowed.safe_state == 'green'
+  assert mode4_weighted_signal('off', nav_green, allow_green_release=True).safe_state == 'off'
+
+
+@pytest.mark.parametrize('distance,direction_verified,confirmed,expected', [
+  (50, True, True, 'green'),
+  (51, True, True, 'red'),
+  (30, False, True, 'red'),
+  (30, True, False, 'red'),
+  (-1, True, True, 'red'),
+])
+def test_mode_four_green_release_requires_distance_direction_and_confirmation(
+    distance, direction_verified, confirmed, expected):
+  nav_green = NaviSignalDecision(available=True, confirmed=confirmed, color='green',
+    distance_m=distance, distance_valid=distance >= 0,
+    direction_verified=direction_verified)
+  result = mode4_weighted_signal('red', nav_green, allow_green_release=True)
+  assert result.safe_state == expected
+  assert result.eligible == (distance <= 50 and distance >= 0 and direction_verified and confirmed)
