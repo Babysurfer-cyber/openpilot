@@ -175,7 +175,7 @@ def test_unusable_or_ambiguous_source_never_becomes_a_reference(case):
 
 
 @pytest.mark.parametrize('changes', [dict(mode=0), dict(mode=1), dict(mode=2), dict(valid=False),
-  dict(enabled=False), dict(drive=False), dict(turning=True), dict(gas=True),
+  dict(drive=False), dict(turning=True), dict(gas=True),
   dict(received_s=8.9), dict(received_s=10.01), dict(speed=float('nan'))])
 def test_vehicle_mode_and_service_context_gates(changes):
   result = step(NaviSignalAssist(), 10., packet(10.), **changes)
@@ -437,6 +437,16 @@ def test_mode_three_safe_driving_never_inherits_navigation_red_hold_from_guidanc
   assert entered.available and not entered.confirmed and not entered.hold
   guided = step(helper, 11.6, packet(11.6, 'RED'), mode=3)
   assert guided.confirmed and guided.hold  # Route-only auxiliary feature restored.
+
+
+def test_mode_three_inactive_cruise_reads_navigation_but_never_holds_or_releases():
+  helper = NaviSignalAssist()
+  for now in (10., 10.8):
+    result = step(helper, now, packet(now, 'RED'), mode=3, enabled=False, speed=0.)
+  assert result.available and result.confirmed and result.color == 'red'
+  assert not result.hold and not result.warn and not result.released
+  assert not helper.hold
+  assert mode4_weighted_signal('green', result).eligible
 
 
 def test_mode_three_safe_driving_requires_fresh_explicit_navigation_status():
