@@ -518,6 +518,17 @@ def test_70_30_vote_requires_confirmed_locally_matched_signal_not_distance(dista
   assert vote.preferred == ('red' if eligible else 'green')
 
 
+@pytest.mark.parametrize('comma,safe', [('off', 'off'), ('red', 'red'), ('green', 'green')])
+def test_confirmed_nav_green_is_unconditionally_preferred_for_recognition_not_control(comma, safe):
+  # Priority is GREEN even when the model says RED or has no classification.
+  nav = NaviSignalDecision(available=True, confirmed=True, color='green',
+                           distance_m=-1, distance_valid=False, direction_verified=True)
+  vote = mode4_weighted_signal(comma, nav)
+  assert vote.eligible and vote.preferred == 'green'
+  assert vote.nav_weight == .7 and vote.comma_weight == .3
+  assert vote.safe_state == safe  # Never turn missing distance into a red-stop release.
+
+
 def test_70_30_categorical_vote_cannot_override_an_existing_red_stop():
   nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
     distance_m=20, distance_valid=True, direction_verified=True)
