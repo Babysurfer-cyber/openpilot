@@ -129,7 +129,10 @@ def test_menu_default_and_registration():
   assert 'longitudinalPlan.signalFusionApplied = fusion_active' in planner_source
   assert 'longitudinalPlan.signalFusionDistanceM' in planner_source
   assert 'return mode >= 1 && mode <= 3;' in ui  # No camera tracking in mode 4.
-  assert '"4: 기존 신호보조 인식·알림·감속·출발제한은 끄고' in qt
+  assert '"3·4번 공통: 당근내비 신호를 콤마 기본 신호 인식에 내비 70%:콤마 30%' in qt
+  assert '(assist_mode == 3 || assist_mode == 4)' in ui
+  assert 'if (assist_mode == 3 && action >= 1 && action <= 3)' in ui
+  assert 'if (assist_mode == 3 || assist_mode == 4) {' in ui
   assert '), 0, 4, 1));' in qt
   assert '{"SignalAssistMode", {PERSISTENT, INT, "0"}}' in (REPO/'common/params_keys.h').read_text()
 
