@@ -786,9 +786,11 @@ class CarrotPlanner:
     # STRAIGHT/LEFT movement is eligible irrespective of distance or a missing
     # distance_m. This only changes classification: nav RED/YELLOW vetoes Comma
     # GREEN to UNKNOWN, without creating a navigation-only braking target.
-    # A nav GREEN may release a rolling MODEL-owned red stop only with separate
-    # explicit model/nav stop-line distance agreement and motion safety checks;
-    # never a standstill, obstacle, driver/camera hold or turn.
+    # A nav GREEN may release a rolling MODEL-owned red/unknown stop only with
+    # model/nav stop-line agreement and independent motion safety checks.
+    # A latched LEFT lever with a confirmed protected-LEFT green is eligible
+    # for that same rolling release; never a standstill, obstacle, driver/camera
+    # hold, active physical turn, or unverified movement.
     self.mode4_signal_vote = None  # Shared 3/4 vote; keep name for existing telemetry/tests.
     if assist_mode in (3, 4):
       from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
@@ -796,6 +798,18 @@ class CarrotPlanner:
       model_distance_agrees = (
         np.isfinite(stop_model_x_rl) and 0. <= stop_model_x_rl <= 70.
         and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
+      # Permit the matched protected-LEFT green signal to take the same
+      # verified *rolling* green path as STRAIGHT. A fully latched LEFT stalk
+      # is required; one-touch lane changes and right turns must not qualify.
+      # This signal selection alone does not verify the physical intersection.
+      protected_left_green = (
+        navi is not None and navi.available and navi.confirmed
+        and navi.color == 'green' and navi.direction_verified
+        and getattr(carstate, 'blinkerLever', 0) == 2
+        and carstate.leftBlinker and not carstate.rightBlinker)
+      movement_allows_green_release = (
+        not (carstate.leftBlinker or carstate.rightBlinker)
+        or protected_left_green)
       rolling_green_release = (
         # Recognition remains available even if vehicle control is disabled;
         # only the safety-gated physical stop release needs control permission.
@@ -808,7 +822,7 @@ class CarrotPlanner:
         and self.xState in (XState.e2eStop, XState.e2eCruise)
         and model_distance_agrees and not (lead_detected or radarstate.leadTwo.status)
         and not (carstate.brakePressed or carstate.gasPressed)
-        and not (carstate.leftBlinker or carstate.rightBlinker)
+        and movement_allows_green_release
         and self.soft_hold_active == 0 and self.user_stop_distance < 0
         and not self.carrot_stay_stop and not self._signal_stop_owned
         and not self._navi_stop_owned
