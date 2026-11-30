@@ -1319,8 +1319,9 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   signalDetectionSuspended @49 :Bool;
   signalObservationColor @50 :UInt8; # 0 unknown, 1 red, 2 green, 3 mixed
   signalAssistAction @51 :UInt8; # 0 none, 1 departure veto, 2 preparation, 3 confirmed green
-  signalFusionApplied @52 :Bool; # modes 3/4, locally matched navigation movement at <=50m
-  signalFusionDistanceM @53 :Int16; # -1 if not active; for HUD display only
+  signalFusionApplied @52 :Bool; # modes 3/4, fresh confirmed locally matched NAV signal; no distance threshold
+  signalFusionDistanceM @53 :Int16; # -1 if absent/out of Int16 range; diagnostic only
+  signalFusionPreferredColor @54 :UInt8; # 0 no vote, 1 NAV red/yellow priority, 2 NAV green priority; NOT vehicle authorization
 
   solverExecutionTime @35 :Float32;
 
