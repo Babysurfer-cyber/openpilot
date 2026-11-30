@@ -749,6 +749,60 @@ def test_weighted_green_release_requires_healthy_motion_but_preserves_navigation
 
 
 @pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('model', ['red', 'off'])
+def test_latched_left_green_releases_verified_rolling_signal_stop(monkeypatch, mode, model):
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=4., distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', getattr(enum, model))
+  sm['carState'].leftBlinker = True
+  sm['carState'].blinkerLever = 2
+  for frame in range(25):
+    now = 10. + frame * .05
+    navi = packet(now, candidates=[candidate('STRAIGHT', 'RED'),
+                                   candidate('LEFT', 'GREEN', index=1)])
+    update(planner, sm, now, nav_packet=navi, distance_m=30, direction_verified=True)
+  assert planner.navi_signal_decision.confirmed and planner.navi_signal_decision.color == 'green'
+  assert planner.mode4_signal_vote.eligible and planner.mode4_signal_vote.preferred == 'green'
+  assert planner.mode4_signal_vote.safe_state == 'green'
+  assert planner.trafficState == enum.green and planner.xState.name == 'e2eCruise'
+  assert not planner.start_decision.hold
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('blocked', ['tap', 'left_red', 'straight_only', 'distance_unknown',
+                                     'distance_mismatch', 'turning', 'brake', 'front_lead',
+                                     'soft_hold', 'standstill'])
+def test_latched_left_green_requires_matching_movement_and_rolling_safety(monkeypatch, mode, blocked):
+  speed = 0. if blocked == 'standstill' else 4.
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=speed, distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
+  sm['carState'].leftBlinker = True
+  sm['carState'].blinkerLever = 1 if blocked == 'tap' else 2
+  if blocked == 'brake': sm['carState'].brakePressed = True
+  elif blocked == 'front_lead': sm['radarState'].leadOne.status = True
+  elif blocked == 'soft_hold': sm['carState'].softHoldActive = 1
+  elif blocked == 'distance_mismatch':
+    sm['modelV2'].position.x = [5. * i / 32. for i in range(33)]
+  if blocked == 'standstill': planner.xState = ns['XState'].e2eStopped
+  for frame in range(25):
+    now = 10. + frame * .05
+    candidates = ([candidate('STRAIGHT', 'GREEN')] if blocked == 'straight_only'
+                  else [candidate('STRAIGHT', 'RED'),
+                        candidate('LEFT', 'RED' if blocked == 'left_red' else 'GREEN', index=1)])
+    navi = packet(now, candidates=candidates)
+    update(planner, sm, now, nav_packet=navi,
+           distance_m=None if blocked == 'distance_unknown' else 30,
+           direction_verified=True,
+           context_changes={'turning': True} if blocked == 'turning' else None)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.mode4_signal_vote.eligible
+  assert planner.trafficState != enum.green
+  assert planner.mode4_signal_vote.safe_state != 'green'
+  assert planner.xState.name != 'e2eCruise' or blocked in ('brake', 'front_lead', 'soft_hold')
+
+
+@pytest.mark.parametrize('mode', [3, 4])
 def test_branch_left_reference_rejects_straight_only_green_without_apk_verification(monkeypatch, mode):
   planner, sm, _, _ = setup(monkeypatch, mode=mode, speed=4., distance=30.)
   sm['carState'].leftBlinker = True
