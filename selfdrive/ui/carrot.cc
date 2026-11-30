@@ -1436,7 +1436,11 @@ protected:
         char str[128] = "";
 
         int tbt_x = 20;
-        int tbt_y = 80;
+        // Keep the full-height HUD unchanged. Raise only the compact navigation
+        // HUD and tighten the unused space above its content.
+        const bool compact_hud = s->scene._current_carrot_display != 3;
+        const int tbt_y = compact_hud ? 64 : 80;
+        const int compact_content_lift = compact_hud ? 22 : 0;
         // Keep equal horizontal margins around the progress bar in compact HUD.
         constexpr int compact_hud_width = 640;
         constexpr int compact_bar_side_margin = 37;
@@ -1450,7 +1454,7 @@ protected:
         }
         if (s->scene._current_carrot_display == 3);
         else {
-          ui_fill_rect(s->vg, { tbt_x, tbt_y - 35, compact_hud_width, 270 }, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
+          ui_fill_rect(s->vg, { tbt_x, tbt_y - 40, compact_hud_width, 253 }, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
         }
         // Upper guidance title intentionally hidden for a cleaner, more compact
         // navigation HUD. Keep turn direction, distance, ETA and route progress only.
@@ -1458,7 +1462,7 @@ protected:
         if(xTurnInfo > 0) {
             nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
             int bx = tbt_x + 100;
-            int by = tbt_y + 67;
+            int by = tbt_y + 67 - compact_content_lift;
 
             // Show maneuver icons ONLY inside the actual road-speed-dependent
             // ATC preparation window. Keep the existing blink rule unchanged
@@ -1563,17 +1567,20 @@ protected:
             const time_t arrival_time = time(nullptr) + static_cast<time_t>(nGoPosTime);
             struct tm arrival_local = {};
             if (localtime_r(&arrival_time, &arrival_local) != nullptr) {
-                snprintf(str, sizeof(str), "%s  %02d:%02d",
+                const int hour12 = (arrival_local.tm_hour % 12 == 0) ? 12 : arrival_local.tm_hour % 12;
+                // Lowercase am/pm, without a leading zero on the 12-hour clock.
+                snprintf(str, sizeof(str), "%s  %d:%02d %s",
                          is_kor ? "도착시간" : "Arrival",
-                         arrival_local.tm_hour, arrival_local.tm_min);
-                ui_draw_text(s, info_x, tbt_y + 70, str, 50, COLOR_WHITE, BOLD);
+                         hour12, arrival_local.tm_min,
+                         arrival_local.tm_hour < 12 ? "am" : "pm");
+                ui_draw_text(s, info_x, tbt_y + 70 - compact_content_lift, str, 50, COLOR_WHITE, BOLD);
             }
             sprintf(str, "%s  %.1f%s", is_kor ? "남은거리" : "Remaining",
                     nGoPosDist / 1000. * ((s->scene.is_metric)?1:KM_TO_MILE),
                     (s->scene.is_metric) ? "km" : "mile");
-            ui_draw_text(s, info_x, tbt_y + 145, str, 50, COLOR_WHITE, BOLD);
+            ui_draw_text(s, info_x, tbt_y + 145 - compact_content_lift, str, 50, COLOR_WHITE, BOLD);
         }
-        drawRouteProgress(s, tbt_x + compact_bar_side_margin, tbt_y + 205,
+        drawRouteProgress(s, tbt_x + compact_bar_side_margin, tbt_y + 205 - compact_content_lift,
                           compact_hud_width - 2 * compact_bar_side_margin);
         return 0;
     }
