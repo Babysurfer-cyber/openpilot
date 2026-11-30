@@ -464,3 +464,60 @@ def test_mode_four_without_valid_distance_never_uses_weighted_control(monkeypatc
   assert not planner.navi_signal_decision.distance_valid
   assert not planner.mode4_signal_vote.eligible
   assert planner.trafficState == enum.green
+
+
+
+def test_mode_four_verified_green_releases_only_rolling_model_red_stop(monkeypatch):
+  planner, sm, _, ns = setup(monkeypatch, mode=4, speed=4., distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
+  update(planner, sm, 10., nav='GREEN', distance_m=30, direction_verified=True)
+  assert planner.xState.name == 'e2eStop' and planner.trafficState == enum.red
+  acquire(planner, sm, nav='GREEN', start=10.05, count=25, distance_m=30, direction_verified=True)
+  assert planner.navi_signal_decision.confirmed
+  assert planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.nav_weight == .7
+  assert planner.mode4_signal_vote.comma_weight == .3
+  assert planner.mode4_signal_vote.preferred == 'green'
+  assert planner.mode4_signal_vote.safe_state == 'green'
+  assert planner.trafficState == enum.green
+  assert planner.xState.name == 'e2eCruise'
+  assert not planner.start_decision.hold
+  assert not planner.prepare_control_active
+
+
+@pytest.mark.parametrize('blocked', [
+  'brake', 'gas', 'front_lead', 'second_lead', 'soft_hold', 'manual_hold',
+  'left_signal', 'too_fast', 'model_distance_mismatch',
+])
+def test_mode_four_green_never_releases_rolling_red_when_blocked(monkeypatch, blocked):
+  speed = 6. if blocked == 'too_fast' else 4.
+  planner, sm, _, ns = setup(monkeypatch, mode=4, speed=speed, distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
+  if blocked == 'brake': sm['carState'].brakePressed = True
+  elif blocked == 'gas': sm['carState'].gasPressed = True
+  elif blocked == 'front_lead': sm['radarState'].leadOne.status = True
+  elif blocked == 'second_lead': sm['radarState'].leadTwo.status = True
+  elif blocked == 'soft_hold': sm['carState'].softHoldActive = 1
+  elif blocked == 'manual_hold': planner.user_stop_distance = 60.
+  elif blocked == 'left_signal': sm['carState'].leftBlinker = True
+  elif blocked == 'model_distance_mismatch': sm['modelV2'].position.x = [5. * i / 32 for i in range(33)]
+  acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=True)
+  assert planner.navi_signal_decision.available
+  assert planner.navi_signal_decision.confirmed or blocked == 'left_signal'
+  assert planner.trafficState != enum.green
+  assert not (planner.mode4_signal_vote is not None and planner.mode4_signal_vote.safe_state == 'green')
+
+
+def test_mode_four_nav_green_never_starts_a_stopped_car(monkeypatch):
+  planner, sm, _, ns = setup(monkeypatch, mode=4, speed=0., distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
+  planner.xState = ns['XState'].e2eStopped
+  acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=True)
+  assert planner.navi_signal_decision.confirmed
+  assert planner.mode4_signal_vote.preferred == 'green'
+  assert planner.mode4_signal_vote.safe_state == 'red'
+  assert planner.trafficState == enum.red
+  assert planner.xState.name == 'e2eStopped'
