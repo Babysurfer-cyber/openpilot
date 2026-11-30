@@ -793,7 +793,9 @@ class CarrotPlanner:
         np.isfinite(stop_model_x_rl) and 0. <= stop_model_x_rl <= 70.
         and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
       rolling_green_release = (
-        1.0 <= v_ego <= (20. / 3.6) and not carstate.standstill
+        # No fixed driving-speed window. Keep explicit standstill and all
+        # physical stop-line, motion, pedal, lead and red-hold interlocks.
+        not carstate.standstill
         # Missing or unhealthy pose is not evidence that the vehicle is going straight.
         and self._navi_prepare_context is not None and self._navi_prepare_context.get('turning') is False
         and self.xState in (XState.e2eStop, XState.e2eCruise)
