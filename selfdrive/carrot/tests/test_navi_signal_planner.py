@@ -489,11 +489,10 @@ def test_mode_four_verified_green_releases_only_rolling_model_red_stop(monkeypat
 
 @pytest.mark.parametrize('blocked', [
   'brake', 'gas', 'front_lead', 'second_lead', 'soft_hold', 'manual_hold',
-  'left_signal', 'too_fast', 'model_distance_mismatch',
+  'left_signal', 'model_distance_mismatch',
 ])
 def test_mode_four_green_never_releases_rolling_red_when_blocked(monkeypatch, blocked):
-  speed = 6. if blocked == 'too_fast' else 4.
-  planner, sm, _, ns = setup(monkeypatch, mode=4, speed=speed, distance=30.)
+  planner, sm, _, ns = setup(monkeypatch, mode=4, speed=4., distance=30.)
   enum = ns['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
   if blocked == 'brake': sm['carState'].brakePressed = True
@@ -509,6 +508,21 @@ def test_mode_four_green_never_releases_rolling_red_when_blocked(monkeypatch, bl
   assert planner.navi_signal_decision.confirmed or blocked == 'left_signal'
   assert planner.trafficState != enum.green
   assert not (planner.mode4_signal_vote is not None and planner.mode4_signal_vote.safe_state == 'green')
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('speed_ms', [0.5, 4., 6., 12., 25.])
+def test_navigation_green_rolling_release_has_no_speed_threshold(monkeypatch, mode, speed_ms):
+  # A speed filter must not override a verified rolling green release.
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=speed_ms, distance=30.)
+  enum = ns['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
+  acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=True)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.preferred == 'green'
+  assert planner.mode4_signal_vote.safe_state == 'green'
+  assert planner.trafficState == enum.green
 
 
 def test_mode_four_nav_green_never_starts_a_stopped_car(monkeypatch):
