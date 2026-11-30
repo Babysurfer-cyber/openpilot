@@ -175,7 +175,7 @@ def test_unusable_or_ambiguous_source_never_becomes_a_reference(case):
 
 
 @pytest.mark.parametrize('changes', [dict(mode=0), dict(mode=1), dict(mode=2), dict(valid=False),
-  dict(enabled=False), dict(drive=False), dict(turning=True), dict(gas=True),
+  dict(drive=False), dict(turning=True), dict(gas=True),
   dict(received_s=8.9), dict(received_s=10.01), dict(speed=float('nan'))])
 def test_vehicle_mode_and_service_context_gates(changes):
   result = step(NaviSignalAssist(), 10., packet(10.), **changes)
@@ -403,6 +403,59 @@ def test_mode_four_is_fresh_navigation_reference_only_even_without_guidance(stat
     assert not result.confirmed and not result.hold and not result.warn and not result.released
     assert result.reason == 'navigation_reference_only'
     assert not helper.hold
+
+
+@pytest.mark.parametrize('state,color', [('RED', 'red'), ('YELLOW', 'yellow'), ('GREEN', 'green')])
+def test_mode_three_safe_driving_uses_navigation_for_recognition_without_route_stop_actions(state, color):
+  helper = NaviSignalAssist()
+  for now in (10., 10.8):
+    navi = packet(now, state)
+    navi.navigationStatus.mode = 'safe_driving'
+    navi.navigationStatus.guidanceActive = False
+    result = step(helper, now, navi, mode=3, enabled=False, speed=0.)
+  assert result.available and result.confirmed and result.color == color
+  assert result.reason == 'navigation_reference_only'
+  assert result.direction_verified
+  assert not result.hold and not result.warn and not result.released
+  assert not helper.hold
+  vote = mode4_weighted_signal('red' if color == 'green' else 'green', result)
+  assert vote.eligible and vote.preferred == ('green' if color == 'green' else 'red')
+
+
+def test_mode_three_safe_driving_never_inherits_navigation_red_hold_from_guidance():
+  helper, guidance = red_hold()
+  assert guidance.confirmed and guidance.hold and helper.hold
+  for now in (10.4, 11.2):
+    navi = packet(now, 'RED')
+    navi.navigationStatus.mode = 'safe_driving'
+    navi.navigationStatus.guidanceActive = False
+    safe = step(helper, now, navi, mode=3, enabled=False)
+    assert safe.available and not safe.hold and not safe.warn and not safe.released
+    assert not helper.hold
+  assert safe.confirmed  # Recognition recovers, no route-owned red latch.
+  entered = step(helper, 11.3, packet(11.3, 'RED'), mode=3)
+  assert entered.available and not entered.confirmed and not entered.hold
+  guided = step(helper, 11.6, packet(11.6, 'RED'), mode=3)
+  assert guided.confirmed and guided.hold  # Route-only auxiliary feature restored.
+
+
+def test_mode_three_inactive_cruise_reads_navigation_but_never_holds_or_releases():
+  helper = NaviSignalAssist()
+  for now in (10., 10.8):
+    result = step(helper, now, packet(now, 'RED'), mode=3, enabled=False, speed=0.)
+  assert result.available and result.confirmed and result.color == 'red'
+  assert not result.hold and not result.warn and not result.released
+  assert not helper.hold
+  assert mode4_weighted_signal('green', result).eligible
+
+
+def test_mode_three_safe_driving_requires_fresh_explicit_navigation_status():
+  navi = packet(10., 'GREEN')
+  navi.navigationStatus.mode = 'safe_driving'
+  navi.navigationStatus.guidanceActive = False
+  navi.navigationStatus.meta.receivedMonoTimeNanos = int(8. * 1e9)
+  result = step(NaviSignalAssist(), 10., navi, mode=3)
+  assert not result.available and result.reason == 'not_live_guidance'
 
 
 @pytest.mark.parametrize('changes', [
@@ -681,6 +734,19 @@ def test_local_movement_match_selects_driver_direction_and_rejects_ambiguity(mod
 
 
 
+@pytest.mark.parametrize('comma', ['off', 'red'])
+def test_confirmed_nav_green_can_replace_rolling_model_unknown_or_red_only_with_verification(comma):
+  valid = NaviSignalDecision(available=True, confirmed=True, color='green',
+                             distance_m=30, distance_valid=True, direction_verified=True)
+  without_distance = NaviSignalDecision(available=True, confirmed=True, color='green',
+                                        distance_m=-1, distance_valid=False, direction_verified=True)
+  assert mode4_weighted_signal(comma, valid).safe_state == comma
+  granted = mode4_weighted_signal(comma, valid, allow_green_release=True)
+  assert granted.eligible and granted.preferred == 'green' and granted.safe_state == 'green'
+  denied = mode4_weighted_signal(comma, without_distance, allow_green_release=True)
+  assert denied.eligible and denied.preferred == 'green' and denied.safe_state == comma
+
+
 def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
   nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
     distance_m=30, distance_valid=True, direction_verified=True)
@@ -689,7 +755,8 @@ def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
   allowed = mode4_weighted_signal('red', nav_green, allow_green_release=True)
   assert allowed.eligible and allowed.nav_weight == .7 and allowed.comma_weight == .3
   assert allowed.preferred == 'green' and allowed.safe_state == 'green'
-  assert mode4_weighted_signal('off', nav_green, allow_green_release=True).safe_state == 'off'
+  assert mode4_weighted_signal('off', nav_green, allow_green_release=True).safe_state == 'green'
+  assert mode4_weighted_signal('off', nav_green).safe_state == 'off'
 
 
 @pytest.mark.parametrize('distance,direction_verified,confirmed,expected', [

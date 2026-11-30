@@ -153,8 +153,9 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   nvgFillColor(s->vg, nvgRGBA(20, 25, 30, 200));
   nvgFill(s->vg);
   // Modes 3 and 4 prioritize the selected movement's navigation reference.
-  // Mode 4 never falls back to auxiliary camera evidence; guarded model
-  // correction is reflected separately by the inner recognition ring.
+  // Mode 4 never falls back to auxiliary camera evidence. The inner ring
+  // shows NAV-priority recognition when a confirmed, matched NAV signal exists;
+  // the control-state trafficState remains separate and safety-gated.
   const bool use_plan_color = (assist_mode == 3 || assist_mode == 4) && plan_valid;
   const int observed = use_plan_color ? plan.getSignalObservationColor() : int(display.color(now));
   NVGcolor ring = palette[paused || observed < 0 || observed > 3 ? 0 : observed];
@@ -174,11 +175,14 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
       nvgStroke(s->vg);
     }
   } else if (assist_mode == 3 || assist_mode == 4) {
-    // Shared 50m / 70:30 display in modes 3 and 4:
-    // outer ring = navigation observation; inner ring = final Comma recognition.
-    // Only mode 3 retains its independent original assistance action dot.
-    // The rings are evidence, NOT an acceleration or stopping permission.
-    const int recognized = plan_valid ? int(plan.getTrafficState()) : 0;
+    // No distance threshold for recognition. The selected NAV indication
+    // takes priority in the *displayed final recognition*, while trafficState
+    // continues to represent independently guarded vehicle-control decisions.
+    // Outer ring: NAV observation. Inner: NAV-priority final recognition.
+    // Neither ring is an acceleration/departure or stopping permission.
+    const bool nav_priority = plan_valid && plan.getSignalFusionApplied();
+    const int recognized = plan_valid ?
+      (nav_priority ? int(plan.getSignalFusionPreferredColor()) : int(plan.getTrafficState())) : 0;
     const int recognized_index = !paused && recognized == 1 ? 1 :
                                  !paused && recognized == 2 ? 2 : 0;
     nvgBeginPath(s->vg);
@@ -202,12 +206,13 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   ui_draw_text(s, cx, cy + 27, assist_mode == 4 ? "내비/콤마" : "신호보조",
                19, COLOR_WHITE_ALPHA(200), BOLD, 1.);
   if (assist_mode == 3 || assist_mode == 4) {
-    // A nav lamp is not automatically eligible for 70:30 weighting. Show
-    // its status explicitly so stale/unknown distances never look applied.
+    // A fresh, confirmed, direction-matched NAV signal is eligible
+    // independent of distance; missing distance does not imply zero meters.
     const bool eligible = plan_valid && plan.getSignalFusionApplied();
     const int distance = eligible ? plan.getSignalFusionDistanceM() : -1;
-    const std::string text = eligible && distance >= 0 && distance <= 50 ?
-      ("7:3 / " + std::to_string(distance) + "m") : "가중치 대기";
+    const std::string text = eligible ?
+      ("7:3 / " + (distance >= 0 ? std::to_string(distance) + "m" : "거리미상")) :
+      "내비판단 대기";
     ui_draw_text(s, cx, cy + 48, text.c_str(), 13,
                  eligible ? COLOR_WHITE_ALPHA(230) : COLOR_GREY_ALPHA(170), BOLD, 1.);
   }

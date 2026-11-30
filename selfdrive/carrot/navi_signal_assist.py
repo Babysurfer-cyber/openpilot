@@ -74,8 +74,8 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   Navigation recognition has no distance threshold and permits absent distance.
   This is categorical priority, not a calibrated probability or a braking target.
   Conflicting navigation red/yellow suppresses Comma green to UNKNOWN. A nav
-  green can clear a rolling *model-owned* red only if the caller separately
-  verifies the physical stop-line distance, motion and all safety interlocks;
+  green can clear a rolling model-red or model-unknown stop only if the caller
+  separately verifies the physical stop-line distance, motion and all safety interlocks;
   the vote itself never authorizes a stopped vehicle to depart.
   """
   fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
@@ -94,10 +94,14 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   guarded = comma_state
   if comma_state == 'green' and preferred == 'red':
     guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
-  elif (comma_state == 'red' and preferred == 'green' and allow_green_release
+  elif (comma_state in ('red', 'off') and preferred == 'green' and allow_green_release
         and nav.distance_valid and type(nav.distance_m) is int and nav.distance_m >= 0):
-    guarded = 'green'  # Distance-verified rolling model stop only, NEVER standstill.
-  # Otherwise retain the Comma red, even if weighted preference says green.
+    # Treat the confirmed NAV green as a normal green recognition for an
+    # already-moving vehicle with an independently verified matching stop-line.
+    # Includes a temporarily UNKNOWN model signal during a rolling stop.
+    # No NAV-only standstill departure or bypass of driver/camera/lead holds.
+    guarded = 'green'
+  # Otherwise retain the original control state, even if NAV prefers green.
   return WeightedSignalVote(True, MODE4_NAV_WEIGHT, MODE4_COMMA_WEIGHT, preferred, guarded)
 
 
@@ -107,6 +111,7 @@ class NaviSignalAssist:
     self.mode_since = math.inf
     self.last_now = -math.inf
     self.cooldown = -math.inf
+    self.reference_only = None  # Keep reference-only and guided stop paths isolated.
     self.reset()
 
   def reset(self):
@@ -236,10 +241,31 @@ class NaviSignalAssist:
       self.cooldown = -math.inf
     if finite_now and not math.isfinite(self.mode_since):
       self.mode_since = now
-    if mode == 4:
+    # Mode 3 also consumes real NAV signals during explicitly reported safe
+    # driving. Without active route guidance it is recognition-only, just like
+    # mode 4: do not create navigation-owned holds, warnings or releases.
+    # Stale/missing/off-route guidance status must not silently grant this path.
+    status = _get(navi, 'navigationStatus')
+    status_meta = _meta(_get(status, 'meta'))
+    safe_driving = (
+      mode == 3 and status_meta is not None and finite_now
+      and 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
+      and _get(status, 'mode') == 'safe_driving'
+      and _get(status, 'guidanceActive') is False
+      and _get(status, 'offRoute') is not True)
+    # Mode 3 remains recognition-only when cruise/control is not enabled;
+    # it must never acquire NAV-owned stop authority from an inactive system.
+    reference_only = mode == 4 or safe_driving or (mode == 3 and not enabled)
+    if reference_only != self.reference_only:
+      # Never inherit a previously guided red hold or confirmed observation
+      # when changing to/from safe-driving reference-only recognition.
+      self.reset()
+      self.reference_only = reference_only
+      self.mode_since = now if finite_now else math.inf
+    if reference_only:
       # No red stop-latch, departure veto, warnings, releases or deceleration.
-      # Only fresh and temporally stable navigation colors may corroborate
-      # the existing model/camera classification.
+      # Only fresh and temporally stable NAV observations can be prioritized
+      # in the final recognition display.
       if not finite_now or now < self.last_now:
         self.reset()
         self.last_now = now if finite_now else -math.inf
