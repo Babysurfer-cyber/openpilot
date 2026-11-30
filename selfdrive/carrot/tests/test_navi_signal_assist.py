@@ -498,15 +498,16 @@ def test_mode_four_clock_rollback_retires_confirmation_without_a_hold():
 
 
 @pytest.mark.parametrize('distance,verified,confirmed,eligible', [
-  (-1, True, True, False),
+  (-1, True, True, True),
   (0, True, True, True),
   (1, True, True, True),
   (50, True, True, True),
-  (51, True, True, False),
+  (51, True, True, True),
+  (500, True, True, True),
   (10, False, True, False),
   (10, True, False, False),
 ])
-def test_70_30_vote_requires_verified_explicit_signal_distance(distance, verified, confirmed, eligible):
+def test_70_30_vote_requires_confirmed_locally_matched_signal_not_distance(distance, verified, confirmed, eligible):
   navi = NaviSignalDecision(available=True, confirmed=confirmed, color='red',
     distance_m=distance, distance_valid=distance >= 0, direction_verified=verified)
   vote = mode4_weighted_signal('green', navi)
@@ -527,12 +528,16 @@ def test_70_30_categorical_vote_cannot_override_an_existing_red_stop():
   assert mode4_weighted_signal('off', nav_green).safe_state == 'off'
 
 
-def test_70_30_missing_distance_is_noop_even_with_a_locally_matched_movement():
-  navi = packet(10., 'RED')  # PR72 sender: no per-signal distance or verified direction.
-  first = step(NaviSignalAssist(), 10., navi, mode=4)
-  assert not first.distance_valid and first.direction_verified
+def test_70_30_missing_distance_still_uses_confirmed_locally_matched_red():
+  helper = NaviSignalAssist()
+  navi = packet(10., 'RED')
+  first = step(helper, 10., navi, mode=4)
+  confirmed = step(helper, 10.3, packet(10.3, 'RED'), mode=4)
+  assert not first.confirmed and confirmed.confirmed
+  assert not confirmed.distance_valid and confirmed.direction_verified
   assert not navi.signalHud.directionMatchVerified
-  assert mode4_weighted_signal('green', first).safe_state == 'green'
+  vote = mode4_weighted_signal('green', confirmed)
+  assert vote.eligible and vote.preferred == 'red' and vote.safe_state == 'off'
 
 
 def test_typed_receiver_keeps_explicit_signal_distance_validity():
@@ -628,7 +633,8 @@ def test_distance_only_apk_invalid_distance_never_becomes_zero_meter_evidence(mo
   assert not decision.distance_valid and decision.distance_m == -1
   assert decision.direction_verified
   vote = mode4_weighted_signal('red', decision, allow_green_release=True)
-  assert not vote.eligible and vote.safe_state == 'red'
+  assert vote.eligible and vote.preferred == 'green' and vote.safe_state == 'red'
+  # Distance-free navigation preference never becomes distance-free green release.
 
 
 @pytest.mark.parametrize('mode', [3, 4])
@@ -677,16 +683,16 @@ def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
 
 @pytest.mark.parametrize('distance,direction_verified,confirmed,expected', [
   (50, True, True, 'green'),
-  (51, True, True, 'red'),
+  (51, True, True, 'green'),
   (30, False, True, 'red'),
   (30, True, False, 'red'),
   (-1, True, True, 'red'),
 ])
-def test_mode_four_green_release_requires_distance_direction_and_confirmation(
+def test_mode_four_green_release_requires_valid_distance_direction_and_confirmation(
     distance, direction_verified, confirmed, expected):
   nav_green = NaviSignalDecision(available=True, confirmed=confirmed, color='green',
     distance_m=distance, distance_valid=distance >= 0,
     direction_verified=direction_verified)
   result = mode4_weighted_signal('red', nav_green, allow_green_release=True)
   assert result.safe_state == expected
-  assert result.eligible == (distance <= 50 and distance >= 0 and direction_verified and confirmed)
+  assert result.eligible == (direction_verified and confirmed)
