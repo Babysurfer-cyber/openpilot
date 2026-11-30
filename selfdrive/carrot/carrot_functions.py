@@ -790,13 +790,16 @@ class CarrotPlanner:
     # explicit model/nav stop-line distance agreement and motion safety checks;
     # never a standstill, obstacle, driver/camera hold or turn.
     self.mode4_signal_vote = None  # Shared 3/4 vote; keep name for existing telemetry/tests.
-    if assist_mode in (3, 4) and traffic_control_allowed and not suspended:
+    if assist_mode in (3, 4):
       from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
       nav_distance = navi.distance_m if navi is not None and navi.distance_valid else -1
       model_distance_agrees = (
         np.isfinite(stop_model_x_rl) and 0. <= stop_model_x_rl <= 70.
         and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
       rolling_green_release = (
+        # Recognition remains available even if vehicle control is disabled;
+        # only the safety-gated physical stop release needs control permission.
+        traffic_control_allowed and not suspended and
         # No fixed driving-speed window. Keep explicit standstill and all
         # physical stop-line, motion, pedal, lead and red-hold interlocks.
         not carstate.standstill
@@ -813,7 +816,7 @@ class CarrotPlanner:
         and not (self.signal_assist is not None and self.signal_assist.hold))
       self.mode4_signal_vote = mode4_weighted_signal(
         self.trafficState.name, navi, allow_green_release=rolling_green_release)
-      if self.mode4_signal_vote.eligible:
+      if self.mode4_signal_vote.eligible and traffic_control_allowed and not suspended:
         self.trafficState = TrafficState[self.mode4_signal_vote.safe_state]
     start_hold = False
     camera_start_hold = False
