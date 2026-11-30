@@ -405,6 +405,49 @@ def test_mode_four_is_fresh_navigation_reference_only_even_without_guidance(stat
     assert not helper.hold
 
 
+@pytest.mark.parametrize('state,color', [('RED', 'red'), ('YELLOW', 'yellow'), ('GREEN', 'green')])
+def test_mode_three_safe_driving_uses_navigation_for_recognition_without_route_stop_actions(state, color):
+  helper = NaviSignalAssist()
+  for now in (10., 10.8):
+    navi = packet(now, state)
+    navi.navigationStatus.mode = 'safe_driving'
+    navi.navigationStatus.guidanceActive = False
+    result = step(helper, now, navi, mode=3, enabled=False, speed=0.)
+  assert result.available and result.confirmed and result.color == color
+  assert result.reason == 'navigation_reference_only'
+  assert result.direction_verified
+  assert not result.hold and not result.warn and not result.released
+  assert not helper.hold
+  vote = mode4_weighted_signal('red' if color == 'green' else 'green', result)
+  assert vote.eligible and vote.preferred == ('green' if color == 'green' else 'red')
+
+
+def test_mode_three_safe_driving_never_inherits_navigation_red_hold_from_guidance():
+  helper, guidance = red_hold()
+  assert guidance.confirmed and guidance.hold and helper.hold
+  for now in (10.4, 11.2):
+    navi = packet(now, 'RED')
+    navi.navigationStatus.mode = 'safe_driving'
+    navi.navigationStatus.guidanceActive = False
+    safe = step(helper, now, navi, mode=3, enabled=False)
+    assert safe.available and not safe.hold and not safe.warn and not safe.released
+    assert not helper.hold
+  assert safe.confirmed  # Recognition recovers, no route-owned red latch.
+  entered = step(helper, 11.3, packet(11.3, 'RED'), mode=3)
+  assert entered.available and not entered.confirmed and not entered.hold
+  guided = step(helper, 11.6, packet(11.6, 'RED'), mode=3)
+  assert guided.confirmed and guided.hold  # Route-only auxiliary feature restored.
+
+
+def test_mode_three_safe_driving_requires_fresh_explicit_navigation_status():
+  navi = packet(10., 'GREEN')
+  navi.navigationStatus.mode = 'safe_driving'
+  navi.navigationStatus.guidanceActive = False
+  navi.navigationStatus.meta.receivedMonoTimeNanos = int(8. * 1e9)
+  result = step(NaviSignalAssist(), 10., navi, mode=3)
+  assert not result.available and result.reason == 'not_live_guidance'
+
+
 @pytest.mark.parametrize('changes', [
   dict(received_s=8.),
   dict(valid=False),
