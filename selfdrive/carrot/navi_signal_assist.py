@@ -74,8 +74,8 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   Navigation recognition has no distance threshold and permits absent distance.
   This is categorical priority, not a calibrated probability or a braking target.
   Conflicting navigation red/yellow suppresses Comma green to UNKNOWN. A nav
-  green can clear a rolling *model-owned* red only if the caller separately
-  verifies the physical stop-line distance, motion and all safety interlocks;
+  green can clear a rolling model-red or model-unknown stop only if the caller
+  separately verifies the physical stop-line distance, motion and all safety interlocks;
   the vote itself never authorizes a stopped vehicle to depart.
   """
   fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
@@ -94,10 +94,14 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   guarded = comma_state
   if comma_state == 'green' and preferred == 'red':
     guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
-  elif (comma_state == 'red' and preferred == 'green' and allow_green_release
+  elif (comma_state in ('red', 'off') and preferred == 'green' and allow_green_release
         and nav.distance_valid and type(nav.distance_m) is int and nav.distance_m >= 0):
-    guarded = 'green'  # Distance-verified rolling model stop only, NEVER standstill.
-  # Otherwise retain the Comma red, even if weighted preference says green.
+    # Treat the confirmed NAV green as a normal green recognition for an
+    # already-moving vehicle with an independently verified matching stop-line.
+    # Includes a temporarily UNKNOWN model signal during a rolling stop.
+    # No NAV-only standstill departure or bypass of driver/camera/lead holds.
+    guarded = 'green'
+  # Otherwise retain the original control state, even if NAV prefers green.
   return WeightedSignalVote(True, MODE4_NAV_WEIGHT, MODE4_COMMA_WEIGHT, preferred, guarded)
 
 
