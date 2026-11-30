@@ -79,7 +79,7 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   the vote itself never authorizes a stopped vehicle to depart.
   """
   fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
-  if (nav is None or comma_state not in ('red', 'green')
+  if (nav is None or comma_state not in ('off', 'red', 'green')
       or not nav.available or not nav.confirmed
       or nav.color not in ('red', 'yellow', 'green')
       or not nav.direction_verified):
@@ -88,6 +88,9 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   red_score = MODE4_NAV_WEIGHT * (nav_vote == 'red') + MODE4_COMMA_WEIGHT * (comma_state == 'red')
   green_score = MODE4_NAV_WEIGHT * (nav_vote == 'green') + MODE4_COMMA_WEIGHT * (comma_state == 'green')
   preferred = 'red' if red_score > green_score else 'green'
+  # A confirmed green NAV reference remains GREEN in the preference even when
+  # the camera/model has no usable signal classification (OFF). This is NOT
+  # a control-state override and never supplies acceleration permission.
   guarded = comma_state
   if comma_state == 'green' and preferred == 'red':
     guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
