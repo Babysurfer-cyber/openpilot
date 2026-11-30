@@ -434,16 +434,16 @@ def test_mode_four_is_inert_when_original_traffic_detection_is_off(monkeypatch):
 
 
 @pytest.mark.parametrize('distance,verified,expected', [
-  (None, True, 'green'),   # Current PR72 APK omits distance_m.
+  (None, True, 'off'),   # Missing distance no longer blocks reference vote.
   (0, True, 'off'),
   (1, True, 'off'),
   (49, True, 'off'),
   (50, True, 'off'),
-  (51, True, 'green'),
-  (500, True, 'green'),
+  (51, True, 'off'),
+  (500, True, 'off'),
   (30, False, 'off'),     # The branch selects the matching STRAIGHT candidate.
 ])
-def test_mode_four_50m_and_direction_gate_for_nav_model_conflicts(monkeypatch, distance, verified, expected):
+def test_mode_four_navigation_priority_has_no_distance_gate(monkeypatch, distance, verified, expected):
   planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
   enum = namespace['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
@@ -454,7 +454,7 @@ def test_mode_four_50m_and_direction_gate_for_nav_model_conflicts(monkeypatch, d
   assert not planner.prepare_control_active and not planner.start_decision.hold
 
 
-def test_mode_four_without_valid_distance_never_uses_weighted_control(monkeypatch):
+def test_mode_four_without_valid_distance_vetoes_unverified_comma_green(monkeypatch):
   planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
   enum = namespace['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
@@ -462,8 +462,9 @@ def test_mode_four_without_valid_distance_never_uses_weighted_control(monkeypatc
   assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
   assert planner.signal_observation_color == 1  # Independent read-only HUD.
   assert not planner.navi_signal_decision.distance_valid
-  assert not planner.mode4_signal_vote.eligible
-  assert planner.trafficState == enum.green
+  assert planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.preferred == 'red'
+  assert planner.trafficState == enum.off
 
 
 
@@ -525,13 +526,14 @@ def test_mode_four_nav_green_never_starts_a_stopped_car(monkeypatch):
 
 
 @pytest.mark.parametrize('distance,verified,expected,eligible', [
-  (None, False, 'green', False),
+  (None, False, 'off', True),
   (49, True, 'off', True),
   (50, True, 'off', True),
-  (51, True, 'green', False),
+  (51, True, 'off', True),
+  (500, True, 'off', True),
   (20, False, 'off', True),
 ])
-def test_mode_three_shares_mode_four_50m_70_30_green_conflict_gate(
+def test_mode_three_shares_mode_four_distance_free_70_30_conflict_vote(
     monkeypatch, distance, verified, expected, eligible):
   planner, sm, _, ns = setup(monkeypatch, mode=3, speed=4., distance=30.)
   enum = ns['TrafficState']
@@ -583,15 +585,16 @@ def test_mode_three_nav_green_cannot_release_guarded_red(monkeypatch, blocked):
   assert planner.trafficState == enum.red
 
 
-def test_mode_three_missing_verified_distance_preserves_original_reference_only(monkeypatch):
+def test_mode_three_missing_distance_prefers_navigation_without_releasing_model_red(monkeypatch):
   planner, sm, _, ns = setup(monkeypatch, mode=3, speed=4., distance=30.)
   enum = ns['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
   acquire(planner, sm, nav='GREEN')
   assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
   assert not planner.navi_signal_decision.distance_valid
-  assert not planner.mode4_signal_vote.eligible
-  assert planner.trafficState == enum.red
+  assert planner.mode4_signal_vote.eligible
+  assert planner.mode4_signal_vote.preferred == 'green'
+  assert planner.trafficState == enum.red  # No distance agreement -> no green release.
 
 
 @pytest.mark.parametrize('mode', [3, 4])
