@@ -777,6 +777,10 @@ class CarrotPlanner:
                                and abs(carstate.steeringAngleDeg) <= 20)
     navi = self._update_navi_signal(sm, assist_mode, traffic_control_allowed, suspended,
                                     lead_in_stop_range, navi_observation, navi_context)
+    # Without active route guidance, mode 3 accepts NAV recognition like mode 4
+    # but never creates navigation-owned auxiliary stop/prepare actions.
+    nav_reference_only = bool(self._navi_signal_assist is not None
+                              and self._navi_signal_assist.reference_only)
     # Modes 3 & 4: 70:30 is categorical navigation/Comma priority, NOT a
     # calibrated probability. Fresh confirmed navigation plus locally matched
     # STRAIGHT/LEFT movement is eligible irrespective of distance or a missing
@@ -835,7 +839,7 @@ class CarrotPlanner:
         from dataclasses import replace
         if navi.available:
           self.signal_observation_color = {'red': 1, 'yellow': 3, 'green': 2}.get(navi.color, 0)
-          if navi.color != 'green':
+          if navi.color != 'green' and not nav_reference_only:
             self.start_decision = replace(self.start_decision, green_confirmed=False, released=False)
         if navi.hold:
           self.start_decision = replace(self.start_decision, hold=True,
@@ -1065,7 +1069,7 @@ class CarrotPlanner:
       self.prepare_decision = self.stop_prepare.update(
         context['now'], prepare_observation,
         enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4
-                and not (navi is not None and navi.available),
+                and not (navi is not None and navi.available and not nav_reference_only),
         valid=context['valid'], drive=context['drive'],
         speed=v_ego, gas=carstate.gasPressed, brake=carstate.brakePressed,
         lead=prepare_lead_blocked(radarstate),
@@ -1075,7 +1079,7 @@ class CarrotPlanner:
         geometry=context.get('geometry', lambda box: None), alignment=context.get('alignment'),
         night_geometry=context.get('night_geometry'))
       self.prepare_control_active = self.prepare_decision.active and context.get('actuate', True)
-      if navi is not None and navi.available and assist_mode == 3:
+      if navi is not None and navi.available and assist_mode == 3 and not nav_reference_only:
         from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareDecision
         nav_context = self._navi_prepare_context
         # This adds only mode 2's bounded preparation cap. A navigation colour
