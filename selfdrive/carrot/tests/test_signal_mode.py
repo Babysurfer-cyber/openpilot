@@ -122,8 +122,14 @@ def test_menu_default_and_registration():
   assert '(assist_mode == 3 || assist_mode == 4) && plan_valid' in ui
   assert 'const int action = assist_mode != 4 && plan_valid' in ui
   assert 'plan.getTrafficState()' in ui  # Inner ring is Comma recognition.
+  assert 'plan.getSignalFusionApplied()' in ui
+  assert 'plan.getSignalFusionDistanceM()' in ui
+  assert '7:3 / ' in ui
+  planner_source = (REPO/'selfdrive/controls/lib/longitudinal_planner.py').read_text()
+  assert 'longitudinalPlan.signalFusionApplied = fusion_active' in planner_source
+  assert 'longitudinalPlan.signalFusionDistanceM' in planner_source
   assert 'return mode >= 1 && mode <= 3;' in ui  # No camera tracking in mode 4.
-  assert '"4: 기존 신호보조 인식·알림·보조 감속·출발제한은 끄고' in qt
+  assert '"4: 기존 신호보조 인식·알림·감속·출발제한은 끄고' in qt
   assert '), 0, 4, 1));' in qt
   assert '{"SignalAssistMode", {PERSISTENT, INT, "0"}}' in (REPO/'common/params_keys.h').read_text()
 
