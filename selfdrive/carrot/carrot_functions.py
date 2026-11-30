@@ -777,15 +777,14 @@ class CarrotPlanner:
                                and abs(carstate.steeringAngleDeg) <= 20)
     navi = self._update_navi_signal(sm, assist_mode, traffic_control_allowed, suspended,
                                     lead_in_stop_range, navi_observation, navi_context)
-    # Modes 3 & 4: 70:30 is a categorical navigation/Comma priority vote, NOT a
-    # calibrated probability. It is eligible only with explicit fresh distance
-    # from the same signal (0..50 m) and a matching movement selected by this branch.
-    # APKs without distance_m cannot activate the vote in either mode.
-    # Safety envelope: nav red/yellow may veto apparent Comma green to
-    # UNKNOWN, without creating a new braking target. A confirmed nav GREEN
-    # may also release an existing *rolling model-based signal stop*, but
-    # never a standstill, lead-obstacle, soft/manual/driver, or camera-owned
-    # red hold. Spatial agreement and healthy, straight motion are also required.
+    # Modes 3 & 4: 70:30 is categorical navigation/Comma priority, NOT a
+    # calibrated probability. Fresh confirmed navigation plus locally matched
+    # STRAIGHT/LEFT movement is eligible irrespective of distance or a missing
+    # distance_m. This only changes classification: nav RED/YELLOW vetoes Comma
+    # GREEN to UNKNOWN, without creating a navigation-only braking target.
+    # A nav GREEN may release a rolling MODEL-owned red stop only with separate
+    # explicit model/nav stop-line distance agreement and motion safety checks;
+    # never a standstill, obstacle, driver/camera hold or turn.
     self.mode4_signal_vote = None  # Shared 3/4 vote; keep name for existing telemetry/tests.
     if assist_mode in (3, 4) and traffic_control_allowed and not suspended:
       from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
