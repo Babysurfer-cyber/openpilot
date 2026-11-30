@@ -129,12 +129,22 @@ def test_menu_default_and_registration():
   assert '7:3 / ' in ui
   assert 'distance <= 50' not in ui  # Missing or >50 m must display as NAV eligible.
   assert '거리미상' in ui
+  navi_source = (REPO/'selfdrive/carrot/navi_signal_assist.py').read_text()
+  assert "mode == 3 and status_meta is not None" in navi_source
+  assert "_get(status, 'mode') == 'safe_driving'" in navi_source
+  assert 'reference_only = mode == 4 or safe_driving or (mode == 3 and not enabled)' in navi_source
+  carrot_source = (REPO/'selfdrive/carrot/carrot_functions.py').read_text()
+  assert 'nav_reference_only = bool(' in carrot_source
+  assert 'if assist_mode in (3, 4):' in carrot_source
+  assert 'if self.mode4_signal_vote.eligible and traffic_control_allowed and not suspended:' in carrot_source
   planner_source = (REPO/'selfdrive/controls/lib/longitudinal_planner.py').read_text()
   assert 'longitudinalPlan.signalFusionApplied = fusion_active' in planner_source
   assert 'longitudinalPlan.signalFusionDistanceM' in planner_source
   assert 'return mode >= 1 && mode <= 3;' in ui  # No camera tracking in mode 4.
   assert '"3·4번 공통: 현재 진행방향에 맞는 최신 당근내비 신호가 있으면 최종 인식 판단에서 내비 70%:콤마 30%' in qt
   assert '인식 우선순위에는 50m 제한이 없고' in qt
+  assert '경로안내 및 안심주행 모두 사용' in qt
+  assert '안심주행 여부 및 기존 신호감지 제어 설정과 관계없이' in qt
   assert '3.6~20km/h' not in qt
   assert '(assist_mode == 3 || assist_mode == 4)' in ui
   assert 'if (assist_mode == 3 && action >= 1 && action <= 3)' in ui
