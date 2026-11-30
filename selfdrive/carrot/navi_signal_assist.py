@@ -64,12 +64,15 @@ class WeightedSignalVote:
   safe_state: str
 
 
-def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None) -> WeightedSignalVote:
+def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
+                          allow_green_release: bool = False) -> WeightedSignalVote:
   """70:30 recognition vote at a verified same-direction signal within 50m.
 
-  This is a priority ratio, not measured probability. Never convert a
-  nav-only observation to a new stop or to a green departure:
-  nav-red vs Comma-green -> unknown; nav-green vs Comma-red -> keep red.
+  This is a priority ratio, not calibrated probability. Conflicting navigation
+  red/yellow suppresses a Comma green without creating new braking. Navigation
+  green can cancel only a *rolling* model-red signal-stop decision when the
+  caller independently validates no leads, driver holds or standstill; it
+  must never initiate a standstill departure or override a physical red veto.
   """
   fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
   if (nav is None or comma_state not in ('red', 'green')
@@ -86,7 +89,9 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None) -> W
   guarded = comma_state
   if comma_state == 'green' and preferred == 'red':
     guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
-  # Existing Comma red can never be cleared solely by a navigation green.
+  elif comma_state == 'red' and preferred == 'green' and allow_green_release:
+    guarded = 'green'  # Only for a verified rolling signal stop, NEVER standstill.
+  # Otherwise retain the Comma red, even if weighted preference says green.
   return WeightedSignalVote(True, MODE4_NAV_WEIGHT, MODE4_COMMA_WEIGHT, preferred, guarded)
 
 
