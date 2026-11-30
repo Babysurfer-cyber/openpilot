@@ -107,6 +107,7 @@ class NaviSignalAssist:
     self.mode_since = math.inf
     self.last_now = -math.inf
     self.cooldown = -math.inf
+    self.reference_only = None  # Keep reference-only and guided stop paths isolated.
     self.reset()
 
   def reset(self):
@@ -236,10 +237,29 @@ class NaviSignalAssist:
       self.cooldown = -math.inf
     if finite_now and not math.isfinite(self.mode_since):
       self.mode_since = now
-    if mode == 4:
+    # Mode 3 also consumes real NAV signals during explicitly reported safe
+    # driving. Without active route guidance it is recognition-only, just like
+    # mode 4: do not create navigation-owned holds, warnings or releases.
+    # Stale/missing/off-route guidance status must not silently grant this path.
+    status = _get(navi, 'navigationStatus')
+    status_meta = _meta(_get(status, 'meta'))
+    safe_driving = (
+      mode == 3 and status_meta is not None and finite_now
+      and 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
+      and _get(status, 'mode') == 'safe_driving'
+      and _get(status, 'guidanceActive') is False
+      and _get(status, 'offRoute') is not True)
+    reference_only = mode == 4 or safe_driving
+    if reference_only != self.reference_only:
+      # Never inherit a previously guided red hold or confirmed observation
+      # when changing to/from safe-driving reference-only recognition.
+      self.reset()
+      self.reference_only = reference_only
+      self.mode_since = now if finite_now else math.inf
+    if reference_only:
       # No red stop-latch, departure veto, warnings, releases or deceleration.
-      # Only fresh and temporally stable navigation colors may corroborate
-      # the existing model/camera classification.
+      # Only fresh and temporally stable NAV observations can be prioritized
+      # in the final recognition display.
       if not finite_now or now < self.last_now:
         self.reset()
         self.last_now = now if finite_now else -math.inf
