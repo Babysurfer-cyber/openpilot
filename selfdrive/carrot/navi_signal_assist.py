@@ -1,8 +1,9 @@
 """Mode-3 navigation assistance plus mode-3/4 distance-gated recognition reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
-countdown or its colour priority. A green reference never grants acceleration
-permission and never releases another signal detector's stop.
+countdown or its colour priority. The helper never grants departure permission.
+The weighted vote can change a model-red classification only when its caller
+independently permits a bounded rolling release.
 """
 from dataclasses import dataclass
 import math
@@ -52,6 +53,9 @@ class NaviSignalDecision:
   session: str = ''
   distance_m: int = -1
   distance_valid: bool = False
+  # Local match to the selected driver movement after source/candidate checks.
+  # This is independent of the APK's unchanged directionMatchVerified field;
+  # it does not claim a camera-verified lane or physical signal identity.
   direction_verified: bool = False
 
 
@@ -66,7 +70,7 @@ class WeightedSignalVote:
 
 def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
                           allow_green_release: bool = False) -> WeightedSignalVote:
-  """70:30 recognition vote at a verified same-direction signal within 50m.
+  """70:30 vote for an unambiguous driver-selected movement within 50m.
 
   This is a priority ratio, not calibrated probability. Conflicting navigation
   red/yellow suppresses a Comma green without creating new braking. Navigation
@@ -159,8 +163,8 @@ class NaviSignalAssist:
           or _get(status, 'mode') != 'guidance' or _get(status, 'guidanceActive') is not True
           or _get(status, 'offRoute') is not False):
         return None, 'not_live_guidance'
-    # Mode 4 is display-only: allow fresh direct observations with no active
-    # guidance (including safety driving) but NEVER use them for control.
+    # Mode 4 also accepts fresh references without active guidance (including
+    # safety driving). Any model correction is separately gated by the caller.
     vehicle = _get(navi, 'vehicle')
     if _get(_get(vehicle, 'meta'), 'present') is True and _get(vehicle, 'virtualGps') is not False:
       return None, 'virtual_gps'
@@ -251,7 +255,7 @@ class NaviSignalAssist:
         observation, reason = self._observation(navi, now, direction, require_guidance=False)
       except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         observation, reason = None, 'malformed'
-      if observation is None or reason != 'navigation_reference':
+      if observation is None or reason not in ('navigation_reference', 'left_turn_not_allowed'):
         self.reset()
         return NaviSignalDecision(reason=reason)
       key, color, sequence, stamp, _, receipt = observation
@@ -281,18 +285,19 @@ class NaviSignalAssist:
         duration = GREEN_CONFIRM if color == 'green' else RED_CONFIRM
         self.confirmed = self.count >= 2 and receipt - self.pending_since >= duration - 1e-9
       self.sequence, self.source_stamp, self.received = sequence, stamp, receipt
-      direct, hud = _get(navi, 'trafficSignal'), _get(navi, 'signalHud')
+      direct = _get(navi, 'trafficSignal')
       distance = _get(direct, 'distanceM')
       distance_valid = (_get(direct, 'distanceValid') is True
                         and type(distance) is int and 0 <= distance <= 100_000)
-      # The current PR72 APK has no explicit per-signal distance and leaves
-      # direction validation false; 7:3 stays disabled until a validated APK
-      # supplies both from the same signal observation.
+      # The branch selects STRAIGHT/LEFT from a fresh direct candidate group.
+      # Keep the APK's wire verification flag untouched; a distance-only APK
+      # can participate without pretending it verified our lane or approach.
       return NaviSignalDecision(available=True, color=color, confirmed=self.confirmed,
-                                reason='navigation_reference_only', sequence=sequence,
+                                reason=(reason if reason == 'left_turn_not_allowed' else 'navigation_reference_only'),
+                                sequence=sequence,
                                 session=key[0], distance_m=distance if distance_valid else -1,
                                 distance_valid=distance_valid,
-                                direction_verified=_get(hud, 'directionMatchVerified') is True)
+                                direction_verified=direction in ('STRAIGHT', 'LEFT'))
     if mode != 3 or not enabled or not drive:
       self.reset()
       self.last_now = now if finite_now else -math.inf
@@ -372,9 +377,8 @@ class NaviSignalAssist:
     warn = self.hold and departure and not brake and not self.warned
     self.warned |= warn
     # Mode 3 keeps its original signal auxiliary hold/prepare actions while
-    # exposing the *same* explicit distance and directional provenance as 4.
-    # The shared 70:30 vote will remain gated when the current APK lacks either.
-    direct, hud = _get(navi, 'trafficSignal'), _get(navi, 'signalHud')
+    # using the same explicit distance and locally selected movement as 4.
+    direct = _get(navi, 'trafficSignal')
     distance = _get(direct, 'distanceM')
     distance_valid = (_get(direct, 'distanceValid') is True
                       and type(distance) is int and 0 <= distance <= 100_000)
@@ -382,7 +386,7 @@ class NaviSignalAssist:
                               reason, sequence, key[0],
                               distance_m=distance if distance_valid else -1,
                               distance_valid=distance_valid,
-                              direction_verified=_get(hud, 'directionMatchVerified') is True)
+                              direction_verified=direction in ('STRAIGHT', 'LEFT'))
 
 
 class NaviSignalRuntime:

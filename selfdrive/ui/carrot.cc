@@ -142,7 +142,7 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   const bool plan_valid = sm.valid("longitudinalPlan") && sm.alive("longitudinalPlan") && plan_age >= 0 && plan_age <= .25;
   const auto plan = sm["longitudinalPlan"].getLongitudinalPlan();
   const bool paused = plan_valid && plan.getSignalDetectionSuspended();
-  // Mode 4 displays navigation evidence only. Never show a control-active dot.
+  // Mode 4 has no auxiliary camera control. Model correction has no action dot.
   const int action = assist_mode != 4 && plan_valid && !paused ? plan.getSignalAssistAction() : 0;
   const NVGcolor palette[] = {nvgRGBA(160, 165, 170, 255), nvgRGBA(255, 75, 75, 255),
                               nvgRGBA(60, 255, 120, 255), nvgRGBA(255, 185, 40, 255)};
@@ -153,7 +153,8 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   nvgFillColor(s->vg, nvgRGBA(20, 25, 30, 200));
   nvgFill(s->vg);
   // Modes 3 and 4 prioritize the selected movement's navigation reference.
-  // Mode 4 never falls back to camera evidence and cannot command the car.
+  // Mode 4 never falls back to auxiliary camera evidence; guarded model
+  // correction is reflected separately by the inner recognition ring.
   const bool use_plan_color = (assist_mode == 3 || assist_mode == 4) && plan_valid;
   const int observed = use_plan_color ? plan.getSignalObservationColor() : int(display.color(now));
   NVGcolor ring = palette[paused || observed < 0 || observed > 3 ? 0 : observed];

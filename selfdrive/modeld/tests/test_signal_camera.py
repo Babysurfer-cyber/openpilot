@@ -56,9 +56,12 @@ def test_unknown_camera_geometries_are_rejected(size):
     reference_transform(*size)
 
 
-@pytest.mark.parametrize('started,mode,expected', [(False, 1, False), (True, 0, False),
+@pytest.mark.parametrize('started,mode,expected', [(False, 1, False), (False, 3, False),
+                                                (False, 4, False), (True, 0, False),
                                                 (True, 1, True), (True, 2, True),
-                                                (True, 3, False), (True, -1, False)])
+                                                (True, 3, True), (True, 4, False),
+                                                (True, -1, False), (True, 5, False),
+                                                (True, None, False), (True, 'bad', False)])
 def test_manager_only_starts_observer_onroad_with_selected_mode(started, mode, expected):
   # Execute the production gate without importing native process/IPC machinery.
   path = Path(__file__).parents[3] / 'system/manager/process_config.py'

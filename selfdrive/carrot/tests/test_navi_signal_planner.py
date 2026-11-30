@@ -441,7 +441,7 @@ def test_mode_four_is_inert_when_original_traffic_detection_is_off(monkeypatch):
   (50, True, 'off'),
   (51, True, 'green'),
   (500, True, 'green'),
-  (30, False, 'green'),   # Current PR72 APK does not verify movement/road lane.
+  (30, False, 'off'),     # The branch selects the matching STRAIGHT candidate.
 ])
 def test_mode_four_50m_and_direction_gate_for_nav_model_conflicts(monkeypatch, distance, verified, expected):
   planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=15.)
@@ -529,7 +529,7 @@ def test_mode_four_nav_green_never_starts_a_stopped_car(monkeypatch):
   (49, True, 'off', True),
   (50, True, 'off', True),
   (51, True, 'green', False),
-  (20, False, 'green', False),
+  (20, False, 'off', True),
 ])
 def test_mode_three_shares_mode_four_50m_70_30_green_conflict_gate(
     monkeypatch, distance, verified, expected, eligible):
@@ -592,3 +592,87 @@ def test_mode_three_missing_verified_distance_preserves_original_reference_only(
   assert not planner.navi_signal_decision.distance_valid
   assert not planner.mode4_signal_vote.eligible
   assert planner.trafficState == enum.red
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('motion', ['healthy', 'turning', 'stale', 'missing', 'invalid'])
+@pytest.mark.parametrize('nav', ['GREEN', 'RED'])
+def test_weighted_green_release_requires_healthy_motion_but_preserves_navigation_reference(
+    monkeypatch, mode, motion, nav):
+  planner, values, _, _ = setup(monkeypatch, mode=mode, speed=4., distance=30.)
+
+  class VehicleInputs(dict):
+    pass
+
+  sm = VehicleInputs(values)
+  # Exercise the actual model stop detector, not a fixed trafficState override.
+  if nav == 'GREEN':
+    sm['modelV2'].velocity.x = [4.] + [0.] * 32
+  sm['carState'].canValid = True
+  sm['carControl'] = NS(longActive=True)
+  sm['selfdriveState'].enabled = True
+  services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl', 'livePose')
+  sm.seen, sm.valid, sm.alive = ({service: True for service in services} for _ in range(3))
+
+  event = log.Event.new_message()
+  pose = event.init('livePose')
+  pose.inputsOK = pose.posenetOK = pose.sensorsOK = True
+  pose.angularVelocityDevice = dict(x=0., y=0., z=.04 if motion == 'turning' else 0.,
+                                   xStd=.001, yStd=.001, zStd=.001, valid=motion != 'invalid')
+  sm['livePose'] = pose.as_reader()
+  if motion == 'missing':
+    sm.seen['livePose'] = False
+
+  clock = [10.]
+  def read_navigation(_mode):
+    now = clock[0]
+    navi = packet(now, nav)
+    navi.trafficSignal.distanceM = 30
+    navi.trafficSignal.distanceValid = True
+    # Keep the APK's unverified wire flag; matching is decided by this branch.
+    navi.signalHud.directionMatchVerified = False
+    return navi, True, now, now
+
+  planner._navi_signal_assist = NaviSignalAssist()
+  planner._navi_signal_runtime = NS(read=read_navigation)
+  for frame in range(26):
+    now = clock[0] = 10. + .05 * frame
+    sm.recv_time = {service: now for service in services}
+    if motion == 'stale':
+      sm.recv_time['livePose'] = now - .201
+    ctx = dict(now=now, enabled=True, valid=True, drive=True)
+    # Omit navi_context to exercise production freshness/pose validation.
+    planner.update(sm, 80., 'acc', start_context=ctx,
+      prepare_context=dict(ctx, turning=False, geometry=lambda _box: (30., 70.), actuate=True))
+    assert planner._navi_prepare_context['turning'] is (motion != 'healthy')
+    if frame == 0 and nav == 'GREEN':
+      assert planner.trafficState.name == 'red' and planner.xState.name == 'e2eStop'
+
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.mode4_signal_vote.eligible
+  assert planner.signal_observation_color == (2 if nav == 'GREEN' else 1)
+  if nav == 'RED':
+    # Motion gating applies to green permission, not to the red priority reference.
+    assert planner.mode4_signal_vote.preferred == 'red'
+    assert planner.trafficState.name == 'off'
+  elif motion == 'healthy':
+    assert planner.trafficState.name == 'green' and planner.xState.name == 'e2eCruise'
+    assert planner.stop_dist == 1000.
+  else:
+    assert planner.mode4_signal_vote.preferred == 'green'
+    assert planner.trafficState.name == 'red' and planner.xState.name == 'e2eStop'
+    assert planner.stop_dist < 100.
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+def test_branch_left_reference_rejects_straight_only_green_without_apk_verification(monkeypatch, mode):
+  planner, sm, _, _ = setup(monkeypatch, mode=mode, speed=4., distance=30.)
+  sm['carState'].leftBlinker = True
+  sm['carState'].blinkerLever = 2
+  acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=False)
+  assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
+  assert planner.navi_signal_decision.color == 'red'
+  assert planner.mode4_signal_vote.eligible and planner.mode4_signal_vote.preferred == 'red'
+  assert planner.trafficState.name == 'off'
+  assert planner.signal_observation_color == 1
+  assert not planner.signal_green_active

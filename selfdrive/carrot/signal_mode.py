@@ -39,7 +39,7 @@ def flag_override(path):
   if path.name == 'assist_enabled':
     return False  # retired moving-red override is not one of the new modes
   if path.name in ('enabled', 'tracking_enabled', 'display_enabled', 'start_guard_enabled', 'stop_prepare_enabled'):
-    # Mode 4 is a read-only navigation reference; it must not enable the
-    # camera observer, red-veto, preparation, display tracker or any actuator.
+    # Mode 4 uses navigation reference and guarded model correction without
+    # the camera observer, auxiliary red-veto, preparation or display tracker.
     return signal_mode() in (1, 2, 3)
   return None

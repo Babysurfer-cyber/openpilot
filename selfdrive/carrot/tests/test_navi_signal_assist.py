@@ -421,10 +421,14 @@ def test_mode_four_rejects_stale_direct_signal_even_if_service_is_fresh():
   assert not result.available and result.reason == 'source_stale'
 
 
-def test_mode_four_does_not_fabricate_left_red_from_straight_indication():
-  result = step(NaviSignalAssist(), 10., packet(10., 'GREEN'),
+def test_mode_four_keeps_left_permission_veto_separate_from_wire_lamps():
+  navi = packet(10., 'GREEN')
+  result = step(NaviSignalAssist(), 10., navi,
                 mode=4, direction='LEFT')
-  assert not result.available and result.reason == 'left_turn_not_allowed'
+  assert result.available and result.color == 'red' and result.direction_verified
+  assert result.reason == 'left_turn_not_allowed'
+  assert len(navi.signalHud.candidates) == 1 and navi.signalHud.candidates[0].state == 'GREEN'
+  assert not navi.signalHud.directionMatchVerified
   assert not result.hold and not result.warn
 
 
@@ -523,10 +527,11 @@ def test_70_30_categorical_vote_cannot_override_an_existing_red_stop():
   assert mode4_weighted_signal('off', nav_green).safe_state == 'off'
 
 
-def test_70_30_unverified_or_missing_distance_is_noop():
+def test_70_30_missing_distance_is_noop_even_with_a_locally_matched_movement():
   navi = packet(10., 'RED')  # PR72 sender: no per-signal distance or verified direction.
   first = step(NaviSignalAssist(), 10., navi, mode=4)
-  assert not first.distance_valid and not first.direction_verified
+  assert not first.distance_valid and first.direction_verified
+  assert not navi.signalHud.directionMatchVerified
   assert mode4_weighted_signal('green', first).safe_state == 'green'
 
 
@@ -557,6 +562,105 @@ def test_typed_receiver_keeps_explicit_signal_distance_validity():
     with log.Event.from_bytes(msg.to_bytes()) as parsed:
       sig = parsed.carrotNavi.trafficSignal
       assert sig.distanceValid and sig.distanceM == expected
+
+
+def distance_only_message(receipt, fields):
+  """The distance APK supplies no verified lane/approach association."""
+  from openpilot.selfdrive.carrot.carrot_navi_cereal import build_carrot_navi_payload
+
+  def record(value):
+    return dict(present=True, value=value, sequence=round(receipt * 1000),
+      source_timestamp_ms=BASE_WALL_MS + round(receipt * 1000),
+      received_mono_ns=round(receipt * 1e9))
+
+  snapshot = dict(connected=True, session_id='distance-only-apk', generation=1, items={
+    'traffic_signal': record(dict(schema_version=1, source=SOURCE,
+      vehicle_control_allowed=False, direction_match_verified=False,
+      signals=[dict(direction='STRAIGHT', state='GREEN', group_index=0, signal_index=0)], **fields)),
+    'navigation_status': record(dict(mode='guidance', guidance_active=True, off_route=False)),
+  })
+  message = log.Event.new_message()
+  message.init('carrotNavi')
+  message.carrotNavi = build_carrot_navi_payload(snapshot, publish_mono_ns=round(receipt * 1e9))
+  return message
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('distance', [0, 30, 50])
+def test_distance_only_apk_preserves_distance_and_locally_matches_movement(mode, distance):
+  helper = NaviSignalAssist()
+  for receipt in (10., 10.8):
+    message = distance_only_message(receipt, {'distance_m': distance})
+    with log.Event.from_bytes(message.to_bytes()) as decoded:
+      navi = decoded.carrotNavi
+      assert navi.trafficSignal.distanceValid
+      assert navi.trafficSignal.distanceM == distance
+      assert not navi.signalHud.directionMatchVerified
+      decision = step(helper, receipt, navi, mode=mode, speed=2.)
+
+  # The branch matches the selected movement itself; the original APK flag
+  # remains false. A rolling release still requires the caller's own gates.
+  assert decision.available and decision.confirmed and decision.color == 'green'
+  assert decision.distance_valid and decision.distance_m == distance
+  assert decision.direction_verified
+  vote = mode4_weighted_signal('red', decision, allow_green_release=True)
+  assert vote.eligible and vote.safe_state == 'green'
+  assert mode4_weighted_signal('red', decision).safe_state == 'red'
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('fields', [
+  {}, {'distance_m': None}, {'distance_m': False}, {'distance_m': '30'},
+  {'distance_m': 30.0}, {'distance_m': float('nan')}, {'distance_m': float('inf')},
+  {'distance_m': -1}, {'distance_m': 100_001},
+])
+def test_distance_only_apk_invalid_distance_never_becomes_zero_meter_evidence(mode, fields):
+  helper = NaviSignalAssist()
+  for receipt in (10., 10.8):
+    message = distance_only_message(receipt, fields)
+    with log.Event.from_bytes(message.to_bytes()) as decoded:
+      navi = decoded.carrotNavi
+      assert not navi.trafficSignal.distanceValid
+      assert not navi.signalHud.directionMatchVerified
+      decision = step(helper, receipt, navi, mode=mode, speed=2.)
+
+  assert decision.available and decision.confirmed and decision.color == 'green'
+  assert not decision.distance_valid and decision.distance_m == -1
+  assert decision.direction_verified
+  vote = mode4_weighted_signal('red', decision, allow_green_release=True)
+  assert not vote.eligible and vote.safe_state == 'red'
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('direction,candidates,expected', [
+  ('STRAIGHT', [candidate('STRAIGHT', 'GREEN'), candidate('LEFT', 'RED', index=1)], 'green'),
+  ('LEFT', [candidate('STRAIGHT', 'RED'), candidate('LEFT', 'GREEN', index=1)], 'green'),
+  ('LEFT', [candidate('STRAIGHT', 'GREEN')], 'red'),
+  ('LEFT', [candidate('STRAIGHT', 'GREEN'), candidate('LEFT', 'GREEN_BLINK', index=1)], 'red'),
+  ('STRAIGHT', [candidate('LEFT', 'GREEN')], None),
+  ('RIGHT', [candidate('RIGHT', 'GREEN')], None),
+  ('UNKNOWN', [candidate('STRAIGHT', 'GREEN')], None),
+  ('STRAIGHT', [candidate('STRAIGHT', 'GREEN_BLINK')], None),
+  ('STRAIGHT', [candidate('STRAIGHT', 'GREEN'), candidate('STRAIGHT', 'RED', index=1)], None),
+  ('STRAIGHT', [candidate('STRAIGHT', 'GREEN'), candidate('LEFT', 'RED', index=1, group=1)], None),
+])
+def test_local_movement_match_selects_driver_direction_and_rejects_ambiguity(mode, direction, candidates, expected):
+  helper = NaviSignalAssist()
+  for receipt in (10., 10.8):
+    navi = packet(receipt, candidates=candidates)
+    navi.trafficSignal.distanceM = 30
+    navi.trafficSignal.distanceValid = True
+    decision = step(helper, receipt, navi, mode=mode, direction=direction, speed=2.)
+    assert not navi.signalHud.directionMatchVerified
+
+  if expected is None:
+    assert not decision.available and not decision.direction_verified
+    assert not mode4_weighted_signal('red', decision, allow_green_release=True).eligible
+  else:
+    assert decision.available and decision.confirmed and decision.color == expected
+    assert decision.distance_valid and decision.direction_verified
+    vote = mode4_weighted_signal('green', decision)
+    assert vote.eligible and vote.safe_state == ('off' if expected == 'red' else 'green')
 
 
 

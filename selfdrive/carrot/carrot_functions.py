@@ -565,8 +565,8 @@ class CarrotPlanner:
     self.navi_signal_decision = self._navi_signal_assist.update(
       context['now'], navi_observation, mode=assist_mode,
       valid=context['valid'], received_s=context['received_s'],
-      # Mode 4 only reads HUD evidence, even with cruise disengaged. The helper
-      # itself has no veto/preparation path in that mode.
+      # Mode 4 reads navigation reference even with cruise disengaged. The helper
+      # has no auxiliary veto/preparation path; guarded model correction is below.
       enabled=(context['enabled'] and allowed and not suspended) if assist_mode == 3 else True,
       drive=context['drive'],
       speed=cs.vEgo, gas=cs.gasPressed, brake=cs.brakePressed, turning=turning,
@@ -582,7 +582,7 @@ class CarrotPlanner:
     from openpilot.selfdrive.carrot.signal_road_policy import signal_detection_suspended
     from openpilot.selfdrive.carrot.signal_assist import departed_signal_stop
     assist_mode = signal_mode()
-    # Mode 4 is navigation-only display; do not activate auxiliary camera/stop logic.
+    # Mode 4 keeps navigation reference/model correction without auxiliary camera/stop logic.
     self._signal_feature_active = self._signal_injected or assist_mode in (1, 2, 3)
     suspended = self._signal_feature_active and signal_detection_suspended(sm)
     if suspended != self.signal_detection_suspended:
@@ -779,13 +779,13 @@ class CarrotPlanner:
                                     lead_in_stop_range, navi_observation, navi_context)
     # Modes 3 & 4: 70:30 is a categorical navigation/Comma priority vote, NOT a
     # calibrated probability. It is eligible only with explicit fresh distance
-    # from the same signal (0..50 m) and verified travel direction. Legacy
-    # custom APKs omit distance_m; no fusion is applied in either mode.
+    # from the same signal (0..50 m) and a matching movement selected by this branch.
+    # APKs without distance_m cannot activate the vote in either mode.
     # Safety envelope: nav red/yellow may veto apparent Comma green to
     # UNKNOWN, without creating a new braking target. A confirmed nav GREEN
     # may also release an existing *rolling model-based signal stop*, but
     # never a standstill, lead-obstacle, soft/manual/driver, or camera-owned
-    # red hold. Spatial agreement with the model stop point is also required.
+    # red hold. Spatial agreement and healthy, straight motion are also required.
     self.mode4_signal_vote = None  # Shared 3/4 vote; keep name for existing telemetry/tests.
     if assist_mode in (3, 4) and traffic_control_allowed and not suspended:
       from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
@@ -795,6 +795,8 @@ class CarrotPlanner:
         and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
       rolling_green_release = (
         1.0 <= v_ego <= (20. / 3.6) and not carstate.standstill
+        # Missing or unhealthy pose is not evidence that the vehicle is going straight.
+        and self._navi_prepare_context is not None and self._navi_prepare_context.get('turning') is False
         and self.xState in (XState.e2eStop, XState.e2eCruise)
         and model_distance_agrees and not (lead_detected or radarstate.leadTwo.status)
         and not (carstate.brakePressed or carstate.gasPressed)
@@ -866,8 +868,8 @@ class CarrotPlanner:
       if self._start_runtime is not None:
         self._start_runtime.record(self.start_decision, v_ego, stop_model_x_rl)
 
-    # Mode 4 publishes only the fresh navigation color for the display ring.
-    # This remains entirely separate from trafficState/stop-state actuation.
+    # Mode 4 publishes the fresh navigation color for the display ring, separately
+    # from the guarded model correction above and without auxiliary stop control.
     if assist_mode == 4 and navi is not None and navi.available:
       self.signal_observation_color = {'red': 1, 'yellow': 3, 'green': 2}.get(navi.color, 0)
 
