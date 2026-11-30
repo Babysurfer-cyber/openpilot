@@ -4,7 +4,8 @@ from types import SimpleNamespace as NS
 import pytest
 from cereal import log
 
-from openpilot.selfdrive.carrot.navi_signal_assist import NaviSignalAssist, NaviSignalRuntime
+from openpilot.selfdrive.carrot.navi_signal_assist import (NaviSignalAssist, NaviSignalRuntime,
+  NaviSignalDecision, mode4_weighted_signal)
 
 
 SOURCE = 'naver_traffic_signal_live_data'
@@ -489,3 +490,70 @@ def test_mode_four_clock_rollback_retires_confirmation_without_a_hold():
   assert not rollback.hold and not rollback.released
   fresh = step(helper, 10.4, packet(10.4, 'RED'), mode=4)
   assert fresh.available and not fresh.confirmed
+
+
+
+@pytest.mark.parametrize('distance,verified,confirmed,eligible', [
+  (-1, True, True, False),
+  (0, True, True, True),
+  (1, True, True, True),
+  (50, True, True, True),
+  (51, True, True, False),
+  (10, False, True, False),
+  (10, True, False, False),
+])
+def test_70_30_vote_requires_verified_explicit_signal_distance(distance, verified, confirmed, eligible):
+  navi = NaviSignalDecision(available=True, confirmed=confirmed, color='red',
+    distance_m=distance, distance_valid=distance >= 0, direction_verified=verified)
+  vote = mode4_weighted_signal('green', navi)
+  assert vote.eligible is eligible
+  assert vote.safe_state == ('off' if eligible else 'green')
+  assert vote.nav_weight == (.7 if eligible else 0.)
+  assert vote.comma_weight == (.3 if eligible else 1.)
+  assert vote.preferred == ('red' if eligible else 'green')
+
+
+def test_70_30_categorical_vote_cannot_override_an_existing_red_stop():
+  nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
+    distance_m=20, distance_valid=True, direction_verified=True)
+  vote = mode4_weighted_signal('red', nav_green)
+  assert vote.eligible
+  assert vote.nav_weight == .7 and vote.comma_weight == .3
+  assert vote.preferred == 'green' and vote.safe_state == 'red'
+  assert mode4_weighted_signal('off', nav_green).safe_state == 'off'
+
+
+def test_70_30_unverified_or_missing_distance_is_noop():
+  navi = packet(10., 'RED')  # PR72 sender: no per-signal distance or verified direction.
+  first = step(NaviSignalAssist(), 10., navi, mode=4)
+  assert not first.distance_valid and not first.direction_verified
+  assert mode4_weighted_signal('green', first).safe_state == 'green'
+
+
+def test_typed_receiver_keeps_explicit_signal_distance_validity():
+  from openpilot.selfdrive.carrot.carrot_navi_cereal import build_carrot_navi_payload
+  from cereal import log
+  def record(value, *, t=10.):
+    return dict(present=True, value=value, sequence=10000,
+      source_timestamp_ms=BASE_WALL_MS+10000, received_mono_ns=round(t*1e9))
+  def build(value):
+    snapshot = dict(connected=True, session_id='distance-gate', generation=1, items={
+      'traffic_signal':record(dict(schema_version=1, source=SOURCE,
+        vehicle_control_allowed=False, direction_match_verified=True,
+        signals=[dict(direction='STRAIGHT', state='RED', group_index=0, signal_index=0)], **value)),
+      'navigation_status':record(dict(mode='safe_driving', guidance_active=False, off_route=False)),
+    })
+    msg = log.Event.new_message()
+    msg.init('carrotNavi')
+    msg.carrotNavi = build_carrot_navi_payload(snapshot, publish_mono_ns=int(10e9))
+    return msg
+  missing = build({})
+  zero = build({'distance_m':0})
+  at50 = build({'distance_m':50})
+  beyond = build({'distance_m':51})
+  with log.Event.from_bytes(missing.to_bytes()) as parsed:
+    assert not parsed.carrotNavi.trafficSignal.distanceValid
+  for msg, expected in ((zero,0),(at50,50),(beyond,51)):
+    with log.Event.from_bytes(msg.to_bytes()) as parsed:
+      sig = parsed.carrotNavi.trafficSignal
+      assert sig.distanceValid and sig.distanceM == expected
