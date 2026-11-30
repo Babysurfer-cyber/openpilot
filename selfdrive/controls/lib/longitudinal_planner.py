@@ -463,8 +463,12 @@ class LongitudinalPlanner:
     fused = getattr(carrot, 'mode4_signal_vote', None)
     fusion_active = bool(fused is not None and fused.eligible)
     longitudinalPlan.signalFusionApplied = fusion_active
+    # The Cereal telemetry field is Int16; a valid distant navigation signal
+    # must not crash plan publication when its distance exceeds that range.
+    fusion_distance = getattr(getattr(carrot, 'navi_signal_decision', None), 'distance_m', -1)
     longitudinalPlan.signalFusionDistanceM = (
-      int(carrot.navi_signal_decision.distance_m) if fusion_active else -1)
+      int(fusion_distance) if fusion_active and type(fusion_distance) is int
+      and 0 <= fusion_distance <= 32767 else -1)
     longitudinalPlan.signalAssistAction = (1 if carrot.start_decision and carrot.start_decision.hold else
                                          2 if self.signal_prepare_active else
                                          3 if carrot.signal_green_active else 0)
