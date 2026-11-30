@@ -1,4 +1,4 @@
-"""Mode-3 navigation reference and its own stopped-car veto.
+"""Mode-3 navigation assistance plus mode-3/4 distance-gated recognition reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
 countdown or its colour priority. A green reference never grants acceleration
@@ -16,6 +16,9 @@ MAX_SERVICE_AGE = 1.0
 MAX_ROAD_AGE = 10.
 RED_CONFIRM = .2
 GREEN_CONFIRM = .7
+MODE4_MAX_DISTANCE_M = 50
+MODE4_NAV_WEIGHT = .70
+MODE4_COMMA_WEIGHT = .30
 
 
 def _get(obj, name, default=None):
@@ -47,6 +50,49 @@ class NaviSignalDecision:
   reason: str = 'disabled'
   sequence: int = -1
   session: str = ''
+  distance_m: int = -1
+  distance_valid: bool = False
+  direction_verified: bool = False
+
+
+@dataclass(frozen=True)
+class WeightedSignalVote:
+  eligible: bool
+  nav_weight: float
+  comma_weight: float
+  preferred: str
+  safe_state: str
+
+
+def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
+                          allow_green_release: bool = False) -> WeightedSignalVote:
+  """70:30 recognition vote at a verified same-direction signal within 50m.
+
+  This is a priority ratio, not calibrated probability. Conflicting navigation
+  red/yellow suppresses a Comma green without creating new braking. Navigation
+  green can cancel only a *rolling* model-red signal-stop decision when the
+  caller independently validates no leads, driver holds or standstill; it
+  must never initiate a standstill departure or override a physical red veto.
+  """
+  fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
+  if (nav is None or comma_state not in ('red', 'green')
+      or not nav.available or not nav.confirmed
+      or nav.color not in ('red', 'yellow', 'green')
+      or not nav.distance_valid or type(nav.distance_m) is not int
+      or not 0 <= nav.distance_m <= MODE4_MAX_DISTANCE_M
+      or not nav.direction_verified):
+    return fallback
+  nav_vote = 'red' if nav.color in ('red', 'yellow') else 'green'
+  red_score = MODE4_NAV_WEIGHT * (nav_vote == 'red') + MODE4_COMMA_WEIGHT * (comma_state == 'red')
+  green_score = MODE4_NAV_WEIGHT * (nav_vote == 'green') + MODE4_COMMA_WEIGHT * (comma_state == 'green')
+  preferred = 'red' if red_score > green_score else 'green'
+  guarded = comma_state
+  if comma_state == 'green' and preferred == 'red':
+    guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
+  elif comma_state == 'red' and preferred == 'green' and allow_green_release:
+    guarded = 'green'  # Only for a verified rolling signal stop, NEVER standstill.
+  # Otherwise retain the Comma red, even if weighted preference says green.
+  return WeightedSignalVote(True, MODE4_NAV_WEIGHT, MODE4_COMMA_WEIGHT, preferred, guarded)
 
 
 class NaviSignalAssist:
@@ -86,7 +132,7 @@ class NaviSignalAssist:
     return NaviSignalDecision(hold=self.hold, reason=reason)
 
   @staticmethod
-  def _observation(navi, now, direction='STRAIGHT'):
+  def _observation(navi, now, direction='STRAIGHT', *, require_guidance=True):
     """Require provenance shared with the direct traffic_signal item.
 
     signalHud alone can contain legacy/global or nested-route observations.
@@ -105,12 +151,16 @@ class NaviSignalAssist:
     receipt = direct_meta[2] / 1e9
     if not 0 <= now - receipt <= MAX_SOURCE_AGE:
       return None, 'source_stale'
-    status = _get(navi, 'navigationStatus')
-    status_meta = _meta(_get(status, 'meta'))
-    if (status_meta is None or not 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
-        or _get(status, 'mode') != 'guidance' or _get(status, 'guidanceActive') is not True
-        or _get(status, 'offRoute') is not False):
-      return None, 'not_live_guidance'
+    if require_guidance:
+      # Mode 3 retains strict active-guidance gates for any vehicle intervention.
+      status = _get(navi, 'navigationStatus')
+      status_meta = _meta(_get(status, 'meta'))
+      if (status_meta is None or not 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
+          or _get(status, 'mode') != 'guidance' or _get(status, 'guidanceActive') is not True
+          or _get(status, 'offRoute') is not False):
+        return None, 'not_live_guidance'
+    # Mode 4 is display-only: allow fresh direct observations with no active
+    # guidance (including safety driving) but NEVER use them for control.
     vehicle = _get(navi, 'vehicle')
     if _get(_get(vehicle, 'meta'), 'present') is True and _get(vehicle, 'virtualGps') is not False:
       return None, 'virtual_gps'
@@ -180,6 +230,69 @@ class NaviSignalAssist:
       self.cooldown = -math.inf
     if finite_now and not math.isfinite(self.mode_since):
       self.mode_since = now
+    if mode == 4:
+      # No red stop-latch, departure veto, warnings, releases or deceleration.
+      # Only fresh and temporally stable navigation colors may corroborate
+      # the existing model/camera classification.
+      if not finite_now or now < self.last_now:
+        self.reset()
+        self.last_now = now if finite_now else -math.inf
+        return NaviSignalDecision(reason='clock_discontinuity')
+      self.last_now = now
+      if (not valid or not isinstance(received_s, (int, float))
+          or not math.isfinite(received_s) or not 0 <= now - received_s <= MAX_SERVICE_AGE
+          or not drive):
+        self.reset()
+        return NaviSignalDecision(reason='invalid_context')
+      if turning or direction not in ('STRAIGHT', 'LEFT'):
+        self.reset()
+        return NaviSignalDecision(reason='turning_or_unknown_direction')
+      try:
+        observation, reason = self._observation(navi, now, direction, require_guidance=False)
+      except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        observation, reason = None, 'malformed'
+      if observation is None or reason != 'navigation_reference':
+        self.reset()
+        return NaviSignalDecision(reason=reason)
+      key, color, sequence, stamp, _, receipt = observation
+      if receipt < self.mode_since:
+        self.reset()
+        return NaviSignalDecision(reason='pre_mode_observation')
+      if key != self.key:
+        self.reset()
+        self.key = key
+      if (sequence < self.sequence or stamp < self.source_stamp or receipt < self.received):
+        self.reset()
+        return NaviSignalDecision(reason='reordered_source')
+      distinct = sequence > self.sequence and stamp > self.source_stamp
+      if not distinct:
+        # A repeated frame must never re-arm a confirmation or alter its color.
+        if (sequence != self.sequence or stamp != self.source_stamp
+            or color != self.color or now - self.last_distinct_receipt > MAX_SOURCE_AGE):
+          self.reset()
+          return NaviSignalDecision(reason='repeated_or_stale_source')
+      else:
+        gap = receipt - self.last_distinct_receipt
+        if color != self.pending or gap > MAX_SOURCE_AGE:
+          self.pending, self.pending_since, self.count = color, receipt, 0
+        self.count += 1
+        self.last_distinct_receipt = receipt
+        self.color = color
+        duration = GREEN_CONFIRM if color == 'green' else RED_CONFIRM
+        self.confirmed = self.count >= 2 and receipt - self.pending_since >= duration - 1e-9
+      self.sequence, self.source_stamp, self.received = sequence, stamp, receipt
+      direct, hud = _get(navi, 'trafficSignal'), _get(navi, 'signalHud')
+      distance = _get(direct, 'distanceM')
+      distance_valid = (_get(direct, 'distanceValid') is True
+                        and type(distance) is int and 0 <= distance <= 100_000)
+      # The current PR72 APK has no explicit per-signal distance and leaves
+      # direction validation false; 7:3 stays disabled until a validated APK
+      # supplies both from the same signal observation.
+      return NaviSignalDecision(available=True, color=color, confirmed=self.confirmed,
+                                reason='navigation_reference_only', sequence=sequence,
+                                session=key[0], distance_m=distance if distance_valid else -1,
+                                distance_valid=distance_valid,
+                                direction_verified=_get(hud, 'directionMatchVerified') is True)
     if mode != 3 or not enabled or not drive:
       self.reset()
       self.last_now = now if finite_now else -math.inf
@@ -258,8 +371,18 @@ class NaviSignalAssist:
       released = True
     warn = self.hold and departure and not brake and not self.warned
     self.warned |= warn
+    # Mode 3 keeps its original signal auxiliary hold/prepare actions while
+    # exposing the *same* explicit distance and directional provenance as 4.
+    # The shared 70:30 vote will remain gated when the current APK lacks either.
+    direct, hud = _get(navi, 'trafficSignal'), _get(navi, 'signalHud')
+    distance = _get(direct, 'distanceM')
+    distance_valid = (_get(direct, 'distanceValid') is True
+                      and type(distance) is int and 0 <= distance <= 100_000)
     return NaviSignalDecision(True, color, self.confirmed, self.hold, warn, released,
-                              reason, sequence, key[0])
+                              reason, sequence, key[0],
+                              distance_m=distance if distance_valid else -1,
+                              distance_valid=distance_valid,
+                              direction_verified=_get(hud, 'directionMatchVerified') is True)
 
 
 class NaviSignalRuntime:
@@ -269,7 +392,7 @@ class NaviSignalRuntime:
     self.sm = None
 
   def read(self, mode, now=None):
-    if mode != 3:
+    if mode not in (3, 4):
       self.sm = None
       return None, False, 0., time.monotonic() if now is None else now
     try:

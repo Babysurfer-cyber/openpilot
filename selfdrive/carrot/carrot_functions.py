@@ -533,7 +533,7 @@ class CarrotPlanner:
   def _update_navi_signal(self, sm, assist_mode, allowed, suspended, lead_in_stop_range,
                           navi_observation, navi_context):
     if self._navi_signal_assist is None:
-      if assist_mode != 3:
+      if assist_mode not in (3, 4):
         self.navi_signal_decision = None
         self._navi_prepare_context = None
         return None
@@ -565,7 +565,10 @@ class CarrotPlanner:
     self.navi_signal_decision = self._navi_signal_assist.update(
       context['now'], navi_observation, mode=assist_mode,
       valid=context['valid'], received_s=context['received_s'],
-      enabled=context['enabled'] and allowed and not suspended, drive=context['drive'],
+      # Mode 4 only reads HUD evidence, even with cruise disengaged. The helper
+      # itself has no veto/preparation path in that mode.
+      enabled=(context['enabled'] and allowed and not suspended) if assist_mode == 3 else True,
+      drive=context['drive'],
       speed=cs.vEgo, gas=cs.gasPressed, brake=cs.brakePressed, turning=turning,
       direction=direction,
       departure=not lead_in_stop_range and (self.trafficState == TrafficState.green
@@ -579,7 +582,8 @@ class CarrotPlanner:
     from openpilot.selfdrive.carrot.signal_road_policy import signal_detection_suspended
     from openpilot.selfdrive.carrot.signal_assist import departed_signal_stop
     assist_mode = signal_mode()
-    self._signal_feature_active = self._signal_injected or assist_mode > 0
+    # Mode 4 is navigation-only display; do not activate auxiliary camera/stop logic.
+    self._signal_feature_active = self._signal_injected or assist_mode in (1, 2, 3)
     suspended = self._signal_feature_active and signal_detection_suspended(sm)
     if suspended != self.signal_detection_suspended:
       self.vFilter = MyMovingAverage(10)
@@ -773,6 +777,37 @@ class CarrotPlanner:
                                and abs(carstate.steeringAngleDeg) <= 20)
     navi = self._update_navi_signal(sm, assist_mode, traffic_control_allowed, suspended,
                                     lead_in_stop_range, navi_observation, navi_context)
+    # Modes 3 & 4: 70:30 is a categorical navigation/Comma priority vote, NOT a
+    # calibrated probability. It is eligible only with explicit fresh distance
+    # from the same signal (0..50 m) and verified travel direction. Legacy
+    # custom APKs omit distance_m; no fusion is applied in either mode.
+    # Safety envelope: nav red/yellow may veto apparent Comma green to
+    # UNKNOWN, without creating a new braking target. A confirmed nav GREEN
+    # may also release an existing *rolling model-based signal stop*, but
+    # never a standstill, lead-obstacle, soft/manual/driver, or camera-owned
+    # red hold. Spatial agreement with the model stop point is also required.
+    self.mode4_signal_vote = None  # Shared 3/4 vote; keep name for existing telemetry/tests.
+    if assist_mode in (3, 4) and traffic_control_allowed and not suspended:
+      from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
+      nav_distance = navi.distance_m if navi is not None and navi.distance_valid else -1
+      model_distance_agrees = (
+        np.isfinite(stop_model_x_rl) and 0. <= stop_model_x_rl <= 70.
+        and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
+      rolling_green_release = (
+        1.0 <= v_ego <= (20. / 3.6) and not carstate.standstill
+        and self.xState in (XState.e2eStop, XState.e2eCruise)
+        and model_distance_agrees and not (lead_detected or radarstate.leadTwo.status)
+        and not (carstate.brakePressed or carstate.gasPressed)
+        and not (carstate.leftBlinker or carstate.rightBlinker)
+        and self.soft_hold_active == 0 and self.user_stop_distance < 0
+        and not self.carrot_stay_stop and not self._signal_stop_owned
+        and not self._navi_stop_owned
+        and not (self.start_guard is not None and self.start_guard.hold)
+        and not (self.signal_assist is not None and self.signal_assist.hold))
+      self.mode4_signal_vote = mode4_weighted_signal(
+        self.trafficState.name, navi, allow_green_release=rolling_green_release)
+      if self.mode4_signal_vote.eligible:
+        self.trafficState = TrafficState[self.mode4_signal_vote.safe_state]
     start_hold = False
     camera_start_hold = False
     self.signal_observation_color = 0
@@ -783,11 +818,12 @@ class CarrotPlanner:
       context = start_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       from openpilot.selfdrive.carrot.signal_start_guard import observation_color
       self.signal_observation_color = observation_color(
-        start_observation, context['now'], enabled=context['enabled'] and not suspended,
+        start_observation, context['now'], enabled=context['enabled'] and not suspended and assist_mode != 4,
         valid=context['valid'], drive=context['drive'])
       self.start_decision = self.start_guard.update(
         context['now'], start_observation,
-        enabled=context['enabled'] and not suspended and traffic_control_allowed, valid=context['valid'],
+        enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4,
+        valid=context['valid'],
         drive=context['drive'], gas=carstate.gasPressed, speed=v_ego,
         departure=self.trafficState == TrafficState.green or lead_detected or
                   self.xState not in (XState.e2eStop, XState.e2eStopped))
@@ -830,6 +866,11 @@ class CarrotPlanner:
       if self._start_runtime is not None:
         self._start_runtime.record(self.start_decision, v_ego, stop_model_x_rl)
 
+    # Mode 4 publishes only the fresh navigation color for the display ring.
+    # This remains entirely separate from trafficState/stop-state actuation.
+    if assist_mode == 4 and navi is not None and navi.available:
+      self.signal_observation_color = {'red': 1, 'yellow': 3, 'green': 2}.get(navi.color, 0)
+
     signal_hold = False
     if self.signal_assist is not None:
       if signal_context is None and self._signal_runtime is not None:
@@ -837,7 +878,7 @@ class CarrotPlanner:
       context = signal_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       self.signal_decision = self.signal_assist.update(
         context['now'], signal_observation,
-        enabled=context['enabled'] and not suspended and traffic_control_allowed,
+        enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4,
         valid=context['valid'], drive=context['drive'],
         gas=carstate.gasPressed, speed=v_ego, model_distance=stop_model_x_rl,
         model_y=y[-1], comfort_brake=self.comfortBrake, lead=lead_detected,
@@ -1020,7 +1061,7 @@ class CarrotPlanner:
       context = prepare_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       self.prepare_decision = self.stop_prepare.update(
         context['now'], prepare_observation,
-        enabled=context['enabled'] and not suspended and traffic_control_allowed
+        enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4
                 and not (navi is not None and navi.available),
         valid=context['valid'], drive=context['drive'],
         speed=v_ego, gas=carstate.gasPressed, brake=carstate.brakePressed,
@@ -1031,7 +1072,7 @@ class CarrotPlanner:
         geometry=context.get('geometry', lambda box: None), alignment=context.get('alignment'),
         night_geometry=context.get('night_geometry'))
       self.prepare_control_active = self.prepare_decision.active and context.get('actuate', True)
-      if navi is not None and navi.available:
+      if navi is not None and navi.available and assist_mode == 3:
         from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareDecision
         nav_context = self._navi_prepare_context
         # This adds only mode 2's bounded preparation cap. A navigation colour

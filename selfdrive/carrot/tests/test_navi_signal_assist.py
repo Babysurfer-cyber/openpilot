@@ -4,7 +4,8 @@ from types import SimpleNamespace as NS
 import pytest
 from cereal import log
 
-from openpilot.selfdrive.carrot.navi_signal_assist import NaviSignalAssist, NaviSignalRuntime
+from openpilot.selfdrive.carrot.navi_signal_assist import (NaviSignalAssist, NaviSignalRuntime,
+  NaviSignalDecision, mode4_weighted_signal)
 
 
 SOURCE = 'naver_traffic_signal_live_data'
@@ -387,3 +388,201 @@ def test_fresh_optional_service_is_usable_before_frequency_tracker_warms_up():
   sm.freq_ok = {'carrotNavi': False}
   navi, valid, receipt, now = NaviSignalRuntime(sm_factory=lambda: sm).read(3, 10.)
   assert navi is sm['carrotNavi'] and valid and receipt == now == 10.
+
+
+
+@pytest.mark.parametrize('state,color', [('RED','red'), ('YELLOW','yellow'), ('GREEN','green')])
+def test_mode_four_is_fresh_navigation_reference_only_even_without_guidance(state, color):
+  helper = NaviSignalAssist()
+  navi = packet(10., state)
+  navi.navigationStatus.mode = 'safe_driving'
+  navi.navigationStatus.guidanceActive = False
+  for now in (10., 10.1):
+    result = step(helper, now, navi, mode=4, enabled=False, speed=15.)
+    assert result.available and result.color == color
+    assert not result.confirmed and not result.hold and not result.warn and not result.released
+    assert result.reason == 'navigation_reference_only'
+    assert not helper.hold
+
+
+@pytest.mark.parametrize('changes', [
+  dict(received_s=8.),
+  dict(valid=False),
+  dict(drive=False),
+  dict(turning=True),
+])
+def test_mode_four_never_shows_invalid_context(changes):
+  result = step(NaviSignalAssist(), 10., packet(10.), mode=4, **changes)
+  assert not result.available and not result.hold and not result.released
+
+
+def test_mode_four_rejects_stale_direct_signal_even_if_service_is_fresh():
+  result = step(NaviSignalAssist(), 12., packet(10.), mode=4, received_s=12.)
+  assert not result.available and result.reason == 'source_stale'
+
+
+def test_mode_four_does_not_fabricate_left_red_from_straight_indication():
+  result = step(NaviSignalAssist(), 10., packet(10., 'GREEN'),
+                mode=4, direction='LEFT')
+  assert not result.available and result.reason == 'left_turn_not_allowed'
+  assert not result.hold and not result.warn
+
+
+def test_mode_three_stopped_red_does_not_carry_a_veto_into_mode_four():
+  helper, decision = red_hold()
+  assert decision.hold
+  result = step(helper, 10.4, packet(10.4, 'RED'), mode=4, enabled=False)
+  assert result.available and result.color == 'red'
+  assert not result.hold and not result.warn and not result.released
+  assert not helper.hold and helper.release_key is None
+
+
+def test_mode_four_subscribes_without_mode_three_controls():
+  sm = RuntimeInputs()
+  runtime = NaviSignalRuntime(sm_factory=lambda: sm)
+  navi, valid, received_s, now = runtime.read(4, 10.)
+  assert navi is sm['carrotNavi'] and valid and received_s == now == 10.
+  assert runtime.read(0, 10.1)[:3] == (None, False, 0.)
+  assert runtime.sm is None
+
+
+
+@pytest.mark.parametrize('color,delta', [('RED', .3), ('YELLOW', .3), ('GREEN', .8)])
+def test_mode_four_requires_distinct_confirmed_navigation_updates(color, delta):
+  helper = NaviSignalAssist()
+  first = step(helper, 10., packet(10., color), mode=4)
+  duplicate = step(helper, 10.1, packet(10., color), mode=4, received_s=10.1)
+  second = step(helper, 10.+delta, packet(10.+delta, color), mode=4)
+  assert first.available and duplicate.available and not first.confirmed and not duplicate.confirmed
+  assert second.available and second.confirmed and second.color == color.lower()
+  assert all(not d.hold and not d.warn and not d.released for d in (first, duplicate, second))
+
+
+def test_mode_four_rejects_out_of_order_nav_and_revokes_confirmation():
+  helper = NaviSignalAssist()
+  step(helper, 10., packet(10., 'RED'), mode=4)
+  confirmed = step(helper, 10.3, packet(10.3, 'RED'), mode=4)
+  assert confirmed.confirmed
+  stale = step(helper, 10.4, packet(10.1, 'RED'), mode=4)
+  assert not stale.available and not stale.confirmed and not stale.hold
+  recovery = step(helper, 10.5, packet(10.5, 'RED'), mode=4)
+  assert recovery.available and not recovery.confirmed
+
+
+def test_mode_four_changed_nav_color_requires_fresh_confirmation_again():
+  helper = NaviSignalAssist()
+  step(helper, 10., packet(10., 'RED'), mode=4)
+  assert step(helper, 10.3, packet(10.3, 'RED'), mode=4).confirmed
+  changed = step(helper, 10.5, packet(10.5, 'GREEN'), mode=4)
+  assert changed.available and changed.color == 'green' and not changed.confirmed
+  assert not changed.hold and not changed.released
+  confirmed = step(helper, 11.3, packet(11.3, 'GREEN'), mode=4)
+  assert confirmed.confirmed and not confirmed.released
+
+
+
+def test_mode_four_clock_rollback_retires_confirmation_without_a_hold():
+  helper = NaviSignalAssist()
+  step(helper, 10., packet(10., 'RED'), mode=4)
+  assert step(helper, 10.3, packet(10.3, 'RED'), mode=4).confirmed
+  rollback = step(helper, 10.2, packet(10.2, 'RED'), mode=4)
+  assert not rollback.available and rollback.reason == 'clock_discontinuity'
+  assert not rollback.hold and not rollback.released
+  fresh = step(helper, 10.4, packet(10.4, 'RED'), mode=4)
+  assert fresh.available and not fresh.confirmed
+
+
+
+@pytest.mark.parametrize('distance,verified,confirmed,eligible', [
+  (-1, True, True, False),
+  (0, True, True, True),
+  (1, True, True, True),
+  (50, True, True, True),
+  (51, True, True, False),
+  (10, False, True, False),
+  (10, True, False, False),
+])
+def test_70_30_vote_requires_verified_explicit_signal_distance(distance, verified, confirmed, eligible):
+  navi = NaviSignalDecision(available=True, confirmed=confirmed, color='red',
+    distance_m=distance, distance_valid=distance >= 0, direction_verified=verified)
+  vote = mode4_weighted_signal('green', navi)
+  assert vote.eligible is eligible
+  assert vote.safe_state == ('off' if eligible else 'green')
+  assert vote.nav_weight == (.7 if eligible else 0.)
+  assert vote.comma_weight == (.3 if eligible else 1.)
+  assert vote.preferred == ('red' if eligible else 'green')
+
+
+def test_70_30_categorical_vote_cannot_override_an_existing_red_stop():
+  nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
+    distance_m=20, distance_valid=True, direction_verified=True)
+  vote = mode4_weighted_signal('red', nav_green)
+  assert vote.eligible
+  assert vote.nav_weight == .7 and vote.comma_weight == .3
+  assert vote.preferred == 'green' and vote.safe_state == 'red'
+  assert mode4_weighted_signal('off', nav_green).safe_state == 'off'
+
+
+def test_70_30_unverified_or_missing_distance_is_noop():
+  navi = packet(10., 'RED')  # PR72 sender: no per-signal distance or verified direction.
+  first = step(NaviSignalAssist(), 10., navi, mode=4)
+  assert not first.distance_valid and not first.direction_verified
+  assert mode4_weighted_signal('green', first).safe_state == 'green'
+
+
+def test_typed_receiver_keeps_explicit_signal_distance_validity():
+  from openpilot.selfdrive.carrot.carrot_navi_cereal import build_carrot_navi_payload
+  from cereal import log
+  def record(value, *, t=10.):
+    return dict(present=True, value=value, sequence=10000,
+      source_timestamp_ms=BASE_WALL_MS+10000, received_mono_ns=round(t*1e9))
+  def build(value):
+    snapshot = dict(connected=True, session_id='distance-gate', generation=1, items={
+      'traffic_signal':record(dict(schema_version=1, source=SOURCE,
+        vehicle_control_allowed=False, direction_match_verified=True,
+        signals=[dict(direction='STRAIGHT', state='RED', group_index=0, signal_index=0)], **value)),
+      'navigation_status':record(dict(mode='safe_driving', guidance_active=False, off_route=False)),
+    })
+    msg = log.Event.new_message()
+    msg.init('carrotNavi')
+    msg.carrotNavi = build_carrot_navi_payload(snapshot, publish_mono_ns=int(10e9))
+    return msg
+  missing = build({})
+  zero = build({'distance_m':0})
+  at50 = build({'distance_m':50})
+  beyond = build({'distance_m':51})
+  with log.Event.from_bytes(missing.to_bytes()) as parsed:
+    assert not parsed.carrotNavi.trafficSignal.distanceValid
+  for msg, expected in ((zero,0),(at50,50),(beyond,51)):
+    with log.Event.from_bytes(msg.to_bytes()) as parsed:
+      sig = parsed.carrotNavi.trafficSignal
+      assert sig.distanceValid and sig.distanceM == expected
+
+
+
+def test_70_30_green_vote_can_release_only_when_caller_explicitly_allows():
+  nav_green = NaviSignalDecision(available=True, confirmed=True, color='green',
+    distance_m=30, distance_valid=True, direction_verified=True)
+  guarded = mode4_weighted_signal('red', nav_green)
+  assert guarded.eligible and guarded.preferred == 'green' and guarded.safe_state == 'red'
+  allowed = mode4_weighted_signal('red', nav_green, allow_green_release=True)
+  assert allowed.eligible and allowed.nav_weight == .7 and allowed.comma_weight == .3
+  assert allowed.preferred == 'green' and allowed.safe_state == 'green'
+  assert mode4_weighted_signal('off', nav_green, allow_green_release=True).safe_state == 'off'
+
+
+@pytest.mark.parametrize('distance,direction_verified,confirmed,expected', [
+  (50, True, True, 'green'),
+  (51, True, True, 'red'),
+  (30, False, True, 'red'),
+  (30, True, False, 'red'),
+  (-1, True, True, 'red'),
+])
+def test_mode_four_green_release_requires_distance_direction_and_confirmation(
+    distance, direction_verified, confirmed, expected):
+  nav_green = NaviSignalDecision(available=True, confirmed=confirmed, color='green',
+    distance_m=distance, distance_valid=distance >= 0,
+    direction_verified=direction_verified)
+  result = mode4_weighted_signal('red', nav_green, allow_green_release=True)
+  assert result.safe_state == expected
+  assert result.eligible == (distance <= 50 and distance >= 0 and direction_verified and confirmed)
