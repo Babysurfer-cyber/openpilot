@@ -460,6 +460,11 @@ class LongitudinalPlanner:
     longitudinalPlan.myDrivingMode = carrot.myDrivingMode.value
     longitudinalPlan.signalDetectionSuspended = carrot.signal_detection_suspended
     longitudinalPlan.signalObservationColor = carrot.signal_observation_color
+    fused = getattr(carrot, 'mode4_signal_vote', None)
+    fusion_active = bool(fused is not None and fused.eligible)
+    longitudinalPlan.signalFusionApplied = fusion_active
+    longitudinalPlan.signalFusionDistanceM = (
+      int(carrot.navi_signal_decision.distance_m) if fusion_active else -1)
     longitudinalPlan.signalAssistAction = (1 if carrot.start_decision and carrot.start_decision.hold else
                                          2 if self.signal_prepare_active else
                                          3 if carrot.signal_green_active else 0)
