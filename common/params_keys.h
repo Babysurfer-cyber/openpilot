@@ -157,8 +157,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ShowPathMode", {PERSISTENT, INT, "9"}},
     {"ShowPathColor", {PERSISTENT, INT, "13"}},
     {"ShowPathColorCruiseOff", {PERSISTENT, INT, "19"}},
-    {"ShowPathModeLane", {PERSISTENT, INT, "14"}},
-    {"ShowPathColorLane", {PERSISTENT, INT, "13"}},
     {"ShowPlotMode", {PERSISTENT, INT, "0"}},
     {"RecordRoadCam", {PERSISTENT, INT, "0"}},
     {"HDPuse", {PERSISTENT, INT, "0"}},
@@ -281,8 +279,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TrafficStopDistanceAdjust", {PERSISTENT, INT, "400"}},
 
     {"HapticFeedbackWhenSpeedCamera", {PERSISTENT, INT, "0"}},
-    {"UseLaneLineSpeed", {PERSISTENT, INT, "0"}},
-    {"UseLaneLineCurveSpeed", {PERSISTENT, INT, "0"}},
 
     {"AdjustLaneOffset", {PERSISTENT, INT, "0"}},
     {"LaneChangeNeedTorque", {PERSISTENT, INT, "0"}},
@@ -299,7 +295,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LatMpcAccelCost", {PERSISTENT, INT, "120"}},
     {"LatMpcJerkCost", {PERSISTENT, INT, "4"}},
     {"LatMpcSteeringRateCost", {PERSISTENT, INT, "7"}},
-    {"LatMpcInputOffset", {PERSISTENT, INT, "4"}},
 
     {"PathOffset", {PERSISTENT, INT, "0"}},
     {"CameraYawTrimDeg", {PERSISTENT, INT, "0"}},

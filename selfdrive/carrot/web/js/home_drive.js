@@ -86,8 +86,6 @@ window.HomeDrive = (() => {
     ShowLaneInfo: 2,
     ShowPathMode: 0,
     ShowPathColor: 13,
-    ShowPathModeLane: 0,
-    ShowPathColorLane: 13,
     ShowPathColorCruiseOff: 19,
     ShowPathWidth: 100,
     ShowPlotMode: 0,
@@ -174,7 +172,6 @@ window.HomeDrive = (() => {
     const radar = overlayState?.radarState;
     const liveCalibration = overlayState?.liveCalibration;
     const carState = hudState?.carState;
-    const controlsState = hudState?.controlsState;
     return [
       model?.frameId ?? "-",
       selectedPath?.pathSource || "none",
@@ -184,8 +181,6 @@ window.HomeDrive = (() => {
       finiteNumber(liveCalibration?.rpyCalib?.[1], 0).toFixed(3),
       finiteNumber(liveCalibration?.rpyCalib?.[2], 0).toFixed(3),
       finiteNumber(liveCalibration?.height?.[0], 0).toFixed(2),
-      Boolean(controlsState?.activeLaneLine) ? 1 : 0,
-      finiteNumber(carState?.useLaneLineSpeed, 0).toFixed(2),
       Boolean(carState?.brakeLights) ? 1 : 0,
       Boolean(overlayState?.carControl?.longActive) ? 1 : 0,
       showLaneInfo,
@@ -193,8 +188,6 @@ window.HomeDrive = (() => {
       pathStyle?.colorIndex ?? 0,
       paramsState.ShowPathMode,
       paramsState.ShowPathColor,
-      paramsState.ShowPathModeLane,
-      paramsState.ShowPathColorLane,
       paramsState.ShowPathColorCruiseOff,
       paramsState.ShowPathWidth,
       paramsState.ShowPathEnd,
@@ -632,8 +625,6 @@ window.HomeDrive = (() => {
       ShowLaneInfo: finiteParamNumber(source.ShowLaneInfo, fallback.ShowLaneInfo),
       ShowPathMode: finiteParamNumber(source.ShowPathMode, fallback.ShowPathMode),
       ShowPathColor: finiteParamNumber(source.ShowPathColor, fallback.ShowPathColor),
-      ShowPathModeLane: finiteParamNumber(source.ShowPathModeLane, fallback.ShowPathModeLane),
-      ShowPathColorLane: finiteParamNumber(source.ShowPathColorLane, fallback.ShowPathColorLane),
       ShowPathColorCruiseOff: finiteParamNumber(source.ShowPathColorCruiseOff, fallback.ShowPathColorCruiseOff),
       ShowPathWidth: finiteParamNumber(source.ShowPathWidth, fallback.ShowPathWidth),
       ShowPlotMode: finiteParamNumber(source.ShowPlotMode, fallback.ShowPlotMode),
@@ -651,8 +642,6 @@ window.HomeDrive = (() => {
       runtimeParams.ShowPathEnd != null ||
       runtimeParams.ShowPathMode != null ||
       runtimeParams.ShowPathColor != null ||
-      runtimeParams.ShowPathModeLane != null ||
-      runtimeParams.ShowPathColorLane != null ||
       runtimeParams.ShowLaneInfo != null ||
       runtimeParams.ShowRadarInfo != null ||
       runtimeParams.ShowPlotMode != null
@@ -1863,12 +1852,12 @@ window.HomeDrive = (() => {
     return clamp(0.14 + eased * 0.86, 0.14, 1.0);
   }
 
-  function formatBottomCenterText(text, hudState) {
+  function formatBottomCenterText(text) {
     const raw = String(text || "").trim();
-    const modeText = laneModeLabel(hudState);
+    const modeText = "Laneless";
     if (!raw) return modeText;
     const normalized = raw.toLowerCase();
-    if (normalized.startsWith("lanemode") || normalized.startsWith("laneless")) {
+    if (normalized.startsWith("laneless")) {
       return raw;
     }
     return `${modeText} | ${raw}`;
@@ -1964,8 +1953,8 @@ window.HomeDrive = (() => {
     });
   }
 
-  function drawHudBottomText(stageWidth, stageHeight, viewportRect, text, hudState, pathMode) {
-    const label = formatBottomCenterText(text, hudState);
+  function drawHudBottomText(stageWidth, stageHeight, viewportRect, text, pathMode) {
+    const label = formatBottomCenterText(text);
     if (!label) return;
     const exactC3Mode = stageWidth >= 1280 && stageHeight >= 720;
     const baseScale = Math.min(stageWidth / 1920, stageHeight / 1080);
@@ -2012,15 +2001,10 @@ window.HomeDrive = (() => {
     return Boolean(overlayState?.carControl?.longActive);
   }
 
-  function isLaneMode(hudState) {
-    return Boolean(hudState?.controlsState?.activeLaneLine) || finiteNumber(hudState?.carState?.useLaneLineSpeed, 0) > 0;
-  }
-
   function getPathStyle(overlayState, hudState) {
     // Mirror carrot.cc path mode/color selection so Carrot params drive web visuals too.
-    const laneMode = isLaneMode(hudState);
-    let mode = finiteNumber(laneMode ? paramsState.ShowPathModeLane : paramsState.ShowPathMode, 0);
-    let colorIndex = finiteNumber(laneMode ? paramsState.ShowPathColorLane : paramsState.ShowPathColor, 13);
+    const mode = finiteNumber(paramsState.ShowPathMode, 0);
+    let colorIndex = finiteNumber(paramsState.ShowPathColor, 13);
     const isCruiseOff = !isLongActive(overlayState);
 
     if (isCruiseOff) {
@@ -2043,32 +2027,16 @@ window.HomeDrive = (() => {
       emphasisStroke: colorIndex >= 10 || Boolean(hudState?.carState?.brakeLights),
       strokeColor: hudState?.carState?.brakeLights ? "rgba(255, 76, 76, 0.96)" : "rgba(255, 255, 255, 0.92)",
       isCruiseOff,
-      laneMode,
     };
   }
 
-  function getSelectedPath(overlayState, hudState) {
+  function getSelectedPath(overlayState) {
     const model = overlayState?.modelV2 || null;
-    const lateralPlan = overlayState?.lateralPlan || null;
-    const laneMode = isLaneMode(hudState);
-    const lanePath = lateralPlan?.position;
-    const hasLanePath = Array.isArray(lanePath?.x) && lanePath.x.length > 2;
-    if (laneMode && hasLanePath) {
-      return {
-        model,
-        pathData: lanePath,
-        pathSource: "lateralPlan",
-        latDebugText: lateralPlan?.latDebugText || "",
-        laneMode,
-      };
-    }
-
     return {
       model,
       pathData: model?.position || null,
       pathSource: "modelV2",
-      latDebugText: lateralPlan?.latDebugText || "",
-      laneMode,
+      latDebugText: overlayState?.lateralPlan?.latDebugText || "",
     };
   }
 
@@ -2290,10 +2258,6 @@ window.HomeDrive = (() => {
     hudCtx.restore();
   }
 
-  function laneModeLabel(hudState) {
-    return isLaneMode(hudState) ? "LaneMode" : "Laneless";
-  }
-
   function refreshParams(force = false) {
     const runtimeParams = readLiveRuntimeParams();
     if (runtimeParams) {
@@ -2368,7 +2332,7 @@ window.HomeDrive = (() => {
     const model = overlayState.modelV2 || null;
     const liveCalibration = overlayState.liveCalibration || null;
     const roadCameraState = overlayState.roadCameraState || null;
-    const selectedPath = getSelectedPath(overlayState, hudState);
+    const selectedPath = getSelectedPath(overlayState);
     const pathStyle = getPathStyle(overlayState, hudState);
     const plotData = buildPlotData(overlayState, hudState);
     const showLaneInfo = finiteNumber(paramsState.ShowLaneInfo, defaultParams.ShowLaneInfo);
@@ -2400,7 +2364,7 @@ window.HomeDrive = (() => {
     const leadCount = Array.isArray(model?.leadsV3) ? model.leadsV3.length : 0;
     const rpyText = formatRpyTriplet(liveCalibration);
     const modeLabel = transform.displayMode?.label || DISPLAY_MODES[1].label;
-    const laneLabel = laneModeLabel(hudState);
+    const laneLabel = "Laneless";
 
     applyStageTransform(transform);
     setStageReady(true);
@@ -2423,7 +2387,7 @@ window.HomeDrive = (() => {
       drawPlot(stageWidth, stageHeight, viewportRect, plotData);
       setDebug(debugText);
       drawHudTopRightText(stageWidth, stageHeight, viewportRect, lastDebug, pathStyle.mode);
-      drawHudBottomText(stageWidth, stageHeight, viewportRect, selectedPath.latDebugText, hudState, pathStyle.mode);
+      drawHudBottomText(stageWidth, stageHeight, viewportRect, selectedPath.latDebugText, pathStyle.mode);
     }
 
     if (!model) {

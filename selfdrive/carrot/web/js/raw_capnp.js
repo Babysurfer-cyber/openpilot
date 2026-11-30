@@ -36,7 +36,6 @@ carrotRawCapnpGlobal.CarrotRawCapnp = (() => {
         vEgoCluster: { kind: "float32", offset: 14 },
         vCruiseCluster: { kind: "float32", offset: 19 },
         steeringAngleDeg: { kind: "float32", offset: 7 },
-        useLaneLineSpeed: { kind: "float32", offset: 68 },
         brakeLights: { kind: "bool", offset: 19 },
         gearShifter: { kind: "enum", offset: 5, values: HUD_GEAR_NAMES },
       },
@@ -44,7 +43,6 @@ carrotRawCapnpGlobal.CarrotRawCapnp = (() => {
     controlsState: {
       fields: {
         vCruiseCluster: { kind: "float32", offset: 46 },
-        activeLaneLine: { kind: "bool", offset: 67 },
         curvature: { kind: "float32", offset: 37 },
         desiredCurvature: { kind: "float32", offset: 61 },
       },
@@ -185,7 +183,6 @@ carrotRawCapnpGlobal.CarrotRawCapnp = (() => {
     },
     lateralPlan: {
       fields: {
-        useLaneLines: { kind: "bool", offset: 29 },
         latDebugText: { kind: "text", offset: 9 },
         position: { kind: "struct", offset: 10, schema: XYZT_SCHEMA },
         distances: { kind: "list<float32>", offset: 11 },

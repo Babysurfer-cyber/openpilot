@@ -508,14 +508,6 @@
         <translation>路径颜色：无车道线</translation>
     </message>
     <message>
-            <source>Path Mode: LaneMode</source>
-        <translation>路径模式：有车道线</translation>
-    </message>
-    <message>
-            <source>Path Color: LaneMode</source>
-        <translation>路径颜色：有车道线</translation>
-    </message>
-    <message>
             <source>Path Width ratio(100%)</source>
         <translation>路径宽度比例(100%)</translation>
     </message>
@@ -1776,14 +1768,6 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     <message>
         <source>Path Color: Laneless</source>
         <translation >路径颜色：无车道线</translation>
-    </message>
-    <message>
-        <source>Path Mode: LaneMode</source>
-        <translation >路径模式：有车道线</translation>
-    </message>
-    <message>
-        <source>Path Color: LaneMode</source>
-        <translation >路径颜色：有车道线</translation>
     </message>
     <message>
         <source>Path Width ratio(100%)</source>

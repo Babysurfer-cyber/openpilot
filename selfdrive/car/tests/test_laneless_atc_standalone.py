@@ -188,28 +188,17 @@ class LanelessAtcStandalone(unittest.TestCase):
     self.assertEqual(event, ButtonType.lfaButton)
     self.assertFalse(long_press)
 
-  def test_laneless_control_cannot_reenter_lane_mode(self):
-    planner = read_ast("selfdrive/controls/lib/lateral_planner.py")
-    mode_assignments = []
-    for node in ast.walk(planner):
-      if isinstance(node, (ast.Assign, ast.AnnAssign)):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        if any(isinstance(t, ast.Attribute) and t.attr in ("useLaneLineMode", "lanefull_mode") for t in targets):
-          mode_assignments.append(node.value)
-    self.assertTrue(mode_assignments)
-    self.assertTrue(all(isinstance(value, ast.Constant) and value.value is False for value in mode_assignments))
-    text = (REPO / "selfdrive/controls/lib/lateral_planner.py").read_text()
-    self.assertNotIn('get_int("UseLaneLineSpeed")', text)
-
-    cruise = read_ast("selfdrive/car/cruise.py")
-    legacy_assignments = []
-    for node in ast.walk(cruise):
-      if isinstance(node, ast.Assign):
-        for target in node.targets:
-          if isinstance(target, ast.Attribute) and target.attr in ("useLaneLineSpeed", "useLaneLineSpeedApply"):
-            legacy_assignments.append(node.value)
-    self.assertTrue(legacy_assignments)
-    self.assertTrue(all(isinstance(value, ast.Constant) and value.value == 0 for value in legacy_assignments))
+  def test_retired_lane_mode_switches_are_removed(self):
+    for path in ("selfdrive/controls/lib/lateral_planner.py",
+                 "selfdrive/controls/lib/lane_planner_2.py", "selfdrive/car/cruise.py"):
+      with self.subTest(path=path):
+        source = read_ast(path)
+        retired_attributes = {"useLaneLineMode", "lanefull_mode", "useLaneLineSpeed", "useLaneLineSpeedApply"}
+        self.assertFalse(any(isinstance(node, ast.Attribute) and node.attr in retired_attributes
+                             for node in ast.walk(source)))
+        retired_keys = {"UseLaneLineSpeed", "UseLaneLineCurveSpeed", "LatMpcInputOffset"}
+        self.assertFalse(any(isinstance(node, ast.Constant) and node.value in retired_keys
+                             for node in ast.walk(source) if isinstance(node, ast.Constant) and isinstance(node.value, str)))
 
   def test_old_lane_settings_hidden_but_lane_change_safety_options_stay(self):
     settings = (REPO / "selfdrive/ui/qt/offroad/settings.cc").read_text()

@@ -448,10 +448,6 @@
         <translation type="vanished">패쓰</translation>
     </message>
     <message>
-        <source>Lane Follow</source>
-        <translation type="vanished">레인모드</translation>
-    </message>
-    <message>
         <source>Laneless</source>
         <translation type="vanished">레인리스</translation>
     </message>

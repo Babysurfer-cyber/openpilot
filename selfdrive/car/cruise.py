@@ -244,9 +244,6 @@ class VCruiseCarrot:
     self._auto_mode_active_last = False
     self._reset_auto_mode_session()
 
-    # Retain legacy published field, but never allow lane mode.
-    self.useLaneLineSpeed = 0
-    self.useLaneLineSpeedApply = 0
     self._atc_toggle_enabled = self.params.get_bool("AutoTurnControlEnabled")
 
 

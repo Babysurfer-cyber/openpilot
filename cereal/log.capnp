@@ -907,7 +907,7 @@ struct ControlsState @0x97ff69c53601abf1 {
   desiredCurvature @61 :Float32;  # lag adjusted curvatures used by lateral controllers
   forceDecel @51 :Bool;
 
-  activeLaneLine @67 : Bool;
+  activeLaneLineDEPRECATED @67 : Bool;  # Reserved for old logs; laneless-only control.
 
   lateralControlState :union {
     pidState @53 :LateralPIDState;
@@ -1385,7 +1385,7 @@ struct LateralPlan @0xe1e9318e2ae8b51e {
   desire @17 :Desire;
   laneChangeState @18 :LaneChangeState;
   laneChangeDirection @19 :LaneChangeDirection;
-  useLaneLines @29 :Bool;
+  useLaneLinesDEPRECATED @29 :Bool;  # Reserved for old logs; no runtime mode switch.
 
   # desired curvatures over next 2.5s in rad/m
   psis @26 :List(Float32);

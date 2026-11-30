@@ -247,7 +247,7 @@ struct CarState {
   speedLimitDistance @65 :Float32;
   gearStep @66 :Int16;          
   tpms @67 : Tpms;
-  useLaneLineSpeed @68 : Float32;
+  useLaneLineSpeedDEPRECATED @68 : Float32;  # Reserved for old log/wire compatibility.
   leftLatDist @69 : Float32;  # distance to left lane line
   rightLatDist @70 : Float32; # distance to right lane line
   leftLongDist @71 : Float32; # distance to left lane line in the direction of travel
