@@ -16,6 +16,9 @@ MAX_SERVICE_AGE = 1.0
 MAX_ROAD_AGE = 10.
 RED_CONFIRM = .2
 GREEN_CONFIRM = .7
+MODE4_MAX_DISTANCE_M = 50
+MODE4_NAV_WEIGHT = .70
+MODE4_COMMA_WEIGHT = .30
 
 
 def _get(obj, name, default=None):
@@ -47,6 +50,44 @@ class NaviSignalDecision:
   reason: str = 'disabled'
   sequence: int = -1
   session: str = ''
+  distance_m: int = -1
+  distance_valid: bool = False
+  direction_verified: bool = False
+
+
+@dataclass(frozen=True)
+class WeightedSignalVote:
+  eligible: bool
+  nav_weight: float
+  comma_weight: float
+  preferred: str
+  safe_state: str
+
+
+def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None) -> WeightedSignalVote:
+  """70:30 recognition vote at a verified same-direction signal within 50m.
+
+  This is a priority ratio, not measured probability. Never convert a
+  nav-only observation to a new stop or to a green departure:
+  nav-red vs Comma-green -> unknown; nav-green vs Comma-red -> keep red.
+  """
+  fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
+  if (nav is None or comma_state not in ('red', 'green')
+      or not nav.available or not nav.confirmed
+      or nav.color not in ('red', 'yellow', 'green')
+      or not nav.distance_valid or type(nav.distance_m) is not int
+      or not 0 <= nav.distance_m <= MODE4_MAX_DISTANCE_M
+      or not nav.direction_verified):
+    return fallback
+  nav_vote = 'red' if nav.color in ('red', 'yellow') else 'green'
+  red_score = MODE4_NAV_WEIGHT * (nav_vote == 'red') + MODE4_COMMA_WEIGHT * (comma_state == 'red')
+  green_score = MODE4_NAV_WEIGHT * (nav_vote == 'green') + MODE4_COMMA_WEIGHT * (comma_state == 'green')
+  preferred = 'red' if red_score > green_score else 'green'
+  guarded = comma_state
+  if comma_state == 'green' and preferred == 'red':
+    guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
+  # Existing Comma red can never be cleared solely by a navigation green.
+  return WeightedSignalVote(True, MODE4_NAV_WEIGHT, MODE4_COMMA_WEIGHT, preferred, guarded)
 
 
 class NaviSignalAssist:
@@ -235,9 +276,18 @@ class NaviSignalAssist:
         duration = GREEN_CONFIRM if color == 'green' else RED_CONFIRM
         self.confirmed = self.count >= 2 and receipt - self.pending_since >= duration - 1e-9
       self.sequence, self.source_stamp, self.received = sequence, stamp, receipt
+      direct, hud = _get(navi, 'trafficSignal'), _get(navi, 'signalHud')
+      distance = _get(direct, 'distanceM')
+      distance_valid = (_get(direct, 'distanceValid') is True
+                        and type(distance) is int and 0 <= distance <= 100_000)
+      # The current PR72 APK has no explicit per-signal distance and leaves
+      # direction validation false; 7:3 stays disabled until a validated APK
+      # supplies both from the same signal observation.
       return NaviSignalDecision(available=True, color=color, confirmed=self.confirmed,
                                 reason='navigation_reference_only', sequence=sequence,
-                                session=key[0])
+                                session=key[0], distance_m=distance if distance_valid else -1,
+                                distance_valid=distance_valid,
+                                direction_verified=_get(hud, 'directionMatchVerified') is True)
     if mode != 3 or not enabled or not drive:
       self.reset()
       self.last_now = now if finite_now else -math.inf
