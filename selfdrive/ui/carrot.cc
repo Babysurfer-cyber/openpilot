@@ -194,6 +194,16 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
   ui_draw_text(s, cx, cy + 27, assist_mode == 4 ? "내비/콤마" : "신호보조",
                19, COLOR_WHITE_ALPHA(200), BOLD, 1.);
+  if (assist_mode == 4) {
+    // A nav lamp is not automatically eligible for 70:30 weighting. Show
+    // its status explicitly so stale/unknown distances never look applied.
+    const bool eligible = plan_valid && plan.getSignalFusionApplied();
+    const int distance = eligible ? plan.getSignalFusionDistanceM() : -1;
+    const std::string text = eligible && distance >= 0 && distance <= 50 ?
+      ("7:3 / " + std::to_string(distance) + "m") : "가중치 대기";
+    ui_draw_text(s, cx, cy + 48, text.c_str(), 13,
+                 eligible ? COLOR_WHITE_ALPHA(230) : COLOR_GREY_ALPHA(170), BOLD, 1.);
+  }
   nvgRestore(s->vg);
 }
 
