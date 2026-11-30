@@ -1,4 +1,4 @@
-"""Mode-3 navigation assistance and mode-4 distance-gated recognition reference.
+"""Mode-3 navigation assistance plus mode-3/4 distance-gated recognition reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
 countdown or its colour priority. A green reference never grants acceleration
@@ -371,8 +371,18 @@ class NaviSignalAssist:
       released = True
     warn = self.hold and departure and not brake and not self.warned
     self.warned |= warn
+    # Mode 3 keeps its original signal auxiliary hold/prepare actions while
+    # exposing the *same* explicit distance and directional provenance as 4.
+    # The shared 70:30 vote will remain gated when the current APK lacks either.
+    direct, hud = _get(navi, 'trafficSignal'), _get(navi, 'signalHud')
+    distance = _get(direct, 'distanceM')
+    distance_valid = (_get(direct, 'distanceValid') is True
+                      and type(distance) is int and 0 <= distance <= 100_000)
     return NaviSignalDecision(True, color, self.confirmed, self.hold, warn, released,
-                              reason, sequence, key[0])
+                              reason, sequence, key[0],
+                              distance_m=distance if distance_valid else -1,
+                              distance_valid=distance_valid,
+                              direction_verified=_get(hud, 'directionMatchVerified') is True)
 
 
 class NaviSignalRuntime:
