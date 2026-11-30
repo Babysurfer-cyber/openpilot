@@ -1,4 +1,4 @@
-"""Mode-3 navigation assistance plus mode-3/4 distance-gated recognition reference.
+"""Mode-3 navigation assistance plus mode-3/4 distance-independent signal reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
 countdown or its colour priority. The helper never grants departure permission.
@@ -17,7 +17,6 @@ MAX_SERVICE_AGE = 1.0
 MAX_ROAD_AGE = 10.
 RED_CONFIRM = .2
 GREEN_CONFIRM = .7
-MODE4_MAX_DISTANCE_M = 50
 MODE4_NAV_WEIGHT = .70
 MODE4_COMMA_WEIGHT = .30
 
@@ -70,20 +69,19 @@ class WeightedSignalVote:
 
 def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
                           allow_green_release: bool = False) -> WeightedSignalVote:
-  """70:30 vote for an unambiguous driver-selected movement within 50m.
+  """70:30 preference for a confirmed, locally matched navigation movement.
 
-  This is a priority ratio, not calibrated probability. Conflicting navigation
-  red/yellow suppresses a Comma green without creating new braking. Navigation
-  green can cancel only a *rolling* model-red signal-stop decision when the
-  caller independently validates no leads, driver holds or standstill; it
-  must never initiate a standstill departure or override a physical red veto.
+  Navigation recognition has no distance threshold and permits absent distance.
+  This is categorical priority, not a calibrated probability or a braking target.
+  Conflicting navigation red/yellow suppresses Comma green to UNKNOWN. A nav
+  green can clear a rolling *model-owned* red only if the caller separately
+  verifies the physical stop-line distance, motion and all safety interlocks;
+  the vote itself never authorizes a stopped vehicle to depart.
   """
   fallback = WeightedSignalVote(False, 0., 1., comma_state, comma_state)
   if (nav is None or comma_state not in ('red', 'green')
       or not nav.available or not nav.confirmed
       or nav.color not in ('red', 'yellow', 'green')
-      or not nav.distance_valid or type(nav.distance_m) is not int
-      or not 0 <= nav.distance_m <= MODE4_MAX_DISTANCE_M
       or not nav.direction_verified):
     return fallback
   nav_vote = 'red' if nav.color in ('red', 'yellow') else 'green'
@@ -93,8 +91,9 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   guarded = comma_state
   if comma_state == 'green' and preferred == 'red':
     guarded = 'off'  # Inhibit conflicting green; no navigation-only braking.
-  elif comma_state == 'red' and preferred == 'green' and allow_green_release:
-    guarded = 'green'  # Only for a verified rolling signal stop, NEVER standstill.
+  elif (comma_state == 'red' and preferred == 'green' and allow_green_release
+        and nav.distance_valid and type(nav.distance_m) is int and nav.distance_m >= 0):
+    guarded = 'green'  # Distance-verified rolling model stop only, NEVER standstill.
   # Otherwise retain the Comma red, even if weighted preference says green.
   return WeightedSignalVote(True, MODE4_NAV_WEIGHT, MODE4_COMMA_WEIGHT, preferred, guarded)
 
