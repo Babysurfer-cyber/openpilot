@@ -463,6 +463,10 @@ class LongitudinalPlanner:
     fused = getattr(carrot, 'mode4_signal_vote', None)
     fusion_active = bool(fused is not None and fused.eligible)
     longitudinalPlan.signalFusionApplied = fusion_active
+    # Record the NAV-preferred recognition separately from trafficState, which
+    # remains subject to red-stop / lead / driver / physical-signal interlocks.
+    longitudinalPlan.signalFusionPreferredColor = (
+      {'red': 1, 'green': 2}.get(fused.preferred, 0) if fusion_active else 0)
     # The Cereal telemetry field is Int16; a valid distant navigation signal
     # must not crash plan publication when its distance exceeds that range.
     fusion_distance = getattr(getattr(carrot, 'navi_signal_decision', None), 'distance_m', -1)
