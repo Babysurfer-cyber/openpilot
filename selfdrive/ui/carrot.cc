@@ -172,11 +172,11 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
       nvgLineTo(s->vg, cx + side * 7, cy + 12);
       nvgStroke(s->vg);
     }
-  } else if (assist_mode == 4) {
-    // Outer ring is the received navigation color. Inner ring is the Comma
-    // model's final (possibly navigation-vetoed) recognition classification.
-    // Neither ring is a control-active indicator and the navigation cannot
-    // independently create red stop or green start authority.
+  } else if (assist_mode == 3 || assist_mode == 4) {
+    // Shared 50m / 70:30 display in modes 3 and 4:
+    // outer ring = navigation observation; inner ring = final Comma recognition.
+    // Only mode 3 retains its independent original assistance action dot.
+    // The rings are evidence, NOT an acceleration or stopping permission.
     const int recognized = plan_valid ? int(plan.getTrafficState()) : 0;
     const int recognized_index = !paused && recognized == 1 ? 1 :
                                  !paused && recognized == 2 ? 2 : 0;
@@ -185,6 +185,12 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
     nvgStrokeColor(s->vg, palette[recognized_index]);
     nvgStrokeWidth(s->vg, 4);
     nvgStroke(s->vg);
+    if (assist_mode == 3 && action >= 1 && action <= 3) {
+      nvgBeginPath(s->vg);
+      nvgCircle(s->vg, cx, cy, 6);
+      nvgFillColor(s->vg, palette[action == 1 ? 1 : action == 2 ? 3 : 2]);
+      nvgFill(s->vg);
+    }
   } else if (action >= 1 && action <= 3) {
     nvgBeginPath(s->vg);
     nvgCircle(s->vg, cx, cy, 7);
@@ -194,7 +200,7 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
   nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
   ui_draw_text(s, cx, cy + 27, assist_mode == 4 ? "내비/콤마" : "신호보조",
                19, COLOR_WHITE_ALPHA(200), BOLD, 1.);
-  if (assist_mode == 4) {
+  if (assist_mode == 3 || assist_mode == 4) {
     // A nav lamp is not automatically eligible for 70:30 weighting. Show
     // its status explicitly so stale/unknown distances never look applied.
     const bool eligible = plan_valid && plan.getSignalFusionApplied();
