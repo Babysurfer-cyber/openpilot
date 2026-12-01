@@ -23,11 +23,12 @@ MAX_ROAD_LIMIT_KPH = 200
 ROAD_LIMIT_STEP_KPH = 10
 NAV_SIGNAL_MAX_DISTANCE_DEFAULT = 70
 NAV_SIGNAL_MAX_DISTANCE_MIN = 10
+NAV_SIGNAL_MAX_DISTANCE_MAX = 100
 
 
 def _nav_signal_limit(value):
   # Invalid or pre-rebuild settings cannot expand the conservative default.
-  return value if type(value) is int and NAV_SIGNAL_MAX_DISTANCE_MIN <= value <= NAV_SIGNAL_MAX_DISTANCE_DEFAULT else NAV_SIGNAL_MAX_DISTANCE_DEFAULT
+  return value if type(value) is int and NAV_SIGNAL_MAX_DISTANCE_MIN <= value <= NAV_SIGNAL_MAX_DISTANCE_MAX else NAV_SIGNAL_MAX_DISTANCE_DEFAULT
 
 def _dict(value: Any) -> dict[str, Any]:
   return value if isinstance(value, dict) else {}
