@@ -80,6 +80,7 @@ class CarrotPlanner:
     self._navi_prepare_active = False
     self._navi_prepare_alert_time = -float('inf')
     self._navi_prepare_context = None
+    self._navi_notice_red = None
     self.params = Params()
     self.params_count = 0
     self.frame = 0
@@ -509,6 +510,34 @@ class CarrotPlanner:
       self.events.add(event_name)
     else:
       self.add_event(event_name)
+
+  def _notify_stopped_navi_green(self, cs, navi, assist_mode, allowed, suspended):
+    # Alert-only: never feed a navigation-only standstill release into trafficState.
+    # Require a continuous stopped, same-movement red -> confirmed green observation.
+    key = getattr(self._navi_signal_assist, 'key', None)
+    eligible = (assist_mode in (3, 4) and allowed and not suspended
+                and cs.standstill and abs(cs.vEgo) <= .3 and str(cs.gearShifter) == 'drive'
+                and not cs.gasPressed and not self.signal_lead_present
+                and navi is not None and navi.available and navi.direction_verified
+                and navi.distance_valid and 0 <= navi.distance_m <= 70
+                and key is not None)
+    if not eligible:
+      self._navi_notice_red = None
+      return
+    anchor = self._navi_notice_red
+    if anchor is not None and (anchor[0] != key or abs(anchor[1] - navi.distance_m) > 5):
+      self._navi_notice_red = anchor = None
+    if not navi.confirmed:
+      return
+    if navi.color in ('red', 'yellow'):
+      if anchor is None:
+        self._navi_notice_red = (key, navi.distance_m)
+    elif navi.color == 'green':
+      self._navi_notice_red = None
+      if anchor is not None and EventName.trafficSignChanged not in self.events.names:
+        self.add_signal_event(EventName.trafficSignChanged, immediate=True)
+    else:
+      self._navi_notice_red = None
 
   @staticmethod
   def _navi_motion_turning(sm, now):
@@ -1130,6 +1159,7 @@ class CarrotPlanner:
         self.add_signal_event(EventName.trafficSignChanged, immediate=True)
       if self._prepare_runtime is not None:
         self._prepare_runtime.record_prepare(self.prepare_decision)
+    self._notify_stopped_navi_green(carstate, navi, assist_mode, traffic_control_allowed, suspended)
     #return v_cruise, stop_dist, mode
 
     return v_cruise_kph
