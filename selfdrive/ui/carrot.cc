@@ -1,6 +1,5 @@
 #include "selfdrive/ui/carrot.h"
 #include "selfdrive/ui/route_progress.h"
-#include "selfdrive/ui/safe_forward_traffic.h"
 #include "selfdrive/ui/nav_hud_hold.h"
 #include "selfdrive/ui/atc_icon_visibility.h"
 #include "selfdrive/ui/atc_mode_background.h"
@@ -1220,7 +1219,6 @@ private:
     struct CongestionSegment { int start_m; int length_m; int code; };
     std::vector<CongestionSegment> route_traffic_segments;
     bool route_traffic_valid = false;
-    safe_forward_traffic::Snapshot safe_traffic;
 
     QString szSdiDescr = "";
     QString atc_type;
@@ -1303,55 +1301,6 @@ protected:
     void drawSpeedLimit(const UIState* s) {
         // 전방 과속카메라 속도표지판을 화면에 표시하지 않습니다.
         // (UI를 깔끔하게 유지하기 위해 그리기 로직을 모두 삭제함)
-    }
-
-    // Separate SafeGuiding preview: current road in the forward direction only.
-    // Never reuse a destination route, draw ETA/TBT or forward this data to ATC.
-    void updateSafeTraffic(const SubMaster &sm) {
-        safe_traffic = {};
-        if (!sm.alive("carrotNavi") || !sm.valid("carrotNavi")) return;
-        const auto nav = sm["carrotNavi"].getCarrotNavi();
-        const auto status = nav.getNavigationStatus();
-        const auto route = nav.getRoute();
-        if (!nav.getConnected() || !status.getMeta().getPresent() ||
-            QString::fromUtf8(status.getMode().cStr()) != "safe" ||
-            status.getRoutePresent() || !route.getMeta().getPresent() ||
-            !route.getTrafficPresent()) return;
-
-        const auto sections = route.getTrafficSections();
-        if (sections.size() == 0 || sections.size() > safe_forward_traffic::MAX_SECTIONS) return;
-        std::vector<safe_forward_traffic::Section> raw;
-        raw.reserve(sections.size());
-        for (const auto section : sections) {
-            raw.push_back({section.getStartDistanceM(), section.getLengthM(),
-                           section.getCongestionCode()});
-        }
-        safe_traffic = safe_forward_traffic::evaluate(
-            route.getTotalDistanceM(), route.getMovedDistanceM(), raw);
-    }
-
-    void drawSafeTrafficBar(const UIState *s) {
-        if (!safe_traffic.valid || s->fb_w < 1200) return;
-        const bool compact = s->scene._current_carrot_display != 3;
-        const int x = 20 + 37;
-        const int y = (compact ? 64 : 80) + 205 - (compact ? 22 : 0);
-        constexpr int width = 640 - 2 * 37;
-        constexpr int height = 20;
-        nvgSave(s->vg);
-        // Bar only: no navigation panel, route progress marker, ETA or labels.
-        ui_fill_rect(s->vg, {x, y, width, height}, COLOR_GREY_ALPHA(130), 8);
-        for (const auto &segment : safe_traffic.sections) {
-            if (segment.code == 0) continue;
-            const NVGcolor color = segment.code == 1 ? nvgRGBA(0, 169, 104, 245) :
-                                   segment.code == 2 ? nvgRGBA(247, 184, 58, 245) :
-                                                       nvgRGBA(235, 80, 75, 245);
-            const int sx = x + static_cast<int>(std::lround(
-                double(width) * segment.start_m / safe_traffic.ahead_m));
-            const int ex = x + static_cast<int>(std::lround(
-                double(width) * (segment.start_m + segment.length_m) / safe_traffic.ahead_m));
-            if (ex > sx) ui_fill_rect(s->vg, {sx, y, ex - sx, height}, color);
-        }
-        nvgRestore(s->vg);
     }
 
     // Optional route congestion from CarrotNM (display only).
@@ -1640,7 +1589,6 @@ public:
         nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
         SubMaster& sm = *(s->sm);
         const double now_s = double(nanos_monotonic()) / 1e9;
-        updateSafeTraffic(sm);
 
         // Determine explicit route termination separately from transient IPC
         // loss. A session or route switch must not retain the old HUD values.
@@ -1714,10 +1662,6 @@ public:
             route_atc_distance_m = 0;
             if (explicit_end) {
                 hud_nav_route_total_m = 0;
-            }
-            if (safe_traffic.valid) {
-                drawSafeTrafficBar(s);
-                return 0;
             }
             return -1;
         }
