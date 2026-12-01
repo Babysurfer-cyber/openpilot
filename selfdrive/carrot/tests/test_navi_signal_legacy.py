@@ -85,13 +85,13 @@ def test_no_legacy_signals_promoted_into_traffic_state():
   legacy = signal_hud_from_lamps(lamps, 8_000_000_000, timestamp_ms=1234)
   payload = build_carrot_navi_payload(old, legacy_signal_hud=legacy)
   assert payload["connected"] is False
-  assert payload["signalHud"]["meta"]["present"]
+  assert payload["signalHud"]["meta"]["present"] is False
   assert payload["trafficSignal"]["meta"]["present"] is False
-  assert payload["signalHud"]["candidates"][0]["state"] == "RED"
+  assert payload["signalHud"]["candidates"] == []
 
 
 def test_v2_source_wins_over_simultaneous_legacy_packet():
-  current = _record({"visible": True, "lights": {
+  current = _record({"visible": True, "distance_m": 50, "lights": {
     "green": {"on": True, "remain_sec": 12}}})
   legacy = signal_hud_from_lamps(
     lamps_from_sinf({"redLightOn": True, "redLightRemainTime": 25}),
@@ -130,3 +130,38 @@ def test_reject_tampered_or_overlarge_tmpfs_record(tmp_path: Path):
   assert read_legacy_signal_hud(path, now_ns=2) is None
   path.write_text("garbled")
   assert read_legacy_signal_hud(path) is None
+
+
+def test_nav_signal_distance_gate_hides_both_channels_and_never_uses_legacy_fallback():
+  legacy = signal_hud_from_lamps(lamps_from_sinf({"greenLightOn": True}), 8_000_000_000)
+  for limit in (10, 35, 70):
+    for distance in (0, limit, limit + 1, None, -1, True, "10", 10.5):
+      data = {"visible": False, "source": "naver_traffic_signal_live_data",
+              "schema_version": 1, "direction_match_verified": False,
+              "vehicle_control_allowed": False, "distance_m": distance,
+              "signals": [{"direction": "LEFT", "state": "GREEN",
+                           "group_index": 0, "signal_index": 0, "remaining_seconds": 5}]}
+      snapshot = _record(data)
+      original = json.dumps(snapshot)
+      payload = build_carrot_navi_payload(snapshot, legacy_signal_hud=legacy,
+                                         nav_signal_max_distance=limit)
+      expected = type(distance) is int and 0 <= distance <= limit
+      assert payload["trafficSignal"]["meta"]["present"] is expected
+      assert payload["signalHud"]["meta"]["present"] is expected
+      assert payload["trafficSignal"]["distanceValid"] is expected
+      assert bool(payload["signalHud"]["candidates"]) is expected
+      assert json.dumps(snapshot) == original
+      if expected:
+        assert payload["trafficSignal"]["meta"] == payload["signalHud"]["meta"]
+
+
+def test_nav_signal_distance_rejects_nested_signal_even_with_unrelated_distance():
+  data = {"visible": False, "distance_m": 10}
+  snapshot = _record(data)
+  snapshot["items"]["route"] = {"present": True, "value": {"traffic_signal": {
+    "source": "naver_traffic_signal_live_data", "schema_version": 1,
+    "direction_match_verified": False, "vehicle_control_allowed": False,
+    "signals": [{"direction": "STRAIGHT", "state": "GREEN", "group_index": 0, "signal_index": 0}]}},
+    "sequence": 7, "received_mono_ns": 8_000_000_000, "source_timestamp_ms": 1234}
+  payload = build_carrot_navi_payload(snapshot)
+  assert not payload["signalHud"]["meta"]["present"]
