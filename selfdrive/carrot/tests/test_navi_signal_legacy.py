@@ -134,7 +134,7 @@ def test_reject_tampered_or_overlarge_tmpfs_record(tmp_path: Path):
 
 def test_nav_signal_distance_gate_hides_both_channels_and_never_uses_legacy_fallback():
   legacy = signal_hud_from_lamps(lamps_from_sinf({"greenLightOn": True}), 8_000_000_000)
-  for limit in (10, 35, 70):
+  for limit in (10, 35, 70, 95, 100):
     for distance in (0, limit, limit + 1, None, -1, True, "10", 10.5):
       data = {"visible": False, "source": "naver_traffic_signal_live_data",
               "schema_version": 1, "direction_match_verified": False,
@@ -165,3 +165,11 @@ def test_nav_signal_distance_rejects_nested_signal_even_with_unrelated_distance(
     "sequence": 7, "received_mono_ns": 8_000_000_000, "source_timestamp_ms": 1234}
   payload = build_carrot_navi_payload(snapshot)
   assert not payload["signalHud"]["meta"]["present"]
+
+
+def test_nav_signal_setting_bounds_keep_default_for_invalid_values():
+  from openpilot.selfdrive.carrot.carrot_navi_cereal import _nav_signal_limit
+  for value in (10, 70, 75, 95, 100):
+    assert _nav_signal_limit(value) == value
+  for value in (9, 101, None, True, '100', 100.5):
+    assert _nav_signal_limit(value) == 70
