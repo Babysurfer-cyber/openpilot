@@ -2074,7 +2074,7 @@
       "etitle": "NAV Signal Max Distance (m)",
       "edescr": "Maximum valid distance for navigation signal HUD, recognition and change notice. Missing or out-of-range distance excludes NAV signals; existing camera judgment and control interlocks remain unchanged.",
       "min": 10,
-      "max": 70,
+      "max": 100,
       "default": 70,
       "unit": 5,
       "cgroup": "速度控制",
