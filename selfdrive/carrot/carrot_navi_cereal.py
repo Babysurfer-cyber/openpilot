@@ -8,7 +8,6 @@ from typing import Any, TYPE_CHECKING
 
 from openpilot.selfdrive.carrot.route_traffic import extract_route_traffic
 from openpilot.selfdrive.carrot.navi_signal_hud import build_signal_hud
-from openpilot.selfdrive.carrot.navi_signal_legacy import read_legacy_signal_hud
 
 if TYPE_CHECKING:
   from openpilot.selfdrive.carrot.carrot_navi import CarrotNaviReceiver
@@ -22,6 +21,13 @@ MAX_LANE_VALUES = 16
 MAX_ROUTE_POINTS = 256
 MAX_ROAD_LIMIT_KPH = 200
 ROAD_LIMIT_STEP_KPH = 10
+NAV_SIGNAL_MAX_DISTANCE_DEFAULT = 70
+NAV_SIGNAL_MAX_DISTANCE_MIN = 10
+
+
+def _nav_signal_limit(value):
+  # Invalid or pre-rebuild settings cannot expand the conservative default.
+  return value if type(value) is int and NAV_SIGNAL_MAX_DISTANCE_MIN <= value <= NAV_SIGNAL_MAX_DISTANCE_DEFAULT else NAV_SIGNAL_MAX_DISTANCE_DEFAULT
 
 def _dict(value: Any) -> dict[str, Any]:
   return value if isinstance(value, dict) else {}
@@ -149,7 +155,8 @@ def _signal_light(value: Any) -> tuple[bool, bool, int]:
 
 
 def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | None = None,
-                              legacy_signal_hud: dict[str, Any] | None = None) -> dict[str, Any]:
+                              legacy_signal_hud: dict[str, Any] | None = None,
+                              nav_signal_max_distance: int = NAV_SIGNAL_MAX_DISTANCE_DEFAULT) -> dict[str, Any]:
   vehicle_record = _record(snapshot, "vehicle")
   vehicle = _dict(vehicle_record.get("value")) if vehicle_record.get("present") else {}
   latitude = _finite(vehicle.get("lat"), default=math.nan)
@@ -174,13 +181,20 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
   road_limit_kph = _valid_road_limit_kph(speed.get("road_limit_kph"))
   road_limit_valid = road_limit_kph is not None
 
-  # Prefer a currently connected V2 signal over legacy TCP/HTTP telemetry.
-  # Neither path is promoted to carrotMan.trafficState or any control input.
-  signal_hud = build_signal_hud(snapshot)
-  if not signal_hud["meta"]["present"] and legacy_signal_hud is not None:
-    signal_hud = legacy_signal_hud
+  # Gate both direct consumers and HUD at the common publication boundary.
+  # Never borrow distance from a different record, a nested route or legacy HUD.
+  # The legacy argument remains accepted for API compatibility only.
   traffic_record = _record(snapshot, "traffic_signal")
   traffic = _dict(traffic_record.get("value")) if traffic_record.get("present") else {}
+  distance = traffic.get("distance_m")
+  signal_in_range = (snapshot.get("connected") is True and traffic_record.get("present") is True
+                     and type(distance) is int and 0 <= distance <= _nav_signal_limit(nav_signal_max_distance))
+  if signal_in_range:
+    signal_hud = build_signal_hud({"connected": True, "items": {"traffic_signal": traffic_record}})
+  else:
+    traffic_record = {**traffic_record, "present": False}
+    traffic = {}
+    signal_hud = build_signal_hud({})
   lights = _dict(traffic.get("lights"))
   red_valid, red_on, red_remain = _signal_light(lights.get("red"))
   left_valid, left_on, left_remain = _signal_light(lights.get("left"))
@@ -331,6 +345,9 @@ class CarrotNaviCerealPublisher:
     self.pm = messaging_module.PubMaster(["carrotNavi"])
     self._stop = threading.Event()
     self._thread: threading.Thread | None = None
+    self._nav_signal_params = None
+    self._nav_signal_limit = NAV_SIGNAL_MAX_DISTANCE_DEFAULT
+    self._nav_signal_next_read = -math.inf
 
   def start(self) -> None:
     if self._thread is None:
@@ -344,11 +361,24 @@ class CarrotNaviCerealPublisher:
       self._thread.join(timeout=1.0)
     self._thread = None
 
+  def _signal_distance_setting(self) -> int:
+    now = time.monotonic()
+    if now >= self._nav_signal_next_read:
+      try:
+        if self._nav_signal_params is None:
+          from openpilot.common.params import Params
+          self._nav_signal_params = Params()
+        self._nav_signal_limit = _nav_signal_limit(self._nav_signal_params.get_int("NaviSignalMaxDistance"))
+      except Exception:
+        self._nav_signal_limit = NAV_SIGNAL_MAX_DISTANCE_DEFAULT
+      self._nav_signal_next_read = now + .5
+    return self._nav_signal_limit
+
   def publish_once(self, snapshot: dict[str, Any] | None = None) -> int:
     if snapshot is None:
       snapshot = self.receiver.cereal_snapshot()
     message = self.messaging.new_message("carrotNavi", valid=True)
-    message.carrotNavi = build_carrot_navi_payload(snapshot, legacy_signal_hud=read_legacy_signal_hud())
+    message.carrotNavi = build_carrot_navi_payload(snapshot, nav_signal_max_distance=self._signal_distance_setting())
     self.pm.send("carrotNavi", message)
     self.receiver.record_cereal_publish()
     return _integer(snapshot.get("generation"), minimum=0)
