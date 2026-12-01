@@ -215,6 +215,11 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
     and type(status.get("off_route")) is bool
   )
 
+  # SafeGuiding snapshots must carry a positive marker from the paired APK.
+  # Do not reuse cached destination-route sections after a mode switch.
+  if status.get("mode") == "safe" and route.get("safe_preview") is not True:
+    traffic_present, traffic_sections = False, []
+
   return {
     "schemaVersion": SCHEMA_VERSION,
     "generation": _integer(snapshot.get("generation"), minimum=0),
