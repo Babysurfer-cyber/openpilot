@@ -39,9 +39,10 @@ inline Snapshot evaluate(int total_m, int progress_m, const std::vector<Section>
     result.sections.push_back({begin - progress_m, end - begin, section.code});
     has_known_congestion |= section.code != 0;
   }
-  if (covered_end < end_m || !has_known_congestion) return {};
+  // Display 300-500m of verified forward data; never extend the bar into unreported road.
+  if (covered_end - progress_m < MIN_VALID_AHEAD_M || !has_known_congestion) return {};
   result.valid = true;
-  result.ahead_m = end_m - progress_m;
+  result.ahead_m = covered_end - progress_m;
   return result;
 }
 }  // namespace safe_forward_traffic
