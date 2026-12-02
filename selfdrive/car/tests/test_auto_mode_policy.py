@@ -56,14 +56,48 @@ def tap(drive, now, button='accelCruise'):
 
 
 @pytest.mark.parametrize('link_class', (0, 1))
-def test_automatic_drop_below_90_keeps_same_road_source(auto_drive, link_class):
+def test_automatic_drop_below_90_allows_valid_mixed_limit(auto_drive, link_class):
   drive = auto_drive
   configure(drive, speed=100., pure=70., mixed=50., prior=100.)
   drive.state.navLinkClass = link_class
   assert step(drive, 1.) == 85.
-  for index in range(1, 30):
+  assert drive.helper.auto_low_speed_mixed
+  assert step(drive, 1.01) == 70.
+  for index in range(2, 30):
+    assert step(drive, 1. + index * .01) == 70.
+  assert drive.helper.auto_prev_limit == 50.
+
+
+def test_below_90_mixed_requires_fresh_data(auto_drive):
+  drive = auto_drive
+  configure(drive, speed=100., pure=70., mixed=50., prior=100.)
+  assert step(drive, 1.) == 85.
+  drive.state.speedLimitDataValid = False
+  assert step(drive, 1.01) == 85.
+  drive.state.speedLimitDataValid = True
+  assert step(drive, 1.02) == 70.
+
+
+def test_below_90_mixed_cannot_cross_back_without_pure_confirmation(auto_drive):
+  drive = auto_drive
+  configure(drive, speed=100., pure=70., mixed=100., prior=100.)
+  assert step(drive, 1.) == 85.
+  for index in range(1, 20):
     assert step(drive, 1. + index * .01) == 85.
-  assert drive.helper.auto_prev_limit == 70.
+  drive.state.navSpeedLimit = 100.
+  assert step(drive, 1.20) == 110.
+  assert not drive.helper.auto_low_speed_mixed
+  drive.state.speedLimit = 50.
+  assert step(drive, 1.21) == 110.
+
+
+def test_exactly_90_does_not_authorize_mixed_source(auto_drive):
+  drive = auto_drive
+  configure(drive, speed=100., pure=80., mixed=50., prior=100.)
+  assert step(drive, 1.) == 90.
+  assert not drive.helper.auto_low_speed_mixed
+  assert step(drive, 1.01) == 90.
+
 
 
 def test_cancel_press_and_hold_block_auto_changes_before_enabled_feedback(auto_drive):
