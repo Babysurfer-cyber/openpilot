@@ -17,6 +17,19 @@ CACHE_DIR = Path("/data/scons_cache" if AGNOS else "/tmp/scons_cache")
 TOTAL_SCONS_NODES = 3130
 MAX_BUILD_PROGRESS = 100
 
+def prune_build_cache(cache_dir: Path, max_size: float) -> None:
+  # SCons keeps its config and other metadata at the cache root.
+  # Only evict build artifacts below the root, never cache metadata.
+  cache_files = [f for f in cache_dir.rglob('*') if f.parent != cache_dir and f.is_file()]
+  cache_files.sort(key=lambda f: f.stat().st_mtime)
+  cache_size = sum(f.stat().st_size for f in cache_files)
+  for f in cache_files:
+    if cache_size <= max_size:
+      break
+    cache_size -= f.stat().st_size
+    f.unlink()
+
+
 def build(spinner: Spinner, dirty: bool = False, minimal: bool = False) -> None:
   env = os.environ.copy()
   env['SCONS_PROGRESS'] = "1"
@@ -77,14 +90,7 @@ def build(spinner: Spinner, dirty: bool = False, minimal: bool = False) -> None:
     exit(1)
 
   # enforce max cache size
-  cache_files = [f for f in CACHE_DIR.rglob('*') if f.is_file()]
-  cache_files.sort(key=lambda f: f.stat().st_mtime)
-  cache_size = sum(f.stat().st_size for f in cache_files)
-  for f in cache_files:
-    if cache_size < MAX_CACHE_SIZE:
-      break
-    cache_size -= f.stat().st_size
-    f.unlink()
+  prune_build_cache(CACHE_DIR, MAX_CACHE_SIZE)
 
 
 if __name__ == "__main__":
