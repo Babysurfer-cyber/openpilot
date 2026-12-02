@@ -6,6 +6,7 @@ import json
 import heapq
 import signal
 from collections import Counter, OrderedDict
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Callable, Iterable
@@ -66,6 +67,7 @@ class ReplayContext:
     self.main_pub = cfg.main_pub
     self.main_pub_drained = cfg.main_pub_drained
     self.unlocked_pubs = cfg.unlocked_pubs
+    self.events = OrderedDict()
     assert(len(self.pubs) != 0 or self.main_pub is not None)
 
   def __enter__(self):
@@ -81,15 +83,14 @@ class ReplayContext:
     messaging.set_fake_prefix(self.proc_name)
 
     if self.main_pub is None:
-      self.events = OrderedDict()
       pubs_with_events = [pub for pub in self.pubs if pub not in self.unlocked_pubs]
       for pub in pubs_with_events:
         self.events[pub] = messaging.fake_event_handle(pub, enable=True)
     else:
-      self.events = {self.main_pub: messaging.fake_event_handle(self.main_pub, enable=True)}
+      self.events[self.main_pub] = messaging.fake_event_handle(self.main_pub, enable=True)
 
   def close_context(self):
-    del self.events
+    self.events.clear()
 
     messaging.toggle_fake_events(False)
     messaging.delete_fake_prefix()
@@ -158,7 +159,7 @@ class ProcessContainer:
     self.sockets: list[messaging.SubSocket] | None = None
     self.rc: ReplayContext | None = None
     self.vipc_server: VisionIpcServer | None = None
-    self.environ_config: dict[str, Any] | None = None
+    self.original_env: dict[str, str | None] = {}
     self.capture: ProcessOutputCapture | None = None
 
   @property
@@ -174,15 +175,14 @@ class ProcessContainer:
     return self.cfg.subs
 
   def _clean_env(self):
-    for k in self.environ_config.keys():
-      if k in os.environ:
-        del os.environ[k]
-
-    for k in ["PROC_NAME", "SIMULATION"]:
-      if k in os.environ:
-        del os.environ[k]
+    for k, value in self.original_env.items():
+      if value is None:
+        os.environ.pop(k, None)
+      else:
+        os.environ[k] = value
 
   def _setup_env(self, params_config: dict[str, Any], environ_config: dict[str, Any]):
+    self.original_env = {k: os.environ.get(k) for k in (*environ_config, "PROC_NAME", "SIMULATION")}
     for k, v in environ_config.items():
       if len(v) != 0:
         os.environ[k] = v
@@ -201,8 +201,6 @@ class ProcessContainer:
         params.put_bool(k, v)
       else:
         params.put(k, v)
-
-    self.environ_config = environ_config
 
   def _setup_vision_ipc(self, all_msgs: LogIterable, frs: dict[str, Any]):
     assert len(self.cfg.vision_pubs) != 0
@@ -261,12 +259,13 @@ class ProcessContainer:
           time.sleep(0)
 
   def stop(self):
-    with self.prefix:
+    with self.prefix, ExitStack() as cleanup:
+      cleanup.callback(self._clean_env)
+      cleanup.callback(self.prefix.clean_dirs)
+      if self.rc is not None:
+        cleanup.callback(self.rc.close_context)
       self.process.signal(signal.SIGKILL)
       self.process.stop()
-      self.rc.close_context()
-      self.prefix.clean_dirs()
-      self._clean_env()
 
   def run_step(self, msg: capnp._DynamicStructReader, frs: dict[str, BaseFrameReader] | None) -> list[capnp._DynamicStructReader]:
     assert self.rc and self.pm and self.sockets and self.process.proc
@@ -342,8 +341,7 @@ def card_fingerprint_callback(rc, pm, msgs, fingerprint):
 def get_car_params_callback(rc, pm, msgs, fingerprint):
   params = Params()
   if fingerprint:
-    CarInterface, _, _, _ = interfaces[fingerprint]
-    CP = CarInterface.get_non_essential_params(fingerprint)
+    CP = interfaces[fingerprint].get_non_essential_params(fingerprint)
   else:
     can = DummySocket()
     sendcan = DummySocket()
@@ -364,7 +362,9 @@ def get_car_params_callback(rc, pm, msgs, fingerprint):
       with car.CarParams.from_bytes(cached_params_raw) as _cached_params:
         cached_params = _cached_params
 
-    CP = get_car(*can_callbacks, lambda obd: None, Params().get_bool("ExperimentalLongitudinalEnabled"), cached_params=cached_params).CP
+    # card uses the release policy in this branch.
+    CP = get_car(*can_callbacks, lambda obd: None, params.get_bool("AlphaLongitudinalEnabled"),
+                 is_release=True, cached_params=cached_params).CP
 
     if not params.get_bool("DisengageOnAccelerator"):
       CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.DISABLE_DISENGAGE_ON_GAS
@@ -699,8 +699,9 @@ def _replay_multi_process(
 
   all_msgs = sorted(lr, key=lambda msg: msg.logMonoTime)
   log_msgs = []
+  containers = []
+  replay_error = None
   try:
-    containers = []
     for cfg in cfgs:
       container = ProcessContainer(cfg)
       containers.append(container)
@@ -735,13 +736,25 @@ def _replay_multi_process(
             internal_pub_queue.append(m)
             heapq.heappush(internal_pub_index_heap, (m.logMonoTime, len(internal_pub_queue) - 1))
         log_msgs.extend(output_msgs)
+  except BaseException as exc:
+    replay_error = exc
+    raise
   finally:
-    for container in containers:
-      container.stop()
-      if captured_output_store is not None:
-        assert container.capture is not None
-        out, err = container.capture.read_outerr()
-        captured_output_store[container.cfg.proc_name] = {"out": out, "err": err}
+    cleanup_error = None
+    for container in reversed(containers):
+      try:
+        container.stop()
+        if captured_output_store is not None and container.capture is not None:
+          out, err = container.capture.read_outerr()
+          captured_output_store[container.cfg.proc_name] = {"out": out, "err": err}
+      except Exception as exc:
+        original_error = replay_error if replay_error is not None else cleanup_error
+        if original_error is not None:
+          original_error.add_note(f"Cleanup failed for {container.cfg.proc_name}: {exc!r}")
+        else:
+          cleanup_error = exc
+    if cleanup_error is not None:
+      raise cleanup_error
 
   return log_msgs
 
@@ -770,7 +783,7 @@ def generate_params_config(lr=None, CP=None, fingerprint=None, custom_params=Non
         params_dict["CarParamsCache"] = CP.as_builder().to_bytes()
 
     if CP.openpilotLongitudinalControl:
-      params_dict["ExperimentalLongitudinalEnabled"] = True
+      params_dict["AlphaLongitudinalEnabled"] = True
 
     if CP.notCar:
       params_dict["JoystickDebugMode"] = True
