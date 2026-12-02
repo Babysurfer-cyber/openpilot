@@ -615,7 +615,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
       btn->setChecked(true);
       panel_widget->setCurrentWidget(w);
       if (is_ev6_blinker_test) {
-        device()->resetInteractiveTimeout(60);
+        ::device()->resetInteractiveTimeout(60);
       }
     });
 
