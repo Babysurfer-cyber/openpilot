@@ -582,6 +582,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
 
   nav_btns = new QButtonGroup(this);
   for (auto &[name, panel] : panels) {
+    const bool is_ev6_blinker_test = panel == ev6_blinker_test;
     QPushButton *btn = new QPushButton(name);
     btn->setCheckable(true);
     btn->setChecked(nav_btns->buttons().size() == 0);
@@ -613,12 +614,12 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     QObject::connect(btn, &QPushButton::clicked, [=, w = panel_frame]() {
       btn->setChecked(true);
       panel_widget->setCurrentWidget(w);
-      if (panel == ev6_blinker_test) {
+      if (is_ev6_blinker_test) {
         device()->resetInteractiveTimeout(60);
       }
     });
 
-    if (panel == ev6_blinker_test) {
+    if (is_ev6_blinker_test) {
       btn->hide();
       QObject::connect(uiState(), &UIState::uiUpdate, this, [this, btn, panel_frame, ev6_blinker_test](const UIState &state) {
         const bool available = ev6_blinker_test->updateState(state);
