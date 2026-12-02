@@ -20,6 +20,8 @@ concurrency:
 env:
   PYTHONWARNINGS: error
   BASE_IMAGE: openpilot-base
+  # The optional simulator artifact failed its locked SHA256 check on this fork.
+  OPENPILOT_CI_SKIP_METADRIVE: ${{ github.repository != 'commaai/openpilot' && '1' || '0' }}
   AZURE_TOKEN: ${{ secrets.AZURE_COMMADATACI_OPENPILOTCI_TOKEN }}
 
   DOCKER_LOGIN: docker login ghcr.io -u ${{ github.actor }} -p ${{ secrets.GITHUB_TOKEN }}
@@ -97,6 +99,8 @@ jobs:
       uses: ./.github/workflows/auto-cache
       with:
         path: ~/Library/Caches/Homebrew
+        key: homebrew-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/mac_setup.sh') }}
+        restore-keys: homebrew-${{ runner.os }}-${{ runner.arch }}-
     - name: Install dependencies
       run: ./tools/mac_setup.sh
       env:
@@ -108,6 +112,8 @@ jobs:
       uses: ./.github/workflows/auto-cache
       with:
         path: /tmp/scons_cache
+        key: scons-${{ runner.os }}-${{ runner.arch }}-${{ env.CACHE_COMMIT_DATE }}-${{ github.sha }}
+        restore-keys: scons-${{ runner.os }}-${{ runner.arch }}-
     - name: Building openpilot
       run: . .venv/bin/activate && scons -j$(nproc)
 
