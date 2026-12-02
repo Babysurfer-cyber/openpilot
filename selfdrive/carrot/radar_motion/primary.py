@@ -3949,14 +3949,21 @@ class VisionRadarMatcher:
     point_values = tuple(points)
     self._match_time_s = time_s
     v_ego = next((p.v_lead - p.v_rel for p in point_values if p.measured), None)
-    if vision is None or self._vision_jumped(vision, time_s, v_ego):
+    # Model messages can contain populated lead arrays with zero probability.
+    # Such a placeholder is not a previous lead and must not turn the first
+    # real stationary detection into a vision jump.
+    if vision is None or vision.probability <= 0.0:
       self._vision_continuous_frames = 0
-    elif self._vision_previous is None:
-      # a lead seen for the first time (jam tail, car pulling in from the side) is not a jump
-      self._vision_continuous_frames = FRESH_STATIONARY_VISION_CONTINUITY_FRAMES
+      self._vision_previous = None
     else:
-      self._vision_continuous_frames += 1
-    self._vision_previous = None if (vision is None or time_s is None) else (time_s, vision)
+      if self._vision_previous is None:
+        # A lead seen for the first time (jam tail, car pulling in from the side) is not a jump.
+        self._vision_continuous_frames = FRESH_STATIONARY_VISION_CONTINUITY_FRAMES
+      elif self._vision_jumped(vision, time_s, v_ego):
+        self._vision_continuous_frames = 0
+      else:
+        self._vision_continuous_frames += 1
+      self._vision_previous = None if time_s is None else (time_s, vision)
     stationary_values = (
       point_values
       if stationary_points is None
