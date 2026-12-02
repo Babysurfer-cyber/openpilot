@@ -26,7 +26,7 @@ TEST_CASE("util::read_file") {
     REQUIRE(ret.find("Linux version") != std::string::npos);
   }
   SECTION("read from sysfs") {
-    std::string ret = util::read_file("/sys/power/wakeup_count");
+    std::string ret = util::read_file("/sys/devices/system/cpu/online");
     REQUIRE(!ret.empty());
   }
   SECTION("read file") {
