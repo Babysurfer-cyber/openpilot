@@ -925,6 +925,11 @@ class VisionRadarMatcher:
     self._reset_rejected_radar_only_moving()
     self._vision_fallback = None
     self._vision_fallback_hold_frames = 0
+    self._fresh_stationary_shield_d_rel = -math.inf
+    self._match_time_s = None
+    self._vision_previous = None
+    self._vision_continuous_frames = 0
+    self._moving_selected = None
     self._stationary_front_evidence.clear()
     self._moving_vision_evidence.clear()
     self._corner_motion_history.clear()
@@ -3949,10 +3954,10 @@ class VisionRadarMatcher:
     point_values = tuple(points)
     self._match_time_s = time_s
     v_ego = next((p.v_lead - p.v_rel for p in point_values if p.measured), None)
-    # Model messages can contain populated lead arrays with zero probability.
-    # Such a placeholder is not a previous lead and must not turn the first
-    # real stationary detection into a vision jump.
-    if vision is None or vision.probability <= 0.0:
+    # Model messages contain populated candidates even without a recognized
+    # lead. Reuse the existing acquisition/bounded-hold confidence policy so
+    # an unsupported candidate cannot turn first acquisition into a jump.
+    if self._vision_fallback is None:
       self._vision_continuous_frames = 0
       self._vision_previous = None
     else:
