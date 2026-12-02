@@ -3,6 +3,7 @@ import os
 import pytest
 
 from cereal import car
+import cereal.messaging as messaging
 from opendbc.car.mock.values import CAR
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.selfdrive.carrot.carrot_functions import CarrotPlanner, DrivingMode
@@ -12,6 +13,7 @@ from openpilot.selfdrive.test.process_replay.process_replay import (
   generate_params_config,
   get_car_params_callback,
   get_process_config,
+  replay_process,
 )
 
 
@@ -42,6 +44,19 @@ def test_plannerd_replay_seeds_manager_defaults(tmp_path, custom_params, expecte
       assert CarrotPlanner().myDrivingMode == expected_mode
   finally:
     container.stop()
+
+
+def test_calibrationd_replay_starts_with_car_params():
+  messages = [messaging.new_message("carState", valid=True).as_reader()]
+  for _ in range(6):
+    odometry = messaging.new_message("cameraOdometry", valid=True)
+    odometry.cameraOdometry.trans = [0.0, 0.0, 0.0]
+    odometry.cameraOdometry.transStd = [0.0, 0.0, 0.0]
+    messages.append(odometry.as_reader())
+
+  output = replay_process(get_process_config("calibrationd"), messages, fingerprint=CAR.MOCK, disable_progress=True)
+  assert output
+  assert all(msg.which() == "liveCalibration" and msg.liveCalibration.calStatus == "uncalibrated" for msg in output)
 
 
 def test_params_failure_restores_environment(monkeypatch):
