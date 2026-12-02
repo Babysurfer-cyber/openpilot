@@ -466,7 +466,6 @@ bool Ev6BlinkerTestPanel::updateState(const UIState &state) {
                          std::string_view(sm["carParams"].getCarParams().getCarFingerprint().cStr()) == "KIA_EV6" &&
                          car.getCanValid() && !car.getCanTimeout() && car.getStandstill() &&
                          car.getGearShifter() == cereal::CarState::GearShifter::PARK &&
-                         !ss.getEnabled() && !ss.getActive() &&
                          ss.getAlertStatus() == cereal::SelfdriveState::AlertStatus::NORMAL;
   const bool monitoring = available && car.getBlinkerLampMonitorAvailable();
   const bool valid = monitoring && car.getBlinkerLampFeedbackValid();

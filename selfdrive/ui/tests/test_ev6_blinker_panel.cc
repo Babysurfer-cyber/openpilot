@@ -66,6 +66,17 @@ TEST_CASE("EV6 blinker diagnostics require a live parked vehicle", "[ev6-blinker
   }
   SECTION("openpilot enabled") {
     selfdrive.setEnabled(true);
+    CHECK(publish_state());
+    CHECK(has_lever_count());
+    car.setGearShifter(cereal::CarState::GearShifter::DRIVE);
+    CHECK_FALSE(publish_state());
+  }
+  SECTION("openpilot active") {
+    selfdrive.setEnabled(true);
+    selfdrive.setActive(true);
+    CHECK(publish_state());
+    CHECK(has_lever_count());
+    car.setStandstill(false);
     CHECK_FALSE(publish_state());
   }
   SECTION("Urgent alert") {
