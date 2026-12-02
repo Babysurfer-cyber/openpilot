@@ -118,7 +118,14 @@ if GetOption('extras'):
   if arch != "Darwin":
     # build installers
     senv = qt_env.Clone()
-    senv['LINKFLAGS'].append('-Wl,-strip-debug')
+    senv['LINKFLAGS'].append('-Wl,--strip-all')
+
+    def check_installer_size(target, source, env):
+      installer = target[0]
+      if installer.get_size() >= 370_000:
+        print(f'{installer} must be smaller than 370000 bytes')
+        return 1
+      return 0
 
     release = "release3"
     installers = [
@@ -137,8 +144,7 @@ if GetOption('extras'):
 
       obj = senv.Object(f"installer/installers/installer_{name}.o", ["installer/installer.cc"], CPPDEFINES=d)
       f = senv.Program(f"installer/installers/installer_{name}", [obj, cont], LIBS=qt_libs)
-      # keep installers small
-      assert f[0].get_size() < 370*1e3
+      senv.AddPostAction(f, check_installer_size)
 
 # build watch3
 if arch in ['x86_64', 'aarch64', 'Darwin'] or GetOption('extras'):
