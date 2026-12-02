@@ -962,6 +962,7 @@ class VCruiseCarrot:
     self.auto_camera_override = False
     self.auto_camera_seen = False
     self.auto_camera_section_seen = False
+    self.auto_camera_limit = 0.0
     self.auto_engage_timer = 0
     self.memorized_nav_limit = 0
     self.nav_limit_timer = 0
@@ -1185,11 +1186,14 @@ class VCruiseCarrot:
       # Remember only fresh announcements, not a stale or lost CAN message.
       if not getattr(self, "auto_camera_seen", False):
         self._add_log("Auto 4A3 camera announcement: waiting for clear")
+        self.auto_camera_limit = 0.0
       self.auto_camera_seen = True
       if section_active:
         self.auto_camera_section_seen = True
 
     observed_pure_limit = self._auto_road_limit(CS.navSpeedLimit)
+    if map_source == 2 and observed_pure_limit > 0:
+      self.auto_camera_limit = observed_pure_limit
     speed_limit_pure = observed_pure_limit
     # Remember only received valid values. A zero stream must not keep an
     # obsolete nonzero limit alive for an entire camera announcement.
@@ -1223,21 +1227,29 @@ class VCruiseCarrot:
       self.auto_baseline_pending = True
       self.auto_can_resume = False
 
+    camera_clear_limit = 0.0
     if map_source != 2 and getattr(self, "auto_camera_seen", False):
-      # Fixed-camera clearance may leave the exact same 4A3 speed limit as
-      # before the announcement. Re-evaluate once even if auto_prev_limit
-      # is unchanged, but never use mixed 4BE, stale/zero data, or an
-      # unconfirmed section exit to infer a fixed-camera pass.
-      if (use_pure and observed_pure_limit > 0
-          and not getattr(self, "auto_camera_section_seen", False)
-          and not camera_was_overridden and not manual_speed_change):
-        self.auto_mode_needs_sync = True
-        self._add_log(f"Auto 4A3 fixed camera cleared: resync {observed_pure_limit:g} km/h")
-      # Keep the pending marker across zero/unknown 4A3 speed values;
-      # no automatic setpoint is permitted from a remembered fallback.
-      if observed_pure_limit > 0 or not use_pure or manual_speed_change:
+      # The camera's last fresh limit belongs to the completed announcement,
+      # not to the following road. A zero post-camera limit is normal.
+      # A deferred Carrot Cruise restore still requires fresh road metadata.
+      deferred_unknown = (use_pure and observed_pure_limit <= 0
+                          and self._carrot_restore_deferred_target is not None
+                          and not camera_was_overridden and not manual_speed_change)
+      if use_pure and observed_pure_limit <= 0:
+        self.memorized_nav_limit = 0
+        self.nav_limit_timer = 0
+        target_raw_limit = 0.0
+      if not deferred_unknown:
+        if (use_pure and not section_active
+            and not getattr(self, "auto_camera_section_seen", False)
+            and not camera_was_overridden and not manual_speed_change and not CS.gasPressed):
+          camera_clear_limit = getattr(self, "auto_camera_limit", 0.0)
+          if camera_clear_limit > 0:
+            target_raw_limit = min(camera_clear_limit, observed_pure_limit) if observed_pure_limit > 0 else camera_clear_limit
+            self._add_log(f"Auto 4A3 fixed camera cleared: passed limit {camera_clear_limit:g} km/h")
         self.auto_camera_seen = False
         self.auto_camera_section_seen = False
+        self.auto_camera_limit = 0.0
 
     if self.auto_baseline_pending and target_raw_limit > 0:
       self.auto_prev_limit = target_raw_limit
@@ -1254,7 +1266,7 @@ class VCruiseCarrot:
     if self.camera_pending or CS.gasPressed or target_raw_limit <= 0:
       return min(v_cruise_kph, self.auto_sync_speed) if self.auto_sync_speed is not None else v_cruise_kph
 
-    if target_raw_limit != self.auto_prev_limit or self.auto_mode_needs_sync:
+    if camera_clear_limit > 0 or target_raw_limit != self.auto_prev_limit or self.auto_mode_needs_sync:
       # A coast restore synchronizes from the pre-restore speed rather than
       # treating the backup target as fresh evidence for a larger offset.
       reference = self.auto_sync_speed if self.auto_sync_speed is not None else v_cruise_kph
@@ -1263,7 +1275,14 @@ class VCruiseCarrot:
       target = min(110.0, target_raw_limit + max(self.auto_speed_offset, rounded_offset))
       if target_raw_limit < reference:
         target = min(reference, target)
-      self.auto_prev_limit = target_raw_limit
+      if camera_clear_limit > 0:
+        # Never accelerate solely from a passed camera. Record the actual
+        # following road limit separately so it cannot undo this event on
+        # the next frame. A later fresh road-limit change remains normal.
+        target = min(target, v_cruise_kph)
+        self.auto_prev_limit = observed_pure_limit or target_raw_limit
+      else:
+        self.auto_prev_limit = target_raw_limit
       self.auto_mode_needs_sync = False
       self.auto_sync_speed = None
       if target != v_cruise_kph:
