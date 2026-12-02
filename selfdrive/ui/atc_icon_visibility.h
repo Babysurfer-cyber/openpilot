@@ -5,11 +5,11 @@
 // HUD-only display distance from actual ego speed (m/s), not the road limit.
 inline float atc_icon_display_distance(float ego_speed_mps) {
   if (!std::isfinite(ego_speed_mps) || ego_speed_mps < 0.0f) return 0.0f;
-  const float kph = ego_speed_mps * 3.6f;
-  if (kph <= 30.0f) return 160.0f;
-  if (kph <= 50.0f) return 160.0f + (kph - 30.0f) * 2.0f;
-  if (kph < 100.0f) return 200.0f + (kph - 50.0f) * 3.0f;
-  return 350.0f;
+  constexpr float min_speed_mps = 30.0f / 3.6f;
+  constexpr float max_speed_mps = 100.0f / 3.6f;
+  if (ego_speed_mps <= min_speed_mps) return 50.0f;
+  if (ego_speed_mps >= max_speed_mps) return 500.0f;
+  return 50.0f + (ego_speed_mps - min_speed_mps) * (450.0f / (max_speed_mps - min_speed_mps));
 }
 
 // Shared positive-distance gate. No driving command is changed.
