@@ -57,7 +57,7 @@ def setup_settings_firehose(click, pm: PubMaster):
 
 def setup_settings_developer(click, pm: PubMaster):
   CP = car.CarParams()
-  CP.experimentalLongitudinalAvailable = True
+  CP.alphaLongitudinalAvailable = True
   Params().put("CarParamsPersistent", CP.to_bytes())
 
   setup_settings_device(click, pm)
@@ -126,7 +126,7 @@ def setup_body(click, pm: PubMaster):
   DATA['carParams'].carParams.brand = "body"
   DATA['carParams'].carParams.notCar = True
   DATA['carState'].carState.charging = True
-  DATA['carState'].carState.fuelGauge = 50.0
+  DATA['carState'].carState.fuelGauge = 0.5
   setup_onroad(click, pm)
 
 def setup_keyboard(click, pm: PubMaster):
