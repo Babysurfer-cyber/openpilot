@@ -379,10 +379,10 @@ class Tici(HardwareBase):
     # GPU, modeld core
     affine_irq(7, "kgsl-3d0")
 
-    # camerad core
+    # Match camerad/main.cc; leave the GPU IRQ and modeld priority unchanged.
     camera_irqs = ("a5", "cci", "cpas_camnoc", "cpas-cdm", "csid", "ife", "csid-lite", "ife-lite")
     for n in camera_irqs:
-      affine_irq(6, n)
+      affine_irq(7, n)
 
   def get_gpu_usage_percent(self):
     try:
