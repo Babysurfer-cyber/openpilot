@@ -211,7 +211,7 @@ def test_fixed_camera_never_releases_from_elapsed_frames_alone(auto_drive):
   assert drive.helper.auto_camera_seen
 
 
-def test_fixed_camera_clear_waits_for_fresh_valid_pure_limit(auto_drive):
+def test_fixed_camera_clear_requires_fresh_can_but_accepts_zero_post_camera_limit(auto_drive):
   drive = auto_drive
   drive.helper.v_cruise_kph = drive.helper.v_cruise_cluster_kph = 100.
   drive.helper.auto_prev_limit = 80.
@@ -226,13 +226,111 @@ def test_fixed_camera_clear_waits_for_fresh_valid_pure_limit(auto_drive):
   assert drive.helper.auto_camera_seen
 
   drive.state.navDataValid = True
-  drive.state.navSpeedLimit = 0
-  assert update(drive, 1.02) == 100.
-  assert drive.helper.auto_camera_seen
-
-  drive.state.navSpeedLimit = 80.
-  assert update(drive, 1.03) == 90.
+  drive.state.navSpeedLimit = 0.
+  assert update(drive, 1.02) == 90.
   assert not drive.helper.auto_camera_seen
+  assert drive.helper.auto_camera_limit == 0.
+  assert update(drive, 1.03) == 90.
+
+
+def test_fixed_camera_log_70_to_zero_updates_once(auto_drive, monkeypatch):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+  helper.auto_prev_limit = 100.
+  helper.auto_speed_offset = 10.
+  alerts = []
+  monkeypatch.setattr(helper, "_auto_mode_prompt", alerts.append)
+  drive.state.navLinkClass = 0
+  drive.state.navSpeedLimit = 70.
+  drive.state.speedLimit = 50.
+  assert update(drive, 1.) == 100.
+  assert helper.auto_camera_limit == 70.
+  assert not alerts
+
+  drive.state.mapSource = 1
+  drive.state.navSpeedLimit = 0.
+  drive.state.speedLimit = 0.
+  assert update(drive, 1.01) == 85.
+  assert len(alerts) == 1
+  for index in range(2, 20):
+    assert update(drive, 1. + index * .01) == 85.
+  assert len(alerts) == 1
+
+
+def test_fixed_camera_clear_uses_camera_not_higher_following_limit(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+  helper.auto_prev_limit = 100.
+  drive.state.navSpeedLimit = 70.
+  assert update(drive, 1.) == 100.
+  drive.state.mapSource = 1
+  drive.state.navSpeedLimit = 100.
+  assert update(drive, 1.01) == 85.
+  assert update(drive, 1.02) == 85.
+  assert helper.auto_prev_limit == 100.
+  drive.state.navSpeedLimit = 90.
+  assert update(drive, 1.03) == 100.
+
+
+def test_fixed_camera_clear_prioritizes_lower_fresh_road_limit(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+  helper.auto_prev_limit = 100.
+  drive.state.navSpeedLimit = 80.
+  assert update(drive, 1.) == 100.
+  drive.state.mapSource = 1
+  drive.state.navSpeedLimit = 60.
+  assert update(drive, 1.01) == 80.
+  assert update(drive, 1.02) == 80.
+
+
+def test_fixed_camera_clear_does_not_accelerate_from_camera_limit(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 60.
+  helper.auto_prev_limit = 60.
+  drive.state.navSpeedLimit = 80.
+  assert update(drive, 1.) == 60.
+  drive.state.mapSource = 1
+  drive.state.navSpeedLimit = 0.
+  assert update(drive, 1.01) == 60.
+  assert update(drive, 1.02) == 60.
+
+
+def test_fixed_camera_limit_not_reused_for_next_unknown_camera(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+  helper.auto_prev_limit = 100.
+  drive.state.navSpeedLimit = 70.
+  assert update(drive, 1.) == 100.
+  drive.state.mapSource = 1
+  drive.state.navSpeedLimit = 0.
+  assert update(drive, 1.01) == 85.
+  drive.state.mapSource = 2
+  assert update(drive, 1.02) == 85.
+  assert helper.auto_camera_limit == 0.
+  drive.state.mapSource = 1
+  assert update(drive, 1.03) == 85.
+
+
+def test_fixed_camera_clear_respects_gas_override(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+  helper.auto_prev_limit = 100.
+  drive.state.navSpeedLimit = 70.
+  assert update(drive, 1.) == 100.
+  drive.state.mapSource = 1
+  drive.state.navSpeedLimit = 0.
+  drive.state.gasPressed = True
+  assert update(drive, 1.01) == 100.
+  drive.state.gasPressed = False
+  assert update(drive, 1.02) == 100.
+  assert not helper.auto_camera_seen
 
 
 def test_section_camera_clear_does_not_apply_second_same_limit_change(auto_drive):
