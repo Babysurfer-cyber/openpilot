@@ -271,3 +271,100 @@ def test_manual_speed_override_during_camera_stays_authoritative_on_clear(auto_d
   assert update(drive, 1.01) == 100.
   assert not helper.auto_camera_seen
 
+
+
+@pytest.mark.parametrize("link_class,start,limit,expected", (
+  (1, 100., 70., 85.),
+  (0, 80., 50., 65.),
+  (2, 80., 50., 65.),
+))
+def test_near_camera_updates_once_before_clear(auto_drive, monkeypatch, link_class, start, limit, expected):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = start
+  helper.auto_prev_limit = limit
+  helper.auto_speed_offset = 10.
+  prompts = []
+  monkeypatch.setattr(helper, "_auto_mode_prompt", prompts.append)
+  drive.state.navLinkClass = link_class
+  drive.state.navSectionValid = True
+  drive.state.navSectionActive = False
+  drive.state.navSpeedLimit = drive.state.speedLimit = limit
+  drive.state.navCameraDistance = 10.1
+  assert update(drive, 1.) == start
+  drive.state.navCameraDistance = 10.
+  assert update(drive, 1.01) == expected
+  assert helper.camera_pending
+  assert helper.auto_camera_prepass_done
+  assert len(prompts) == 1
+  for index in range(2, 12):
+    drive.state.navCameraDistance = 5.
+    assert update(drive, 1. + index * .01) == expected
+  # A matching limit on clearance must not force a second calculation.
+  drive.state.mapSource = 1
+  drive.state.navCameraDistance = 0.
+  assert update(drive, 1.2) == expected
+  assert len(prompts) == 1
+
+
+@pytest.mark.parametrize("field,value", (
+  ("navCameraDistance", 0.),
+  ("navCameraDistance", 10.1),
+  ("navDataValid", False),
+  ("canValid", False),
+  ("navSectionValid", False),
+  ("navSpeedLimit", 0.),
+  ("gasPressed", True),
+))
+def test_near_camera_rejects_unknown_or_overridden_data(auto_drive, field, value):
+  drive = auto_drive
+  drive.state.navSectionValid = True
+  drive.state.navSectionActive = False
+  drive.state.navSpeedLimit = drive.state.speedLimit = 70.
+  drive.state.navCameraDistance = 10.
+  drive.state.speedLimitDistance = 1.
+  setattr(drive.state, field, value)
+  assert update(drive, 1.) == 110.
+  assert not drive.helper.auto_camera_prepass_done
+
+
+def test_near_camera_cannot_accelerate(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 60.
+  drive.state.navSectionValid = True
+  drive.state.navSpeedLimit = drive.state.speedLimit = 70.
+  drive.state.navCameraDistance = 5.
+  assert update(drive, 1.) == 60.
+  assert helper.auto_camera_prepass_done
+  drive.state.mapSource = 1
+  drive.state.navCameraDistance = 0.
+  assert update(drive, 1.01) == 60.
+
+
+def test_near_camera_zero_limit_on_clear_never_replays_cache(auto_drive):
+  drive = auto_drive
+  helper = drive.helper
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
+  drive.state.navSectionValid = True
+  drive.state.navSpeedLimit = drive.state.speedLimit = 70.
+  drive.state.navCameraDistance = 10.
+  assert update(drive, 1.) == 85.
+  drive.state.mapSource = 1
+  drive.state.navCameraDistance = 0.
+  drive.state.navSpeedLimit = drive.state.speedLimit = 0.
+  assert update(drive, 1.01) == 85.
+  assert helper.memorized_nav_limit == 0
+  assert not helper.auto_camera_seen
+
+
+def test_near_camera_does_not_replace_active_section_logic(auto_drive):
+  drive = auto_drive
+  drive.state.navSectionValid = drive.state.navSectionActive = True
+  drive.state.navCameraDistance = 5.
+  assert update(drive, 1.) == 95.
+  assert not drive.helper.auto_camera_prepass_done
+  drive.state.navSectionActive = False
+  drive.state.navSpeedLimit = 60.
+  assert update(drive, 1.01) == 95.
+  assert not drive.helper.auto_camera_prepass_done
