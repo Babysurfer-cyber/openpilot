@@ -32,6 +32,9 @@ env:
 jobs:
   build_release:
     name: build release
+    # This packaging job requires upstream-only __nightly and devel refs.
+    # Keep normal source builds and unit tests enabled for forks.
+    if: github.repository == 'commaai/openpilot'
     runs-on:
       - ${{ ((github.repository == 'commaai/openpilot') && ((github.event_name != 'pull_request') || (github.event.pull_request.head.repo.full_name == 'commaai/openpilot'))) && 'namespace-profile-amd64-8x16' || 'ubuntu-24.04' }}
       - ${{ ((github.repository == 'commaai/openpilot') && ((github.event_name != 'pull_request') || (github.event.pull_request.head.repo.full_name == 'commaai/openpilot'))) && 'namespace-experiments:docker.builds.local-cache=separate' || 'ubuntu-24.04' }}
@@ -136,6 +139,10 @@ jobs:
     - uses: ./.github/workflows/setup-with-retry
     - name: Build openpilot
       run: ${{ env.RUN }} "scons -j$(nproc)"
+    - name: EV6 native lamp guard and lane-change regressions
+      timeout-minutes: 10
+      run: |
+        ${{ env.RUN }} "python -m pytest -o addopts='' -q selfdrive/controls/tests/test_one_touch_lamp_guard.py selfdrive/controls/tests/test_pre_lane_change_blocked.py opendbc_repo/opendbc/car/hyundai/tests/test_blocked_lane_change_blinker.py"
     - name: Run unit tests
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
       run: |
