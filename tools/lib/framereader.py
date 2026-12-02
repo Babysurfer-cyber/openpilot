@@ -197,6 +197,20 @@ def decompress_video_data(rawdat, vid_fmt, w, h, pix_fmt):
   return ret
 
 
+def read_first_hevc_frame(fn: str, width: int, height: int) -> bytes:
+  # A stream can start with leading pictures that FFmpeg omits on random access.
+  # Decode the first displayable frame without relying on the GOP index.
+  args = ["ffmpeg", "-v", "error", "-xerror", "-f", "hevc", "-i", "pipe:0",
+          "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "nv12", "pipe:1"]
+  with FileReader(fn) as f:
+    frame = subprocess.check_output(args, input=f.read())
+
+  expected_size = width * height * 3 // 2
+  if len(frame) != expected_size:
+    raise DataUnreadableError(f"Expected one {width}x{height} NV12 frame ({expected_size} bytes), got {len(frame)} bytes")
+  return frame
+
+
 class BaseFrameReader:
   # properties: frame_type, frame_count, w, h
 

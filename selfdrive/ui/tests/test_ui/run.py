@@ -14,6 +14,7 @@ from cereal import car, log
 from msgq.visionipc import VisionIpcServer, VisionStreamType
 from cereal.messaging import PubMaster, log_from_bytes, sub_sock
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.file_helpers import atomic_write_in_dir
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.transformations.camera import CameraConfig, DEVICE_CAMERAS
@@ -21,7 +22,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.selfdrive.test.helpers import with_processes
 from openpilot.selfdrive.test.process_replay.migration import migrate, migrate_controlsState, migrate_carState
 from openpilot.tools.lib.logreader import LogReader
-from openpilot.tools.lib.framereader import FrameReader
+from openpilot.tools.lib.framereader import read_first_hevc_frame
 from openpilot.tools.lib.route import Route
 from openpilot.tools.lib.cache import DEFAULT_CACHE_DIR
 
@@ -29,7 +30,7 @@ UI_DELAY = 0.1 # may be slower on CI?
 TEST_ROUTE = "a2a0ccea32023010|2023-07-27--13-01-19"
 
 STREAMS: list[tuple[VisionStreamType, CameraConfig, bytes]] = []
-OFFROAD_ALERTS = ['Offroad_StorageMissing', 'Offroad_IsTakingSnapshot']
+OFFROAD_ALERTS = [('Offroad_UpdateFailed', 'Test update failure'), ('Offroad_IsTakingSnapshot', None)]
 DATA: dict[str, capnp.lib.capnp._DynamicStructBuilder] = dict.fromkeys(
   ["carParams", "deviceState", "pandaStates", "controlsState", "selfdriveState",
   "liveCalibration", "modelV2", "radarState", "driverMonitoringState", "carState",
@@ -56,7 +57,7 @@ def setup_settings_firehose(click, pm: PubMaster):
 
 def setup_settings_developer(click, pm: PubMaster):
   CP = car.CarParams()
-  CP.experimentalLongitudinalAvailable = True
+  CP.alphaLongitudinalAvailable = True
   Params().put("CarParamsPersistent", CP.to_bytes())
 
   setup_settings_device(click, pm)
@@ -125,7 +126,7 @@ def setup_body(click, pm: PubMaster):
   DATA['carParams'].carParams.brand = "body"
   DATA['carParams'].carParams.notCar = True
   DATA['carState'].carState.charging = True
-  DATA['carState'].carState.fuelGauge = 50.0
+  DATA['carState'].carState.fuelGauge = 0.5
   setup_onroad(click, pm)
 
 def setup_keyboard(click, pm: PubMaster):
@@ -167,8 +168,8 @@ def setup_onroad_alert_full(click, pm: PubMaster):
   setup_onroad_alert(click, pm, 'Full Alert', 'This is a full alert message', log.SelfdriveState.AlertSize.full)
 
 def setup_offroad_alert(click, pm: PubMaster):
-  for alert in OFFROAD_ALERTS:
-    set_offroad_alert(alert, True)
+  for alert, extra_text in OFFROAD_ALERTS:
+    set_offroad_alert(alert, True, extra_text)
 
   # Toggle between settings and home to refresh the offroad alert widget
   setup_settings_device(click, pm)
@@ -179,7 +180,7 @@ def setup_update_available(click, pm: PubMaster):
   release_notes_path = os.path.join(BASEDIR, "RELEASES.md")
   with open(release_notes_path) as file:
     release_notes = file.read().split('\n\n', 1)[0]
-  Params().put("UpdaterNewReleaseNotes", release_notes + "\n")
+  Params().put("UpdaterNewReleaseNotes", (release_notes + "\n").encode())
 
   setup_settings_device(click, pm)
   click(240, 216)
@@ -274,23 +275,21 @@ def create_screenshots():
 
   cam = DEVICE_CAMERAS[("tici", "ar0231")]
 
-  frames_cache = f'{DEFAULT_CACHE_DIR}/ui_frames'
+  frames_cache = f'{DEFAULT_CACHE_DIR}/ui_frames_nv12'
   if os.path.isfile(frames_cache):
     with open(frames_cache, 'rb') as f:
-      frames = pickle.load(f)
-      road_img = frames[0]
-      wide_road_img = frames[1]
-      driver_img = frames[2]
+      road_img, wide_road_img, driver_img = pickle.load(f)
   else:
-    with open(frames_cache, 'wb') as f:
-      road_img = FrameReader(route.camera_paths()[segnum]).get(0, pix_fmt="nv12")[0]
-      wide_road_img = FrameReader(route.ecamera_paths()[segnum]).get(0, pix_fmt="nv12")[0]
-      driver_img = FrameReader(route.dcamera_paths()[segnum]).get(0, pix_fmt="nv12")[0]
-      pickle.dump([road_img, wide_road_img, driver_img], f)
+    road_img = read_first_hevc_frame(route.camera_paths()[segnum], *cam.fcam.size)
+    wide_road_img = read_first_hevc_frame(route.ecamera_paths()[segnum], *cam.ecam.size)
+    driver_img = read_first_hevc_frame(route.dcamera_paths()[segnum], *cam.dcam.size)
+    os.makedirs(DEFAULT_CACHE_DIR, exist_ok=True)
+    with atomic_write_in_dir(frames_cache, mode='wb', overwrite=True) as f:
+      pickle.dump((road_img, wide_road_img, driver_img), f)
 
-  STREAMS.append((VisionStreamType.VISION_STREAM_ROAD, cam.fcam, road_img.flatten().tobytes()))
-  STREAMS.append((VisionStreamType.VISION_STREAM_WIDE_ROAD, cam.ecam, wide_road_img.flatten().tobytes()))
-  STREAMS.append((VisionStreamType.VISION_STREAM_DRIVER, cam.dcam, driver_img.flatten().tobytes()))
+  STREAMS.append((VisionStreamType.VISION_STREAM_ROAD, cam.fcam, road_img))
+  STREAMS.append((VisionStreamType.VISION_STREAM_WIDE_ROAD, cam.ecam, wide_road_img))
+  STREAMS.append((VisionStreamType.VISION_STREAM_DRIVER, cam.dcam, driver_img))
 
   t = TestUI()
 
@@ -299,7 +298,7 @@ def create_screenshots():
       params = Params()
       params.put("DongleId", "123456789012345")
       if name == 'prime':
-        params.put('PrimeType', '1')
+        params.put_int('PrimeType', 1)
       elif name == 'pair_device':
         params.put('ApiCache_Device', '{"is_paired":0, "prime_type":-1}')
 

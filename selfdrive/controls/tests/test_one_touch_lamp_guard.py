@@ -102,3 +102,52 @@ def test_model_update_gap_and_long_steady_lamp_fail_closed():
   g.begin(1, monitor_available=True)
   tick(g, True, frames=26)
   assert g.expired
+
+
+@pytest.mark.parametrize("side", (1, 2))
+@pytest.mark.parametrize("dt,frames", ((.05, 11), (.025, 22), (.01, 55)))
+def test_fourth_flash_deadline_exact_boundary_both_directions(side, dt, frames):
+  g = OneTouchLampGuard()
+  g.begin(side, monitor_available=True)
+
+  def step(on, duration=.05):
+    g.update(duration, feedback_valid=True, left_on=on and side == 1, right_on=on and side == 2)
+
+  for _ in range(3):
+    step(True)
+    step(False)
+  assert g.waiting_for_fourth_flash and not g.start_allowed
+  for _ in range(frames - 1):
+    step(False, dt)
+  assert not g.expired and not g.start_allowed
+  step(False, dt)
+  assert g.expired and not g.start_allowed
+  step(True)
+  assert g.expired and not g.start_allowed
+
+
+@pytest.mark.parametrize("side", (1, 2))
+@pytest.mark.parametrize("feedback_valid", (False, True))
+@pytest.mark.parametrize("seen_on", (False, True))
+def test_both_lamps_expire_immediately_and_cannot_rearm(side, feedback_valid, seen_on):
+  g = OneTouchLampGuard()
+  g.begin(side, monitor_available=True)
+  if seen_on:
+    g.update(.05, feedback_valid=True, left_on=side == 1, right_on=side == 2)
+    assert g.start_allowed
+  g.update(.05, feedback_valid=feedback_valid, left_on=True, right_on=True)
+  assert g.expired and not g.start_allowed
+  g.update(.05, feedback_valid=True, left_on=side == 1, right_on=side == 2)
+  assert g.expired and not g.start_allowed
+
+
+@pytest.mark.parametrize("side", (1, 2))
+def test_single_missing_feedback_retains_existing_grace_period(side):
+  g = OneTouchLampGuard()
+  g.begin(side, monitor_available=True)
+  g.update(.05, feedback_valid=True, left_on=side == 1, right_on=side == 2)
+  for _ in range(4):
+    g.update(.05, feedback_valid=False, left_on=False, right_on=False)
+  assert not g.expired
+  g.update(.05, feedback_valid=False, left_on=False, right_on=False)
+  assert g.expired and not g.start_allowed

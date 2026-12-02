@@ -592,8 +592,6 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
   assert len(chimes) == 1  # No repeated chime or AUTO blink.
 
 
-
-de
 def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   drive = auto_drive
   helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
@@ -631,7 +629,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   assert step(drive, 1.2) == 90.
   assert len(chimes) == 1
 
-f _capture_mode5_alerts(helper, monkeypatch):
+def _capture_mode5_alerts(helper, monkeypatch):
   """Spy on the existing prompt/chime pathways without filesystem side effects."""
   alerts = []
 

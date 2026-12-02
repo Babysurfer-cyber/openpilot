@@ -18,6 +18,23 @@ RUN /tmp/tools/install_ubuntu_dependencies.sh && \
     cd /usr/lib/gcc/arm-none-eabi/* && \
     rm -rf arm/ thumb/nofp thumb/v6* thumb/v8* thumb/v7+fp thumb/v7-r+fp.sp
 
+# Fork CI uses a prebuilt x86_64 MapLibre linked against ICU 66.
+# Fetch only the pinned compatibility package from the signed Ubuntu archive.
+# Do not replace Noble's native ICU or enable Focal repositories permanently.
+ARG OPENPILOT_CI_COMPAT_ICU66=0
+RUN if [ "$OPENPILOT_CI_COMPAT_ICU66" = "1" ] && [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+      set -eux; \
+      printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu focal-updates main' > /tmp/icu66.list; \
+      apt-get -o Dir::Etc::sourcelist=/tmp/icu66.list -o Dir::Etc::sourceparts=- update; \
+      cd /tmp; \
+      apt-get -o Dir::Etc::sourcelist=/tmp/icu66.list -o Dir::Etc::sourceparts=- download libicu66=66.1-2ubuntu2.1; \
+      dpkg -i /tmp/libicu66_66.1-2ubuntu2.1_amd64.deb; \
+      ldconfig; \
+      test -e /usr/lib/x86_64-linux-gnu/libicuuc.so.66; \
+      rm -f /tmp/icu66.list /tmp/libicu66_66.1-2ubuntu2.1_amd64.deb; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Add OpenCL
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-utils \
@@ -69,10 +86,12 @@ RUN echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 USER $USER
 
 COPY --chown=$USER pyproject.toml uv.lock /home/$USER
-COPY --chown=$USER tools/install_python_dependencies.sh /home/$USER/tools/
+COPY --chown=$USER tools/install_python_dependencies.sh tools/ci-extra-requirements.txt /home/$USER/tools/
 
 ENV VIRTUAL_ENV=/home/$USER/.venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+ARG OPENPILOT_CI_SKIP_METADRIVE=0
+ARG OPENPILOT_CI_EXTRA_DEPS=0
 RUN cd /home/$USER && \
     tools/install_python_dependencies.sh && \
     rm -rf tools/ pyproject.toml uv.lock .cache
