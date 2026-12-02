@@ -217,7 +217,7 @@ jobs:
                         coverage xml"
     - name: Print diff
       id: print-diff
-      if: always()
+      if: ${{ !cancelled() && hashFiles('selfdrive/test/process_replay/diff.txt') != '' }}
       run: cat selfdrive/test/process_replay/diff.txt
     - uses: actions/upload-artifact@v4
       if: always()
