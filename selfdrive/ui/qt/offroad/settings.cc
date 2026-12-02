@@ -613,6 +613,9 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     QObject::connect(btn, &QPushButton::clicked, [=, w = panel_frame]() {
       btn->setChecked(true);
       panel_widget->setCurrentWidget(w);
+      if (panel == ev6_blinker_test) {
+        device()->resetInteractiveTimeout(60);
+      }
     });
 
     if (panel == ev6_blinker_test) {
