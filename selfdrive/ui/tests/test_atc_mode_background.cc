@@ -26,6 +26,16 @@ int main() {
   assert(!atc_mode_background_yellow(false, icon_not_blinking, true));
   assert(!atc_mode_background_yellow(false, icon_not_blinking, false));
 
+  // Original eligibility remains; both icon and badge stop blinking outside the display range.
+  for (bool pulse : {false, true}) {
+    const bool blinking = atc_display_icon_blink_active(2, 180, 200.0f, 350.0f, true, false);
+    assert(blinking);
+    assert(atc_mode_background_yellow(true, blinking, pulse) == pulse);
+    const bool outside = atc_display_icon_blink_active(2, 180, 160.0f, 350.0f, true, false);
+    assert(!outside);
+    assert(atc_mode_background_yellow(true, outside, pulse));
+  }
+
   // Phase is shared over arbitrary repeated frames: no 700ms local timer.
   for (int frame = 0; frame < 140; ++frame) {
     const bool actual_icon_pulse = (frame % 14) < 6;
