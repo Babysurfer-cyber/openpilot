@@ -1223,7 +1223,8 @@ private:
     QString szSdiDescr = "";
     QString atc_type;
     bool atc_decel_active = false;
-  float atc_guide_start_distance_m = 0.0f;
+    float atc_guide_start_distance_m = 0.0f;
+    float atc_icon_display_distance_m = 0.0f;
     QString szPosRoadName = "";
     QString szTBTMainText = "";
 
@@ -1464,65 +1465,54 @@ protected:
             int bx = tbt_x + 100;
             int by = tbt_y + 67 - compact_content_lift;
 
-            // Show maneuver icons ONLY inside the actual road-speed-dependent
-            // ATC preparation window. Keep the existing blink rule unchanged
-            // when ATC is the active speed-limiting source.
-            // Distance text, ETA and route progress remain visible outside it.
-            const bool icon_in_guide_window =
-                atc_guide_icon_in_range(xDistToTurn, atc_guide_start_distance_m);
-            // AUTO/NORM use this same predicate and the same _blinker_pulse.
-            const bool icon_blink_active = atc_guide_icon_blink_active(
-                xTurnInfo, xDistToTurn, atc_guide_start_distance_m,
+            // Display uses actual ego speed; original ATC blink eligibility and phase remain.
+            const bool icon_in_display_window =
+                atc_guide_icon_in_range(xDistToTurn, atc_icon_display_distance_m);
+            const bool icon_blink_active = atc_display_icon_blink_active(
+                xTurnInfo, xDistToTurn, atc_icon_display_distance_m, atc_guide_start_distance_m,
                 atc_decel_active, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
             const bool show_maneuver_icon =
-                icon_in_guide_window && (!icon_blink_active || _blinker_pulse);
-
-            // > 1000 m: invisible; 1000 m: 25%; <= 100 m: 100%.
-            // Interpolate opacity smoothly between 1000 m and 100 m.
-            float icon_alpha = 0.0f;
-            if (xDistToTurn <= 100) {
-              icon_alpha = 1.0f;
-            } else if (xDistToTurn <= 1000) {
-              icon_alpha = 0.25f + 0.75f * (1000.0f - static_cast<float>(xDistToTurn)) / 900.0f;
-            }
+                icon_in_display_window && (!icon_blink_active || _blinker_pulse);
             {
               int off_x = 0;
               int off_y = 0;
               int sz = icon_size; // 256 유지
-              NVGcolor turn_text_color = COLOR_WHITE_ALPHA((int)(255 * icon_alpha));
+
 
               switch (xTurnInfo) {
               case 1: // 좌회전 (turn_l.png) - 우측 치우침 보정 (-60)
                   off_x = -60; off_y = 0; sz = 256;
                   if (show_maneuver_icon) {
-                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_turn_l", icon_alpha);
+                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_turn_l", 1.0f);
                   }
                   break;
               case 2: // 우회전 (turn_r.png) - 좌측 치우침 보정 (+60)
                   off_x = 60; off_y = 0; sz = 256;
                   if (show_maneuver_icon) {
-                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_turn_r", icon_alpha);
+                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_turn_r", 1.0f);
                   }
                   break;
               case 3: // 좌측 분기 / 차선 변경 (lane_change_l.png)
                   off_x = -60; off_y = 0; sz = 256;
                   if (show_maneuver_icon) {
-                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_lane_change_l", icon_alpha);
+                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_lane_change_l", 1.0f);
                   }
                   break;
               case 4: // 우측 분기 / 차선 변경 (lane_change_r.png)
                   off_x = 60; off_y = 0; sz = 256;
                   if (show_maneuver_icon) {
-                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_lane_change_r", icon_alpha);
+                      ui_draw_image(s, { bx - sz / 2 + off_x, by - sz / 2 + off_y, sz, sz }, "ic_lane_change_r", 1.0f);
                   }
                   break;
               case 7: // 유턴 (turn_u.png) - 보정 제외
                   if (show_maneuver_icon) {
-                      ui_draw_image(s, { bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size }, "ic_turn_u", icon_alpha);
+                      ui_draw_image(s, { bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size }, "ic_turn_u", 1.0f);
                   }
                   break;
               case 6:
-                  ui_draw_text(s, bx, by + 20, "TG", 60, turn_text_color, BOLD);
+                  if (icon_in_display_window) {
+                      ui_draw_text(s, bx, by + 20, "TG", 60, COLOR_WHITE, BOLD);
+                  }
                   break;
               case 8: { // 목적지: original navi_point.png is 348x540 (tall).
                   // Fit within the compact HUD's maneuver area without
@@ -1532,7 +1522,7 @@ protected:
                   constexpr int pin_y_offset = -105;
                   if (show_maneuver_icon) {
                       ui_draw_image(s, { bx - pin_width / 2, by + pin_y_offset,
-                                         pin_width, pin_height }, "ic_navi_point", icon_alpha);
+                                         pin_width, pin_height }, "ic_navi_point", 1.0f);
                   }
                   break;
               }
@@ -1551,7 +1541,7 @@ protected:
               if (xDistToTurn < 1609) sprintf(str, "%d ft", (int)(xDistToTurn * 3.28084));
               else sprintf(str, "%.1f mi", xDistToTurn / 1609.344f);
             }
-            // Distance text stays fully legible; only the icon fades by distance.
+            // Distance text stays fully legible regardless of icon visibility.
             ui_draw_text(s, bx, by + 95, str, 40, COLOR_WHITE, BOLD);
         }
         nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
@@ -1652,6 +1642,7 @@ public:
             nGoPosDist = nGoPosTime = 0;
             xTurnInfo = -1;
             xDistToTurn = 0;
+            atc_icon_display_distance_m = 0.0f;
             atc_type = "";
             atc_decel_active = false;
             route_state = {};
@@ -1688,6 +1679,8 @@ public:
             }
             const QString desired_src = QString::fromStdString(carrot_man.getDesiredSource()).trimmed();
             const bool car_state_live = sm.alive("carState") && sm.valid("carState");
+            atc_icon_display_distance_m = car_state_live ?
+                atc_icon_display_distance(sm["carState"].getCarState().getVEgo()) : 0.0f;
             atc_decel_active = car_state_live &&
                 desired_src.compare("atc", Qt::CaseInsensitive) == 0 &&
                 carrot_man.getDesiredSpeed() < sm["carState"].getCarState().getVCruiseCluster();
@@ -2577,8 +2570,9 @@ public:
             QString::fromStdString(carrot_man.getDesiredSource()).trimmed().compare("atc", Qt::CaseInsensitive) == 0 &&
             carrot_man.getDesiredSpeed() < v_cruise;
         atc_mode_background_active = icon_data_ready &&
-            atc_guide_icon_blink_active(
+            atc_display_icon_blink_active(
                 carrot_man.getXTurnInfo(), carrot_man.getXDistToTurn(),
+                sm.valid("carState") ? atc_icon_display_distance(car_state.getVEgo()) : 0.0f,
                 carrot_man.getAtcGuideStartDistanceM(), icon_atc_decel_active,
                 QString::fromStdString(carrot_man.getAtcType()).trimmed().endsWith(" canceled", Qt::CaseInsensitive));
 

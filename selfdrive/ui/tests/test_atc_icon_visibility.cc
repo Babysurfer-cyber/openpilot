@@ -5,6 +5,37 @@
 #include <limits>
 
 int main() {
+  const float speed_kph[] = {0, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120};
+  const float distance_m[] = {50, 50, 50, 114.285714f, 178.571429f, 242.857143f,
+                              307.142857f, 371.428571f, 435.714286f, 500, 500};
+  for (int i = 0; i < 11; ++i) {
+    const float threshold = atc_icon_display_distance(speed_kph[i] / 3.6f);
+    assert(std::abs(threshold - distance_m[i]) < 0.001f);
+    const int last_visible = static_cast<int>(std::floor(distance_m[i]));
+    assert(!atc_guide_icon_in_range(last_visible + 1, threshold));
+    assert(atc_guide_icon_in_range(last_visible, threshold));
+  }
+  assert(atc_icon_display_distance(30.0f / 3.6f) == 50.0f);
+  assert(atc_icon_display_distance(100.0f / 3.6f) == 500.0f);
+  assert(atc_icon_display_distance(30.1f / 3.6f) > 50.0f);
+  assert(atc_icon_display_distance(99.9f / 3.6f) < 500.0f);
+  const float low_speed_range = atc_icon_display_distance(20.0f / 3.6f);
+  const float high_speed_range = atc_icon_display_distance(110.0f / 3.6f);
+  assert(!atc_display_icon_blink_active(2, 51, low_speed_range, 160.0f, true, false));
+  assert(atc_display_icon_blink_active(2, 50, low_speed_range, 160.0f, true, false));
+  assert(atc_guide_icon_in_range(500, high_speed_range));
+  assert(!atc_display_icon_blink_active(2, 351, high_speed_range, 350.0f, true, false));
+  assert(atc_display_icon_blink_active(2, 350, high_speed_range, 350.0f, true, false));
+  assert(atc_icon_display_distance(-1.0f) == 0.0f);
+  assert(atc_icon_display_distance(std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+  assert(atc_icon_display_distance(std::numeric_limits<float>::infinity()) == 0.0f);
+  assert(!atc_display_icon_blink_active(2, 220, 350.0f, 200.0f, true, false));
+  assert(atc_display_icon_blink_active(2, 200, 350.0f, 200.0f, true, false));
+  assert(!atc_display_icon_blink_active(2, 180, 160.0f, 350.0f, true, false));
+  assert(atc_display_icon_blink_active(2, 160, 160.0f, 350.0f, true, false));
+  assert(!atc_display_icon_blink_active(2, 160, 160.0f, 350.0f, true, true));
+  assert(!atc_display_icon_blink_active(2, 160, 160.0f, 350.0f, false, false));
+
   // At the ATC start distance the icon becomes visible, not one metre earlier.
   for (float threshold : {160.0f, 200.0f, 230.0f, 290.0f, 350.0f}) {
     const int d = static_cast<int>(threshold);
