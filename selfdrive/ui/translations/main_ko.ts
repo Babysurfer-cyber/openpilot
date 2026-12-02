@@ -1092,6 +1092,69 @@
     </message>
 </context>
 <context>
+    <name>Ev6BlinkerTestPanel</name>
+    <message>
+        <source>Use the physical turn signal lever or hazard switch to check the readings.</source>
+        <translation>방향지시등 레버 또는 비상등 스위치를 직접 조작해 수신 상태를 확인하세요.</translation>
+    </message>
+    <message>
+        <source>Lever position</source>
+        <translation>레버 위치</translation>
+    </message>
+    <message>
+        <source>Left lever count</source>
+        <translation>좌측 레버 횟수</translation>
+    </message>
+    <message>
+        <source>Right lever count</source>
+        <translation>우측 레버 횟수</translation>
+    </message>
+    <message>
+        <source>Lamp feedback</source>
+        <translation>램프 피드백</translation>
+    </message>
+    <message>
+        <source>Neutral</source>
+        <translation>중립</translation>
+    </message>
+    <message>
+        <source>One-touch</source>
+        <translation>원터치</translation>
+    </message>
+    <message>
+        <source>Latched</source>
+        <translation>완전 체결</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>알 수 없음</translation>
+    </message>
+    <message>
+        <source>Both lamps on</source>
+        <translation>양쪽 점등</translation>
+    </message>
+    <message>
+        <source>Left lamp on</source>
+        <translation>좌측 점등</translation>
+    </message>
+    <message>
+        <source>Right lamp on</source>
+        <translation>우측 점등</translation>
+    </message>
+    <message>
+        <source>Lamps off</source>
+        <translation>양쪽 소등</translation>
+    </message>
+    <message>
+        <source>Waiting for feedback</source>
+        <translation>피드백 대기 중</translation>
+    </message>
+    <message>
+        <source>Monitor unavailable</source>
+        <translation>모니터링 불가</translation>
+    </message>
+</context>
+<context>
     <name>ExperimentalModeButton</name>
     <message>
         <source>EXPERIMENTAL MODE ON</source>
@@ -1692,6 +1755,10 @@ This may take up to a minute.</source>
     <message>
         <source>Carrot</source>
         <translation>당근설정</translation>
+    </message>
+    <message>
+        <source>EV6 Lights</source>
+        <translation>EV6 방향지시등</translation>
     </message>
 </context>
 <context>

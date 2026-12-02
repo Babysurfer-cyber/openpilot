@@ -59,6 +59,20 @@ private:
   ButtonControl *pair_device;
 };
 
+class Ev6BlinkerTestPanel : public ListWidget {
+  Q_OBJECT
+
+public:
+  explicit Ev6BlinkerTestPanel(QWidget *parent = nullptr);
+  bool updateState(const UIState &state);
+
+private:
+  LabelControl *lever;
+  LabelControl *left_count;
+  LabelControl *right_count;
+  LabelControl *lamps;
+};
+
 class TogglesPanel : public ListWidget {
   Q_OBJECT
 public:

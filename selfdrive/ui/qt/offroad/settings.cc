@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 #include <thread> //차선캘리
@@ -437,6 +438,68 @@ void DevicePanel::poweroff() {
   }
 }
 
+Ev6BlinkerTestPanel::Ev6BlinkerTestPanel(QWidget *parent) : ListWidget(parent) {
+  auto *instructions = new QLabel(tr("Use the physical turn signal lever or hazard switch to check the readings."), this);
+  instructions->setWordWrap(true);
+  addItem(instructions);
+
+  lever = new LabelControl(tr("Lever position"));
+  left_count = new LabelControl(tr("Left lever count"));
+  right_count = new LabelControl(tr("Right lever count"));
+  lamps = new LabelControl(tr("Lamp feedback"));
+  addItem(lever);
+  addItem(left_count);
+  addItem(right_count);
+  addItem(lamps);
+}
+
+bool Ev6BlinkerTestPanel::updateState(const UIState &state) {
+  const auto &sm = *state.sm;
+  const auto fresh = [&](const char *service) {
+    return sm.valid(service) && sm.alive(service) && sm.rcv_frame(service) >= state.scene.started_frame;
+  };
+
+  const bool have_state = state.scene.started && fresh("carParams") && fresh("carState") && fresh("selfdriveState");
+  const auto car = have_state ? sm["carState"].getCarState() : cereal::CarState::Reader{};
+  const auto ss = have_state ? sm["selfdriveState"].getSelfdriveState() : cereal::SelfdriveState::Reader{};
+  const bool available = have_state &&
+                         std::string_view(sm["carParams"].getCarParams().getCarFingerprint().cStr()) == "KIA_EV6" &&
+                         car.getCanValid() && !car.getCanTimeout() && car.getStandstill() &&
+                         car.getGearShifter() == cereal::CarState::GearShifter::PARK &&
+                         !ss.getEnabled() && !ss.getActive() &&
+                         ss.getAlertStatus() == cereal::SelfdriveState::AlertStatus::NORMAL;
+  const bool monitoring = available && car.getBlinkerLampMonitorAvailable();
+  const bool valid = monitoring && car.getBlinkerLampFeedbackValid();
+  QString lever_position;
+  QString lamp_state;
+  if (valid) {
+    switch (car.getBlinkerLever()) {
+      case 0: lever_position = tr("Neutral"); break;
+      case 1: lever_position = tr("One-touch"); break;
+      case 2: lever_position = tr("Latched"); break;
+      default: lever_position = tr("Unknown"); break;
+    }
+
+    if (car.getLeftBlinkerLampRaw() && car.getRightBlinkerLampRaw()) {
+      lamp_state = tr("Both lamps on");
+    } else if (car.getLeftBlinkerLampRaw()) {
+      lamp_state = tr("Left lamp on");
+    } else if (car.getRightBlinkerLampRaw()) {
+      lamp_state = tr("Right lamp on");
+    } else {
+      lamp_state = tr("Lamps off");
+    }
+  } else if (available) {
+    lamp_state = monitoring ? tr("Waiting for feedback") : tr("Monitor unavailable");
+  }
+
+  lever->setText(lever_position);
+  left_count->setText(valid ? QString::number(car.getLeftBlinkerStalkCount()) : QString());
+  right_count->setText(valid ? QString::number(car.getRightBlinkerStalkCount()) : QString());
+  lamps->setText(lamp_state);
+  return available;
+}
+
 void SettingsWindow::showEvent(QShowEvent *event) {
   setCurrentPanel(0);
 }
@@ -514,6 +577,8 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   }
   panels.append({ tr("Carrot"), new CarrotPanel(this) });
   panels.append({ tr("Developer"), new DeveloperPanel(this) });
+  auto *ev6_blinker_test = new Ev6BlinkerTestPanel(this);
+  panels.append({tr("EV6 Lights"), ev6_blinker_test});
 
   nav_btns = new QButtonGroup(this);
   for (auto &[name, panel] : panels) {
@@ -549,6 +614,18 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
       btn->setChecked(true);
       panel_widget->setCurrentWidget(w);
     });
+
+    if (panel == ev6_blinker_test) {
+      btn->hide();
+      QObject::connect(uiState(), &UIState::uiUpdate, this, [this, btn, panel_frame, ev6_blinker_test](const UIState &state) {
+        const bool available = ev6_blinker_test->updateState(state);
+        btn->setVisible(available);
+        if (!available && isVisible() && panel_widget->currentWidget() == panel_frame) {
+          setCurrentPanel(0);
+          emit closeSettings();
+        }
+      });
+    }
   }
   sidebar_layout->setContentsMargins(50, 50, 100, 50);
 

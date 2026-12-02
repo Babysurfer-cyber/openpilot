@@ -1092,6 +1092,69 @@
     </message>
 </context>
 <context>
+    <name>Ev6BlinkerTestPanel</name>
+    <message>
+        <source>Use the physical turn signal lever or hazard switch to check the readings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lever position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left lever count</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right lever count</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lamp feedback</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Neutral</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>One-touch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Latched</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Both lamps on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left lamp on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right lamp on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lamps off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Waiting for feedback</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Monitor unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ExperimentalModeButton</name>
     <message>
         <source>EXPERIMENTAL MODE ON</source>
@@ -1693,6 +1756,10 @@ Isso pode levar até um minuto.</translation>
     </message>
     <message>
         <source>Carrot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>EV6 Lights</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
