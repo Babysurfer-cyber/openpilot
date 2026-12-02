@@ -55,6 +55,7 @@
 #define COLOR_ORANGE_ALPHA(x) nvgRGBA(255, 149, 0, x)
 #define COLOR_GREY nvgRGBA(191, 191, 191, 255)
 #define COLOR_GREY_ALPHA(x) nvgRGBA(191, 191, 191, x)
+#define COLOR_LEAD_TWO nvgRGBA(190, 105, 255, 255)
 
 #define BOLD "KaiGenGothicKR-Bold"//"Inter-Bold"//"sans-bold"
 
@@ -809,6 +810,8 @@ private:
     float   lead_two_xr = 0.0;
     float   lead_two_y = 0.0;
     int     lead_two_status = 0;
+    int     lead_two_track_id = -1;
+    int     lead_two_source = -1;
     bool    is_corner_radar = false; // 💡 [추가] 코너 레이더 감지 여부
 
 protected:
@@ -858,30 +861,49 @@ protected:
         _model->mapToScreen(max_distance, y + 1.2, z + 1.22, &path_end_right_vertex);
 
         auto lead_two = sm["radarState"].getRadarState().getLeadTwo();
-        if (lead_two.getRadar() && lead_two.getDRel() > lead_one.getDRel() + 3.0) {
+        const int lead_two_id = lead_two.getRadarTrackId();
+        const int lead_two_radar_source = static_cast<int>(lead_two.getRadarSource());
+        // DPath usually selects a nearer independent target as leadTwo.
+        // Do not require leadOne or a longitudinal gap. Suppress only an
+        // explicitly shared radar identity, not distinct cars at similar range.
+        const bool duplicate_lead = lead_status && lead_one.getRadar()
+            && lead_two_id >= 0 && lead_one.getRadarTrackId() == lead_two_id
+            && lead_one.getRadarSource() == lead_two.getRadarSource();
+        if (sm.alive("radarState") && sm.valid("radarState")
+            && lead_two.getStatus() && lead_two.getRadar() && !duplicate_lead
+            && std::isfinite(lead_two.getDRel()) && lead_two.getDRel() > 0.0f
+            && std::isfinite(lead_two.getYRel())) {
           z = line.getZ()[get_path_length_idx(line, lead_two.getDRel())];
           y = -lead_two.getYRel();
 
           _model->mapToScreen(lead_two.getDRel(), y - 1.2, z + 1.22, &lead_two_left);
           _model->mapToScreen(lead_two.getDRel(), y + 1.2, z + 1.22, &lead_two_right);
-          if (lead_two_status > 0) {
-            lead_two_xl = lead_two_xl * 0.8 + lead_two_left.x() * 0.2;
-            lead_two_xr = lead_two_xr * 0.8 + lead_two_right.x() * 0.2;
-            lead_two_y = lead_two_y * 0.8 + lead_two_left.y() * 0.2;
+          // A very close or off-camera object may have an invalid projection.
+          // Avoid converting unbounded or nonfinite coordinates to integers.
+          const auto valid_coord = [](double value) {
+            return std::isfinite(value) && std::abs(value) < 1000000.0;
+          };
+          if (valid_coord(lead_two_left.x()) && valid_coord(lead_two_left.y())
+              && valid_coord(lead_two_right.x()) && valid_coord(lead_two_right.y())
+              && lead_two_right.x() > lead_two_left.x()) {
+            if (lead_two_status > 0 && lead_two_id >= 0
+                && lead_two_track_id == lead_two_id && lead_two_source == lead_two_radar_source) {
+              lead_two_xl = lead_two_xl * 0.8 + lead_two_left.x() * 0.2;
+              lead_two_xr = lead_two_xr * 0.8 + lead_two_right.x() * 0.2;
+              lead_two_y = lead_two_y * 0.8 + lead_two_left.y() * 0.2;
+            } else {
+              lead_two_xl = lead_two_left.x();
+              lead_two_xr = lead_two_right.x();
+              lead_two_y = lead_two_left.y();
+            }
+            lead_two_track_id = lead_two_id;
+            lead_two_source = lead_two_radar_source;
+            lead_two_status = (sm.alive("longitudinalPlan") && sm.valid("longitudinalPlan")
+                && lp.getLongitudinalPlanSource() == cereal::LongitudinalPlan::LongitudinalPlanSource::LEAD1) ? 2 : 1;
+          } else {
+            lead_two_status = 0;
           }
-          else {
-            lead_two_xl = lead_two_left.x();
-            lead_two_xr = lead_two_right.x();
-            lead_two_y = lead_two_left.y();
-          }
-          if(lp.getLongitudinalPlanSource() == cereal::LongitudinalPlan::LongitudinalPlanSource::LEAD1) {
-            lead_two_status = 2;
-          }
-          else {
-            lead_two_status = 1;
-          }
-        }
-        else {
+        } else {
           lead_two_status = 0;
         }
 
@@ -1045,17 +1067,7 @@ public:
             ui_draw_line2(s, px, py, 7, &pcolor, nullptr, 3.0f);
         }
         if (isLeadDetected()) {
-            NVGcolor radar_stroke = COLOR_BLUE;            
-            if (lead_two_status > 0) {
-              radar_stroke = COLOR_OCHRE;
-              int path_width2 = lead_two_xr - lead_two_xl;
-              ui_fill_rect(
-                s->vg,
-                { (int)(lead_two_xl - 10), (int)(lead_two_y - path_width2 * 0.8), (int)(path_width2 + 20), (int)(path_width2 * 0.8) },
-                (lead_two_status == 2) ? COLOR_RED_ALPHA(50) : COLOR_BLACK_ALPHA(20),
-                30, 10, &radar_stroke
-              );
-            }
+            NVGcolor radar_stroke = COLOR_BLUE;
             
             // 💡 [네모 박스 테두리 색상 완벽 분리]
             if (is_corner_radar) {
@@ -1114,6 +1126,20 @@ public:
             NVGcolor acolor = isLeadSCC() ? COLOR_RED : COLOR_ORANGE;
             ui_draw_line2(s, ax, ay, 4, &acolor, nullptr, 0.0f);
 #endif
+        }
+
+        // Draw independently of leadOne, and on top of its box when they overlap.
+        if (lead_two_status > 0) {
+            NVGcolor lead_two_stroke = COLOR_LEAD_TWO;
+            const int path_width2 = static_cast<int>(lead_two_xr - lead_two_xl);
+            if (path_width2 > 0) {
+              ui_fill_rect(
+                s->vg,
+                { (int)(lead_two_xl - 10), (int)(lead_two_y - path_width2 * 0.8), path_width2 + 20, (int)(path_width2 * 0.8) },
+                (lead_two_status == 2) ? COLOR_RED_ALPHA(50) : COLOR_BLACK_ALPHA(20),
+                30, 10, &lead_two_stroke
+              );
+            }
         }
 
 	}
