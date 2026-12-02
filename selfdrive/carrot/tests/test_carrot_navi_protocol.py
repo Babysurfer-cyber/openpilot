@@ -209,7 +209,7 @@ def test_all_json_item_streams_reach_native_cereal_and_navigation_control():
                 "sdi": {"type": 7, "distance_m": 210, "speed_limit_kph": 60},
                 "sdi_secondary": {"type": 22, "distance_m": 350, "speed_limit_kph": 30},
                 "section": {"active": True, "speed_limit_kph": 70, "remaining_distance_m": 1000.}},
-      "traffic_signal": {"visible": True, "distance_m": 85, "source": "its", "lights": {"red": {"on": True, "remain_sec": 7}}},
+      "traffic_signal": {"visible": True, "distance_m": 65, "source": "its", "lights": {"red": {"on": True, "remain_sec": 7}}},
       "crossroad": {"visible": True, "distance_m": 85, "image_code": 12},
       "route": {"remain_distance_m": 1500, "remain_time_sec": 180,
                 "polyline": [{"lat": 37.5, "lon": 127.1}, {"lat": 37.51, "lon": 127.11}]},
