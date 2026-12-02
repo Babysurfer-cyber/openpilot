@@ -597,7 +597,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   assert step(drive, 1.2) == 90.
   assert len(chimes) == 1
 
-f _capture_mode5_alerts(helper, monkeypatch):
+def _capture_mode5_alerts(helper, monkeypatch):
   """Spy on the existing prompt/chime pathways without filesystem side effects."""
   alerts = []
 
