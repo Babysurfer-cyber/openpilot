@@ -202,6 +202,12 @@ class ProcessContainer:
       else:
         params.put(k, v)
 
+    # Replay skips manager startup, which fills unset Params with registry defaults.
+    for key in params.all_keys():
+      default = params.get_default_value(key)
+      if default is not None and params.get(key) is None:
+        params.put(key, default)
+
   def _setup_vision_ipc(self, all_msgs: LogIterable, frs: dict[str, Any]):
     assert len(self.cfg.vision_pubs) != 0
 
