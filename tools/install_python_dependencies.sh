@@ -27,6 +27,10 @@ if [[ "${OPENPILOT_CI_SKIP_METADRIVE:-0}" == "1" ]]; then
   sync_args+=(--no-install-package metadrive-simulator)
 fi
 uv sync "${sync_args[@]}"
+if [[ "${OPENPILOT_CI_EXTRA_DEPS:-0}" == "1" ]]; then
+  uv pip install --python .venv/bin/python --require-hashes --no-deps --only-binary :all: -r "$DIR/ci-extra-requirements.txt"
+  .venv/bin/python -c 'import kaitaistruct; assert kaitaistruct.API_VERSION >= (0, 9)'
+fi
 source .venv/bin/activate
 
 echo "PYTHONPATH=${PWD}" > "$ROOT"/.env

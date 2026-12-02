@@ -1,0 +1,2 @@
+# Extra dependencies for fork CI only; pinned to the verified PyPI wheel.
+kaitaistruct==0.11 --hash=sha256:5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561
