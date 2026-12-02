@@ -699,6 +699,13 @@ class CarState(CarStateBase):
     return cam_limit, cam_dist
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
+  @staticmethod
+  def _matched_vehicle_navi_camera_distance(ret, cam_limit, cam_dist):
+    # 0 means unknown; no synthetic or ordinary speed-zone distance.
+    return (cam_dist if ret.navDataValid and ret.mapSource == 2
+            and cam_limit == ret.navSpeedLimit and 30 <= cam_limit <= 160
+            and 0 < cam_dist <= VEHICLE_NAVI_MAX_EVENT_DISTANCE else 0.0)
+
   def update_speed_limit(self, ret, speed_limit_cam):
     self.totalDistance += ret.vEgo * DT_CTRL
     
@@ -959,9 +966,7 @@ class CarState(CarStateBase):
     # authorize a pre-pass event. 4BE profiles are sparse; the queue tracks
     # traveled distance and is cleared on route reset. Require current
     # 4A3 corroboration, including an identical camera speed.
-    ret.navCameraDistance = (cam_dist if ret.navDataValid and ret.mapSource == 2
-                             and cam_limit == ret.navSpeedLimit and cam_limit > 0
-                             and cam_dist > 0 else 0.0)
+    ret.navCameraDistance = self._matched_vehicle_navi_camera_distance(ret, cam_limit, cam_dist)
     nav_toll_exist = getattr(ret, 'navTollExist', 0)
     
     # ▼▼▼ [추가] 링크 클래스 확인 ▼▼▼
