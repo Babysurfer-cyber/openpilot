@@ -161,7 +161,7 @@ jobs:
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }}
       timeout-minutes: 10
       run: |
-        ${{ env.RUN }} "python -m pytest -o addopts='' -q opendbc_repo/opendbc/safety/tests/test_hyundai_canfd.py"
+        ${{ env.RUN }} "python -m pytest -c pyproject.toml -o addopts='' -q opendbc_repo/opendbc/safety/tests/test_hyundai_canfd.py"
     - name: Build native test executables
       if: ${{ !cancelled() && steps.build_openpilot.outcome == 'success' }}
       run: ${{ env.RUN }} "scons --extras --keep-going -j$(nproc)"
