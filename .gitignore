@@ -54,6 +54,7 @@ selfdrive/ui/translations/alerts_generated.h
 selfdrive/ui/translations/tmp
 selfdrive/test/longitudinal_maneuvers/out
 selfdrive/car/tests/cars_dump
+/selfdrive/carrot/radar_motion/_motion_native.cpp
 system/camerad/camerad
 system/camerad/test/ae_gray_test
 
@@ -75,6 +76,9 @@ comma*.sh
 selfdrive/modeld/thneed/compile
 selfdrive/modeld/models/*.thneed
 selfdrive/modeld/models/*.pkl
+# SCons outputs for chunked tinygrad model pickles.
+/selfdrive/modeld/models/*_tinygrad.pkl.chunk[0-9][0-9]of[0-9][0-9]
+/selfdrive/modeld/models/*_tinygrad.pkl.chunkmanifest
 
 *.bz2
 *.zst

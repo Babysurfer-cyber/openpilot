@@ -29,6 +29,8 @@ opendbc/can/parser_pyx.cpp
 opendbc/can/packer_pyx.html
 opendbc/can/parser_pyx.html
 opendbc/dbc/*_generated.dbc
+# Intermediate written by hyundai_canfd_radar.py.
+/opendbc/dbc/generator/hyundai/hyundai_canfd_radar.dbc
 
 cppcheck-addon-ctu-file-list
 opendbc/safety/tests/coverage-out

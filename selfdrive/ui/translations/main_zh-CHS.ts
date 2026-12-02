@@ -90,40 +90,6 @@
 <context>
     <name>CarrotPanel</name>
     <message>
-        <source>Reboot</source>
-        <translation >重启</translation>
-    </message>
-    <message>
-        <source>Exit</source>
-        <translation >退出</translation>
-    </message>
-    <message>
-        <source>openpilot</source>
-        <translation >openpilot</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n minute(s) ago</source>
-        <translation >
-            <numerusform>%n 分钟前</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n hour(s) ago</source>
-        <translation >
-            <numerusform>%n 小时前</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n day(s) ago</source>
-        <translation >
-            <numerusform>%n 天前</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>now</source>
-        <translation >现在</translation>
-    </message>
-    <message>
         <source>Start</source>
         <translation>开始</translation>
     </message>
@@ -153,15 +119,15 @@
     </message>
     <message>
         <source>Button: Cruise Button Mode</source>
-            <translation>按键：巡航按钮模式</translation>
+        <translation>按键：巡航按钮模式</translation>
     </message>
     <message>
         <source>0:Normal,1:User1,2:User2</source>
-            <translation>0:默认, 1:用户1, 2:用户2</translation>
+        <translation>0:默认, 1:用户1, 2:用户2</translation>
     </message>
     <message>
         <source>Button: Cancel Button Mode</source>
-            <translation>按键：取消按钮模式</translation>
+        <translation>按键：取消按钮模式</translation>
     </message>
     <message>
         <source>0:Long,1:Long+Lat</source>
@@ -169,23 +135,23 @@
     </message>
     <message>
         <source>Button: LFA Button Mode</source>
-            <translation>按键：LFA 按钮模式</translation>
+        <translation>按键：LFA 按钮模式</translation>
     </message>
     <message>
         <source>0:Normal,1:Decel&amp;Stop&amp;LeadCarReady</source>
-            <translation>0:默认, 1:减速&amp;停车&amp;前车就绪</translation>
+        <translation>0:默认, 1:减速&amp;停车&amp;前车就绪</translation>
     </message>
     <message>
         <source>Button: Cruise Speed Unit(Basic)</source>
-            <translation>按键：巡航步进(基础)</translation>
+        <translation>按键：巡航步进(基础)</translation>
     </message>
     <message>
         <source>Button: Cruise Speed Unit(Extra)</source>
-            <translation>按键：巡航步进(扩展)</translation>
+        <translation>按键：巡航步进(扩展)</translation>
     </message>
     <message>
         <source>CRUISE: Eco control(4km/h)</source>
-            <translation>巡航：经济控制(4km/h)</translation>
+        <translation>巡航：经济控制(4km/h)</translation>
     </message>
     <message>
         <source>Temporarily increasing the set speed to improve fuel efficiency.</source>
@@ -217,15 +183,15 @@
     </message>
     <message>
         <source>Dynamic GAP control</source>
-            <translation>动态间距控制</translation>
+        <translation>动态间距控制</translation>
     </message>
     <message>
         <source>Dynamic GAP control (LaneChange)</source>
-            <translation>动态间距控制（变道）</translation>
+        <translation>动态间距控制（变道）</translation>
     </message>
     <message>
         <source>DRIVEMODE: Select</source>
-            <translation>驾驶模式：选择</translation>
+        <translation>驾驶模式：选择</translation>
     </message>
     <message>
         <source>1:ECO,2:SAFE,3:NORMAL,4:HIGH</source>
@@ -233,39 +199,23 @@
     </message>
     <message>
         <source>DRIVEMODE: Auto</source>
-            <translation>驾驶模式：自动</translation>
+        <translation>驾驶模式：自动</translation>
     </message>
     <message>
         <source>NORMAL mode only</source>
-            <translation>仅在标准模式下生效</translation>
+        <translation>仅在标准模式下生效</translation>
     </message>
     <message>
         <source>TrafficLight DetectMode</source>
-            <translation>红绿灯检测模式</translation>
+        <translation>红绿灯检测模式</translation>
     </message>
     <message>
         <source>0:None, 1:Stopping only, 2: Stop &amp; Go</source>
         <translation>0:关闭, 1:仅停车, 2:停走</translation>
     </message>
     <message>
-        <source>Laneline mode speed(0)</source>
-            <translation>车道线模式速度(0)</translation>
-    </message>
-    <message>
-        <source>Laneline mode, lat_mpc control used</source>
-            <translation>车道线模式，使用横向 MPC 控制</translation>
-    </message>
-    <message>
-        <source>Laneline mode curve speed(0)</source>
-            <translation>车道线模式弯道速度(0)</translation>
-    </message>
-    <message>
-        <source>Laneline mode, high speed only</source>
-        <translation>车道线模式，仅在高速使用</translation>
-    </message>
-    <message>
         <source>AdjustLaneOffset(0)cm</source>
-            <translation>车道偏移调整(0)cm</translation>
+        <translation>车道偏移调整(0)cm</translation>
     </message>
     <message>
         <source>LaneChange need torque</source>
@@ -277,7 +227,7 @@
     </message>
     <message>
         <source>LaneChange delay</source>
-            <translation>变道延迟</translation>
+        <translation>变道延迟</translation>
     </message>
     <message>
         <source>x0.1sec</source>
@@ -292,31 +242,31 @@
         <translation>-1:忽略BSD, 0:启用BSD检测, 1:限制转向扭矩</translation>
     </message>
     <message>
-            <source>LAT: SteerRatiox0.1(0)</source>
+        <source>LAT: SteerRatiox0.1(0)</source>
         <translation>横向：转向比x0.1(0)</translation>
     </message>
     <message>
-            <source>Custom SteerRatio</source>
+        <source>Custom SteerRatio</source>
         <translation>自定义转向比</translation>
     </message>
     <message>
-            <source>LAT: SteerRatioRatex0.01(100)</source>
+        <source>LAT: SteerRatioRatex0.01(100)</source>
         <translation>横向：转向比变化率x0.01(100)</translation>
     </message>
     <message>
-            <source>SteerRatio apply rate</source>
+        <source>SteerRatio apply rate</source>
         <translation>转向比应用速率</translation>
     </message>
     <message>
-            <source>LAT: PathOffset</source>
+        <source>LAT: PathOffset</source>
         <translation>横向：路径偏移</translation>
     </message>
     <message>
-            <source>(-)left, (+)right</source>
+        <source>(-)left, (+)right</source>
         <translation>(-)左移, (+)右移</translation>
     </message>
     <message>
-            <source>LAT:SteerActuatorDelay(30)</source>
+        <source>LAT:SteerActuatorDelay(30)</source>
         <translation>横向：转向执行器延迟(30)</translation>
     </message>
     <message>
@@ -324,75 +274,75 @@
         <translation>单位 0.01，0 表示实时延迟</translation>
     </message>
     <message>
-            <source>LAT: TorqueCustom(0)</source>
+        <source>LAT: TorqueCustom(0)</source>
         <translation>横向：自定义扭矩(0)</translation>
     </message>
     <message>
-            <source>LAT: TorqueAccelFactor(2500)</source>
+        <source>LAT: TorqueAccelFactor(2500)</source>
         <translation>横向：扭矩加速度系数(2500)</translation>
     </message>
     <message>
-            <source>LAT: TorqueFriction(100)</source>
+        <source>LAT: TorqueFriction(100)</source>
         <translation>横向：扭矩摩擦(100)</translation>
     </message>
     <message>
-            <source>LAT: CustomSteerMax(0)</source>
+        <source>LAT: CustomSteerMax(0)</source>
         <translation>横向：自定义最大转向(0)</translation>
     </message>
     <message>
-            <source>LAT: CustomSteerDeltaUp(0)</source>
+        <source>LAT: CustomSteerDeltaUp(0)</source>
         <translation>横向：自定义转向上升速率(0)</translation>
     </message>
     <message>
-            <source>LAT: CustomSteerDeltaDown(0)</source>
+        <source>LAT: CustomSteerDeltaDown(0)</source>
         <translation>横向：自定义转向下降速率(0)</translation>
     </message>
     <message>
-            <source>LONG: P Gain(100)</source>
+        <source>LONG: P Gain(100)</source>
         <translation>纵向：P增益(100)</translation>
     </message>
     <message>
-            <source>LONG: I Gain(0)</source>
+        <source>LONG: I Gain(0)</source>
         <translation>纵向：I增益(0)</translation>
     </message>
     <message>
-            <source>LONG: FF Gain(100)</source>
+        <source>LONG: FF Gain(100)</source>
         <translation>纵向：前馈增益(100)</translation>
     </message>
     <message>
-            <source>LONG: ActuatorDelay(20)</source>
+        <source>LONG: ActuatorDelay(20)</source>
         <translation>纵向：执行器延迟(20)</translation>
     </message>
     <message>
-            <source>LONG: VEgoStopping(50)</source>
+        <source>LONG: VEgoStopping(50)</source>
         <translation>纵向：自车停止因子(50)</translation>
     </message>
     <message>
-            <source>Stopping factor</source>
+        <source>Stopping factor</source>
         <translation>停止因子</translation>
     </message>
     <message>
-            <source>LONG: Radar reaction factor(100)</source>
+        <source>LONG: Radar reaction factor(100)</source>
         <translation>纵向：雷达反应系数(100)</translation>
     </message>
     <message>
-            <source>LONG: StoppingStartAccelx0.01(-40)</source>
+        <source>LONG: StoppingStartAccelx0.01(-40)</source>
         <translation>纵向：停止开始加速度x0.01(-40)</translation>
     </message>
     <message>
-            <source>LONG: StopDistance (600)cm</source>
+        <source>LONG: StopDistance (600)cm</source>
         <translation>纵向：停止距离(600)cm</translation>
     </message>
     <message>
-            <source>LONG: Jerk Lead Factor (0)</source>
+        <source>LONG: Jerk Lead Factor (0)</source>
         <translation>纵向：前车冲击因子(0)</translation>
     </message>
     <message>
-            <source>x0.01</source>
+        <source>x0.01</source>
         <translation>x0.01</translation>
     </message>
     <message>
-            <source>ACCEL:0km/h(160)</source>
+        <source>ACCEL:0km/h(160)</source>
         <translation>加速：0km/h(160)</translation>
     </message>
     <message>
@@ -400,27 +350,27 @@
         <translation>指定速度所需加速度（x0.01 m/s^2）。</translation>
     </message>
     <message>
-            <source>ACCEL:10km/h(160)</source>
+        <source>ACCEL:10km/h(160)</source>
         <translation>加速：10km/h(160)</translation>
     </message>
     <message>
-            <source>ACCEL:40km/h(120)</source>
+        <source>ACCEL:40km/h(120)</source>
         <translation>加速：40km/h(120)</translation>
     </message>
     <message>
-            <source>ACCEL:60km/h(100)</source>
+        <source>ACCEL:60km/h(100)</source>
         <translation>加速：60km/h(100)</translation>
     </message>
     <message>
-            <source>ACCEL:80km/h(80)</source>
+        <source>ACCEL:80km/h(80)</source>
         <translation>加速：80km/h(80)</translation>
     </message>
     <message>
-            <source>ACCEL:110km/h(70)</source>
+        <source>ACCEL:110km/h(70)</source>
         <translation>加速：110km/h(70)</translation>
     </message>
     <message>
-            <source>ACCEL:140km/h(60)</source>
+        <source>ACCEL:140km/h(60)</source>
         <translation>加速：140km/h(60)</translation>
     </message>
     <message>
@@ -432,7 +382,7 @@
         <translation>89：基础；仪表盘转向报错 85~87</translation>
     </message>
     <message>
-            <source>Debug Info</source>
+        <source>Debug Info</source>
         <translation>调试信息</translation>
     </message>
     <message>
@@ -440,43 +390,43 @@
         <translation>胎压监测信息</translation>
     </message>
     <message>
-            <source>Time Info</source>
+        <source>Time Info</source>
         <translation>时间信息</translation>
     </message>
     <message>
-            <source>0:None,1:Time/Date,2:Time,3:Date</source>
+        <source>0:None,1:Time/Date,2:Time,3:Date</source>
         <translation>0:无, 1:时间/日期, 2:时间, 3:日期</translation>
     </message>
     <message>
-            <source>Path End</source>
+        <source>Path End</source>
         <translation>路径终点</translation>
     </message>
     <message>
-            <source>0:None,1:Display</source>
+        <source>0:None,1:Display</source>
         <translation>0:不显示, 1:显示</translation>
     </message>
     <message>
-            <source>Device State</source>
+        <source>Device State</source>
         <translation>设备状态</translation>
     </message>
     <message>
-            <source>Lane Info</source>
+        <source>Lane Info</source>
         <translation>车道信息</translation>
     </message>
     <message>
-            <source>-1:None, 0:Path, 1:Path+Lane, 2: Path+Lane+RoadEdge</source>
+        <source>-1:None, 0:Path, 1:Path+Lane, 2: Path+Lane+RoadEdge</source>
         <translation>-1:无, 0:路径, 1:路径+车道, 2:路径+车道+路缘</translation>
     </message>
     <message>
-            <source>Radar Info</source>
+        <source>Radar Info</source>
         <translation>雷达信息</translation>
     </message>
     <message>
-            <source>0:None,1:Display,2:RelPos,3:Stopped Car</source>
+        <source>0:None,1:Display,2:RelPos,3:Stopped Car</source>
         <translation>0:不显示, 1:显示, 2:相对位置, 3:静止车辆</translation>
     </message>
     <message>
-            <source>Route Info</source>
+        <source>Route Info</source>
         <translation>路线信息</translation>
     </message>
     <message>
@@ -484,31 +434,31 @@
         <translation>调试图表</translation>
     </message>
     <message>
-            <source>Brightness ratio</source>
+        <source>Brightness ratio</source>
         <translation>亮度比例</translation>
     </message>
     <message>
-            <source>Path Color: Cruise OFF</source>
+        <source>Path Color: Cruise OFF</source>
         <translation>路径颜色：未巡航</translation>
     </message>
     <message>
-            <source>(+10:Stroke)0:Red,1:Orange,2:Yellow,3:Green,4:Blue,5:Indigo,6:Violet,7:Brown,8:White,9:Black</source>
+        <source>(+10:Stroke)0:Red,1:Orange,2:Yellow,3:Green,4:Blue,5:Indigo,6:Violet,7:Brown,8:White,9:Black</source>
         <translation>(+10:描边)0:红,1:橙,2:黄,3:绿,4:蓝,5:靛,6:紫,7:棕,8:白,9:黑</translation>
     </message>
     <message>
-            <source>Path Mode: Laneless</source>
+        <source>Path Mode: Laneless</source>
         <translation>路径模式：无车道线</translation>
     </message>
     <message>
-            <source>0:Normal,1,2:Rec,3,4:^^,5,6:Rec,7,8:^^,9,10,11,12:Smooth^^</source>
+        <source>0:Normal,1,2:Rec,3,4:^^,5,6:Rec,7,8:^^,9,10,11,12:Smooth^^</source>
         <translation>0:普通,1,2:推荐,3,4:^^,5,6:推荐,7,8:^^,9~12:平滑^^</translation>
     </message>
     <message>
-            <source>Path Color: Laneless</source>
+        <source>Path Color: Laneless</source>
         <translation>路径颜色：无车道线</translation>
     </message>
     <message>
-            <source>Path Width ratio(100%)</source>
+        <source>Path Width ratio(100%)</source>
         <translation>路径宽度比例(100%)</translation>
     </message>
     <message>
@@ -767,6 +717,78 @@
         <source>ATC Auto Map Change(0)</source>
         <translation>ATC 自动地图切换(0)</translation>
     </message>
+    <message>
+        <source>신호보조 모드 (시험)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: 끔. 1: 신호 인식 표시·알림과 정차 중 적색 출발 제한. 2: 1의 기능에 완만한 감속 준비 추가. 3: 2의 기능에 당근내비 신호 우선 인식 추가. 경로안내 및 안심주행 모두 사용하며, 경로안내 없이 수신한 신호는 인식용으로만 참고하고 내비 단독 정지·감속 명령은 만들지 않습니다. 왼쪽 레버 완전 체결 시 좌회전 신호를 선택하며, 직진 신호만 있으면 적색으로 참고합니다. 좌회전 전 진행 중일 때는 유효한 좌회전 녹색·정지선 위치 일치·다른 정지조건 없음이 확인되면 직진 녹색과 같은 기존 감속 해제 경로를 사용합니다. 정차 중 내비 녹색만으로 출발시키지 않습니다. 2·3번은 두 앞차 모두 50m 밖에 있거나 앞차가 없을 때 약 -0.5m/s²까지 보조하며, 완전 정지를 보장하지 않습니다. 1~3번 모두 기존 카메라 기반 정차 제한 및 운전자·앞차 보호 조건을 유지합니다. 인식 표시는 독립적으로 동작하며, 보조 제어는 기존 신호감지·주행모드 제한을 따릅니다. 표시의 바깥 원은 인식 색상, 안쪽 점은 실제 보조 개입이며 흐린 표시는 최대 2초 전 결과입니다. 3·4번 공통: 정상적으로 확인된 당근내비 신호가 있으면 안심주행 여부 및 기존 신호감지 제어 설정과 관계없이 최종 인식 판단에 내비 70%:콤마 30%를 우선 적용합니다. 실제 감속·출발 제어는 별도 안전조건을 적용합니다. 3번은 기존 신호보조 알림·감속·출발제한을 유지하며, 4번은 이 추가 보조 기능을 끕니다. APK는 신호와 가능한 거리값을 전달하며, 브랜치가 레버 상태로 직진·좌회전 신호를 선택합니다. 인식 우선순위에는 50m 제한이 없고, 거리 미수신도 허용합니다. 내비 적·황과 콤마 녹색이 충돌하면 실제 제어용 녹색을 미확인 처리합니다. 내비 녹색은 별도 속도 구간 제한 없이 움직이는 차량에서 정지선 거리 일치, 정상 주행 자세, 앞차·제동·수동 정지 없음 등의 안전조건을 모두 만족할 때만 모델 기반 적색 정지를 해제합니다. 정지 중 내비 녹색만으로 자동 출발하지 않으며, 앞차·운전자·정지 유지 조건이 우선입니다. 거리값이 없어도 인식 우선순위는 적용하지만 신호 방향이 모호하면 제외합니다. 거리 없는 내비 녹색만으로는 기존 적색 정지를 해제할 수 없습니다. 3·4번의 바깥 원은 내비 관측, 안쪽 원은 내비 우선 최종 인식(실제 제어 판단과 구별), 3번 가운데 점은 기존 보조 개입입니다. 7:3 적용 시 거리 미상도 표시합니다.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AChangeCostStarting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TrafficStopDistanceAdjust</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LaneChange LineCheck</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Color+Type, 1:Type only, 2:Type+torque override solid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>차선변경 속도 미리 맞춤(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: 끔, 1: 켬. 진행 중인 차선변경에서 이동할 차로의 앞차에 속도를 더 일찍 맞춥니다. 조향, BSD 및 기존 차선변경 시작 조건은 유지됩니다. 재시작 없이 적용됩니다.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT:LatSmoothSec(13)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default Model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Driving Model: </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CAN 오류 후 크루즈 복구</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CAN 오류로 해제된 크루즈를 통신 정상 확인 후 한 번 복구합니다. 0:끄기, 1:켜기. 반복 오류나 운전자 조작 시 수동 재개가 필요합니다.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hardware is C3x Lite</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None, 1:TCP JSON Data(Reboot required)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smart Speed Control(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: off, 1:accel, 2:decel, 3: all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Model TurnSpeed Factor(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ConfirmationDialog</name>
@@ -798,27 +820,27 @@
     <name>DestinationWidget</name>
     <message>
         <source>Home</source>
-            <translation>家</translation>
+        <translation>家</translation>
     </message>
     <message>
         <source>Work</source>
-            <translation>公司</translation>
+        <translation>公司</translation>
     </message>
     <message>
         <source>No destination set</source>
-            <translation>未设置目的地</translation>
+        <translation>未设置目的地</translation>
     </message>
     <message>
         <source>home</source>
-            <translation>家</translation>
+        <translation>家</translation>
     </message>
     <message>
         <source>work</source>
-            <translation>公司</translation>
+        <translation>公司</translation>
     </message>
     <message>
         <source>No %1 location set</source>
-            <translation>未设置 %1 位置</translation>
+        <translation>未设置 %1 位置</translation>
     </message>
 </context>
 <context>
@@ -877,14 +899,6 @@
     <message>
         <source>Preview the driver facing camera to ensure that driver monitoring has good visibility. (vehicle must be off)</source>
         <translation>打开并预览驾驶员摄像头，以确保驾驶员监控具有良好视野。（仅熄火时可用）</translation>
-    </message>
-    <message>
-        <source>Reset Calibration</source>
-        <translation>重置设备校准</translation>
-    </message>
-    <message>
-        <source>RESET</source>
-        <translation>重置</translation>
     </message>
     <message>
         <source>Are you sure you want to reset calibration?</source>
@@ -973,10 +987,6 @@
     <message>
         <source>Disengage to Power Off</source>
         <translation>取消openpilot以关机</translation>
-    </message>
-    <message>
-        <source>Reset</source>
-        <translation>重置</translation>
     </message>
     <message>
         <source>Review</source>
@@ -1068,6 +1078,10 @@
     <message>
         <source>ERRM</source>
         <translation>错误</translation>
+    </message>
+    <message>
+        <source>AUTO</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1204,6 +1218,138 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     </message>
 </context>
 <context>
+    <name>ModelManagerDialog</name>
+    <message>
+        <source>Model Manager</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loading model list...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation type="unfinished">下载</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset to Default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished">取消</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">关闭</translation>
+    </message>
+    <message>
+        <source>Current Model: %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current Model: Default (Built-in)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Available Storage: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Network error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>JSON parse error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Signature verification failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No models available</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a model and tap Download</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No other models available</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected: %1 (%2) - Currently in use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected: %1 (%2) - Tap Download to install</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This model is already installed and in use.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preparing download...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading %1...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download canceled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download failed: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed to save file: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File verification failed: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download complete!
+
+The model will be compiled automatically on next boot.
+Rebooting device in 5 seconds...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset to default model.
+
+Rebooting device in 5 seconds...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>MultiOptionDialog</name>
     <message>
         <source>Select</source>
@@ -1280,6 +1426,14 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     <message>
         <source>Device temperature too high. System cooling down before starting. Current internal component temperature: %1</source>
         <translation>设备温度过高。系统正在冷却中，等冷却完毕后才会启动。目前内部组件温度：%1</translation>
+    </message>
+    <message>
+        <source>Poor visibility detected for driver monitoring. Ensure the device has a clear view of the driver. This can be checked in the device settings. Extreme lighting conditions and/or unconventional mounting positions may also trigger this alert.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Excessive %1 actuation detected on your last drive. Please contact support at https://comma.ai/support and share your device&apos;s Dongle ID for troubleshooting.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1413,366 +1567,6 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
 </context>
 <context>
     <name>QObject</name>
-    <message>
-        <source>Button: Cruise Button Mode</source>
-        <translation>按键：巡航按钮模式</translation>
-    </message>
-    <message>
-        <source>0:Normal,1:User1,2:User2</source>
-        <translation>0:默认, 1:用户1, 2:用户2</translation>
-    </message>
-    <message>
-        <source>Button: Cancel Button Mode</source>
-        <translation>按键：取消按钮模式</translation>
-    </message>
-    <message>
-        <source>0:Long,1:Long+Lat</source>
-        <translation >0:纵向, 1:纵向+横向</translation>
-    </message>
-    <message>
-        <source>Button: LFA Button Mode</source>
-        <translation >按键：LFA 按钮模式</translation>
-    </message>
-    <message>
-        <source>0:Normal,1:Decel&amp;Stop&amp;LeadCarReady</source>
-        <translation>0:默认, 1:减速&amp;停车&amp;前车就绪</translation>
-    </message>
-    <message>
-        <source>Button: Cruise Speed Unit(Basic)</source>
-        <translation >按键：巡航步进(基础)</translation>
-    </message>
-    <message>
-        <source>Button: Cruise Speed Unit(Extra)</source>
-        <translation >按键：巡航步进(扩展)</translation>
-    </message>
-    <message>
-        <source>CRUISE: Eco control(4km/h)</source>
-        <translation >巡航：经济控制(4km/h)</translation>
-    </message>
-    <message>
-        <source>Temporarily increasing the set speed to improve fuel efficiency.</source>
-        <translation >短暂提高设定车速以提升燃油效率。</translation>
-    </message>
-    <message>
-        <source>CRUISE: Auto speed up (0%)</source>
-        <translation >巡航：自动提速 (0%)</translation>
-    </message>
-    <message>
-        <source>Auto speed up based on the lead car up to RoadSpeedLimit.</source>
-        <translation >基于前车自动提速，最高不超过道路限速。</translation>
-    </message>
-    <message>
-        <source>GAP1: Apply TFollow (110)x0.01s</source>
-        <translation >间距1：应用时距(110)x0.01秒</translation>
-    </message>
-    <message>
-        <source>GAP2: Apply TFollow (120)x0.01s</source>
-        <translation >间距2：应用时距(120)x0.01秒</translation>
-    </message>
-    <message>
-        <source>GAP3: Apply TFollow (160)x0.01s</source>
-        <translation >间距3：应用时距(160)x0.01秒</translation>
-    </message>
-    <message>
-        <source>GAP4: Apply TFollow (180)x0.01s</source>
-        <translation >间距4：应用时距(180)x0.01秒</translation>
-    </message>
-    <message>
-        <source>Dynamic GAP control</source>
-        <translation >动态间距控制</translation>
-    </message>
-    <message>
-        <source>Dynamic GAP control (LaneChange)</source>
-        <translation >动态间距控制（变道）</translation>
-    </message>
-    <message>
-        <source>DRIVEMODE: Select</source>
-        <translation >驾驶模式：选择</translation>
-    </message>
-    <message>
-        <source>1:ECO,2:SAFE,3:NORMAL,4:HIGH</source>
-        <translation >1:节能, 2:安全, 3:标准, 4:高速</translation>
-    </message>
-    <message>
-        <source>DRIVEMODE: Auto</source>
-        <translation >驾驶模式：自动</translation>
-    </message>
-    <message>
-        <source>NORMAL mode only</source>
-        <translation >仅在标准模式下生效</translation>
-    </message>
-    <message>
-        <source>TrafficLight DetectMode</source>
-        <translation >红绿灯检测模式</translation>
-    </message>
-    <message>
-        <source>0:None, 1:Stopping only, 2: Stop &amp; Go</source>
-        <translation >0:关闭, 1:仅停车, 2:停车后起步</translation>
-    </message>
-    <message>
-        <source>Laneline mode speed(0)</source>
-        <translation >车道线模式速度(0)</translation>
-    </message>
-    <message>
-        <source>Laneline mode, lat_mpc control used</source>
-        <translation >车道线模式，使用横向 MPC 控制</translation>
-    </message>
-    <message>
-        <source>Laneline mode curve speed(0)</source>
-        <translation >车道线模式弯道速度(0)</translation>
-    </message>
-    <message>
-        <source>Laneline mode, high speed only</source>
-        <translation >车道线模式，仅在高速下使用</translation>
-    </message>
-    <message>
-        <source>AdjustLaneOffset(0)cm</source>
-        <translation >车道偏移调整(0)cm</translation>
-    </message>
-    <message>
-        <source>LaneChange need torque</source>
-        <translation >变道需要扭矩</translation>
-    </message>
-    <message>
-        <source>-1:Disable lanechange, 0: no need torque, 1:need torque</source>
-        <translation >-1:禁用变道, 0:无需扭矩, 1:需要扭矩</translation>
-    </message>
-    <message>
-        <source>LaneChange delay</source>
-        <translation >变道延迟</translation>
-    </message>
-    <message>
-        <source>x0.1sec</source>
-        <translation >单位0.1秒</translation>
-    </message>
-    <message>
-        <source>LaneChange Bsd</source>
-        <translation >变道盲区检测</translation>
-    </message>
-    <message>
-        <source>-1:ignore bsd, 0:BSD detect, 1: block steer torque</source>
-        <translation >-1:忽略BSD, 0:检测BSD, 1:限制转向扭矩</translation>
-    </message>
-    <message>
-        <source>LAT: SteerRatiox0.1(0)</source>
-        <translation >横向：转向比x0.1(0)</translation>
-    </message>
-    <message>
-        <source>Custom SteerRatio</source>
-        <translation >自定义转向比</translation>
-    </message>
-    <message>
-        <source>LAT: SteerRatioRatex0.01(100)</source>
-        <translation >横向：转向比变化率x0.01(100)</translation>
-    </message>
-    <message>
-        <source>SteerRatio apply rate</source>
-        <translation >转向比应用速率</translation>
-    </message>
-    <message>
-        <source>LAT: PathOffset</source>
-        <translation >横向：路径偏移</translation>
-    </message>
-    <message>
-        <source>(-)left, (+)right</source>
-        <translation >(-)左移, (+)右移</translation>
-    </message>
-    <message>
-        <source>LAT:SteerActuatorDelay(30)</source>
-        <translation >横向：转向执行器延迟(30)</translation>
-    </message>
-    <message>
-        <source>x0.01, 0:LiveDelay</source>
-        <translation >单位0.01，0为实时延迟</translation>
-    </message>
-    <message>
-        <source>LAT: TorqueCustom(0)</source>
-        <translation >横向：自定义扭矩(0)</translation>
-    </message>
-    <message>
-        <source>LAT: TorqueAccelFactor(2500)</source>
-        <translation >横向：扭矩加速度系数(2500)</translation>
-    </message>
-    <message>
-        <source>LAT: TorqueFriction(100)</source>
-        <translation >横向：扭矩摩擦(100)</translation>
-    </message>
-    <message>
-        <source>LAT: CustomSteerMax(0)</source>
-        <translation >横向：自定义最大转向(0)</translation>
-    </message>
-    <message>
-        <source>LAT: CustomSteerDeltaUp(0)</source>
-        <translation >横向：自定义转向上升速率(0)</translation>
-    </message>
-    <message>
-        <source>LAT: CustomSteerDeltaDown(0)</source>
-        <translation >横向：自定义转向下降速率(0)</translation>
-    </message>
-    <message>
-        <source>LONG: P Gain(100)</source>
-        <translation >纵向：P增益(100)</translation>
-    </message>
-    <message>
-        <source>LONG: I Gain(0)</source>
-        <translation >纵向：I增益(0)</translation>
-    </message>
-    <message>
-        <source>LONG: FF Gain(100)</source>
-        <translation >纵向：前馈增益(100)</translation>
-    </message>
-    <message>
-        <source>LONG: ActuatorDelay(20)</source>
-        <translation >纵向：执行器延迟(20)</translation>
-    </message>
-    <message>
-        <source>LONG: VEgoStopping(50)</source>
-        <translation >纵向：自车停止因子(50)</translation>
-    </message>
-    <message>
-        <source>Stopping factor</source>
-        <translation >停止因子</translation>
-    </message>
-    <message>
-        <source>LONG: Radar reaction factor(100)</source>
-        <translation >纵向：雷达反应系数(100)</translation>
-    </message>
-    <message>
-        <source>LONG: StoppingStartAccelx0.01(-40)</source>
-        <translation >纵向：停止开始加速度x0.01(-40)</translation>
-    </message>
-    <message>
-        <source>LONG: StopDistance (600)cm</source>
-        <translation >纵向：停止距离(600)cm</translation>
-    </message>
-    <message>
-        <source>LONG: Jerk Lead Factor (0)</source>
-        <translation >纵向：前车冲击因子(0)</translation>
-    </message>
-    <message>
-        <source>x0.01</source>
-        <translation >x0.01</translation>
-    </message>
-    <message>
-        <source>ACCEL:0km/h(160)</source>
-        <translation >加速：0km/h(160)</translation>
-    </message>
-    <message>
-        <source>Acceleration needed at specified speed.(x0.01m/s^2)</source>
-        <translation >指定速度所需加速度（x0.01m/s^2）。</translation>
-    </message>
-    <message>
-        <source>ACCEL:10km/h(160)</source>
-        <translation >加速：10km/h(160)</translation>
-    </message>
-    <message>
-        <source>ACCEL:40km/h(120)</source>
-        <translation >加速：40km/h(120)</translation>
-    </message>
-    <message>
-        <source>ACCEL:60km/h(100)</source>
-        <translation >加速：60km/h(100)</translation>
-    </message>
-    <message>
-        <source>ACCEL:80km/h(80)</source>
-        <translation >加速：80km/h(80)</translation>
-    </message>
-    <message>
-        <source>ACCEL:110km/h(70)</source>
-        <translation >加速：110km/h(70)</translation>
-    </message>
-    <message>
-        <source>ACCEL:140km/h(60)</source>
-        <translation >加速：140km/h(60)</translation>
-    </message>
-    <message>
-        <source>MaxAngleFrames(89)</source>
-        <translation >最大角度帧(89)</translation>
-    </message>
-    <message>
-        <source>89:Basic, steering instrument panel error 85~87</source>
-        <translation >89：基础；仪表转向错误85~87</translation>
-    </message>
-    <message>
-        <source>Debug Info</source>
-        <translation >调试信息</translation>
-    </message>
-    <message>
-        <source>Tpms Info</source>
-        <translation >胎压信息</translation>
-    </message>
-    <message>
-        <source>Time Info</source>
-        <translation >时间信息</translation>
-    </message>
-    <message>
-        <source>0:None,1:Time/Date,2:Time,3:Date</source>
-        <translation >0:无, 1:时间/日期, 2:时间, 3:日期</translation>
-    </message>
-    <message>
-        <source>Path End</source>
-        <translation >路径终点</translation>
-    </message>
-    <message>
-        <source>0:None,1:Display</source>
-        <translation >0:不显示, 1:显示</translation>
-    </message>
-    <message>
-        <source>Device State</source>
-        <translation >设备状态</translation>
-    </message>
-    <message>
-        <source>Lane Info</source>
-        <translation >车道信息</translation>
-    </message>
-    <message>
-        <source>-1:None, 0:Path, 1:Path+Lane, 2: Path+Lane+RoadEdge</source>
-        <translation >-1:无, 0:路径, 1:路径+车道, 2:路径+车道+路缘</translation>
-    </message>
-    <message>
-        <source>Radar Info</source>
-        <translation >雷达信息</translation>
-    </message>
-    <message>
-        <source>0:None,1:Display,2:RelPos,3:Stopped Car</source>
-        <translation >0:不显示, 1:显示, 2:相对位置, 3:静止车辆</translation>
-    </message>
-    <message>
-        <source>Route Info</source>
-        <translation >路线信息</translation>
-    </message>
-    <message>
-        <source>Debug plot</source>
-        <translation >调试曲线</translation>
-    </message>
-    <message>
-        <source>Brightness ratio</source>
-        <translation >亮度比例</translation>
-    </message>
-    <message>
-        <source>Path Color: Cruise OFF</source>
-        <translation >路径颜色：未巡航</translation>
-    </message>
-    <message>
-        <source>(+10:Stroke)0:Red,1:Orange,2:Yellow,3:Green,4:Blue,5:Indigo,6:Violet,7:Brown,8:White,9:Black</source>
-        <translation >(+10:描边)0:红,1:橙,2:黄,3:绿,4:蓝,5:靛,6:紫,7:棕,8:白,9:黑</translation>
-    </message>
-    <message>
-        <source>Path Mode: Laneless</source>
-        <translation >路径模式：无车道线</translation>
-    </message>
-    <message>
-        <source>0:Normal,1,2:Rec,3,4:^^,5,6:Rec,7,8:^^,9,10,11,12:Smooth^^</source>
-        <translation >0:普通,1,2:推荐,3,4:^^,5,6:推荐,7,8:^^,9~12:平滑^^</translation>
-    </message>
-    <message>
-        <source>Path Color: Laneless</source>
-        <translation >路径颜色：无车道线</translation>
-    </message>
-    <message>
-        <source>Path Width ratio(100%)</source>
-        <translation >路径宽度比例(100%)</translation>
-    </message>
     <message>
         <source>km</source>
         <translation>千米</translation>
