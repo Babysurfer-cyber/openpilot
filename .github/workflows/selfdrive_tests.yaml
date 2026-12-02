@@ -152,6 +152,10 @@ jobs:
     - name: Run unit tests
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
       run: |
+        if [ "$OPENPILOT_CI_SKIP_METADRIVE" = "1" ]; then
+          echo '::notice::MetaDrive simulator test excluded from collection because its locked artifact failed verification.'
+          PYTEST="$PYTEST --ignore=tools/sim/tests/test_metadrive_bridge.py"
+        fi
         ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' &> /dev/null && \
                         MAX_EXAMPLES=1 $PYTEST -m 'not slow' && \
                         ./selfdrive/ui/tests/create_test_translations.sh && \
