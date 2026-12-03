@@ -91,12 +91,43 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.safe_act(1, 800), (110., ''))
     self.assertEqual(self.safe_act(2, 810), (90., 'slow'))
     self.assertEqual(self.safe_act(3, 820, 100.), (100., ''))
-    self.assertEqual(self.safe_act(4, 1100, 100.), (100., ''))  # discontinuity
-    self.assertEqual(self.safe_act(5, 1110, 100.), (100., ''))
-    self.assertEqual(self.safe_act(6, 1120, 100.), (70., 'jam'))
-    self.assertEqual(self.safe_act(7, 1610, 70.), (70., ''))
-    self.assertEqual(self.safe_act(8, 1620, 70.), (70., ''))
-    self.assertEqual(self.safe_act(9, 1630, 70.), (70., ''))
+    # Move in small verified steps through the preview coordinate system.
+    seq = 4
+    for progress in range(830, 1100, 10):
+      self.assertEqual(self.safe_act(seq, progress, 100.), (100., ''))
+      seq += 1
+    self.assertEqual(self.safe_act(seq, 1100, 100.), (100., ''))
+    self.assertEqual(self.safe_act(seq + 1, 1110, 100.), (70., 'jam'))
+    seq += 2
+    for progress in range(1120, 1640, 10):
+      self.assertEqual(self.safe_act(seq, progress, 70.), (70., ''))
+      seq += 1
+
+  def test_safe_preview_horizon_growth_preserves_processed_zone(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 1150), (110., ''))
+    self.assertEqual(self.safe_act(2, 1160), (70., 'jam'))
+    route = self.sm.nav.route
+    for seq, progress, total in ((3, 1170, 2010), (4, 1180, 2010),
+                                 (5, 1190, 2000), (6, 1200, 2000)):
+      route.totalDistanceM = total
+      route.remainingDistanceM = total - progress
+      route.movedDistanceM = progress
+      route.meta.sequence = seq
+      self.assertEqual(self.cap.update(100., 100., self.sm, engaged=True, now_s=NOW), (100., ''))
+
+  def test_safe_preview_coordinate_rebase_blocks_ambiguous_actions(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 1150), (110., ''))
+    self.assertEqual(self.safe_act(2, 1160), (70., 'jam'))
+    # Forward horizon is rebased at the vehicle; same road cannot be proven.
+    self.sm.move(0, 3, [(0, 100, 1), (100, 200, 3), (300, 1700, 1)])
+    for seq, progress in ((3, 0), (4, 10), (5, 20), (6, 30)):
+      self.assertEqual(self.safe_act(seq, progress, 100.), (100., ''))
+    self.assertTrue(self.cap.safe_coordinate_uncertain)
+    self.sm.nav.sessionId = 'new-session'
+    self.assertEqual(self.safe_act(7, 40, 100.), (100., ''))
+    self.assertEqual(self.safe_act(8, 50, 100.), (70., 'jam'))
 
   def test_safe_preview_rejects_virtual_gps_and_bad_distance(self):
     self.set_safe_preview()

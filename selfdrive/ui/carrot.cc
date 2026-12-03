@@ -1592,6 +1592,14 @@ public:
                 xTurnInfo = -1;
                 xDistToTurn = 0;
                 atc_decel_active = false;
+                const auto status = nav.getNavigationStatus();
+                const auto vehicle = nav.getVehicle();
+                const auto fresh = [now_s](const auto &meta) {
+                    const double age = now_s - double(meta.getReceivedMonoTimeNanos()) / 1e9;
+                    return meta.getPresent() && meta.getReceivedMonoTimeNanos() > 0 && age >= 0.0 && age <= 3.0;
+                };
+                if (!fresh(route.getMeta()) || !fresh(status.getMeta()) ||
+                    !fresh(vehicle.getMeta()) || vehicle.getVirtualGps()) return -1;
                 updateRouteProgress(sm);
                 if (s->fb_w < 1200 || !route_traffic_valid || route_state.remaining_m <= 0) return -1;
                 const int progress = route_state.traveled_m;
