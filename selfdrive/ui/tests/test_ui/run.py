@@ -180,7 +180,7 @@ def setup_update_available(click, pm: PubMaster):
   release_notes_path = os.path.join(BASEDIR, "RELEASES.md")
   with open(release_notes_path) as file:
     release_notes = file.read().split('\n\n', 1)[0]
-  Params().put("UpdaterNewReleaseNotes", release_notes + "\n")
+  Params().put("UpdaterNewReleaseNotes", (release_notes + "\n").encode("utf-8"))
 
   setup_settings_device(click, pm)
   click(240, 216)
