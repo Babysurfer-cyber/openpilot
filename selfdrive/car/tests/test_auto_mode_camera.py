@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cereal import custom
 from opendbc.car.hyundai.carstate import CarState
 from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive
 
@@ -14,7 +15,10 @@ def auto_drive(integrated_drive, monkeypatch):
   helper = drive.helper
   original_get_int = helper.params.get_int
   monkeypatch.setattr(helper.params, 'get_int',
-                      lambda key: 5 if key == 'MyDrivingMode' else original_get_int(key))
+                      lambda key: {'MyDrivingMode': 5, 'AutoNaviSpeedCtrlEnd': 6}.get(key, original_get_int(key)))
+  original_get_float = helper.params.get_float
+  monkeypatch.setattr(helper.params, 'get_float',
+                      lambda key: 95. if key == 'AutoNaviSpeedSafetyFactor' else original_get_float(key))
   helper.update_params(True)
   helper.current_driving_mode = 5
   helper.enabled_last = True
@@ -39,6 +43,19 @@ def update(drive, now):
   drive.step(now, full_update=True)
   assert 'Auto Mode Error:' not in drive.helper.log
   return float(drive.helper.v_cruise_kph)
+
+
+def set_hda(drive, limit, distance, *, ego_kph=None, desired=None, source="HDA"):
+  safe = limit * .95
+  drive.control.longActive = True
+  drive.state.navCameraDistance = drive.state.speedLimitDistance = distance
+  drive.state.vEgo = drive.state.vEgoCluster = (safe - .1 if ego_kph is None else ego_kph) / 3.6
+  drive.sm.data['carrotMan'] = custom.CarrotMan(
+    nRoadLimitSpeed=int(limit), xSpdType=1, xSpdLimit=int(limit),
+    xSpdDist=int(distance), desiredSpeed=int(safe) if desired is None else desired,
+    desiredSource=source,
+  )
+  drive.sm.alive['carrotMan'] = drive.sm.valid['carrotMan'] = True
 
 
 def test_approach_announcement_holds_speed_before_section_start(auto_drive):
@@ -278,7 +295,7 @@ def test_manual_speed_override_during_camera_stays_authoritative_on_clear(auto_d
   (0, 80., 50., 65.),
   (2, 80., 50., 65.),
 ))
-def test_near_camera_updates_once_before_clear(auto_drive, monkeypatch, link_class, start, limit, expected):
+def test_hda_completion_updates_once_before_clear(auto_drive, monkeypatch, link_class, start, limit, expected):
   drive = auto_drive
   helper = drive.helper
   helper.v_cruise_kph = helper.v_cruise_cluster_kph = start
@@ -290,15 +307,17 @@ def test_near_camera_updates_once_before_clear(auto_drive, monkeypatch, link_cla
   drive.state.navSectionValid = True
   drive.state.navSectionActive = False
   drive.state.navSpeedLimit = drive.state.speedLimit = limit
-  drive.state.navCameraDistance = 10.1
+  set_hda(drive, limit, 150., desired=int(limit))
   assert update(drive, 1.) == start
-  drive.state.navCameraDistance = 10.
-  assert update(drive, 1.01) == expected
+  set_hda(drive, limit, 50., ego_kph=limit)
+  assert update(drive, 1.01) == start
+  set_hda(drive, limit, 50.)
+  assert update(drive, 1.02) == expected
   assert helper.camera_pending
   assert helper.auto_camera_prepass_done
   assert len(prompts) == 1
-  for index in range(2, 12):
-    drive.state.navCameraDistance = 5.
+  for index in range(3, 12):
+    set_hda(drive, limit, 5.)
     assert update(drive, 1. + index * .01) == expected
   # A matching limit on clearance must not force a second calculation.
   drive.state.mapSource = 1
@@ -309,32 +328,35 @@ def test_near_camera_updates_once_before_clear(auto_drive, monkeypatch, link_cla
 
 @pytest.mark.parametrize("field,value", (
   ("navCameraDistance", 0.),
-  ("navCameraDistance", 10.1),
+  ("navCameraDistance", 150.),
+  ("speedLimitDistance", 0.),
+  ("speedLimitDataValid", False),
+  ("speedLimit", 50.),
+  ("vEgo", 25.),
   ("navDataValid", False),
   ("canValid", False),
   ("navSectionValid", False),
   ("navSpeedLimit", 0.),
   ("gasPressed", True),
 ))
-def test_near_camera_rejects_unknown_or_overridden_data(auto_drive, field, value):
+def test_hda_completion_rejects_unknown_or_overridden_data(auto_drive, field, value):
   drive = auto_drive
   drive.state.navSectionValid = True
   drive.state.navSectionActive = False
   drive.state.navSpeedLimit = drive.state.speedLimit = 70.
-  drive.state.navCameraDistance = 10.
-  drive.state.speedLimitDistance = 1.
+  set_hda(drive, 70., 50.)
   setattr(drive.state, field, value)
   assert update(drive, 1.) == 110.
   assert not drive.helper.auto_camera_prepass_done
 
 
-def test_near_camera_cannot_accelerate(auto_drive):
+def test_hda_completion_cannot_accelerate(auto_drive):
   drive = auto_drive
   helper = drive.helper
   helper.v_cruise_kph = helper.v_cruise_cluster_kph = 60.
   drive.state.navSectionValid = True
   drive.state.navSpeedLimit = drive.state.speedLimit = 70.
-  drive.state.navCameraDistance = 5.
+  set_hda(drive, 70., 50., ego_kph=55.)
   assert update(drive, 1.) == 60.
   assert helper.auto_camera_prepass_done
   drive.state.mapSource = 1
@@ -342,13 +364,13 @@ def test_near_camera_cannot_accelerate(auto_drive):
   assert update(drive, 1.01) == 60.
 
 
-def test_near_camera_zero_limit_on_clear_never_replays_cache(auto_drive):
+def test_hda_completion_zero_limit_on_clear_never_replays_cache(auto_drive):
   drive = auto_drive
   helper = drive.helper
   helper.v_cruise_kph = helper.v_cruise_cluster_kph = 100.
   drive.state.navSectionValid = True
   drive.state.navSpeedLimit = drive.state.speedLimit = 70.
-  drive.state.navCameraDistance = 10.
+  set_hda(drive, 70., 50.)
   assert update(drive, 1.) == 85.
   drive.state.mapSource = 1
   drive.state.navCameraDistance = 0.
@@ -358,13 +380,60 @@ def test_near_camera_zero_limit_on_clear_never_replays_cache(auto_drive):
   assert not helper.auto_camera_seen
 
 
-def test_near_camera_does_not_replace_active_section_logic(auto_drive):
+def test_hda_completion_does_not_replace_active_section_logic(auto_drive):
   drive = auto_drive
   drive.state.navSectionValid = drive.state.navSectionActive = True
-  drive.state.navCameraDistance = 5.
+  drive.state.speedLimit = 80.
+  set_hda(drive, 80., 50.)
   assert update(drive, 1.) == 95.
   assert not drive.helper.auto_camera_prepass_done
   drive.state.navSectionActive = False
   drive.state.navSpeedLimit = 60.
   assert update(drive, 1.01) == 95.
   assert not drive.helper.auto_camera_prepass_done
+
+
+
+@pytest.mark.parametrize("reason", ("no_hda", "wrong_source", "not_final_cap", "no_long_control",
+                                  "stale", "invalid_message", "wrong_camera", "outside_plateau"))
+def test_hda_completion_requires_live_matching_final_cap(auto_drive, reason):
+  drive = auto_drive
+  drive.state.navSectionValid = True
+  drive.state.navSpeedLimit = drive.state.speedLimit = 70.
+  set_hda(drive, 70., 5.)
+  if reason == "no_hda":
+    drive.sm.alive['carrotMan'] = False
+  elif reason == "wrong_source":
+    drive.sm.data['carrotMan'].desiredSource = "MODEL"
+  elif reason == "not_final_cap":
+    drive.sm.data['carrotMan'].desiredSpeed = 80
+  elif reason == "no_long_control":
+    drive.control.longActive = False
+  elif reason == "stale":
+    drive.sm.recv_time['carrotMan'] = .5
+  elif reason == "invalid_message":
+    drive.sm.valid['carrotMan'] = False
+  elif reason == "wrong_camera":
+    drive.sm.data['carrotMan'].xSpdLimit = 80
+  elif reason == "outside_plateau":
+    set_hda(drive, 70., 150.)
+  drive.step(1., full_update=True, frozen_services=("carrotMan",) if reason == "stale" else ())
+  assert 'Auto Mode Error:' not in drive.helper.log
+  assert drive.helper.v_cruise_kph == 110.
+  assert not drive.helper.auto_camera_prepass_done
+  # A later matching, fresh final cap is eligible for exactly one reduction.
+  set_hda(drive, 70., 50.)
+  assert update(drive, 1.01) == 90.
+  assert drive.helper.auto_camera_prepass_done
+
+
+def test_hda_completion_without_real_distance_uses_existing_clear_path(auto_drive):
+  drive = auto_drive
+  drive.state.navSectionValid = True
+  drive.state.navSpeedLimit = drive.state.speedLimit = 70.
+  set_hda(drive, 70., 5.)
+  drive.state.navCameraDistance = 0.
+  assert update(drive, 1.) == 110.
+  assert not drive.helper.auto_camera_prepass_done
+  drive.state.mapSource = 0
+  assert update(drive, 1.01) == 90.
