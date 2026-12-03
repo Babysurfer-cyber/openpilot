@@ -263,6 +263,9 @@ lint.flake8-implicit-str-concat.allow-multiline = false
 
 [tool.coverage.run]
 concurrency = ["multiprocessing", "thread"]
+# Source-extraction tests execute a synthetic code object, not a repository file.
+# Keep real source coverage and pytest failures intact; exclude only that virtual filename.
+omit = ["*/carrot_source_replay"]
 
 [tool.ruff.format]
 quote-style = "preserve"
