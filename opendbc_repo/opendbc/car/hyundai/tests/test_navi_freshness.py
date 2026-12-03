@@ -158,3 +158,27 @@ def test_navigation_starting_after_discovery_updates_existing_road_cache(monkeyp
   assert cs.hda_info_4a3["LinkClass"] == 1
   cs._update_vehicle_navi_freshness(cp, ret)
   assert ret.navDataValid and ret.speedLimitDataValid
+
+
+@pytest.mark.parametrize("valid,map_source,pure,limit,distance,expected", (
+  (True, 2, 70, 70, 10, 10),
+  (True, 2, 70, 60, 10, 0),
+  (False, 2, 70, 70, 10, 0),
+  (True, 1, 70, 70, 10, 0),
+  (True, 2, 70, 70, 0, 0),
+  (True, 2, 0, 0, 10, 0),
+  (True, 2, 70, 70, -1, 0),
+  (True, 2, 70, 70, float("nan"), 0),
+  (True, 2, 70, 70, float("inf"), 0),
+))
+def test_camera_distance_requires_matching_4a3_camera(valid, map_source, pure, limit, distance, expected):
+  ret = structs.CarState.new_message(navDataValid=valid, mapSource=map_source,
+                                     navSpeedLimit=pure, speedLimitDistance=1)
+  assert CarState._matched_vehicle_navi_camera_distance(ret, limit, distance) == expected
+
+
+def test_legacy_distance_does_not_authorize_near_camera():
+  ret = structs.CarState.new_message(navDataValid=True, mapSource=2,
+                                     navSpeedLimit=70, speedLimitDistance=1)
+  assert ret.navCameraDistance == 0
+  assert CarState._matched_vehicle_navi_camera_distance(ret, 70, 0) == 0

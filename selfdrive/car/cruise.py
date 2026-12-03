@@ -962,6 +962,7 @@ class VCruiseCarrot:
     self.auto_camera_override = False
     self.auto_camera_seen = False
     self.auto_camera_section_seen = False
+    self.auto_camera_prepass_done = False
     self.auto_engage_timer = 0
     self.memorized_nav_limit = 0
     self.nav_limit_timer = 0
@@ -1184,7 +1185,8 @@ class VCruiseCarrot:
       # A 4A3 camera announcement is not evidence that the camera was passed.
       # Remember only fresh announcements, not a stale or lost CAN message.
       if not getattr(self, "auto_camera_seen", False):
-        self._add_log("Auto 4A3 camera announcement: waiting for clear")
+        self._add_log("Auto 4A3 camera announcement: waiting for near-camera or clear")
+        self.auto_camera_prepass_done = False
       self.auto_camera_seen = True
       if section_active:
         self.auto_camera_section_seen = True
@@ -1223,6 +1225,36 @@ class VCruiseCarrot:
       self.auto_baseline_pending = True
       self.auto_can_resume = False
 
+    # A confirmed near-camera distance may advance the setpoint update
+    # before the 4A3 announcement disappears. Keep the ordinary camera hold
+    # active; only this one calculation may bypass it. Never use the
+    # synthetic speedLimitDistance or authorize an acceleration here.
+    prepass = (self.camera_pending and map_source == 2
+               and not self.auto_camera_prepass_done
+               and not getattr(self, "auto_camera_section_seen", False)
+               and getattr(CS, "navSectionValid", False) and not section_active
+               and observed_pure_limit > 0
+               and 0 < getattr(CS, "navCameraDistance", 0.0) <= 10.0
+               and not manual_speed_change and not CS.gasPressed
+               and not self.carrot_cruise_active
+               and self._carrot_restore_deferred_target is None
+               and automatic_carrot_restore_target is None)
+    if prepass:
+      target_raw_limit = observed_pure_limit
+
+    if map_source != 2 and getattr(self, "auto_camera_seen", False):
+      if self.auto_camera_prepass_done:
+        # The camera was already evaluated. Do not replay its cached limit
+        # or force a second resync at clearance.
+        self.auto_camera_prepass_done = False
+        self.auto_camera_seen = False
+        self.auto_camera_section_seen = False
+        if observed_pure_limit <= 0:
+          self.memorized_nav_limit = 0
+          self.nav_limit_timer = 0
+          if use_pure:
+            target_raw_limit = 0.0
+
     if map_source != 2 and getattr(self, "auto_camera_seen", False):
       # Fixed-camera clearance may leave the exact same 4A3 speed limit as
       # before the announcement. Re-evaluate once even if auto_prev_limit
@@ -1251,10 +1283,10 @@ class VCruiseCarrot:
       if restore_speed is None:
         return v_cruise_kph
 
-    if self.camera_pending or CS.gasPressed or target_raw_limit <= 0:
+    if (self.camera_pending and not prepass) or CS.gasPressed or target_raw_limit <= 0:
       return min(v_cruise_kph, self.auto_sync_speed) if self.auto_sync_speed is not None else v_cruise_kph
 
-    if target_raw_limit != self.auto_prev_limit or self.auto_mode_needs_sync:
+    if prepass or target_raw_limit != self.auto_prev_limit or self.auto_mode_needs_sync:
       # A coast restore synchronizes from the pre-restore speed rather than
       # treating the backup target as fresh evidence for a larger offset.
       reference = self.auto_sync_speed if self.auto_sync_speed is not None else v_cruise_kph
@@ -1263,6 +1295,10 @@ class VCruiseCarrot:
       target = min(110.0, target_raw_limit + max(self.auto_speed_offset, rounded_offset))
       if target_raw_limit < reference:
         target = min(reference, target)
+      if prepass:
+        target = min(target, v_cruise_kph)
+        self.auto_camera_prepass_done = True
+        self._add_log(f"Auto 4A3 camera near: {CS.navCameraDistance:.1f} m, {target_raw_limit:g} km/h")
       self.auto_prev_limit = target_raw_limit
       self.auto_mode_needs_sync = False
       self.auto_sync_speed = None

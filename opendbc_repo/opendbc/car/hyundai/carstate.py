@@ -699,6 +699,13 @@ class CarState(CarStateBase):
     return cam_limit, cam_dist
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
+  @staticmethod
+  def _matched_vehicle_navi_camera_distance(ret, cam_limit, cam_dist):
+    # 0 means unknown; no synthetic or ordinary speed-zone distance.
+    return (cam_dist if ret.navDataValid and ret.mapSource == 2
+            and cam_limit == ret.navSpeedLimit and 30 <= cam_limit <= 160
+            and 0 < cam_dist <= VEHICLE_NAVI_MAX_EVENT_DISTANCE else 0.0)
+
   def update_speed_limit(self, ret, speed_limit_cam):
     self.totalDistance += ret.vEgo * DT_CTRL
     
@@ -804,16 +811,6 @@ class CarState(CarStateBase):
       left_blinker_lamp = blinkers_info["LEFT_LAMP"] or blinkers_info["LEFT_LAMP_ALT"]
       right_blinker_lamp = blinkers_info["RIGHT_LAMP"] or blinkers_info["RIGHT_LAMP_ALT"]
       ret.leftBlinker, ret.rightBlinker = self.update_blinker_from_lamp(50, left_blinker_lamp, right_blinker_lamp)
-
-    # ▼▼▼ [추가] cruise.py와 동기화하기 위한 우측 깜빡이 20초(2000프레임) 유지 타이머 ▼▼▼
-    if not hasattr(self, 'right_blinker_timer'):
-      self.right_blinker_timer = 0
-      
-    if ret.rightBlinker and not ret.leftBlinker:
-      self.right_blinker_timer = 2000
-    else:
-      self.right_blinker_timer = max(0, self.right_blinker_timer - 1)
-    # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     # cruise state
     if self.cruise_buttons_alt2 is not None:
@@ -964,14 +961,20 @@ class CarState(CarStateBase):
 
     # 기존 코드
     cam_limit, cam_dist = self._update_vehicle_navi_events(cp)
+    # Only the decoded camera queue supplies this distance. The legacy
+    # speedLimitDistance can be synthesized as limit * 6 and must not
+    # authorize a pre-pass event. 4BE profiles are sparse; the queue tracks
+    # traveled distance and is cleared on route reset. Require current
+    # 4A3 corroboration, including an identical camera speed.
+    ret.navCameraDistance = self._matched_vehicle_navi_camera_distance(ret, cam_limit, cam_dist)
     nav_toll_exist = getattr(ret, 'navTollExist', 0)
     
     # ▼▼▼ [추가] 링크 클래스 확인 ▼▼▼
     nav_link_class = getattr(ret, 'navLinkClass', 0)
     is_ic_jc = (nav_link_class in [2, 3])
 
-    # ▼▼▼ [수정] 카메라, 톨게이트, 4A3없음 + 우측깜빡이(20초) 또는 IC/JC 진입 시 4BE를 통과시킵니다! ▼▼▼
-    if cam_limit > 0 and (cam_dist > 0 or nav_toll_exist != 0 or ret.speedLimit == 0 or self.right_blinker_timer > 0 or is_ic_jc):
+    # Allow mixed 4BE for camera, tollgate, missing 4A3 or confirmed IC/JC.
+    if cam_limit > 0 and (cam_dist > 0 or nav_toll_exist != 0 or ret.speedLimit == 0 or is_ic_jc):
       ret.speedLimit = cam_limit
       self._update_vehicle_navi_freshness(cp, ret, mixed_source=True)
       if cam_dist > 0:

@@ -1,0 +1,34 @@
+name: Auto camera pre-pass regression
+
+on:
+  pull_request:
+    branches: [ms-xy-radar3]
+    paths:
+      - .github/workflows/auto-camera-prepass-regression.yml
+      - selfdrive/car/cruise.py
+      - selfdrive/car/tests/test_auto_mode_camera.py
+      - selfdrive/car/tests/test_auto_camera_prepass_standalone.py
+      - selfdrive/car/tests/test_laneless_atc_standalone.py
+      - opendbc_repo/opendbc/car/car.capnp
+      - opendbc_repo/opendbc/car/hyundai/carstate.py
+      - opendbc_repo/opendbc/car/hyundai/tests/test_navi_freshness.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check shared schema symlink and Python syntax
+        run: |
+          test -L cereal/car.capnp
+          test "$(readlink cereal/car.capnp)" = "../opendbc_repo/opendbc/car/car.capnp"
+          python3 -m py_compile selfdrive/car/cruise.py selfdrive/car/tests/test_auto_mode_camera.py selfdrive/car/tests/test_auto_camera_prepass_standalone.py opendbc_repo/opendbc/car/hyundai/carstate.py opendbc_repo/opendbc/car/hyundai/tests/test_navi_freshness.py
+      - name: Execute isolated production-method regressions
+        run: python3 selfdrive/car/tests/test_auto_camera_prepass_standalone.py -v
