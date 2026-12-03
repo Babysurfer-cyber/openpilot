@@ -157,6 +157,11 @@ jobs:
       if: ${{ !cancelled() && steps.build_openpilot.outcome == 'success' }} # codespell:ignore cancelled
       run: |
         ${{ env.RUN }} "scons -C opendbc_repo -j$(nproc) opendbc/safety/tests/libsafety/libsafety.so && test -s opendbc/safety/tests/libsafety/libsafety.so && python -c 'from opendbc.safety.tests.libsafety import libsafety_py'"
+    - name: EV6 parked blink offline replay
+      if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
+      timeout-minutes: 10
+      run: |
+        ${{ env.RUN }} "python -m pytest -o addopts='' -q tools/lib/tests/test_ev6_spas_check.py tools/lib/tests/test_ev6_spas_topology.py tools/lib/tests/test_ev6_parked_blink_trial.py"
     - name: Hyundai CAN-FD safety regression
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
       timeout-minutes: 10

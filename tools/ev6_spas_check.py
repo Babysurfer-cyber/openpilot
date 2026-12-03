@@ -9,13 +9,16 @@ from opendbc.can import CANPacker
 from opendbc.car.hyundai.hyundaicanfd import create_spas_messages, hkg_can_fd_checksum
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import CarParams, CarState
+from openpilot.tools.lib.ev6_parked_blink_trial import observe_parked_blink_trial
+from openpilot.tools.lib.ev6_spas_topology import STOCK_SPAS_LENGTHS, inspect_spas_return_matches, inspect_spas_sources
 from openpilot.tools.lib.logreader import LogReader
 
 
-STOCK_SPAS_LENGTHS = {0x165: 24, 0x16A: 32}
 STOCK_FRESH_NS = 100_000_000
 STATE_FRESH_NS = 250_000_000
 PARKED_WINDOW_NS = 1_000_000_000
+SPAS2 = 0x16A
+BLINKER_CONTROL = {"left": 3, "right": 4}
 
 
 def _parked_windows(events, panda_index, config, alternative_experience):
@@ -72,7 +75,7 @@ def _stock_buses(frames, end):
       data = bytes(msg.dat)
       if (len(data) != STOCK_SPAS_LENGTHS[msg.address] or
           int.from_bytes(data[:2], "little") != hkg_can_fd_checksum(msg.address, None, data) or
-          (msg.address == 0x16A and data[16] >> 5 != 0)):
+          (msg.address == SPAS2 and data[16] >> 5 != 0)):
         sequences.pop(key, None)
         continue
       stamp, counter, count = sequences.get(key, (now, -2, 0))
@@ -87,7 +90,34 @@ def _stock_buses(frames, end):
                 all(ready(bus, address) for address in STOCK_SPAS_LENGTHS))
 
 
-def _probe(config, alternative_experience, panda_index, frames, end, buses):
+def _preview_spas2(stock, direction):
+  """Model replacing one already-forwarded stock frame, preserving its counter."""
+  candidate = bytearray(stock)
+  candidate[16] = (candidate[16] & 0x1F) | (BLINKER_CONTROL[direction] << 5)
+  candidate[:2] = hkg_can_fd_checksum(SPAS2, None, candidate).to_bytes(2, "little")
+  return bytes(candidate)
+
+
+def _parked_raw_inputs(frames, bus, end):
+  # Stock-window checks already cover the stream. Require the latest native EV gear,
+  # gas and all four raw wheel speeds too, as filtered standstill can hide motion.
+  latest = {}
+  for now, msg in frames:
+    if msg.src == bus and msg.address in (0x35, 0xA0):
+      latest[msg.address] = now, bytes(msg.dat)
+  for address, length in ((0x35, 32), (0xA0, 24)):
+    if address not in latest:
+      return False
+    now, data = latest[address]
+    if (end - now >= STOCK_FRESH_NS or len(data) != length or
+        int.from_bytes(data[:2], "little") != hkg_can_fd_checksum(address, None, data)):
+      return False
+  accelerator = latest[0x35][1]
+  wheels = latest[0xA0][1]
+  return (accelerator[24] & 7) == 0 and accelerator[5] == 0 and not any(wheels[8:16])
+
+
+def _probe(config, alternative_experience, panda_index, frames, end, buses, preview_direction=None):
   from opendbc.safety.tests.libsafety import libsafety_py
 
   safety = libsafety_py.libsafety
@@ -115,14 +145,27 @@ def _probe(config, alternative_experience, panda_index, frames, end, buses):
                                           direction == "left", direction == "right")
           allowed = [bool(safety.safety_tx_hook(libsafety_py.make_CANPacket(address, src - 4 * panda_index, data)))
                      for address, data, src in messages]
-        probes.append({"bus": bus, "direction": direction, "native_rx_valid": rx_valid,
-                       "spas1_allowed": allowed[0], "spas2_allowed": allowed[1]})
+        probe = {"bus": bus, "direction": direction, "native_rx_valid": rx_valid,
+                 "spas1_allowed": allowed[0], "spas2_allowed": allowed[1]}
+        if direction == preview_direction:
+          probe["one_shot"] = None
+          if rx_valid and _parked_raw_inputs(frames, bus, end):
+            stock = next(bytes(msg.dat) for _, msg in reversed(frames) if msg.src == bus and msg.address == SPAS2)
+            local_bus = bus - 4 * panda_index
+            stock_packet = libsafety_py.make_CANPacket(SPAS2, local_bus, stock)
+            fwd_bus = safety.safety_fwd_hook(stock_packet)
+            candidate = libsafety_py.make_CANPacket(SPAS2, local_bus, _preview_spas2(stock, direction))
+            probe["one_shot"] = {"native_allowed": bool(safety.safety_tx_hook(candidate)),
+                                 "stock_forward_bus": fwd_bus + 4 * panda_index if fwd_bus >= 0 else None}
+        probes.append(probe)
   finally:
     safety.set_safety_hooks(CarParams.SafetyModel.noOutput, 0)
   return probes
 
 
-def audit_capture(messages):
+def audit_capture(messages, preview_direction=None, report_return_matches=False):
+  if preview_direction is not None and preview_direction not in BLINKER_CONTROL:
+    raise ValueError("one-shot preview requires left or right")
   events = sorted(messages, key=lambda event: event.logMonoTime)
   candidates = [event.carParams for event in events if event.which() == "carParams" and event.valid]
   if not candidates or any(cp.carFingerprint != "KIA_EV6" or not cp.flags & HyundaiFlags.CANFD for cp in candidates):
@@ -133,10 +176,17 @@ def audit_capture(messages):
   if len(configs) != 1 or len(signatures) != 1 or len({item.alternativeExperience for item in candidates}) != 1:
     raise ValueError("recording must contain a single consistent Hyundai CAN-FD safety configuration")
   panda_index, config = configs[0]
-  rx = [(event.logMonoTime, msg) for event in events if event.which() == "can" and event.valid
+  can_events = [event for event in events if event.which() == "can" and event.valid]
+  rx = [(event.logMonoTime, msg) for event in can_events
         for msg in event.can if 4 * panda_index <= msg.src < 4 * panda_index + 3]
   timestamps = [timestamp for timestamp, _ in rx]
   report = {"panda_index": panda_index, "safety_param": config.safetyParam, "stock_buses": [], "probes": []}
+  if preview_direction is not None or report_return_matches:
+    report["stock_sources"] = inspect_spas_sources(((event.logMonoTime, msg) for event in can_events for msg in event.can), panda_index)
+  if report_return_matches:
+    report["return_matches"] = inspect_spas_return_matches(((event.logMonoTime, msg) for event in can_events for msg in event.can), panda_index)
+  if preview_direction is not None:
+    report["preview"] = None
   parked = False
   for start, end in _parked_windows(events, panda_index, config, cp.alternativeExperience):
     parked = True
@@ -144,7 +194,18 @@ def audit_capture(messages):
     buses = _stock_buses(frames, end)
     if buses:
       report["stock_buses"] = buses
-      report["probes"] = _probe(config, cp.alternativeExperience, panda_index, frames, end, buses)
+      # Do not choose a preview source arbitrarily when multiple buses look alike.
+      direction = preview_direction if len(buses) == 1 else None
+      report["probes"] = _probe(config, cp.alternativeExperience, panda_index, frames, end, buses, direction)
+      if preview_direction is not None:
+        probe = next((probe for probe in report["probes"] if probe.get("one_shot") is not None), None)
+        if probe is None:
+          continue
+        car_states = (event for event in events if event.logMonoTime >= end and event.which() == "carState")
+        observed = observe_parked_blink_trial(car_states, end, preview_direction)
+        report["preview"] = {"bus": probe["bus"], "direction": preview_direction, **probe["one_shot"],
+                             "recorded_feedback": observed.reason, "elapsed_ms": (observed.ended_at_ns - end) / 1_000_000}
+        break
       if any(probe["native_rx_valid"] for probe in report["probes"]):
         break
   if not parked:
@@ -155,11 +216,13 @@ def audit_capture(messages):
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("rlog", type=Path, help="local EV6 segment containing carParams, carState, pandaStates, and raw CAN")
+  parser.add_argument("--one-shot-preview", choices=BLINKER_CONTROL, help="model a single direction request offline")
+  parser.add_argument("--spas-return-matches", action="store_true", help="correlate native SPAS RX and queued returns across the recorded Panda buses")
   args = parser.parse_args()
   if not args.rlog.is_file():
     parser.error("provide a local rlog, rlog.bz2, or rlog.zst file")
   try:
-    report = audit_capture(LogReader(str(args.rlog.resolve()), only_union_types=True))
+    report = audit_capture(LogReader(str(args.rlog.resolve()), only_union_types=True), args.one_shot_preview, args.spas_return_matches)
   except ValueError as error:
     parser.error(str(error))
   print(f"Recorded Panda {report['panda_index']}, safetyParam {report['safety_param']:#x}")
@@ -170,6 +233,26 @@ def main():
       print("Bus {bus}, {direction}: native RX valid=True, SPAS1 allowed={spas1_allowed}, SPAS2 allowed={spas2_allowed}".format_map(probe))
     else:
       print("Bus {bus}, {direction}: TX not evaluated because native RX was invalid".format_map(probe))
+  if "stock_sources" in report:
+    for source in report["stock_sources"]:
+      if any(count for key, count in source.items() if key not in ("bus", "address")):
+        line = ("Bus {bus}, ID {address:#x}: RX valid={rx_valid}, invalid={rx_invalid}, " +
+                "identical RX on another bus in same batch={same_event_other_bus}, returned={returned}, rejected={rejected}")
+        print(line.format_map(source))
+  if args.spas_return_matches:
+    for link in report["return_matches"]:
+      line = ("ID {address:#x}, RX bus {native_bus} -> return bus {return_bus}: {valid_native} valid RX, " +
+              "{matched}/{returns} unique matches, {ambiguous} ambiguous, {unmatched} unmatched")
+      print(line.format_map(link))
+    print("Return records come from Panda's TX queue. Physical transmitter attribution requires separately measured direction at the ECU branch.")
+  if args.one_shot_preview is not None:
+    if report["preview"] is None:
+      print("One-shot preview: no Park window had a unique stock source bus and passed the native and raw Park checks.")
+    else:
+      line = ("One-shot {direction} on bus {bus}: native TX allowed={native_allowed}. Stock forward destination={stock_forward_bus}. " +
+              "Unmodified recording feedback={recorded_feedback} at {elapsed_ms:g} ms.")
+      print(line.format_map(report["preview"]))
+    print("Live transmission stays disabled. This recording cannot establish a conflict-free path to the lamp controller.")
   print("Host safety-hook decisions only. Physical lamp feedback requires a separate hardware test.")
 
 
