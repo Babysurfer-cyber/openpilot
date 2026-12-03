@@ -211,6 +211,7 @@ class VCruiseCarrot:
     self.aTarget = 0
     self.nRoadLimitSpeed = 30
     self.desiredSpeed = 250
+    self._hda_camera_snapshot = None
     self.vturn_speed = 250
     self.road_limit_kph = 30
     self.nRoadLimitSpeed_last = 30
@@ -283,6 +284,7 @@ class VCruiseCarrot:
       self._lfa_button_mode = self.params.get_int("LfaButtonMode")
       self.autoRoadSpeedLimitOffset = self.params.get_int("AutoRoadSpeedLimitOffset")
       self.autoNaviSpeedSafetyFactor = self.params.get_float("AutoNaviSpeedSafetyFactor") * 0.01
+      self.autoNaviSpeedCtrlEnd = self.params.get_int("AutoNaviSpeedCtrlEnd")
       self.cruiseOnDist = self.params.get_float("CruiseOnDist") * 0.01
       cruiseSpeed1 = self.params.get_float("CruiseSpeed1") * unit_factor
       cruiseSpeed2 = self.params.get_float("CruiseSpeed2") * unit_factor
@@ -308,11 +310,19 @@ class VCruiseCarrot:
       self.autoCruiseControl_cancel_timer = max(0, self.autoCruiseControl_cancel_timer - 1)
 
     CC = sm['carControl']
+    self._hda_camera_snapshot = None
     if sm.alive['carrotMan'] and sm.valid.get('carrotMan', True):
       carrot_man = sm['carrotMan']
       self.nRoadLimitSpeed = carrot_man.nRoadLimitSpeed
       self.desiredSpeed = carrot_man.desiredSpeed
       self.desiredSource = carrot_man.desiredSource
+      # carrotMan has no frequency-based alive timeout. Require a recent
+      # valid message explicitly before using it for a camera setpoint event.
+      if (sm.valid.get('carrotMan', False)
+          and 0 <= time.monotonic() - sm.recv_time.get('carrotMan', -math.inf) <= 0.25
+          and carrot_man.desiredSource == "HDA" and carrot_man.xSpdType == 1):
+        self._hda_camera_snapshot = (carrot_man.xSpdLimit, carrot_man.xSpdDist,
+                                     carrot_man.desiredSpeed)
       self.vturn_speed = carrot_man.vTurnSpeed
       self.carrot_cmd_index = carrot_man.carrotCmdIndex
       self.carrot_cmd = carrot_man.carrotCmd
@@ -971,6 +981,40 @@ class VCruiseCarrot:
   def _auto_road_limit(value):
     return float(value) if math.isfinite(value) and 30 <= value <= 160 else 0.0
 
+  def _hda_camera_decel_complete(self, CS, CC, raw_limit):
+    """Only advance a downward setpoint event with matching live HDA evidence."""
+    snapshot = self._hda_camera_snapshot
+    if (snapshot is None or not self.CP.openpilotLongitudinalControl or not CC.longActive
+        or not getattr(CS, "speedLimitDataValid", False)):
+      return False
+
+    hda_limit, hda_distance, hda_desired = snapshot
+    distance = getattr(CS, "navCameraDistance", 0.0)
+    mixed_distance = getattr(CS, "speedLimitDistance", 0.0)
+    factor = self.autoNaviSpeedSafetyFactor
+    end_time = self.autoNaviSpeedCtrlEnd
+    ego_kph = CS.vEgo * CV.MS_TO_KPH
+    if not all(math.isfinite(v) for v in (raw_limit, hda_limit, hda_distance, hda_desired,
+                                          distance, mixed_distance, factor, end_time, ego_kph)):
+      return False
+    # 4A3 provides the limit, but not a verified camera distance. Do not
+    # mistake a synthetic 4BE fallback distance for confirmed HDA completion.
+    if (not 0.8 <= factor <= 1.2 or not 3 <= end_time <= 20
+        or not 30 <= raw_limit <= 160 or CS.speedLimit != raw_limit or hda_limit != raw_limit
+        or not (distance > 0 and mixed_distance > 0 and hda_distance > 0)
+        or abs(mixed_distance - distance) > 1.0
+        or abs(hda_distance - distance) > 10.0):
+      return False
+
+    safe_kph = raw_limit * factor
+    safe_distance = safe_kph / CV.MS_TO_KPH * end_time
+    # Same plateau as CarrotServ.calculate_current_speed; its published
+    # desiredSpeed is integer kph. Both the live HDA cap and ego speed
+    # must reach the configured target, not merely enter the camera zone.
+    return (max(distance, mixed_distance, hda_distance) <= safe_distance
+            and hda_desired == int(safe_kph)
+            and 0 < ego_kph <= safe_kph + 1e-3)
+
   def _route_clear_target(self, CS):
     """Fresh posted limit + saved mode-5 offset, only when return is safe.
 
@@ -1185,7 +1229,7 @@ class VCruiseCarrot:
       # A 4A3 camera announcement is not evidence that the camera was passed.
       # Remember only fresh announcements, not a stale or lost CAN message.
       if not getattr(self, "auto_camera_seen", False):
-        self._add_log("Auto 4A3 camera announcement: waiting for near-camera or clear")
+        self._add_log("Auto 4A3 camera announcement: waiting for HDA completion or clear")
         self.auto_camera_prepass_done = False
       self.auto_camera_seen = True
       if section_active:
@@ -1225,16 +1269,15 @@ class VCruiseCarrot:
       self.auto_baseline_pending = True
       self.auto_can_resume = False
 
-    # A confirmed near-camera distance may advance the setpoint update
-    # before the 4A3 announcement disappears. Keep the ordinary camera hold
-    # active; only this one calculation may bypass it. Never use the
-    # synthetic speedLimitDistance or authorize an acceleration here.
+    # Advance only after the live HDA cap and actual speed reach the
+    # configured final camera speed. Keep ordinary HDA/camera hold active;
+    # this one setpoint calculation never authorizes an acceleration.
     prepass = (self.camera_pending and map_source == 2
                and not self.auto_camera_prepass_done
                and not getattr(self, "auto_camera_section_seen", False)
                and getattr(CS, "navSectionValid", False) and not section_active
                and observed_pure_limit > 0
-               and 0 < getattr(CS, "navCameraDistance", 0.0) <= 10.0
+               and self._hda_camera_decel_complete(CS, CC, observed_pure_limit)
                and not manual_speed_change and not CS.gasPressed
                and not self.carrot_cruise_active
                and self._carrot_restore_deferred_target is None
@@ -1298,7 +1341,7 @@ class VCruiseCarrot:
       if prepass:
         target = min(target, v_cruise_kph)
         self.auto_camera_prepass_done = True
-        self._add_log(f"Auto 4A3 camera near: {CS.navCameraDistance:.1f} m, {target_raw_limit:g} km/h")
+        self._add_log(f"Auto 4A3 HDA complete: {CS.navCameraDistance:.1f} m, {target_raw_limit:g} km/h")
       self.auto_prev_limit = target_raw_limit
       self.auto_mode_needs_sync = False
       self.auto_sync_speed = None
