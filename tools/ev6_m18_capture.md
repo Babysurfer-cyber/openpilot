@@ -44,3 +44,13 @@ python -m openpilot.tools.ev6_kick_preflight 이전-rlog.zst 점등-rlog.zst 이
 기록된 `CAMERA_SCC`, Hyundai CAN-FD Panda 설정, ECAN 수신 길이를 사용해 [원작자 `kick_compatible()`의 조건](https://github.com/ajouatom/openpilot/blob/66a728aee7393cac5cf8188ecb82279dfb8aa0ae/opendbc_repo/opendbc/car/hyundai/spas.py#L29-L37)을 비교합니다. SPAS1/2 CRC와 카운터를 따로 확인하고, 순정 레버의 CRC와 실제 카운터 변경 횟수를 보고합니다. 레버 카운터는 조작이 없을 때 반복될 수 있습니다.
 
 APRK 진단 결과는 부팅 구간과 활성 안전 설정의 구간별 관측 건수입니다. 부팅 시 데이터 조회 응답은 진단 주소의 응답을 보여 줍니다. 점등 시험을 준비하려면 확장 세션 응답, 통신 인계 승인과 순정 SPAS 중단, 끝난 뒤의 복구 응답과 순정 수신 재개를 별도로 확인해야 합니다. 이 명령은 첨부된 로컬 로그만 읽습니다.
+
+## 정차 진단 세션 오프라인 재생
+
+```sh
+python -m openpilot.tools.ev6_aprk_probe_replay all
+```
+
+빌드된 호스트 `libsafety.so`에서 EV6의 기록된 Panda 설정 `0x1d`를 사용합니다. 정상 응답, ECU 무응답, P단 이탈을 각각 모의 실행합니다. 출력의 `simulated_*` 값은 가상 ECU 결과이며, `native_tx_allowed`는 호스트 라이브러리에서 확인한 현재 송신 정책입니다.
+
+실차 진단에서는 처음 요청을 내는 시점과 실제 전송 직전의 Park·정차를 Panda가 검사해야 합니다. 현재 H7 드라이버는 소프트웨어 큐에 넣기 전에 송신 권한을 검사합니다. 이후 TX FIFO에 들어간 개별 프레임의 취소 경로는 구현돼 있지 않습니다. 실제 전송 완료와 기본 세션 응답을 확인하고, 호스트 종료·기어 변경 때 복귀 의무를 Panda가 이어서 관리할 수 있는 송신 경로가 필요합니다. P단에서 정상 확장 및 복귀만 확인하는 이 단계에서는 통신 중단, 점등 명령, 주기적 진단 유지 요청을 사용하지 않습니다.

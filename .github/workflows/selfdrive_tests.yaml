@@ -161,7 +161,7 @@ jobs:
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
       timeout-minutes: 10
       run: |
-        ${{ env.RUN }} "python -m pytest -o addopts='' -q tools/lib/tests/test_ev6_spas_check.py tools/lib/tests/test_ev6_spas_topology.py tools/lib/tests/test_ev6_parked_blink_trial.py tools/lib/tests/test_ev6_m18_capture.py tools/lib/tests/test_ev6_kick_preflight.py"
+        ${{ env.RUN }} "python -m pytest -o addopts='' -q tools/lib/tests/test_ev6_spas_check.py tools/lib/tests/test_ev6_spas_topology.py tools/lib/tests/test_ev6_parked_blink_trial.py tools/lib/tests/test_ev6_m18_capture.py tools/lib/tests/test_ev6_kick_preflight.py tools/lib/tests/test_ev6_aprk_probe_replay.py selfdrive/car/tests/test_aprk_session_probe.py"
     - name: Hyundai CAN-FD safety regression
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
       timeout-minutes: 10
