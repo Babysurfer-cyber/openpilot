@@ -65,3 +65,11 @@ PANDA_H7_APRK_QUEUE_PROBE=1 scons -C panda --minimal board/obj/panda_h7_aprk_que
 호스트 시험은 슬롯 만료·취소와 송신 완료가 겹치는 경우를 모델링합니다. 정차 판정 모델은 두 기어 신호의 P, 네 바퀴 속도 0, 가속 페달 0, 원본 프레임의 CRC 판정과 연속 카운터를 검사합니다. 한번 무효가 된 정차 판정으로 승인했던 요청은 조건이 다시 맞아도 취소 상태를 유지합니다.
 
 별도 H7 이미지는 차량에서 분리한 보드용 비서명 디버그 ELF입니다. 물리 CAN 트랜시버를 끄고 FDCAN 한 슬롯만 Queue로 설정합니다. 제한 동작 모드에서 예약 취소를 확인하고, 내부 루프백에서 실제 송신 완료 상태를 확인합니다. 두 검사가 성공하면 녹색, 실패하거나 결과를 확인하지 못하면 적색 LED를 유지한 뒤 멈춥니다. 기본 펌웨어에서는 기존 FIFO를 사용합니다. 이 시험으로 실제 차량 조건에서의 송신·복귀나 일반 송신과 섞일 때의 인터럽트 처리는 검증되지 않습니다. [Bosch M_CAN 기술 자료](https://www.bosch-semiconductors.com/media/ip_modules/pdf_2/m_can/mcan_users_manual_v331.pdf#page=71)
+
+## 로그에서 1회 점멸 판독
+
+```sh
+python -m openpilot.tools.ev6_spas_check rlog.zst --observe-pulse left --start-at-ns 123456789000
+```
+
+`--start-at-ns`에는 양쪽 램프가 꺼져 있는 시험 시작 시점의 `logMonoTime`을 나노초 단위로 넣습니다. 좌우 방향은 각각 `left` 또는 `right`입니다. 550ms 이내에 해당 방향이 켜지고, 켜진 뒤 1초 이내에 꺼진 다음 1초간 어두운 상태가 이어지면 `single_lamp_pulse`로 분류합니다. 재점등, 운전자 입력, P단 이탈, 반대쪽이나 양쪽 점등, 피드백 누락과 조기 녹화 종료는 별도로 보고합니다. 판독 범위는 기록된 차량 램프 상태이며 물리 램프 동작과 명령 출처는 별도로 확인해야 합니다.

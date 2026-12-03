@@ -217,11 +217,34 @@ def audit_capture(messages, preview_direction=None, report_return_matches=False)
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("rlog", type=Path, help="local EV6 segment containing carParams, carState, pandaStates, and raw CAN")
-  parser.add_argument("--one-shot-preview", choices=BLINKER_CONTROL, help="model a single direction request offline")
+  mode = parser.add_mutually_exclusive_group()
+  mode.add_argument("--one-shot-preview", choices=BLINKER_CONTROL, help="model a single direction request offline")
+  mode.add_argument("--observe-pulse", choices=BLINKER_CONTROL, help="verify an observed lamp pulse in recorded Park feedback")
+  parser.add_argument("--start-at-ns", type=int, help="recorded trial start in logMonoTime nanoseconds, for --observe-pulse")
   parser.add_argument("--spas-return-matches", action="store_true", help="correlate native SPAS RX and queued returns across the recorded Panda buses")
   args = parser.parse_args()
   if not args.rlog.is_file():
     parser.error("provide a local rlog, rlog.bz2, or rlog.zst file")
+  if args.observe_pulse is not None:
+    if args.start_at_ns is None or args.start_at_ns <= 0 or args.spas_return_matches:
+      parser.error("--observe-pulse requires a positive --start-at-ns and cannot be used with --spas-return-matches")
+    try:
+      events = list(LogReader(str(args.rlog.resolve()), only_union_types=True))
+      if any(event.which() == "carParams" and event.valid and event.carParams.carFingerprint != "KIA_EV6" for event in events):
+        raise ValueError("recording contains CarParams for another vehicle")
+      car_states = sorted((event for event in events if event.which() == "carState" and event.logMonoTime >= args.start_at_ns),
+                          key=lambda event: event.logMonoTime)
+      trial = observe_parked_blink_trial(car_states, args.start_at_ns, args.observe_pulse, verify_full_pulse=True)
+    except ValueError as error:
+      parser.error(str(error))
+    print(f"Observed {args.observe_pulse} pulse: {trial.reason}")
+    for label, timestamp in (("lamp on", trial.on_at_ns), ("lamp off", trial.off_at_ns), ("result time", trial.ended_at_ns)):
+      if timestamp is not None:
+        print(f"  {label}: {(timestamp - args.start_at_ns) / 1_000_000:g} ms from start")
+    print("Lamp feedback records the observed state. The command source and physical lamp output are not verified.")
+    return
+  if args.start_at_ns is not None:
+    parser.error("--start-at-ns requires --observe-pulse")
   try:
     report = audit_capture(LogReader(str(args.rlog.resolve()), only_union_types=True), args.one_shot_preview, args.spas_return_matches)
   except ValueError as error:
