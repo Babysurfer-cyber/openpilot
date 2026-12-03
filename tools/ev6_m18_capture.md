@@ -34,3 +34,13 @@ JSONL은 한 줄에 객체 하나를 담습니다. 첫 줄에 헤더, 가운데�
 다음 실차 시험을 판단하려면 `supports_module_direction` 결과와 계측 원본, 같은 구간의 차량 로그를 함께 확인합니다. 방향 판정만으로 순정 송신과 충돌하지 않는 점등 경로를 판단할 수 없습니다.
 
 기어, 레버, 램프 상태는 기존 차량 로그로 확인합니다. 기존 차량 로그에서 확인한 P 진입 후 점멸 유지와 P 상태에서 새로 요청해 점등하는 동작은 별개의 검증 항목입니다. 이 도구는 계측 파일을 오프라인에서 읽습니다.
+
+## 차량 로그로 확인하는 원작자 Kick 호환 조건
+
+```sh
+python -m openpilot.tools.ev6_kick_preflight 이전-rlog.zst 점등-rlog.zst 이후-rlog.zst
+```
+
+기록된 `CAMERA_SCC`, Hyundai CAN-FD Panda 설정, ECAN 수신 길이를 사용해 [원작자 `kick_compatible()`의 조건](https://github.com/ajouatom/openpilot/blob/66a728aee7393cac5cf8188ecb82279dfb8aa0ae/opendbc_repo/opendbc/car/hyundai/spas.py#L29-L37)을 비교합니다. SPAS1/2 CRC와 카운터를 따로 확인하고, 순정 레버의 CRC와 실제 카운터 변경 횟수를 보고합니다. 레버 카운터는 조작이 없을 때 반복될 수 있습니다.
+
+APRK 진단 결과는 부팅 구간과 활성 안전 설정의 구간별 관측 건수입니다. 부팅 시 데이터 조회 응답은 진단 주소의 응답을 보여 줍니다. 점등 시험을 준비하려면 확장 세션 응답, 통신 인계 승인과 순정 SPAS 중단, 끝난 뒤의 복구 응답과 순정 수신 재개를 별도로 확인해야 합니다. 이 명령은 첨부된 로컬 로그만 읽습니다.
