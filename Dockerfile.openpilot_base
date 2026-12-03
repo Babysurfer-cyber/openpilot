@@ -42,7 +42,7 @@ RUN set -eux; \
       ldconfig -p | grep -F 'libicuuc.so.66'; \
       ldconfig -p | grep -F 'libicudata.so.66'; \
       ldd /opt/maplibre-icu66/libicuuc.so.66 > /tmp/icu66-ldd; \
-      ! grep -F 'not found' /tmp/icu66-ldd; \
+      if grep -F 'not found' /tmp/icu66-ldd; then exit 1; fi; \
       rm /tmp/icu66-ldd; \
     fi
 
