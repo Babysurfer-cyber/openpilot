@@ -54,7 +54,10 @@ git clean -xdff
 # do the files copy
 echo "[-] copying files T=$SECONDS"
 cd $SOURCE_DIR
-cp -pR --parents $(./release/release_files.py) $TARGET_DIR/
+# Preserve spaces and other shell metacharacters in release filenames.
+# pipefail propagates a failed file enumeration rather than copying a partial list.
+set -o pipefail
+./release/release_files.py --null | xargs -0 -r cp -pR --parents -t "$TARGET_DIR" --
 
 # in the directory
 cd $TARGET_DIR
