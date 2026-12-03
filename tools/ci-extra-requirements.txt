@@ -1,0 +1,3 @@
+# Runtime for the checked-in UBX parser, used in host process replay.
+# PyPI 0.10 universal wheel, SHA-256 verified against the published digest.
+kaitaistruct==0.10 --hash=sha256:a97350919adbf37fda881f75e9365e2fb88d04832b7a4e57106ec70119efb235

@@ -197,6 +197,12 @@ class ProcessContainer:
 
     self.environ_config = environ_config
     params = Params()
+    # Replay bypasses manager_init; populate the same registered defaults.
+    # Explicit replay parameters below retain precedence.
+    for k in params.all_keys():
+      default_value = params.get_default_value(k)
+      if default_value is not None and params.get(k) is None:
+        params.put(k, default_value)
     for k, v in params_config.items():
       if isinstance(v, bool):
         params.put_bool(k, v)

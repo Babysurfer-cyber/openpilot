@@ -46,6 +46,8 @@ RUN set -eux; \
       rm /tmp/icu66-ldd; \
     fi
 
+ENV LD_LIBRARY_PATH=/opt/maplibre-icu66
+
 # Add OpenCL
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-utils \
@@ -97,12 +99,13 @@ RUN echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 USER $USER
 
 COPY --chown=$USER pyproject.toml uv.lock /home/$USER
-COPY --chown=$USER tools/install_python_dependencies.sh /home/$USER/tools/
+COPY --chown=$USER tools/install_python_dependencies.sh tools/ci-extra-requirements.txt /home/$USER/tools/
 
 ENV VIRTUAL_ENV=/home/$USER/.venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 RUN cd /home/$USER && \
     tools/install_python_dependencies.sh && \
+    PATH="$HOME/.local/bin:$PATH" uv pip install --python "$VIRTUAL_ENV/bin/python" --require-hashes --only-binary :all: -r tools/ci-extra-requirements.txt && \
     rm -rf tools/ pyproject.toml uv.lock .cache
 
 USER root
