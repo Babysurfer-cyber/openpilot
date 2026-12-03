@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <string.h>
 
 #include "fake_stm.h"
 #include "can.h"
