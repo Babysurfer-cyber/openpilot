@@ -14,13 +14,19 @@ CARSTATE = "opendbc_repo/opendbc/car/hyundai/carstate.py"
 def helper(speed_limit=100.):
   cls = load_real_methods(CRUISE, "VCruiseCarrot", {
     "_reset_auto_mode_session", "_auto_road_limit", "_update_auto_mode_target",
+    "_hda_camera_decel_complete",
   })
   cls._update_auto_mode_target.__globals__.update(
     GearShifter=SimpleNamespace(drive="drive"),
+    CV=SimpleNamespace(MS_TO_KPH=3.6),
     np=SimpleNamespace(clip=lambda v, lo, hi: min(hi, max(lo, v))),
   )
   h = cls()
   h._reset_auto_mode_session()
+  h.CP = SimpleNamespace(openpilotLongitudinalControl=True)
+  h.autoNaviSpeedSafetyFactor = .95
+  h.autoNaviSpeedCtrlEnd = 6
+  h._hda_camera_snapshot = None
   h._auto_mode_active_last = True
   h.enabled_last = True
   h.auto_mode_needs_sync = False
@@ -45,16 +51,24 @@ def state(**kw):
                 brakePressed=False, regenBraking=False, buttonEvents=[],
                 gasPressed=False, mapSource=2, navSectionValid=True,
                 navSectionActive=False, navLinkClass=1, navSpeedLimit=70.,
-                speedLimit=70., navCameraDistance=10., speedLimitDistance=1.)
+                speedLimit=70., navCameraDistance=10., speedLimitDistance=10.,
+                vEgo=60. / 3.6)
   values.update(kw)
   return SimpleNamespace(**values)
 
 
-def update(h, cs, speed, **kw):
+def set_hda(h, cs, distance, *, ego_kph=None, desired=None):
+  safe = cs.speedLimit * h.autoNaviSpeedSafetyFactor
+  cs.navCameraDistance = cs.speedLimitDistance = distance
+  cs.vEgo = (safe - .1 if ego_kph is None else ego_kph) / 3.6
+  h._hda_camera_snapshot = (cs.speedLimit, int(distance), int(safe) if desired is None else desired)
+
+
+def update(h, cs, speed, *, long_active=True, **kw):
   args = dict(physical_speed_button=False, manual_speed_change=False,
               restore_speed=None)
   args.update(kw)
-  return h._update_auto_mode_target(cs, SimpleNamespace(enabled=True), speed, **args)
+  return h._update_auto_mode_target(cs, SimpleNamespace(enabled=True, longActive=long_active), speed, **args)
 
 
 class AutoCameraPrepass(unittest.TestCase):
@@ -64,15 +78,17 @@ class AutoCameraPrepass(unittest.TestCase):
       with self.subTest(link=link):
         h = helper(limit)
         h.auto_source_high = start >= 90
-        cs = state(navLinkClass=link, navSpeedLimit=limit, speedLimit=limit,
-                   navCameraDistance=10.01)
+        cs = state(navLinkClass=link, navSpeedLimit=limit, speedLimit=limit)
+        set_hda(h, cs, 150.)
         self.assertEqual(update(h, cs, start), start)
-        cs.navCameraDistance = 10.
+        set_hda(h, cs, 50., ego_kph=limit)
+        self.assertEqual(update(h, cs, start), start)
+        set_hda(h, cs, 50.)
         self.assertEqual(update(h, cs, start), expected)
         self.assertTrue(h.camera_pending)
         self.assertTrue(h.auto_camera_prepass_done)
         for _ in range(50):
-          cs.navCameraDistance = 1.
+          set_hda(h, cs, 1.)
           self.assertEqual(update(h, cs, expected), expected)
         cs.mapSource, cs.navCameraDistance = 1, 0.
         self.assertEqual(update(h, cs, expected), expected)
@@ -81,17 +97,21 @@ class AutoCameraPrepass(unittest.TestCase):
   def test_invalid_inputs_fail_closed(self):
     for field, value in (("canValid", False), ("navDataValid", False),
                          ("navCameraDistance", 0.), ("navCameraDistance", -1.),
-                         ("navCameraDistance", 10.01), ("navCameraDistance", float("nan")),
+                         ("navCameraDistance", 150.), ("speedLimitDataValid", False),
+                         ("speedLimitDistance", 0.), ("speedLimit", 60.), ("vEgo", 25.), ("navCameraDistance", float("nan")),
                          ("navCameraDistance", float("inf")), ("navSpeedLimit", 0.),
                          ("navSectionValid", False), ("gasPressed", True),
                          ("brakePressed", True), ("regenBraking", True)):
       with self.subTest(field=field, value=value):
-        h, cs = helper(), state(**{field: value})
+        h, cs = helper(), state()
+        set_hda(h, cs, 50.)
+        setattr(cs, field, value)
         self.assertEqual(update(h, cs, 100.), 100.)
         self.assertFalse(h.auto_camera_prepass_done)
 
   def test_clear_zero_and_new_camera(self):
     h, cs = helper(), state()
+    set_hda(h, cs, 50.)
     self.assertEqual(update(h, cs, 100.), 85.)
     cs.mapSource, cs.navCameraDistance = 1, 0.
     cs.navSpeedLimit = cs.speedLimit = 0.
@@ -100,11 +120,13 @@ class AutoCameraPrepass(unittest.TestCase):
     self.assertFalse(h.auto_camera_seen)
     cs.mapSource, cs.navCameraDistance = 2, 9.
     cs.navSpeedLimit = cs.speedLimit = 50.
+    set_hda(h, cs, 50.)
     self.assertEqual(update(h, cs, 85.), 70.)
     self.assertEqual(len(h.prompts), 2)
 
   def test_no_acceleration_before_clear_or_on_same_limit_clear(self):
     h, cs = helper(), state()
+    set_hda(h, cs, 50., ego_kph=55.)
     self.assertEqual(update(h, cs, 60.), 60.)
     cs.mapSource, cs.navCameraDistance = 1, 0.
     self.assertEqual(update(h, cs, 60.), 60.)
@@ -120,14 +142,55 @@ class AutoCameraPrepass(unittest.TestCase):
 
   def test_manual_and_carrot_cruise_exclusions(self):
     h, cs = helper(), state()
+    set_hda(h, cs, 50.)
     self.assertEqual(update(h, cs, 100., physical_speed_button=True,
                             manual_speed_change=True), 100.)
     self.assertTrue(h.auto_camera_override)
     self.assertFalse(h.auto_camera_prepass_done)
     h = helper()
+    set_hda(h, cs, 50.)
     h.carrot_cruise_active = True
     self.assertEqual(update(h, cs, 100.), 100.)
     self.assertFalse(h.auto_camera_prepass_done)
+
+  def test_no_completion_without_hda_evidence(self):
+    for reason in ("missing", "wrong_limit", "wrong_distance", "not_final", "inactive", "unknown_distance"):
+      with self.subTest(reason=reason):
+        h, cs = helper(), state()
+        set_hda(h, cs, 50.)
+        if reason == "missing":
+          h._hda_camera_snapshot = None
+        elif reason == "wrong_limit":
+          h._hda_camera_snapshot = (80., 50., 66)
+        elif reason == "wrong_distance":
+          h._hda_camera_snapshot = (70., 100., 66)
+        elif reason == "not_final":
+          h._hda_camera_snapshot = (70., 50., 75)
+        elif reason == "unknown_distance":
+          cs.navCameraDistance = 0.
+        self.assertEqual(update(h, cs, 100., long_active=reason != "inactive"), 100.)
+        self.assertFalse(h.auto_camera_prepass_done)
+
+  def test_configured_ratio_and_completion_time(self):
+    cls = load_real_methods("selfdrive/carrot/carrot_serv.py", "CarrotServ", {"calculate_current_speed"})
+    serv = cls()
+    for factor in (.8, .95, 1., 1.05, 1.2):
+      for end_time in (3, 6, 20):
+        with self.subTest(factor=factor, end_time=end_time):
+          h, cs = helper(), state()
+          h.autoNaviSpeedSafetyFactor = factor
+          h.autoNaviSpeedCtrlEnd = end_time
+          safe = cs.speedLimit * factor
+          boundary = safe / 3.6 * end_time
+          set_hda(h, cs, boundary + 1.)
+          self.assertEqual(update(h, cs, 100.), 100.)
+          self.assertGreater(serv.calculate_current_speed(boundary + 1., safe, end_time, 1.5), safe)
+          set_hda(h, cs, boundary - 1., ego_kph=safe + 1.)
+          self.assertEqual(update(h, cs, 100.), 100.)
+          set_hda(h, cs, boundary - 1.)
+          self.assertAlmostEqual(serv.calculate_current_speed(boundary - 1., safe, end_time, 1.5), safe)
+          self.assertEqual(update(h, cs, 100.), 85.)
+          self.assertTrue(h.auto_camera_prepass_done)
 
   def test_distance_source_validation(self):
     cls = load_real_methods(CARSTATE, "CarState", {"_matched_vehicle_navi_camera_distance"})
