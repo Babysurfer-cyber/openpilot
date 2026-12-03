@@ -515,7 +515,7 @@ def test_ic_mixed_source_survives_unknown_class_even_after_a_high_auto_target(au
   assert helper.auto_prev_limit == 100.
 
 
-def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatch):
+def test_200m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatch):
   """Confirmed jam uses the existing AUTO chime event without announcement text."""
   drive = auto_drive
   helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
@@ -531,7 +531,7 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
     },
     route={
       'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
-      'totalDistanceM': 20_000, 'remainingDistanceM': 11_300, 'trafficPresent': True,
+      'totalDistanceM': 20_000, 'remainingDistanceM': 11_200, 'trafficPresent': True,
       'trafficSections': [
         {'startDistanceM': 0, 'lengthM': 9_000, 'congestionCode': 1},
         {'startDistanceM': 9_000, 'lengthM': 5_000, 'congestionCode': 3},
@@ -550,7 +550,7 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
   nav.route.meta.receivedMonoTimeNanos = 1_100_000_000
   assert step(drive, 1.1) == 70.
   assert len(chimes) == 1  # No new text or announcement
-  assert helper.log == 'Auto traffic cap: 70 km/h'
+  assert helper.log.startswith('Auto traffic jam:')
 
   nav.route.meta.sequence = 3
   nav.route.meta.receivedMonoTimeNanos = 1_200_000_000
@@ -559,8 +559,7 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
 
 
 
-de
-def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
+def test_100m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   drive = auto_drive
   helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
   drive.state.vEgo = drive.state.vEgoCluster = 14.  # ~50.4 km/h: no speed threshold.
@@ -572,7 +571,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
     navigationStatus={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
                       'guidanceActive': True, 'offRoute': False, 'routePresent': True},
     route={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
-           'totalDistanceM': 20_000, 'remainingDistanceM': 11_200, 'trafficPresent': True,
+           'totalDistanceM': 20_000, 'remainingDistanceM': 11_100, 'trafficPresent': True,
            'trafficSections': [
              {'startDistanceM': 0, 'lengthM': 9_000, 'congestionCode': 1},
              {'startDistanceM': 9_000, 'lengthM': 5_000, 'congestionCode': 2},
@@ -589,7 +588,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   nav.route.meta.receivedMonoTimeNanos = 1_100_000_000
   assert step(drive, 1.1) == 90.
   assert len(chimes) == 1
-  assert helper.log == 'Auto traffic cap: 90 km/h'
+  assert helper.log.startswith('Auto traffic slow:')
 
   nav.route.trafficSections[1].congestionCode = 1  # slow -> good: no restoration
   nav.route.meta.sequence = 3
@@ -597,7 +596,8 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   assert step(drive, 1.2) == 90.
   assert len(chimes) == 1
 
-f _capture_mode5_alerts(helper, monkeypatch):
+
+def _capture_mode5_alerts(helper, monkeypatch):
   """Spy on the existing prompt/chime pathways without filesystem side effects."""
   alerts = []
 

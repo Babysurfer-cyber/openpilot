@@ -1,0 +1,30 @@
+name: Route traffic regression
+
+on:
+  pull_request:
+    branches: [ms-xy-radar3]
+    paths:
+      - .github/workflows/route-traffic-regression.yml
+      - selfdrive/carrot/route_congestion_cruise.py
+      - selfdrive/carrot/tests/test_route_congestion_cruise.py
+      - selfdrive/car/tests/test_auto_mode_policy.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile modified Python files
+        run: python3 -m py_compile selfdrive/carrot/route_congestion_cruise.py selfdrive/carrot/tests/test_route_congestion_cruise.py selfdrive/car/tests/test_auto_mode_policy.py
+      - name: Run route traffic policy regressions
+        run: |
+          mkdir -p "$RUNNER_TEMP/route-tests"
+          ln -s "$PWD" "$RUNNER_TEMP/route-tests/openpilot"
+          PYTHONPATH="$RUNNER_TEMP/route-tests:$PWD" python3 selfdrive/carrot/tests/test_route_congestion_cruise.py -v

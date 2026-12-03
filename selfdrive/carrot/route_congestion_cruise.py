@@ -1,8 +1,9 @@
 """One-shot mode-5 set-speed actions at Naver route traffic transitions.
 
 Traffic is a road-flow preview, not an obstacle sensor. A confirmed slow/jam
-section may lower the cruise setpoint once. Entering a confirmed clear section
-may restore the normal posted-limit-plus-offset mode-5 target once.
+section may lower the cruise setpoint once. Entering a confirmed slow section
+from jam may restore the posted-limit-plus-offset target capped at 90 km/h;
+a confirmed clear section may restore the normal target once.
 Camera, tollgate, lead and actuator safety paths remain authoritative.
 """
 from __future__ import annotations
@@ -12,8 +13,8 @@ import math
 import time
 from typing import Any
 
-SLOW_TRIGGER_DISTANCE_M = 200
-JAM_TRIGGER_DISTANCE_M = 300
+SLOW_TRIGGER_DISTANCE_M = 100
+JAM_TRIGGER_DISTANCE_M = 200
 SLOW_MAX_SET_SPEED_KPH = 90.0
 JAM_MAX_SET_SPEED_KPH = 70.0
 SERVICE_TIMEOUT_S = 1.0
@@ -146,7 +147,7 @@ class ProcessedTrafficZone:
   """A logical traffic area tracked across moving section boundaries."""
   start_m: int
   end_m: int
-  strongest_code: int  # Most restrictive action already issued (2 or 3).
+  strongest_code: int  # Restriction state: 2 or 3; rearmed by confirmed recovery.
   clear_done: bool = False
 
 
@@ -166,9 +167,10 @@ def _same_traffic_area(start_a: int, end_a: int, start_b: int, end_b: int) -> bo
 class RouteCongestionCruiseCap:
   """One-shot route events, stable across section movement and status changes.
 
-  An existing zone may become more severe (slow -> jam), but improvement to
-  slow never raises the setpoint. Restoration requires a confirmed *current*
-  good section. No manual choice globally blocks a later zone.
+  An existing zone may become more severe (slow -> jam). A confirmed current
+  slow section can recover from jam once, capped at 90 km/h; a nearby jam
+  blocks recovery. Clear restoration remains one-shot. No manual choice
+  globally blocks a later zone.
   """
   def __init__(self) -> None:
     self.reset()
@@ -211,6 +213,7 @@ class RouteCongestionCruiseCap:
   def _select_action(self, snapshot: RouteTrafficSnapshot, clear_target_kph: float | None) -> tuple[TrafficSection | None, str]:
     available = []
     any_active_restriction = False
+    any_active_jam = False
     for section in snapshot.sections:
       if section.code not in (2, 3):
         continue
@@ -219,18 +222,39 @@ class RouteCongestionCruiseCap:
       if not -section.length_m < distance <= trigger:
         continue
       any_active_restriction = True
+      any_active_jam |= section.code == 3
       zone = self._match_zone(section)
       if zone is not None and zone.strongest_code >= section.code:
         continue  # Already handled this severity in the *same logical area*.
       available.append((cap_kph, abs(distance), section))
 
+    # A new jam takes precedence over every recovery or slow action.
+    jams = [item for item in available if item[2].code == 3]
+    if jams:
+      return min(jams, key=lambda item: item[1])[2], "jam"
+
+    zone = self.restricted_zone
+    jam_pending = zone is not None and not zone.clear_done and zone.strongest_code == 3
+    if jam_pending:
+      # Do not consume an upcoming slow section before leaving the jam. A
+      # nearby/occupied jam always blocks the increase, including a jam whose
+      # one-shot restriction has already been issued.
+      if any_active_jam:
+        return None, ""
+      for slow in snapshot.sections:
+        if (slow.code == 2 and slow.start_m <= snapshot.progress_m < slow.end_m
+            and snapshot.progress_m >= zone.start_m and slow.end_m > zone.start_m):
+          if clear_target_kph is None or not math.isfinite(clear_target_kph):
+            return None, ""
+          return slow, "slow_restore"
+      if any_active_restriction:
+        return None, ""  # Wait until the slow section is actually occupied.
+
     if available:
-      _, _, section = min(available, key=lambda item: (item[0], item[1]))
-      return section, "jam" if section.code == 3 else "slow"
+      return min(available, key=lambda item: (item[0], item[1]))[2], "slow"
 
     # A nearby (or currently occupied) slow/jam area blocks a premature
     # acceleration over a short good-colored gap.
-    zone = self.restricted_zone
     if (zone is None or zone.clear_done or any_active_restriction or clear_target_kph is None
         or not math.isfinite(clear_target_kph)):
       return None, ""
@@ -245,7 +269,7 @@ class RouteCongestionCruiseCap:
   def update(self, target_kph: float, ego_kph: float, sm: Any, *, engaged: bool,
              manual_speed_change: bool = False, gas_pressed: bool = False,
              clear_target_kph: float | None = None, now_s: float | None = None) -> tuple[float, str]:
-    """Return (setpoint, action): action is slow/jam/clear or an empty string."""
+    """Return (setpoint, action): slow/jam/slow_restore/clear or empty."""
     if (not engaged or manual_speed_change or gas_pressed
         or not (math.isfinite(target_kph) and math.isfinite(ego_kph))):
       self._clear_candidate()
@@ -284,6 +308,21 @@ class RouteCongestionCruiseCap:
       self.restricted_zone.clear_done = True
       self.restricted_zone = None
       return float(clear_target_kph), "clear"
+
+    if action == "slow_restore":
+      prior = self.restricted_zone
+      if prior is None or prior.strongest_code != 3:
+        return target_kph, ""
+      zone = self._match_zone(section)
+      if zone is None:
+        zone = ProcessedTrafficZone(section.start_m, section.end_m, 2)
+        self.processed_zones.append(zone)
+      if zone is not prior:
+        prior.clear_done = True
+      zone.start_m, zone.end_m = section.start_m, section.end_m
+      zone.strongest_code, zone.clear_done = 2, False
+      self.restricted_zone = zone
+      return min(float(clear_target_kph), SLOW_MAX_SET_SPEED_KPH), "slow_restore"
 
     zone = self._match_zone(section)
     if zone is None:
