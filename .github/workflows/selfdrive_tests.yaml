@@ -139,8 +139,14 @@ jobs:
         submodules: true
     - uses: ./.github/workflows/setup-with-retry
     - name: Build openpilot
+      id: unit_build
       run: ${{ env.RUN }} "scons -j$(nproc)"
+    - name: Run HDA integrated camera regression
+      if: steps.unit_build.outcome == 'success'
+      timeout-minutes: 5
+      run: ${{ env.RUN }} "pytest -q selfdrive/car/tests/test_auto_mode_camera.py"
     - name: Run unit tests
+      if: ${{ !cancelled() && steps.unit_build.outcome == 'success' }}
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
       run: |
         ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' &> /dev/null && \
