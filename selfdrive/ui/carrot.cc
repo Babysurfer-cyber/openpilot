@@ -1317,16 +1317,17 @@ protected:
         const auto nav = sm["carrotNavi"].getCarrotNavi();
         const auto status = nav.getNavigationStatus();
         const auto route = nav.getRoute();
+        const bool safe_ahead = route.getSafeGuidanceAhead();
         route_state = route_progress::calculate(
             nav.getConnected(), status.getMeta().getPresent(),
             status.getGuidanceActive(), status.getOffRoute(),
-            status.getRoutePresent(), route.getMeta().getPresent(),
+            status.getRoutePresent() || safe_ahead, route.getMeta().getPresent(),
             route.getTotalDistanceM(), route.getRemainingDistanceM());
         // Route-marker guidance comes directly from the *same CarrotNavi*
         // session as this progress bar. Do not source it from carrotMan's
         // atcType/xTurnInfo, which are gated by the ATC control-mode setting.
         const auto guidance = nav.getGuidanceCurrent();
-        route_atc_guidance_present = route_state.visible &&
+        route_atc_guidance_present = !safe_ahead && route_state.visible &&
                                      guidance.getMeta().getPresent();
         if (route_atc_guidance_present) {
             route_atc_maneuver = route_progress::atc_route_maneuver(guidance.getTurnType());
@@ -1579,6 +1580,37 @@ public:
         nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
         SubMaster& sm = *(s->sm);
         const double now_s = double(nanos_monotonic()) / 1e9;
+
+        // Safety driving has no destination/ETA. Bypass the destination HUD
+        // hold, and only draw a fresh, validated forward-road traffic bar.
+        if (sm.alive("carrotNavi") && sm.valid("carrotNavi")) {
+            const auto nav = sm["carrotNavi"].getCarrotNavi();
+            const auto route = nav.getRoute();
+            if (route.getSafeGuidanceAhead()) {
+                hud_hold.update(now_s, false, true, false);
+                nGoPosDist = nGoPosTime = 0;
+                xTurnInfo = -1;
+                xDistToTurn = 0;
+                atc_decel_active = false;
+                updateRouteProgress(sm);
+                if (s->fb_w < 1200 || !route_traffic_valid || route_state.remaining_m <= 0) return -1;
+                const int progress = route_state.traveled_m;
+                const int ahead = route_state.remaining_m;
+                // Crop the already-traveled part, keeping only the road ahead.
+                for (auto &segment : route_traffic_segments) {
+                    const int end = segment.start_m + segment.length_m;
+                    const int start = std::max(segment.start_m, progress);
+                    segment.start_m = std::max(0, start - progress);
+                    segment.length_m = std::max(0, end - start);
+                }
+                route_state = route_progress::calculate(true, true, true, false, true, true, ahead, ahead);
+                constexpr int x = 20, y = 24, width = 640, margin = 37;
+                NVGcolor stroke_color = COLOR_WHITE;
+                ui_fill_rect(s->vg, {x, y, width, 80}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
+                drawRouteProgress(s, x + margin, y + 43, width - 2 * margin);
+                return 0;
+            }
+        }
 
         // Determine explicit route termination separately from transient IPC
         // loss. A session or route switch must not retain the old HUD values.

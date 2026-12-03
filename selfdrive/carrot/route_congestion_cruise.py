@@ -52,6 +52,7 @@ class RouteTrafficSnapshot:
   progress_m: int
   sequence: int
   sections: tuple[TrafficSection, ...]
+  safe_ahead: bool = False
 
   def key(self, section: TrafficSection) -> tuple[str, int, int, int, int]:
     return self.session_id, self.total_m, section.start_m, section.length_m, section.code
@@ -80,9 +81,15 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
     if not (nav.connected and nav.sessionId):
       return None
     status, route = nav.navigationStatus, nav.route
+    safe_ahead = getattr(route, "safeGuidanceAhead", False) is True
     if not (_fresh(status.meta, now_s) and status.guidanceActive and not status.offRoute
-            and status.routePresent and _fresh(route.meta, now_s) and route.trafficPresent):
+            and (status.routePresent or safe_ahead) and _fresh(route.meta, now_s) and route.trafficPresent):
       return None
+    if safe_ahead:
+      vehicle = nav.vehicle
+      if (status.mode != "guidance" or not _fresh(vehicle.meta, now_s)
+          or vehicle.virtualGps is not False):
+        return None
     total, remaining = route.totalDistanceM, route.remainingDistanceM
     if (type(total) is not int or type(remaining) is not int
         or not 0 < total <= 2_000_000 or not 0 <= remaining <= total):
@@ -105,7 +112,9 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
       else:
         sections.append(TrafficSection(start, length, code))
       last_end = start + length
-    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections))
+    if safe_ahead and (remaining <= 0 or route.movedDistanceM != total - remaining):
+      return None
+    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections), safe_ahead)
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
     return None
 
@@ -174,7 +183,8 @@ class RouteCongestionCruiseCap:
     self.reset()
 
   def reset(self) -> None:
-    self.route_key: tuple[str, int] | None = None
+    self.route_key: tuple[str, int, bool] | None = None
+    self.safe_last: tuple[int, int, float] | None = None
     self.processed_zones: list[ProcessedTrafficZone] = []
     self.restricted_zone: ProcessedTrafficZone | None = None
     self.candidate_section: TrafficSection | None = None
@@ -255,10 +265,27 @@ class RouteCongestionCruiseCap:
       self._clear_candidate()
       return target_kph, ""
 
-    route_key = (snapshot.session_id, snapshot.total_m)
+    route_key = (snapshot.session_id, snapshot.total_m, snapshot.safe_ahead)
     if self.route_key != route_key:
       self.reset()
       self.route_key = route_key
+
+    if snapshot.safe_ahead:
+      # A moving safety-guidance preview is not a destination route. Only
+      # reduce speed; never infer a clear-section acceleration from it.
+      clear_target_kph = None
+      sample_time = time.monotonic() if now_s is None else now_s
+      if self.safe_last is not None:
+        last_seq, last_progress, last_time = self.safe_last
+        if snapshot.sequence != last_seq:
+          elapsed = sample_time - last_time
+          delta = snapshot.progress_m - last_progress
+          if not 0 <= elapsed <= ITEM_TIMEOUT_S or not -5 <= delta <= 20 + max(0., ego_kph) / 3.6 * elapsed:
+            self._clear_candidate()
+            self.safe_last = (snapshot.sequence, snapshot.progress_m, sample_time)
+            return target_kph, ""
+      if self.safe_last is None or self.safe_last[0] != snapshot.sequence:
+        self.safe_last = (snapshot.sequence, snapshot.progress_m, sample_time)
 
     self._refresh_boundaries(snapshot)
     section, action = self._select_action(snapshot, clear_target_kph)

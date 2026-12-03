@@ -453,3 +453,34 @@ def test_invalid_route_traffic_is_not_published_as_live_congestion():
       assert raw["route"]["trafficSections"] == []
       await control.close()
   asyncio.run(scenario())
+
+
+
+def test_safe_preview_explicit_marker_and_invalid_provenance():
+  def record(value):
+    return {"present": True, "value": value, "sequence": 1,
+            "received_mono_ns": 1_000_000_000}
+  route = {"safe_guidance_ahead": True, "source": "naver_safe_guidance_ahead",
+           "traffic_source": "naver_traffic_status", "total_distance_m": 1000,
+           "remain_distance_m": 800, "moved_distance_m": 200,
+           "traffic_sections": [{"start_distance_m": 400, "length_m": 200, "congestion": "bad"}]}
+  status = {"mode": "guidance", "guidance_active": True,
+            "off_route": False, "route_present": False}
+  vehicle = {"lat": 37.0, "lon": 127.0, "virtual_gps": False}
+  snapshot = {"connected": True, "session_id": "safe", "items": {
+    "route": record(route), "navigation_status": record(status), "vehicle": record(vehicle)}}
+  payload = build_carrot_navi_payload(snapshot)
+  assert payload["route"]["safeGuidanceAhead"] is True
+  assert payload["route"]["trafficPresent"] is True
+  assert payload["navigationStatus"]["routePresent"] is False
+  for key, bad in (("source", "other"), ("traffic_source", "none"),
+                   ("moved_distance_m", 199), ("safe_guidance_ahead", False)):
+    original = route[key]
+    route[key] = bad
+    assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+    route[key] = original
+  vehicle["virtual_gps"] = True
+  assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+  vehicle["virtual_gps"] = False
+  status["mode"] = "simulation"
+  assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False

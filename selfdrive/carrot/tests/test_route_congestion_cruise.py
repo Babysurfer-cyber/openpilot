@@ -76,6 +76,39 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(2, 1420, 60.), (60., 'jam'))
     self.assertEqual(self.act(3, 1500, 90.), (90., ''))
 
+  def set_safe_preview(self):
+    self.sm.nav.navigationStatus.mode = "guidance"
+    self.sm.nav.navigationStatus.routePresent = False
+    self.sm.nav.vehicle = NS(meta=self.sm.nav.navigationStatus.meta, virtualGps=False)
+    self.sm.nav.route.safeGuidanceAhead = True
+
+  def safe_act(self, seq, progress, target=110., clear=110.):
+    self.sm.nav.route.movedDistanceM = progress
+    return self.act(seq, progress, target, clear)
+
+  def test_safe_preview_slow_jam_and_no_clear_acceleration(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 800), (110., ''))
+    self.assertEqual(self.safe_act(2, 810), (90., 'slow'))
+    self.assertEqual(self.safe_act(3, 820, 100.), (100., ''))
+    self.assertEqual(self.safe_act(4, 1100, 100.), (100., ''))  # discontinuity
+    self.assertEqual(self.safe_act(5, 1110, 100.), (100., ''))
+    self.assertEqual(self.safe_act(6, 1120, 100.), (70., 'jam'))
+    self.assertEqual(self.safe_act(7, 1610, 70.), (70., ''))
+    self.assertEqual(self.safe_act(8, 1620, 70.), (70., ''))
+    self.assertEqual(self.safe_act(9, 1630, 70.), (70., ''))
+
+  def test_safe_preview_rejects_virtual_gps_and_bad_distance(self):
+    self.set_safe_preview()
+    self.sm.nav.vehicle.virtualGps = True
+    self.assertEqual(self.safe_act(1, 1150), (110., ''))
+    self.assertEqual(self.safe_act(2, 1160), (110., ''))
+    self.sm.nav.vehicle.virtualGps = False
+    self.sm.nav.route.movedDistanceM = 0
+    self.assertEqual(self.act(3, 1170), (110., ''))
+    self.assertEqual(self.safe_act(4, 1180), (110., ''))
+    self.assertEqual(self.safe_act(5, 1190), (70., 'jam'))
+
   def test_two_different_route_sequences_required(self):
     for _ in range(10):
       self.assertEqual(self.act(1, 1410), (110., ''))
