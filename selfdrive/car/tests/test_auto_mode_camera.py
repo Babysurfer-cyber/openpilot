@@ -6,7 +6,7 @@ import pytest
 
 from cereal import custom
 from opendbc.car.hyundai.carstate import CarState
-from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive
+from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive as integrated_drive
 
 
 @pytest.fixture

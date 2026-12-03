@@ -3,7 +3,7 @@
 import pytest
 
 from cereal import car, custom, log
-from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive
+from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive as integrated_drive
 
 
 @pytest.fixture
