@@ -65,10 +65,22 @@ jobs:
         cd $STRIPPED_DIR
         ${{ env.RUN }} "python3 system/manager/build.py"
     - name: Run tests
+      id: release_dirty_check
       timeout-minutes: 1
       run: |
         cd $STRIPPED_DIR
         ${{ env.RUN }} "release/check-dirty.sh"
+    - name: Collect generated translation changes for review
+      if: ${{ failure() && steps.release_dirty_check.outcome == 'failure' }}
+      run: |
+        git -C "$STRIPPED_DIR" diff --binary -- selfdrive/ui/translations > "$RUNNER_TEMP/release-translations.patch"
+    - name: Upload translation changes
+      if: ${{ failure() && steps.release_dirty_check.outcome == 'failure' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: release-translations-patch
+        path: ${{ runner.temp }}/release-translations.patch
+        if-no-files-found: error
 
   build:
     runs-on:
