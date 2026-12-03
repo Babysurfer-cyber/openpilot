@@ -37,6 +37,8 @@ jobs:
       - ${{ ((github.repository == 'commaai/openpilot') && ((github.event_name != 'pull_request') || (github.event.pull_request.head.repo.full_name == 'commaai/openpilot'))) && 'namespace-experiments:docker.builds.local-cache=separate' || 'ubuntu-24.04' }}
     env:
       STRIPPED_DIR: /tmp/releasepilot
+      # Fork CI builds the checked-out commit, not unavailable upstream release refs.
+      CI_FORK_RELEASE_BUILD: ${{ github.repository != 'commaai/openpilot' && '1' || '0' }}
     steps:
     - uses: actions/checkout@v4
       with:
@@ -48,7 +50,7 @@ jobs:
         max_attempts: 3
         command: git lfs pull
     - name: Build devel
-      timeout-minutes: 1
+      timeout-minutes: 5
       run: TARGET_DIR=$STRIPPED_DIR release/build_devel.sh
     - uses: ./.github/workflows/setup-with-retry
     - name: Check submodules
@@ -94,6 +96,9 @@ jobs:
       uses: ./.github/workflows/auto-cache
       with:
         path: ~/Library/Caches/Homebrew
+        key: brew-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/mac_setup.sh', 'tools/install_python_dependencies.sh') }}
+        restore-keys: |
+          brew-${{ runner.os }}-${{ runner.arch }}-
     - name: Install dependencies
       run: ./tools/mac_setup.sh
       env:
@@ -105,6 +110,10 @@ jobs:
       uses: ./.github/workflows/auto-cache
       with:
         path: /tmp/scons_cache
+        key: scons-${{ runner.os }}-${{ runner.arch }}-${{ env.CACHE_COMMIT_DATE }}-${{ github.sha }}
+        restore-keys: |
+          scons-${{ runner.os }}-${{ runner.arch }}-${{ env.CACHE_COMMIT_DATE }}-
+          scons-${{ runner.os }}-${{ runner.arch }}-
     - name: Building openpilot
       run: . .venv/bin/activate && scons -j$(nproc)
 

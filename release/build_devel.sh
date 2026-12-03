@@ -17,18 +17,32 @@ rm -rf $TARGET_DIR
 mkdir -p $TARGET_DIR
 cd $TARGET_DIR
 cp -r $SOURCE_DIR/.git $TARGET_DIR
-pre-commit uninstall || true
+if command -v pre-commit >/dev/null 2>&1; then
+  pre-commit uninstall || true
+fi
 
-echo "[-] bringing __nightly and devel in sync T=$SECONDS"
-cd $TARGET_DIR
-
-git fetch --depth 1 origin __nightly
-git fetch --depth 1 origin devel
-
-git checkout -f --track origin/__nightly
-git reset --hard __nightly
-git checkout __nightly
-git reset --hard origin/devel
+cd "$TARGET_DIR"
+if [ "${CI_FORK_RELEASE_BUILD:-0}" = 1 ]; then
+  # CI-only staging: the fork need not mirror commaai's release branches.
+  # Build the exact checked-out source in this disposable target repository.
+  # Do not create or push any remote release branch.
+  if [ "${CI:-}" != true ] || [ -n "${BRANCH:-}" ]; then
+    echo "Fork release staging requires CI=true and no push branch" >&2
+    exit 1
+  fi
+  SOURCE_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+  git update-ref refs/heads/__nightly "$SOURCE_SHA"
+  git symbolic-ref HEAD refs/heads/__nightly
+  git read-tree "$SOURCE_SHA"
+else
+  echo "[-] bringing __nightly and devel in sync T=$SECONDS"
+  git fetch --depth 1 origin __nightly
+  git fetch --depth 1 origin devel
+  git checkout -f --track origin/__nightly
+  git reset --hard __nightly
+  git checkout __nightly
+  git reset --hard origin/devel
+fi
 git clean -xdff
 git lfs uninstall
 
