@@ -1,3 +1,17 @@
+# The checked-in x86_64 MapLibre binary uses ICU's versioned 66 ABI.
+# Obtain only its compatibility libraries from the signed Ubuntu focal
+# archive, without adding a focal APT source to the noble image.
+FROM ubuntu:20.04 AS maplibre_icu66
+RUN set -eux; mkdir -p /icu-compat; \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends libicu66=66.1-2ubuntu2.1; \
+      cp -a /usr/lib/x86_64-linux-gnu/libicu*.so.66* /icu-compat/; \
+      test -f /icu-compat/libicuuc.so.66; \
+      test -f /icu-compat/libicudata.so.66; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
+
 FROM ubuntu:24.04
 
 ENV PYTHONUNBUFFERED=1
@@ -17,6 +31,20 @@ RUN /tmp/tools/install_ubuntu_dependencies.sh && \
     rm -rf /var/lib/apt/lists/* /tmp/* && \
     cd /usr/lib/gcc/arm-none-eabi/* && \
     rm -rf arm/ thumb/nofp thumb/v6* thumb/v8* thumb/v7+fp thumb/v7-r+fp.sp
+
+# Keep the legacy ABI separate from the system ICU; do not substitute
+# a newer libicuuc SONAME or change the on-device MapLibre binaries.
+COPY --from=maplibre_icu66 /icu-compat/ /opt/maplibre-icu66/
+RUN set -eux; \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      printf '%s\n' /opt/maplibre-icu66 > /etc/ld.so.conf.d/maplibre-icu66.conf; \
+      ldconfig; \
+      ldconfig -p | grep -F 'libicuuc.so.66'; \
+      ldconfig -p | grep -F 'libicudata.so.66'; \
+      ldd /opt/maplibre-icu66/libicuuc.so.66 > /tmp/icu66-ldd; \
+      ! grep -F 'not found' /tmp/icu66-ldd; \
+      rm /tmp/icu66-ldd; \
+    fi
 
 # Add OpenCL
 RUN apt-get update && apt-get install -y --no-install-recommends \
