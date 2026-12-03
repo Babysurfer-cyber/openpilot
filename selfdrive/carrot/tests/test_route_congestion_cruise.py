@@ -133,10 +133,21 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(3, 1440), (70., 'jam'))
 
   def test_replay_like_265m_before_jam(self):
+    # The vehicle is already inside the preceding slow section. That section
+    # must still apply once, independently of the new 200 m jam threshold.
     self.assertEqual(self.act(29873, 1106), (110., ''))
-    self.assertEqual(self.act(29883, 1135), (110., ''))
-    self.assertEqual(self.act(29884, 1200), (110., ''))
-    self.assertEqual(self.act(29885, 1210), (70., 'jam'))
+    self.assertEqual(self.act(29883, 1135), (90., 'slow'))
+    self.assertEqual(self.act(29884, 1199, 90.), (90., ''))
+    self.assertEqual(self.act(29885, 1200, 90.), (90., ''))
+    self.assertEqual(self.act(29886, 1210, 90.), (70., 'jam'))
+
+  def test_clear_approach_to_jam_does_not_trigger_above_200m(self):
+    self.sm.move(1106, 1, [(0, 1400, 1), (1400, 200, 3), (1600, 400, 1)])
+    self.assertEqual(self.act(1, 1106), (110., ''))
+    self.assertEqual(self.act(2, 1135), (110., ''))
+    self.assertEqual(self.act(3, 1199), (110., ''))
+    self.assertEqual(self.act(4, 1200), (110., ''))
+    self.assertEqual(self.act(5, 1210), (70., 'jam'))
 
 
   def test_refresh_moves_jam_boundary_without_repeating(self):
