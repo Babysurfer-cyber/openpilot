@@ -17,20 +17,31 @@ rm -rf $TARGET_DIR
 mkdir -p $TARGET_DIR
 cd $TARGET_DIR
 cp -r $SOURCE_DIR/.git $TARGET_DIR
-pre-commit uninstall || true
+if [ "${CI_RELEASE_LOCAL:-0}" = 1 ]; then
+  # Fork CI validates the checked-out source in a disposable local target.
+  # It must not depend on upstream release branches or publish a release.
+  if [ -n "${BRANCH:-}" ]; then
+    echo "CI_RELEASE_LOCAL cannot publish a release"
+    exit 1
+  fi
+  git config --local core.hooksPath /dev/null
+  git lfs uninstall --local
+else
+  pre-commit uninstall || true
 
-echo "[-] bringing __nightly and devel in sync T=$SECONDS"
-cd $TARGET_DIR
+  echo "[-] bringing __nightly and devel in sync T=$SECONDS"
+  cd $TARGET_DIR
 
-git fetch --depth 1 origin __nightly
-git fetch --depth 1 origin devel
+  git fetch --depth 1 origin __nightly
+  git fetch --depth 1 origin devel
 
-git checkout -f --track origin/__nightly
-git reset --hard __nightly
-git checkout __nightly
-git reset --hard origin/devel
-git clean -xdff
-git lfs uninstall
+  git checkout -f --track origin/__nightly
+  git reset --hard __nightly
+  git checkout __nightly
+  git reset --hard origin/devel
+  git clean -xdff
+  git lfs uninstall
+fi
 
 # remove everything except .git
 echo "[-] erasing old openpilot T=$SECONDS"
@@ -43,7 +54,10 @@ git clean -xdff
 # do the files copy
 echo "[-] copying files T=$SECONDS"
 cd $SOURCE_DIR
-cp -pR --parents $(./release/release_files.py) $TARGET_DIR/
+# Preserve spaces and other shell metacharacters in release filenames.
+# pipefail propagates a failed file enumeration rather than copying a partial list.
+set -o pipefail
+./release/release_files.py --null | xargs -0 -r cp -pR --parents -t "$TARGET_DIR" --
 
 # in the directory
 cd $TARGET_DIR

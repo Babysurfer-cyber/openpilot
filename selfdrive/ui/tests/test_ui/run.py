@@ -8,6 +8,7 @@ import pywinctl
 import pyautogui
 import pickle
 import time
+import subprocess
 from collections import namedtuple
 
 from cereal import car, log
@@ -21,7 +22,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.selfdrive.test.helpers import with_processes
 from openpilot.selfdrive.test.process_replay.migration import migrate, migrate_controlsState, migrate_carState
 from openpilot.tools.lib.logreader import LogReader
-from openpilot.tools.lib.framereader import FrameReader
+from openpilot.tools.lib.filereader import FileReader
 from openpilot.tools.lib.route import Route
 from openpilot.tools.lib.cache import DEFAULT_CACHE_DIR
 
@@ -56,7 +57,7 @@ def setup_settings_firehose(click, pm: PubMaster):
 
 def setup_settings_developer(click, pm: PubMaster):
   CP = car.CarParams()
-  CP.experimentalLongitudinalAvailable = True
+  CP.alphaLongitudinalAvailable = True
   Params().put("CarParamsPersistent", CP.to_bytes())
 
   setup_settings_device(click, pm)
@@ -179,7 +180,7 @@ def setup_update_available(click, pm: PubMaster):
   release_notes_path = os.path.join(BASEDIR, "RELEASES.md")
   with open(release_notes_path) as file:
     release_notes = file.read().split('\n\n', 1)[0]
-  Params().put("UpdaterNewReleaseNotes", release_notes + "\n")
+  Params().put("UpdaterNewReleaseNotes", (release_notes + "\n").encode("utf-8"))
 
   setup_settings_device(click, pm)
   click(240, 216)
@@ -254,6 +255,21 @@ class TestUI:
     setup_case(self.click, self.pm)
     self.screenshot(name)
 
+def first_nv12_frame(path: str, camera: CameraConfig) -> bytes:
+  # The screenshot suite needs the first real decoded frame, not a full GOP
+  # with an index-dependent frame count. Keep strict frame-size validation.
+  with FileReader(path) as f:
+    data = f.read()
+  frame = subprocess.check_output([
+    "ffmpeg", "-v", "error", "-threads", "1", "-f", "hevc", "-i", "pipe:0",
+    "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "nv12", "pipe:1",
+  ], input=data, timeout=60)
+  expected = camera.width * camera.height * 3 // 2
+  if len(frame) != expected:
+    raise ValueError(f"Invalid decoded frame size for {path}: {len(frame)} != {expected}")
+  return frame
+
+
 def create_screenshots():
   if TEST_OUTPUT_DIR.exists():
     shutil.rmtree(TEST_OUTPUT_DIR)
@@ -274,23 +290,27 @@ def create_screenshots():
 
   cam = DEVICE_CAMERAS[("tici", "ar0231")]
 
-  frames_cache = f'{DEFAULT_CACHE_DIR}/ui_frames'
+  frames_cache = f'{DEFAULT_CACHE_DIR}/ui_frames_nv12_v2'
   if os.path.isfile(frames_cache):
     with open(frames_cache, 'rb') as f:
-      frames = pickle.load(f)
-      road_img = frames[0]
-      wide_road_img = frames[1]
-      driver_img = frames[2]
+      road_img, wide_road_img, driver_img = pickle.load(f)
   else:
-    with open(frames_cache, 'wb') as f:
-      road_img = FrameReader(route.camera_paths()[segnum]).get(0, pix_fmt="nv12")[0]
-      wide_road_img = FrameReader(route.ecamera_paths()[segnum]).get(0, pix_fmt="nv12")[0]
-      driver_img = FrameReader(route.dcamera_paths()[segnum]).get(0, pix_fmt="nv12")[0]
+    road_img = first_nv12_frame(route.camera_paths()[segnum], cam.fcam)
+    wide_road_img = first_nv12_frame(route.ecamera_paths()[segnum], cam.ecam)
+    driver_img = first_nv12_frame(route.dcamera_paths()[segnum], cam.dcam)
+    # Only publish the cache after all three real frames were decoded.
+    with open(frames_cache + '.tmp', 'wb') as f:
       pickle.dump([road_img, wide_road_img, driver_img], f)
+    os.replace(frames_cache + '.tmp', frames_cache)
 
-  STREAMS.append((VisionStreamType.VISION_STREAM_ROAD, cam.fcam, road_img.flatten().tobytes()))
-  STREAMS.append((VisionStreamType.VISION_STREAM_WIDE_ROAD, cam.ecam, wide_road_img.flatten().tobytes()))
-  STREAMS.append((VisionStreamType.VISION_STREAM_DRIVER, cam.dcam, driver_img.flatten().tobytes()))
+  for stream, camera, frame in (
+    (VisionStreamType.VISION_STREAM_ROAD, cam.fcam, road_img),
+    (VisionStreamType.VISION_STREAM_WIDE_ROAD, cam.ecam, wide_road_img),
+    (VisionStreamType.VISION_STREAM_DRIVER, cam.dcam, driver_img),
+  ):
+    if len(frame) != camera.width * camera.height * 3 // 2:
+      raise ValueError(f"Invalid cached frame size for {stream}")
+    STREAMS.append((stream, camera, frame))
 
   t = TestUI()
 
@@ -299,7 +319,7 @@ def create_screenshots():
       params = Params()
       params.put("DongleId", "123456789012345")
       if name == 'prime':
-        params.put('PrimeType', '1')
+        params.put('PrimeType', 1)
       elif name == 'pair_device':
         params.put('ApiCache_Device', '{"is_paired":0, "prime_type":-1}')
 

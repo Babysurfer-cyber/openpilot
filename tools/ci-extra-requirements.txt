@@ -1,0 +1,5 @@
+# Runtime for the checked-in UBX parser, used in host process replay.
+# PyPI 0.10 universal wheel, SHA-256 verified against the published digest.
+kaitaistruct==0.10 --hash=sha256:a97350919adbf37fda881f75e9365e2fb88d04832b7a4e57106ec70119efb235
+# Host logger and Athena tests; CPython 3.12 Linux wheels from PyPI.
+xattr==1.2.0 --hash=sha256:82191c006ae4c609b22b9aea5f38f68fff022dc6884c4c0e1dba329effd4b288 --hash=sha256:d37989dabf25ff18773e4aaeebcb65604b9528f8645f43e02bebaa363e3ae958

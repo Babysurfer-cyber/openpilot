@@ -1,4 +1,5 @@
-#!/usr/bin/bash -e
+#!/usr/bin/env bash
+set -e
 
 BUILD_DIR=/data/openpilot
 cd $BUILD_DIR

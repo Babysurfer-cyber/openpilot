@@ -4,6 +4,7 @@ import pytest
 import random
 import unittest # noqa: TID251
 from collections import defaultdict, Counter
+from functools import partial
 import hypothesis.strategies as st
 from hypothesis import Phase, given, settings
 from parameterized import parameterized_class
@@ -18,10 +19,11 @@ from opendbc.car.tests.routes import non_tested_cars, routes, CarTestRoute
 from opendbc.car.values import Platform, PLATFORMS
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.params import Params
 from openpilot.selfdrive.pandad import can_capnp_to_list
 from openpilot.selfdrive.test.helpers import read_segment_list
 from openpilot.system.hardware.hw import DEFAULT_DOWNLOAD_CACHE_ROOT
-from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, openpilotci_source, internal_source, comma_api_source
+from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, auto_source, openpilotci_source, internal_source, comma_api_source
 from openpilot.tools.lib.route import SegmentName
 
 SafetyModel = car.CarParams.SafetyModel
@@ -124,7 +126,7 @@ class TestCarModelBase(unittest.TestCase):
 
       try:
         sources = [internal_source] if len(INTERNAL_SEG_LIST) else [openpilotci_source, comma_api_source]
-        lr = LogReader(segment_range, sources=sources, sort_by_time=True)
+        lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
         return cls.get_testing_data_from_logreader(lr)
       except (LogsUnavailable, AssertionError):
         pass
@@ -160,6 +162,8 @@ class TestCarModelBase(unittest.TestCase):
     del cls.can_msgs
 
   def setUp(self):
+    # Reproduce the fingerprint saved by vehicle discovery from this route.
+    Params().put("FingerPrints", repr(self.fingerprint))
     self.CI = self.CarInterface(self.CP.copy())
     assert self.CI
 

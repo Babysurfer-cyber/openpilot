@@ -52,6 +52,7 @@ selfdrive/mapd/default_speeds_by_region.json
 system/proclogd/proclogd
 selfdrive/ui/translations/alerts_generated.h
 selfdrive/ui/translations/tmp
+/selfdrive/ui/tests/test_signal_display
 selfdrive/test/longitudinal_maneuvers/out
 selfdrive/car/tests/cars_dump
 system/camerad/camerad
@@ -75,6 +76,12 @@ comma*.sh
 selfdrive/modeld/thneed/compile
 selfdrive/modeld/models/*.thneed
 selfdrive/modeld/models/*.pkl
+
+# Build-generated model chunks, Cython source and radar DBC intermediate.
+/selfdrive/modeld/models/*_tinygrad.pkl.chunk[0-9]*of[0-9]*
+/selfdrive/modeld/models/*_tinygrad.pkl.chunkmanifest
+/selfdrive/carrot/radar_motion/_motion_native.cpp
+/opendbc_repo/opendbc/dbc/generator/hyundai/hyundai_canfd_radar.dbc
 
 *.bz2
 *.zst

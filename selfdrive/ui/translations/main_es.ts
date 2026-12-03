@@ -88,6 +88,709 @@
     </message>
 </context>
 <context>
+    <name>CarrotPanel</name>
+    <message>
+        <source>Start</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cruise</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tuning</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disp</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Path</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Button: Cruise Button Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Normal,1:User1,2:User2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Button: Cancel Button Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Long,1:Long+Lat</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Button: LFA Button Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Normal,1:Decel&amp;Stop&amp;LeadCarReady</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Button: Cruise Speed Unit(Basic)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Button: Cruise Speed Unit(Extra)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CRUISE: Eco control(4km/h)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Temporarily increasing the set speed to improve fuel efficiency.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CRUISE: Auto speed up (0%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto speed up based on the lead car up to RoadSpeedLimit.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GAP1: Apply TFollow (110)x0.01s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GAP2: Apply TFollow (120)x0.01s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GAP3: Apply TFollow (160)x0.01s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GAP4: Apply TFollow (180)x0.01s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dynamic GAP control</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dynamic GAP control (LaneChange)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DRIVEMODE: Select</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:ECO,2:SAFE,3:NORMAL,4:HIGH</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DRIVEMODE: Auto</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>NORMAL mode only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TrafficLight DetectMode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None, 1:Stopping only, 2: Stop &amp; Go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>신호보조 모드 (시험)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: 끔. 1: 신호 인식 표시·알림과 정차 중 적색 출발 제한. 2: 1의 기능에 완만한 감속 준비 추가. 3: 2의 기능에 당근내비 신호 우선 인식 추가. 경로안내 및 안심주행 모두 사용하며, 경로안내 없이 수신한 신호는 인식용으로만 참고하고 내비 단독 정지·감속 명령은 만들지 않습니다. 왼쪽 레버 완전 체결 시 좌회전 신호를 선택하며, 직진 신호만 있으면 적색으로 참고합니다. 좌회전 전 진행 중일 때는 유효한 좌회전 녹색·정지선 위치 일치·다른 정지조건 없음이 확인되면 직진 녹색과 같은 기존 감속 해제 경로를 사용합니다. 정차 중 내비 녹색만으로 출발시키지 않습니다. 2·3번은 두 앞차 모두 50m 밖에 있거나 앞차가 없을 때 약 -0.5m/s²까지 보조하며, 완전 정지를 보장하지 않습니다. 1~3번 모두 기존 카메라 기반 정차 제한 및 운전자·앞차 보호 조건을 유지합니다. 인식 표시는 독립적으로 동작하며, 보조 제어는 기존 신호감지·주행모드 제한을 따릅니다. 표시의 바깥 원은 인식 색상, 안쪽 점은 실제 보조 개입이며 흐린 표시는 최대 2초 전 결과입니다. 3·4번 공통: 정상적으로 확인된 당근내비 신호가 있으면 안심주행 여부 및 기존 신호감지 제어 설정과 관계없이 최종 인식 판단에 내비 70%:콤마 30%를 우선 적용합니다. 실제 감속·출발 제어는 별도 안전조건을 적용합니다. 3번은 기존 신호보조 알림·감속·출발제한을 유지하며, 4번은 이 추가 보조 기능을 끕니다. APK는 신호와 가능한 거리값을 전달하며, 브랜치가 레버 상태로 직진·좌회전 신호를 선택합니다. 인식 우선순위에는 50m 제한이 없고, 거리 미수신도 허용합니다. 내비 적·황과 콤마 녹색이 충돌하면 실제 제어용 녹색을 미확인 처리합니다. 내비 녹색은 별도 속도 구간 제한 없이 움직이는 차량에서 정지선 거리 일치, 정상 주행 자세, 앞차·제동·수동 정지 없음 등의 안전조건을 모두 만족할 때만 모델 기반 적색 정지를 해제합니다. 정지 중 내비 녹색만으로 자동 출발하지 않으며, 앞차·운전자·정지 유지 조건이 우선입니다. 거리값이 없어도 인식 우선순위는 적용하지만 신호 방향이 모호하면 제외합니다. 거리 없는 내비 녹색만으로는 기존 적색 정지를 해제할 수 없습니다. 3·4번의 바깥 원은 내비 관측, 안쪽 원은 내비 우선 최종 인식(실제 제어 판단과 구별), 3번 가운데 점은 기존 보조 개입입니다. 7:3 적용 시 거리 미상도 표시합니다.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AChangeCostStarting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>TrafficStopDistanceAdjust</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AdjustLaneOffset(0)cm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LaneChange need torque</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>-1:Disable lanechange, 0: no need torque, 1:need torque</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LaneChange delay</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>x0.1sec</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LaneChange Bsd</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>-1:ignore bsd, 0:BSD detect, 1: block steer torque</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LaneChange LineCheck</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Color+Type, 1:Type only, 2:Type+torque override solid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>차선변경 속도 미리 맞춤(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: 끔, 1: 켬. 진행 중인 차선변경에서 이동할 차로의 앞차에 속도를 더 일찍 맞춥니다. 조향, BSD 및 기존 차선변경 시작 조건은 유지됩니다. 재시작 없이 적용됩니다.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: SteerRatiox0.1(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Custom SteerRatio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: SteerRatioRatex0.01(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SteerRatio apply rate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: PathOffset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(-)left, (+)right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT:SteerActuatorDelay(30)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>x0.01, 0:LiveDelay</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT:LatSmoothSec(13)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>x0.01</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: TorqueCustom(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: TorqueAccelFactor(2500)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: TorqueFriction(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: CustomSteerMax(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: CustomSteerDeltaUp(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LAT: CustomSteerDeltaDown(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: P Gain(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: I Gain(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: FF Gain(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: ActuatorDelay(20)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: VEgoStopping(50)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopping factor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: Radar reaction factor(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: StoppingStartAccelx0.01(-40)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: StopDistance (600)cm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>LONG: Jerk Lead Factor (0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:0km/h(160)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Acceleration needed at specified speed.(x0.01m/s^2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:10km/h(160)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:40km/h(120)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:60km/h(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:80km/h(80)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:110km/h(70)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ACCEL:140km/h(60)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>MaxAngleFrames(89)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>89:Basic, steering instrument panel error 85~87</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Debug Info</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tpms Info</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Time Info</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None,1:Time/Date,2:Time,3:Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Path End</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None,1:Display</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Device State</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lane Info</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>-1:None, 0:Path, 1:Path+Lane, 2: Path+Lane+RoadEdge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radar Info</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None,1:Display,2:RelPos,3:Stopped Car</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Route Info</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Debug plot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Brightness ratio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Path Color: Cruise OFF</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(+10:Stroke)0:Red,1:Orange,2:Yellow,3:Green,4:Blue,5:Indigo,6:Violet,7:Brown,8:White,9:Black</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Path Mode: Laneless</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Normal,1,2:Rec,3,4:^^,5,6:Rec,7,8:^^,9,10,11,12:Smooth^^</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Path Color: Laneless</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Path Width ratio(100%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SELECT YOUR CAR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default Model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Driving Model: </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>HYUNDAI: CAMERA SCC</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:Connect the SCC&apos;s CAN line to CAM, 2:Sync Cruise state, 3:StockLong</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CANFD: HDA2 mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:HDA2,2:HDA2+BSM</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable Radar Track</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:Enable RadarTrack, -1,2:Disable use HKG SCC radar at all times</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto Cruise control</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Softhold, Auto Cruise ON/OFF control</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CAN 오류 후 크루즈 복구</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CAN 오류로 해제된 크루즈를 통신 정상 확인 후 한 번 복구합니다. 0:끄기, 1:켜기. 반복 오류나 운전자 조작 시 수동 재개가 필요합니다.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CRUISE: Auto ON distance(0cm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>When GAS/Brake is OFF, Cruise ON when the lead car gets closer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto Engage control on start</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:SteerEnable, 2:Steer/Cruise Engage</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto AccelTok speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gas(Accel)Tok enable speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read Cruise Speed from PCM</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toyota must set to 1, Honda 3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound Volume(100%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound Volume, Engage(10%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Power off time (min)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>EnableConnect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your device may be banned by Comma</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mapbox Style(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Record Road camera(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:RoadCam, 2:RoadCam+WideRoadCam</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use HDP(CCNC)(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:While Using APN, 2:Always</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>NNFF</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Twilsonco&apos;s NNFF(Reboot required)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>NNFFLite</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Twilsonco&apos;s NNFF-Lite(Reboot required)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto update Cruise speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disable Min.SteerSpeed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disable DM</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hotspot enabled on boot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable Software Menu</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>IsLdwsCar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hardware is C3x Lite</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None, 1:TCP JSON Data(Reboot required)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CURVE: Lower limit speed(30)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>When you approach a curve, reduce your speed. Minimum speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CURVE: Auto Control ratio(100%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CURVE: Aggressiveness (100%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>RoadSpeedLimitOffset(-1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>-1:NotUsed,RoadLimitSpeed+Offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto Roadlimit Speed adjust (50%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SpeedCamDecelEnd(6s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sets the deceleration completion point. A larger value completes deceleration farther away from the camera.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>NaviSpeedControlMode(2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:No slowdown, 1: speed camera, 2: + accident prevention bump, 3: + mobile camera</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SpeedCamDecelRatex0.01m/s^2(80)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lower number, slows down from a greater distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SpeedCamSafetyFactor(105%)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SpeedBumpTimeDistance(1s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SpeedBumpSpeed(35Km/h)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>NaviCountDown mode(2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: off, 1:tbt+camera, 2:tbt+camera+bump</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turn Speed control mode(1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: off, 1:vision, 2:vision+route, 3: route</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smart Speed Control(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0: off, 1:accel, 2:decel, 3: all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Map TurnSpeed Factor(100)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Model TurnSpeed Factor(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ATC: Auto turn control(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None, 1: lane change, 2: lane change + speed, 3: speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ATC: Turn Speed (20)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:None, turn speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ATC: Turn CtrlDistTime (6)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>dist=speed*time</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ATC Auto Map Change(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ConfirmationDialog</name>
     <message>
         <source>Ok</source>
@@ -111,6 +814,33 @@
     <message>
         <source>Decline, uninstall %1</source>
         <translation>Rechazar, desinstalar %1</translation>
+    </message>
+</context>
+<context>
+    <name>DestinationWidget</name>
+    <message>
+        <source>Home</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Work</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No destination set</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>home</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>work</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No %1 location set</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -184,11 +914,11 @@
     </message>
     <message>
         <source>Reset Calibration</source>
-        <translation>Formatear Calibración</translation>
+        <translation type="vanished">Formatear Calibración</translation>
     </message>
     <message>
         <source>RESET</source>
-        <translation>REINICIAR</translation>
+        <translation type="vanished">REINICIAR</translation>
     </message>
     <message>
         <source>Are you sure you want to reset calibration?</source>
@@ -196,7 +926,7 @@
     </message>
     <message>
         <source>Reset</source>
-        <translation>Formatear</translation>
+        <translation type="vanished">Formatear</translation>
     </message>
     <message>
         <source>Review Training Guide</source>
@@ -285,6 +1015,85 @@
     <message>
         <source>Disengage to Power Off</source>
         <translation>Desactivar para apagar</translation>
+    </message>
+    <message>
+        <source>ReCalibration</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Git Pull &amp; Reboot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Git pull &amp; Reboot?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed to start update process.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update process started. Device will reboot if updates are applied.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set to default?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove MapboxKey</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Mapbox key?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibration Status</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SHOW</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reboot &amp; Disengage to Calibration</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>DrawCarrot</name>
+    <message>
+        <source>ECO</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SAFE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>NORM</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>FAST</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AUTO</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ERRM</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -375,6 +1184,183 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     </message>
 </context>
 <context>
+    <name>MapETA</name>
+    <message>
+        <source>eta</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>min</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>hr</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>MapSettings</name>
+    <message>
+        <source>NAVIGATION</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Manage at %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Manage at connect.comma.ai</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>MapWindow</name>
+    <message>
+        <source>Map Loading</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Waiting for GPS(APN)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Waiting for route</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ModelManagerDialog</name>
+    <message>
+        <source>Model Manager</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loading model list...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation type="unfinished">Descargar</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset to Default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished">Cancelar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Cerrar</translation>
+    </message>
+    <message>
+        <source>Current Model: %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current Model: Default (Built-in)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Available Storage: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Network error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>JSON parse error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Signature verification failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No models available</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a model and tap Download</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No other models available</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected: %1 (%2) - Currently in use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected: %1 (%2) - Tap Download to install</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This model is already installed and in use.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preparing download...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading %1...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download canceled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download failed: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Failed to save file: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File verification failed: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download complete!
+
+The model will be compiled automatically on next boot.
+Rebooting device in 5 seconds...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset to default model.
+
+Rebooting device in 5 seconds...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Error: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>MultiOptionDialog</name>
     <message>
         <source>Select</source>
@@ -452,6 +1438,14 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
         <source>openpilot detected a change in the device&apos;s mounting position. Ensure the device is fully seated in the mount and the mount is firmly secured to the windshield.</source>
         <translation>openpilot detectó un cambio en la posición de montaje del dispositivo. Asegúrese de que el dispositivo esté completamente asentado en el soporte y que el soporte esté firmemente asegurado al parabrisas.</translation>
     </message>
+    <message>
+        <source>Poor visibility detected for driver monitoring. Ensure the device has a clear view of the driver. This can be checked in the device settings. Extreme lighting conditions and/or unconventional mounting positions may also trigger this alert.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Excessive %1 actuation detected on your last drive. Please contact support at https://comma.ai/support and share your device&apos;s Dongle ID for troubleshooting.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>OffroadHome</name>
@@ -526,6 +1520,21 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     </message>
 </context>
 <context>
+    <name>PathEndDrawer</name>
+    <message>
+        <source>Signal Error</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Signal Ready</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Signal slowing</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>PrimeAdWidget</name>
     <message>
         <source>Upgrade Now</source>
@@ -579,7 +1588,7 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
     </message>
     <message>
         <source>openpilot</source>
-        <translation>openpilot</translation>
+        <translation type="vanished">openpilot</translation>
     </message>
     <message>
         <source>now</source>
@@ -605,6 +1614,26 @@ Firehose Mode allows you to maximize your training data uploads to improve openp
             <numerusform>hace %n día</numerusform>
             <numerusform>hace %n días</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>km</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>m</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>mi</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ft</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>carrotpilot</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -676,6 +1705,10 @@ Esto puede tardar un minuto.</translation>
     </message>
     <message>
         <source>Firehose</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Carrot</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1113,6 +2146,18 @@ Esto puede tardar un minuto.</translation>
     <message>
         <source>Enable the openpilot longitudinal control (alpha) toggle to allow Experimental mode.</source>
         <translation>Activar el control longitudinal (fase experimental) para permitir el modo Experimental.</translation>
+    </message>
+    <message>
+        <source>Record and Upload Microphone Audio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Record and store microphone audio while driving. The audio will be included in the dashcam video in comma connect.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>MoreRelaxed</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

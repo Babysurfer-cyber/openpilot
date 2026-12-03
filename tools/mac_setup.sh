@@ -69,7 +69,7 @@ export PYCURL_CURL_CONFIG=/usr/bin/curl-config
 export PYCURL_SSL_LIBRARY=openssl
 
 # install python dependencies
-$DIR/install_python_dependencies.sh
+bash "$DIR/install_python_dependencies.sh"
 echo "[ ] installed python dependencies t=$SECONDS"
 
 # brew does not link qt5 by default

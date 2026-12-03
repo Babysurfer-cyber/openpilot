@@ -3,7 +3,7 @@
 import pytest
 
 from cereal import car, custom, log
-from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive
+from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive as integrated_drive
 
 
 @pytest.fixture
@@ -559,7 +559,6 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
 
 
 
-de
 def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   drive = auto_drive
   helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
@@ -597,7 +596,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   assert step(drive, 1.2) == 90.
   assert len(chimes) == 1
 
-f _capture_mode5_alerts(helper, monkeypatch):
+def _capture_mode5_alerts(helper, monkeypatch):
   """Spy on the existing prompt/chime pathways without filesystem side effects."""
   alerts = []
 

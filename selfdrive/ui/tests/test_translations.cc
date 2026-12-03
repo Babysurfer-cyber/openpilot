@@ -22,8 +22,13 @@ void checkWidgetTrWrap(MainWindow &w) {
     bool isNumber = RE_NUM.exactMatch(text);
     bool wrapped = text.contains(TEST_TEXT);
     QString parentWidgets = getParentWidgets(widget).join("->");
+    // The Carrot value controls use language-neutral arithmetic symbols.
+    // Do not exempt labels, other widgets, or ordinary untranslated text.
+    const bool isValueControlSymbol = qobject_cast<QPushButton*>(widget) != nullptr &&
+                                      parentWidgets.startsWith("CValueControl->") &&
+                                      (text == QStringLiteral("－") || text == QStringLiteral("＋"));
 
-    if (!text.isEmpty() && !isNumber && !wrapped) {
+    if (!text.isEmpty() && !isNumber && !wrapped && !isValueControlSymbol) {
       FAIL(("\"" + text + "\" must be wrapped. Parent widgets: " + parentWidgets).toStdString());
     }
 
