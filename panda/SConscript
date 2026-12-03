@@ -62,7 +62,7 @@ def to_c_uint32(x):
   return "{" + 'U,'.join(map(str, nums)) + "U}"
 
 
-def build_project(project_name, project, extra_flags):
+def build_project(project_name, project, extra_flags, elf_only=False):
   linkerscript_fn = File(project["LINKER_SCRIPT"]).srcnode().relpath
 
   flags = project["PROJECT_FLAGS"] + extra_flags + common_flags + [
@@ -106,25 +106,26 @@ def build_project(project_name, project, extra_flags):
 
   startup = env.Object(f"obj/startup_{project_name}", project["STARTUP_FILE"])
 
-  # Bootstub
-  crypto_obj = [
-    env.Object(f"rsa-{project_name}", f"{panda_root}/crypto/rsa.c"),
-    env.Object(f"sha-{project_name}", f"{panda_root}/crypto/sha.c")
-  ]
-  bootstub_obj = env.Object(f"bootstub-{project_name}", File(project.get("BOOTSTUB", f"{panda_root}/board/bootstub.c")))
-  bootstub_elf = env.Program(f"obj/bootstub.{project_name}.elf",
-                                     [startup] + crypto_obj + [bootstub_obj])
-  env.Objcopy(f"obj/bootstub.{project_name}.bin", bootstub_elf)
+  if not elf_only:
+    # Bootstub
+    crypto_obj = [
+      env.Object(f"rsa-{project_name}", f"{panda_root}/crypto/rsa.c"),
+      env.Object(f"sha-{project_name}", f"{panda_root}/crypto/sha.c")
+    ]
+    bootstub_obj = env.Object(f"bootstub-{project_name}", File(project.get("BOOTSTUB", f"{panda_root}/board/bootstub.c")))
+    bootstub_elf = env.Program(f"obj/bootstub.{project_name}.elf", [startup] + crypto_obj + [bootstub_obj])
+    env.Objcopy(f"obj/bootstub.{project_name}.bin", bootstub_elf)
 
   # Build main
   main_obj = env.Object(f"main-{project_name}", project["MAIN"])
   main_elf = env.Program(f"obj/{project_name}.elf", [startup, main_obj],
     LINKFLAGS=[f"-Wl,--section-start,.isr_vector={project['APP_START_ADDRESS']}"] + flags)
-  main_bin = env.Objcopy(f"obj/{project_name}.bin", main_elf)
+  if not elf_only:
+    main_bin = env.Objcopy(f"obj/{project_name}.bin", main_elf)
 
-  # Sign main
-  sign_py = File(f"{panda_root}/crypto/sign.py").srcnode().relpath
-  env.Command(f"obj/{project_name}.bin.signed", main_bin, f"SETLEN=1 {sign_py} $SOURCE $TARGET {cert_fn}")
+    # Sign main
+    sign_py = File(f"{panda_root}/crypto/sign.py").srcnode().relpath
+    env.Command(f"obj/{project_name}.bin.signed", main_bin, f"SETLEN=1 {sign_py} $SOURCE $TARGET {cert_fn}")
 
 
 base_project_f4 = {

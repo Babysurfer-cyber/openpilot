@@ -162,6 +162,11 @@ jobs:
       timeout-minutes: 10
       run: |
         ${{ env.RUN }} "python -m pytest -o addopts='' -q tools/lib/tests/test_ev6_spas_check.py tools/lib/tests/test_ev6_spas_topology.py tools/lib/tests/test_ev6_parked_blink_trial.py tools/lib/tests/test_ev6_m18_capture.py tools/lib/tests/test_ev6_kick_preflight.py tools/lib/tests/test_ev6_aprk_probe_replay.py selfdrive/car/tests/test_aprk_session_probe.py"
+    - name: EV6 APRK H7 queue probe
+      if: ${{ !cancelled() && steps.build_openpilot.outcome == 'success' }} # codespell:ignore cancelled
+      timeout-minutes: 10
+      run: |
+        ${{ env.RUN }} "bash panda/tests/test_aprk_queue_probe.sh && PANDA_H7_APRK_QUEUE_PROBE=1 scons -C panda --minimal -j$(nproc) board/obj/panda_h7_aprk_queue_probe.elf"
     - name: Hyundai CAN-FD safety regression
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
       timeout-minutes: 10

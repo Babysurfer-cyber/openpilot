@@ -54,3 +54,14 @@ python -m openpilot.tools.ev6_aprk_probe_replay all
 빌드된 호스트 `libsafety.so`에서 EV6의 기록된 Panda 설정 `0x1d`를 사용합니다. 정상 응답, ECU 무응답, P단 이탈을 각각 모의 실행합니다. 출력의 `simulated_*` 값은 가상 ECU 결과이며, `native_tx_allowed`는 호스트 라이브러리에서 확인한 현재 송신 정책입니다.
 
 실차 진단에서는 처음 요청을 내는 시점과 실제 전송 직전의 Park·정차를 Panda가 검사해야 합니다. 현재 H7 드라이버는 소프트웨어 큐에 넣기 전에 송신 권한을 검사합니다. 이후 TX FIFO에 들어간 개별 프레임의 취소 경로는 구현돼 있지 않습니다. 실제 전송 완료와 기본 세션 응답을 확인하고, 호스트 종료·기어 변경 때 복귀 의무를 Panda가 이어서 관리할 수 있는 송신 경로가 필요합니다. P단에서 정상 확장 및 복귀만 확인하는 이 단계에서는 통신 중단, 점등 명령, 주기적 진단 유지 요청을 사용하지 않습니다.
+
+## H7 송신 슬롯 시험
+
+```sh
+bash panda/tests/test_aprk_queue_probe.sh
+PANDA_H7_APRK_QUEUE_PROBE=1 scons -C panda --minimal board/obj/panda_h7_aprk_queue_probe.elf
+```
+
+호스트 시험은 슬롯 만료·취소와 송신 완료가 겹치는 경우를 모델링합니다. 정차 판정 모델은 두 기어 신호의 P, 네 바퀴 속도 0, 가속 페달 0, 원본 프레임의 CRC 판정과 연속 카운터를 검사합니다. 한번 무효가 된 정차 판정으로 승인했던 요청은 조건이 다시 맞아도 취소 상태를 유지합니다.
+
+별도 H7 이미지는 차량에서 분리한 보드용 비서명 디버그 ELF입니다. 물리 CAN 트랜시버를 끄고 FDCAN 한 슬롯만 Queue로 설정합니다. 제한 동작 모드에서 예약 취소를 확인하고, 내부 루프백에서 실제 송신 완료 상태를 확인합니다. 두 검사가 성공하면 녹색, 실패하거나 결과를 확인하지 못하면 적색 LED를 유지한 뒤 멈춥니다. 기본 펌웨어에서는 기존 FIFO를 사용합니다. 이 시험으로 실제 차량 조건에서의 송신·복귀나 일반 송신과 섞일 때의 인터럽트 처리는 검증되지 않습니다. [Bosch M_CAN 기술 자료](https://www.bosch-semiconductors.com/media/ip_modules/pdf_2/m_can/mcan_users_manual_v331.pdf#page=71)
