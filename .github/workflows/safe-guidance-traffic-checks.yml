@@ -1,0 +1,68 @@
+name: Safe guidance traffic standalone checks
+on:
+  pull_request:
+    paths:
+      - 'selfdrive/carrot/**'
+      - 'selfdrive/ui/**'
+      - 'cereal/custom.capnp'
+      - '.github/workflows/safe-guidance-traffic-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit-standalone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run real congestion unit tests without simulator dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/safe-test-import"
+          ln -s "$PWD" "$RUNNER_TEMP/safe-test-import/openpilot"
+          PYTHONPATH="$RUNNER_TEMP/safe-test-import:$PWD" python3 -m unittest -v openpilot.selfdrive.carrot.tests.test_route_congestion_cruise
+      - name: Run exact publisher test with stdlib only (no cereal or WebSocket round trip)
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/safe-test-import:$PWD" python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          from openpilot.selfdrive.carrot.carrot_navi_cereal import build_carrot_navi_payload
+          path = Path("selfdrive/carrot/tests/test_carrot_navi_protocol.py")
+          tree = ast.parse(path.read_text())
+          node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "test_safe_preview_explicit_marker_and_invalid_provenance")
+          ns = {"build_carrot_navi_payload": build_carrot_navi_payload}
+          exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), ns)
+          ns[node.name]()
+          print("Publisher provenance and invalid-input test passed")
+          PY
+      - name: Compile standalone route progress and HUD hold tests
+        run: |
+          for test in test_route_progress test_nav_hud_hold; do
+            g++ -std=c++17 -Wall -Wextra -Werror -I. selfdrive/ui/tests/$test.cc -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
+  rolling-route-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect rearming on unchanged physical congestion after preview length changes
+        run: |
+          mkdir -p "$RUNNER_TEMP/safe-test-import"
+          ln -s "$PWD" "$RUNNER_TEMP/safe-test-import/openpilot"
+          PYTHONPATH="$RUNNER_TEMP/safe-test-import:$PWD" python3 - <<'PY'
+          from openpilot.selfdrive.carrot.tests.test_route_congestion_cruise import TestTrafficZoneOneShot, NOW
+          t = TestTrafficZoneOneShot()
+          t.setUp()
+          t.set_safe_preview()
+          assert t.safe_act(1, 1150) == (110., '')
+          assert t.safe_act(2, 1160) == (70., 'jam')
+          # Driver adjusts speed after first one-shot. Only the total horizon
+          # length changes; the physical congestion section remains identical.
+          route = t.sm.nav.route
+          route.totalDistanceM = 2010
+          for seq, progress in ((3, 1170), (4, 1180)):
+            route.meta.sequence = seq
+            route.movedDistanceM = progress
+            route.remainingDistanceM = route.totalDistanceM - progress
+            result = t.cap.update(100., 100., t.sm, engaged=True, now_s=NOW)
+            print(f"seq={seq} progress={progress} result={result}", flush=True)
+            assert result == (100., ''), "Repeated cap in the same physical congestion area after horizon update"
+          PY
