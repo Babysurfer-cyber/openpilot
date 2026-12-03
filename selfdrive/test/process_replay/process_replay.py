@@ -174,7 +174,7 @@ class ProcessContainer:
     return self.cfg.subs
 
   def _clean_env(self):
-    for k in self.environ_config.keys():
+    for k in (self.environ_config or {}).keys():
       if k in os.environ:
         del os.environ[k]
 
@@ -195,14 +195,13 @@ class ProcessContainer:
     elif "SIMULATION" in os.environ:
       del os.environ["SIMULATION"]
 
+    self.environ_config = environ_config
     params = Params()
     for k, v in params_config.items():
       if isinstance(v, bool):
         params.put_bool(k, v)
       else:
         params.put(k, v)
-
-    self.environ_config = environ_config
 
   def _setup_vision_ipc(self, all_msgs: LogIterable, frs: dict[str, Any]):
     assert len(self.cfg.vision_pubs) != 0
@@ -264,7 +263,8 @@ class ProcessContainer:
     with self.prefix:
       self.process.signal(signal.SIGKILL)
       self.process.stop()
-      self.rc.close_context()
+      if self.rc is not None:
+        self.rc.close_context()
       self.prefix.clean_dirs()
       self._clean_env()
 
@@ -364,7 +364,8 @@ def get_car_params_callback(rc, pm, msgs, fingerprint):
       with car.CarParams.from_bytes(cached_params_raw) as _cached_params:
         cached_params = _cached_params
 
-    CP = get_car(*can_callbacks, lambda obd: None, Params().get_bool("ExperimentalLongitudinalEnabled"), cached_params=cached_params).CP
+    CP = get_car(*can_callbacks, lambda obd: None, params.get_bool("AlphaLongitudinalEnabled"),
+                 is_release=params.get_bool("IsReleaseBranch"), cached_params=cached_params).CP
 
     if not params.get_bool("DisengageOnAccelerator"):
       CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.DISABLE_DISENGAGE_ON_GAS
@@ -770,7 +771,7 @@ def generate_params_config(lr=None, CP=None, fingerprint=None, custom_params=Non
         params_dict["CarParamsCache"] = CP.as_builder().to_bytes()
 
     if CP.openpilotLongitudinalControl:
-      params_dict["ExperimentalLongitudinalEnabled"] = True
+      params_dict["AlphaLongitudinalEnabled"] = True
 
     if CP.notCar:
       params_dict["JoystickDebugMode"] = True
