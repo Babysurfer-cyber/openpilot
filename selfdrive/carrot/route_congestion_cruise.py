@@ -222,6 +222,11 @@ class RouteCongestionCruiseCap:
   def _select_action(self, snapshot: RouteTrafficSnapshot, clear_target_kph: float | None) -> tuple[TrafficSection | None, str]:
     available = []
     any_active_restriction = False
+    # In a moving preview, a handled jam still has priority while it is
+    # within its approach window. Do not subsequently issue a weaker action
+    # for the preceding/adjacent slow section after the driver changed speed.
+    # Guided-route behavior is deliberately unchanged.
+    active_jam = _approaching(snapshot, (3,)) if snapshot.safe_ahead else None
     for section in snapshot.sections:
       if section.code not in (2, 3):
         continue
@@ -230,6 +235,8 @@ class RouteCongestionCruiseCap:
       if not -section.length_m < distance <= trigger:
         continue
       any_active_restriction = True
+      if active_jam is not None and section.code == 2:
+        continue
       zone = self._match_zone(section)
       if zone is not None and zone.strongest_code >= section.code:
         continue  # Already handled this severity in the *same logical area*.
