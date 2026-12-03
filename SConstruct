@@ -65,7 +65,8 @@ AddOption('--mutation',
 AddOption('--minimal',
           action='store_false',
           dest='extras',
-          default=os.path.exists(File('#.lfsconfig').abspath), # minimal by default on release branch (where there's no LFS)
+          default=(os.path.exists(File('#.lfsconfig').abspath) or os.environ.get("OPENPILOT_BUILD_EXTRAS") == "1"),
+          # Fork CI explicitly enables test targets even without an LFS config.
           help='the minimum build to run openpilot. no tests, tools, etc.')
 
 ## Architecture name breakdown (arch)
