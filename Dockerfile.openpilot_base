@@ -105,7 +105,8 @@ ENV VIRTUAL_ENV=/home/$USER/.venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 RUN cd /home/$USER && \
     tools/install_python_dependencies.sh && \
-    PATH="$HOME/.local/bin:$PATH" uv pip install --python "$VIRTUAL_ENV/bin/python" --require-hashes --only-binary :all: -r tools/ci-extra-requirements.txt && \
+    PATH="$HOME/.local/bin:$PATH" uv pip install --python "$VIRTUAL_ENV/bin/python" --require-hashes --only-binary :all: --no-deps -r tools/ci-extra-requirements.txt && \
+    python -c 'import cffi, kaitaistruct, xattr' && \
     rm -rf tools/ pyproject.toml uv.lock .cache
 
 USER root

@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from test_laneless_atc_standalone import ButtonType, load_real_methods
+if __package__:
+  from .test_laneless_atc_standalone import ButtonType, load_real_methods
+else:
+  from test_laneless_atc_standalone import ButtonType, load_real_methods
 
 ROOT = Path(__file__).resolve().parents[3]
 CRUISE = "selfdrive/car/cruise.py"
