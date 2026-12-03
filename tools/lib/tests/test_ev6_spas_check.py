@@ -181,3 +181,12 @@ def test_cli_labels_preview_as_offline(tmp_path):
   assert "One-shot left on bus 0: native TX allowed=False. Stock forward destination=2." in result.stdout
   assert "Unmodified recording feedback=timeout at 550 ms." in result.stdout
   assert "Live transmission stays disabled." in result.stdout
+
+
+def test_cli_labels_return_matching_as_queue_evidence_only(tmp_path):
+  path = tmp_path / "rlog.zst"
+  save_log(str(path), _capture())
+  result = subprocess.run([sys.executable, "-m", "openpilot.tools.ev6_spas_check", str(path), "--spas-return-matches"],
+                          check=True, capture_output=True, text=True)
+  assert "ID 0x165, RX bus 0 -> return bus 2: 121 valid RX, 0/0 unique matches" in result.stdout
+  assert "Physical transmitter attribution requires separately measured direction at the ECU branch." in result.stdout

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from opendbc.can import CANPacker
-from openpilot.tools.lib.ev6_spas_topology import inspect_spas_sources
+from openpilot.tools.lib.ev6_spas_topology import MAX_RETURN_LAG_NS, inspect_spas_return_matches, inspect_spas_sources
 
 
 def _frame(stamp, src, address, payload):
@@ -57,3 +57,54 @@ def test_selected_panda_counts_only_its_three_logical_buses():
     "bus": 4, "address": address, "rx_valid": 1, "rx_invalid": 0,
     "same_event_other_bus": 1, "returned": 1, "rejected": 1,
   }
+
+
+def test_return_matches_use_identical_frames_and_support_both_bus_directions():
+  packer = CANPacker("hyundai_canfd_generated")
+  spas1, first, _ = packer.make_can_msg("SPAS1", 0, {})
+  spas2, second, _ = packer.make_can_msg("SPAS2", 0, {})
+  rows = inspect_spas_return_matches([
+    _frame(0, 0x86, spas1, first), _frame(0, 4, spas1, first),
+    _frame(1, 6, spas2, second), _frame(1 + MAX_RETURN_LAG_NS, 0x84, spas2, second),
+  ], panda_index=1)
+  assert {(row["native_bus"], row["return_bus"], row["address"]) for row in rows if row["matched"] == 1} == {
+    (4, 6, spas1), (6, 4, spas2),
+  }
+  assert sum(row["valid_native"] for row in rows) == 2
+  assert sum(row["returns"] for row in rows) == 2
+
+
+def test_return_matches_exclude_invalid_future_stale_and_nonidentical_rx():
+  packer = CANPacker("hyundai_canfd_generated")
+  address, first, _ = packer.make_can_msg("SPAS1", 0, {})
+  _, second, _ = packer.make_can_msg("SPAS1", 0, {})
+  broken = bytes([second[0] ^ 1]) + second[1:]
+  row = inspect_spas_return_matches([
+    _frame(0, 0x82, address, first), _frame(1, 0, address, first),
+    _frame(2, 0, address, broken), _frame(2, 0x82, address, broken),
+    _frame(3, 0x82, address, second), _frame(3, 2, address, second), _frame(3, 0xC0, address, second),
+    _frame(MAX_RETURN_LAG_NS + 2, 0x82, address, first),
+  ], panda_index=0)[0]
+  assert row["matched"] == row["ambiguous"] == 0
+  assert row["unmatched"] == row["returns"] == 4
+
+
+def test_return_matches_reject_one_to_many_and_many_to_one_records():
+  packer = CANPacker("hyundai_canfd_generated")
+  address, first, _ = packer.make_can_msg("SPAS2", 0, {})
+  _, second, _ = packer.make_can_msg("SPAS2", 0, {})
+  row = inspect_spas_return_matches([
+    _frame(0, 0, address, first), _frame(0, 0x82, address, first), _frame(1, 0x82, address, first),
+    _frame(2, 0, address, second), _frame(3, 0, address, second), _frame(4, 0x82, address, second),
+  ], panda_index=0)[1]
+  assert row["matched"] == row["unmatched"] == 0
+  assert row["ambiguous"] == row["returns"] == 3
+
+
+def test_return_matches_leave_copies_on_both_native_buses_ambiguous():
+  address, payload, _ = CANPacker("hyundai_canfd_generated").make_can_msg("SPAS1", 0, {})
+  row = inspect_spas_return_matches([
+    _frame(0, 0, address, payload), _frame(0, 2, address, payload), _frame(1, 0x82, address, payload),
+  ], panda_index=0)[0]
+  assert row["matched"] == row["unmatched"] == 0
+  assert row["ambiguous"] == row["returns"] == 1

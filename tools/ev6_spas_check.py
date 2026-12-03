@@ -10,7 +10,7 @@ from opendbc.car.hyundai.hyundaicanfd import create_spas_messages, hkg_can_fd_ch
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import CarParams, CarState
 from openpilot.tools.lib.ev6_parked_blink_trial import observe_parked_blink_trial
-from openpilot.tools.lib.ev6_spas_topology import STOCK_SPAS_LENGTHS, inspect_spas_sources
+from openpilot.tools.lib.ev6_spas_topology import STOCK_SPAS_LENGTHS, inspect_spas_return_matches, inspect_spas_sources
 from openpilot.tools.lib.logreader import LogReader
 
 
@@ -163,7 +163,7 @@ def _probe(config, alternative_experience, panda_index, frames, end, buses, prev
   return probes
 
 
-def audit_capture(messages, preview_direction=None):
+def audit_capture(messages, preview_direction=None, report_return_matches=False):
   if preview_direction is not None and preview_direction not in BLINKER_CONTROL:
     raise ValueError("one-shot preview requires left or right")
   events = sorted(messages, key=lambda event: event.logMonoTime)
@@ -181,8 +181,11 @@ def audit_capture(messages, preview_direction=None):
         for msg in event.can if 4 * panda_index <= msg.src < 4 * panda_index + 3]
   timestamps = [timestamp for timestamp, _ in rx]
   report = {"panda_index": panda_index, "safety_param": config.safetyParam, "stock_buses": [], "probes": []}
-  if preview_direction is not None:
+  if preview_direction is not None or report_return_matches:
     report["stock_sources"] = inspect_spas_sources(((event.logMonoTime, msg) for event in can_events for msg in event.can), panda_index)
+  if report_return_matches:
+    report["return_matches"] = inspect_spas_return_matches(((event.logMonoTime, msg) for event in can_events for msg in event.can), panda_index)
+  if preview_direction is not None:
     report["preview"] = None
   parked = False
   for start, end in _parked_windows(events, panda_index, config, cp.alternativeExperience):
@@ -214,11 +217,12 @@ def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("rlog", type=Path, help="local EV6 segment containing carParams, carState, pandaStates, and raw CAN")
   parser.add_argument("--one-shot-preview", choices=BLINKER_CONTROL, help="model a single direction request offline")
+  parser.add_argument("--spas-return-matches", action="store_true", help="correlate native SPAS RX and queued returns across the recorded Panda buses")
   args = parser.parse_args()
   if not args.rlog.is_file():
     parser.error("provide a local rlog, rlog.bz2, or rlog.zst file")
   try:
-    report = audit_capture(LogReader(str(args.rlog.resolve()), only_union_types=True), args.one_shot_preview)
+    report = audit_capture(LogReader(str(args.rlog.resolve()), only_union_types=True), args.one_shot_preview, args.spas_return_matches)
   except ValueError as error:
     parser.error(str(error))
   print(f"Recorded Panda {report['panda_index']}, safetyParam {report['safety_param']:#x}")
@@ -229,12 +233,19 @@ def main():
       print("Bus {bus}, {direction}: native RX valid=True, SPAS1 allowed={spas1_allowed}, SPAS2 allowed={spas2_allowed}".format_map(probe))
     else:
       print("Bus {bus}, {direction}: TX not evaluated because native RX was invalid".format_map(probe))
-  if args.one_shot_preview is not None:
+  if "stock_sources" in report:
     for source in report["stock_sources"]:
       if any(count for key, count in source.items() if key not in ("bus", "address")):
         line = ("Bus {bus}, ID {address:#x}: RX valid={rx_valid}, invalid={rx_invalid}, " +
                 "identical RX on another bus in same batch={same_event_other_bus}, returned={returned}, rejected={rejected}")
         print(line.format_map(source))
+  if args.spas_return_matches:
+    for link in report["return_matches"]:
+      line = ("ID {address:#x}, RX bus {native_bus} -> return bus {return_bus}: {valid_native} valid RX, " +
+              "{matched}/{returns} unique matches, {ambiguous} ambiguous, {unmatched} unmatched")
+      print(line.format_map(link))
+    print("Return records come from Panda's TX queue. Physical transmitter attribution requires separately measured direction at the ECU branch.")
+  if args.one_shot_preview is not None:
     if report["preview"] is None:
       print("One-shot preview: no Park window had a unique stock source bus and passed the native and raw Park checks.")
     else:
