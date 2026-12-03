@@ -163,15 +163,30 @@ jobs:
       if: steps.unit_build.outcome == 'success'
       timeout-minutes: 5
       run: ${{ env.RUN }} "pytest -q selfdrive/car/tests/test_auto_mode_camera.py"
+    - name: Collect unit tests
+      if: ${{ !cancelled() && steps.unit_build.outcome == 'success' }}
+      timeout-minutes: 5
+      run: ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow'"
     - name: Run unit tests
       if: ${{ !cancelled() && steps.unit_build.outcome == 'success' }}
-      timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
+      timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 30 }}
       run: |
-        ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' && \
-                        MAX_EXAMPLES=1 $PYTEST -m 'not slow' && \
-                        ./selfdrive/ui/tests/create_test_translations.sh && \
+        mkdir -p .ci_test_results
+        ${{ env.RUN }} "MAX_EXAMPLES=1 $PYTEST -m 'not slow' -vv --tb=short --timeout=180 --timeout-method=thread --junitxml=.ci_test_results/unit-tests.xml"
+    - name: Run UI translation tests
+      if: ${{ !cancelled() && steps.unit_build.outcome == 'success' }}
+      timeout-minutes: 5
+      run: |
+        ${{ env.RUN }} "./selfdrive/ui/tests/create_test_translations.sh && \
                         QT_QPA_PLATFORM=offscreen ./selfdrive/ui/tests/test_translations && \
                         chmod -R 777 /tmp/comma_download_cache"
+    - name: Upload unit test report
+      if: ${{ !cancelled() && steps.unit_build.outcome == 'success' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: unit-test-results
+        path: .ci_test_results/unit-tests.xml
+        if-no-files-found: warn
     - name: "Upload coverage to Codecov"
       uses: codecov/codecov-action@v4
       with:
