@@ -10,7 +10,7 @@ from pathlib import Path
 from opendbc.car.hyundai.hyundaicanfd import hkg_can_fd_checksum
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import CarParams
-from openpilot.tools.lib.ev6_spas_topology import PANDA_BUS_OFFSET, STOCK_SPAS_LENGTHS
+from openpilot.tools.lib.ev6_spas_topology import PANDA_BUS_OFFSET, STOCK_SPAS_LENGTHS, blinker_stalk_crc_valid
 from openpilot.tools.lib.logreader import LogReader
 
 
@@ -60,25 +60,14 @@ def _diagnostic_category(data, response):
   }.get((service, subfunction))
 
 
-def _stalk_crc_valid(data):
-  crc = 0
-  for value in data[1:]:
-    crc ^= value
-    for _ in range(8):
-      crc = ((crc << 1) ^ (0x1D if crc & 0x80 else 0)) & 0xFF
-  return data[0] == (crc ^ 0x65)
-
-
 def _summarize_stock(address, frames):
-  expected_length = KICK_LENGTHS[address]
-  sized = [(now, data) for now, data in frames if len(data) == expected_length]
   if address == STALK:
-    checked = [(now, data[1] >> 4) for now, data in sized if _stalk_crc_valid(data)]
+    checked = [(now, data[1] >> 4) for now, data in frames if blinker_stalk_crc_valid(data)]
     # This stalk counter records lever transitions and can repeat on a healthy bus.
     counter_changes = sum(previous != current for (_, previous), (_, current) in pairwise(checked))
     return {"crc_valid": len(checked), "counter_changes": counter_changes}
-  checked = [(now, data[2]) for now, data in sized
-             if int.from_bytes(data[:2], "little") == hkg_can_fd_checksum(address, None, data)]
+  checked = [(now, data[2]) for now, data in frames if len(data) == KICK_LENGTHS[address] and
+             int.from_bytes(data[:2], "little") == hkg_can_fd_checksum(address, None, data)]
   discontinuities = sum(current != (previous + 1) % 256 for (_, previous), (_, current) in pairwise(checked))
   return {"crc_valid": len(checked), "counter_discontinuities": discontinuities}
 

@@ -19,7 +19,7 @@ def _event(service, stamp, payload):
 
 
 def _capture(*, stock_crc_ok=True, car_state_overrides=None, controls_allowed=False, panda_index=0, stock_start_tick=0,
-             stalk_ticks=None, healthy_rx=True, raw_values=None, ticks=121, mirror_stock=False):
+             stalk_ticks=None, corrupt_stalk_ticks=(), healthy_rx=True, raw_values=None, ticks=121, mirror_stock=False):
   config = {"safetyModel": "hyundaiCanfd", "safetyParam": SAFETY_PARAM}
   configs = [{"safetyModel": "noOutput"}] * panda_index + [config]
   bus_offset = 4 * panda_index
@@ -52,7 +52,8 @@ def _capture(*, stock_crc_ok=True, car_state_overrides=None, controls_allowed=Fa
     if not stock_crc_ok:
       payload = bytes((payload[0] ^ 1,)) + payload[1:]
     spas2 = (address, payload, bus)
-    stalk = packer.make_can_msg("BLINKER_STALKS", 0, {"COUNTER_ALT": tick % 16})
+    # A synthetic neutral payload repeats its counter. Seven zero bytes have CRC 0x65.
+    stalk = (0x3C1, bytes((0x64 if tick in corrupt_stalk_ticks else 0x65, 0, 0, 0, 0, 0, 0, 0)), 0)
     packets = [packer.make_can_msg(name, bus, (raw_values or {}).get(name, {})) for name, bus in safety_rx] if healthy_rx else []
     if tick >= stock_start_tick:
       packets.extend((spas1, spas2))
@@ -117,6 +118,17 @@ def test_audit_requires_more_than_one_neutral_stalk_sample():
   result = audit_capture(_capture(stalk_ticks=(99,)))
   assert result["stock_buses"] == []
   assert result["probes"] == []
+
+
+@pytest.mark.parametrize(("stalk_ticks", "corrupt_stalk_ticks"), [
+  (None, range(121)),
+  ((92, 95, 98, 100, 102, 105), (100,)),
+])
+def test_audit_withholds_preview_when_neutral_stalk_crc_is_invalid(stalk_ticks, corrupt_stalk_ticks):
+  result = audit_capture(_capture(stalk_ticks=stalk_ticks, corrupt_stalk_ticks=corrupt_stalk_ticks), preview_direction="left")
+  assert result["stock_buses"] == []
+  assert result["probes"] == []
+  assert result["preview"] is None
 
 
 def test_audit_withholds_tx_results_on_invalid_native_rx():

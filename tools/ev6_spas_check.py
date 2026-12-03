@@ -10,7 +10,7 @@ from opendbc.car.hyundai.hyundaicanfd import create_spas_messages, hkg_can_fd_ch
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import CarParams, CarState
 from openpilot.tools.lib.ev6_parked_blink_trial import observe_parked_blink_trial
-from openpilot.tools.lib.ev6_spas_topology import STOCK_SPAS_LENGTHS, inspect_spas_return_matches, inspect_spas_sources
+from openpilot.tools.lib.ev6_spas_topology import STOCK_SPAS_LENGTHS, blinker_stalk_crc_valid, inspect_spas_return_matches, inspect_spas_sources
 from openpilot.tools.lib.logreader import LogReader
 
 
@@ -64,8 +64,9 @@ def _stock_buses(frames, end):
   stalks = {}
   for now, msg in frames:
     if msg.address == 0x3C1:
-      # The independent stalk carries separate full and tap bits. Its checksum definition is unknown.
-      if len(msg.dat) != 8 or msg.dat[3] & 0x40 or msg.dat[4] & 0x51:
+      data = bytes(msg.dat)
+      # Require valid feedback with separate full and tap bits all neutral.
+      if not blinker_stalk_crc_valid(data) or data[3] & 0x40 or data[4] & 0x51:
         stalks.pop(msg.src, None)
       else:
         stamp, count = stalks.get(msg.src, (now, 0))
@@ -227,7 +228,7 @@ def main():
     parser.error(str(error))
   print(f"Recorded Panda {report['panda_index']}, safetyParam {report['safety_param']:#x}")
   if not report["stock_buses"]:
-    print("No evaluated Park window contained advancing stock SPAS1/SPAS2 and three recent neutral stalk frames on the same bus.")
+    print("No evaluated Park window contained advancing stock SPAS1/SPAS2 and three recent CRC-valid neutral stalk frames on the same bus.")
   for probe in report["probes"]:
     if probe["native_rx_valid"]:
       print("Bus {bus}, {direction}: native RX valid=True, SPAS1 allowed={spas1_allowed}, SPAS2 allowed={spas2_allowed}".format_map(probe))
