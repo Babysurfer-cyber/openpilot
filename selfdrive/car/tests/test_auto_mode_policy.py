@@ -3,12 +3,12 @@
 import pytest
 
 from cereal import car, custom, log
-from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive  # noqa: F401 -- pytest fixture
+from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive as integrated_drive
 
 
 @pytest.fixture
-def auto_drive(integrated_drive, monkeypatch):  # noqa: F811
-  drive = integrated_drive
+def auto_drive(request, monkeypatch):
+  drive = request.getfixturevalue("integrated_drive")
   helper = drive.helper
   drive.settings = {'MyDrivingMode': 5}
   original_get_int = helper.params.get_int
