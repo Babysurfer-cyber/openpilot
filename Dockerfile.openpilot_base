@@ -84,12 +84,14 @@ RUN echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 USER $USER
 
 COPY --chown=$USER pyproject.toml uv.lock /home/$USER
-COPY --chown=$USER tools/install_python_dependencies.sh /home/$USER/tools/
+COPY --chown=$USER tools/install_python_dependencies.sh tools/ci-extra-requirements.txt /home/$USER/tools/
 
 ENV VIRTUAL_ENV=/home/$USER/.venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 RUN cd /home/$USER && \
     tools/install_python_dependencies.sh && \
+    PATH="$HOME/.local/bin:$PATH" uv pip install --python "$VIRTUAL_ENV/bin/python" --require-hashes --only-binary :all: --no-deps -r tools/ci-extra-requirements.txt && \
+    python -c 'import cffi, xattr' && \
     rm -rf tools/ pyproject.toml uv.lock .cache
 
 # Replay imports the generated Kaitai parsers. Keep this CI/development

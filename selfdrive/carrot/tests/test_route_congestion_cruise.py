@@ -110,6 +110,18 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(5, 1620, clear=105.), (110., ''))
     self.assertEqual(self.act(6, 1630, clear=105.), (105., 'clear'))
 
+  def test_future_metadata_does_not_confirm_or_consume_an_action(self):
+    for item in ('navigationStatus', 'route'):
+      with self.subTest(item=item):
+        self.setUp()
+        meta = getattr(self.sm.nav, item).meta
+        meta.receivedMonoTimeNanos = int((NOW + 0.01) * 1e9)
+        self.assertEqual(self.act(1, 1410), (110., ''))
+        self.assertEqual(self.act(2, 1420), (110., ''))
+        meta.receivedMonoTimeNanos = int((NOW - 0.01) * 1e9)
+        self.assertEqual(self.act(3, 1430), (110., ''))
+        self.assertEqual(self.act(4, 1440), (70., 'jam'))
+
   def test_short_good_between_jams_does_not_reaccelerate(self):
     self.act(1, 1410)
     self.act(2, 1420)

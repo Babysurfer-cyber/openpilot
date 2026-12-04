@@ -270,7 +270,7 @@ def test_independent_navigation_motion_gate_rejects_turns_or_unhealthy_native_po
 
 @pytest.mark.parametrize('case,available', [('fresh_boundary', True), ('carState', False), ('modelV2', False),
   ('radarState', False), ('selfdriveState', False), ('carControl', False), ('can_invalid', False),
-  ('disabled', False), ('long_inactive', False), ('not_drive', False)])
+  ('disabled', True), ('long_inactive', True), ('not_drive', False)])
 def test_optional_navigation_runtime_does_not_bypass_fresh_vehicle_context(monkeypatch, case, available):
   planner, values, _, _ = setup(monkeypatch)
 
@@ -293,6 +293,10 @@ def test_optional_navigation_runtime_does_not_bypass_fresh_vehicle_context(monke
   planner._navi_signal_runtime = NS(read=lambda _mode: (packet(10.), True, 10., 10.))
   result = planner._update_navi_signal(sm, 3, True, False, False, None, None)
   assert result.available is available
+  if case in ('disabled', 'long_inactive'):
+    # Recognition remains available while disengaged; auxiliary control does not.
+    assert result.reason == 'navigation_reference_only'
+    assert not result.confirmed and not result.hold and not result.warn and not result.released
 
 
 @pytest.mark.parametrize('loss', ['missing', 'invalid', 'stale', 'no_straight'])
