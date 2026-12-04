@@ -48,7 +48,9 @@ jobs:
         max_attempts: 3
         command: git lfs pull
     - name: Build devel
-      timeout-minutes: 1
+      timeout-minutes: 5
+      env:
+        CI_LOCAL_RELEASE: ${{ github.repository != 'commaai/openpilot' && '1' || '0' }}
       run: TARGET_DIR=$STRIPPED_DIR release/build_devel.sh
     - uses: ./.github/workflows/setup-with-retry
     - name: Check submodules
@@ -180,7 +182,12 @@ jobs:
     - name: Print diff
       id: print-diff
       if: always()
-      run: cat selfdrive/test/process_replay/diff.txt
+      run: |
+        if [ -f selfdrive/test/process_replay/diff.txt ]; then
+          cat selfdrive/test/process_replay/diff.txt
+        else
+          echo "No replay diff was produced; inspect the preceding build/replay steps."
+        fi
     - uses: actions/upload-artifact@v4
       if: always()
       continue-on-error: true

@@ -8,6 +8,12 @@ if [ -z "$TARGET_DIR" ]; then
   TARGET_DIR="$(mktemp -d)"
 fi
 
+# Local release validation is never a publication path.
+if [ "${CI_LOCAL_RELEASE:-0}" = 1 ] && [ -n "${BRANCH:-}" ]; then
+  echo "CI_LOCAL_RELEASE cannot publish a release"
+  exit 1
+fi
+
 # set git identity
 source $DIR/identity.sh
 
@@ -19,16 +25,23 @@ cd $TARGET_DIR
 cp -r $SOURCE_DIR/.git $TARGET_DIR
 pre-commit uninstall || true
 
-echo "[-] bringing __nightly and devel in sync T=$SECONDS"
 cd $TARGET_DIR
 
-git fetch --depth 1 origin __nightly
-git fetch --depth 1 origin devel
+if [ "${CI_LOCAL_RELEASE:-0}" = 1 ]; then
+  # A fork may not have the upstream publishing refs. Package the exact
+  # checked-out revision locally and still run all release content checks.
+  echo "[-] local-only release validation T=$SECONDS"
+  git checkout --detach -f "$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+else
+  echo "[-] bringing __nightly and devel in sync T=$SECONDS"
+  git fetch --depth 1 origin __nightly
+  git fetch --depth 1 origin devel
 
-git checkout -f --track origin/__nightly
-git reset --hard __nightly
-git checkout __nightly
-git reset --hard origin/devel
+  git checkout -f --track origin/__nightly
+  git reset --hard __nightly
+  git checkout __nightly
+  git reset --hard origin/devel
+fi
 git clean -xdff
 git lfs uninstall
 
