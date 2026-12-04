@@ -46,7 +46,7 @@ class MemoryParams:
     return 100. if key == 'MapTurnSpeedFactor' else float(self.get_int(key))
 
   def get_bool(self, key):
-    return key == 'IsMetric'
+    return self.values.get(key, key in ('IsMetric', 'AutoTurnControlEnabled'))
 
   def get(self, key, **_kwargs):
     return b'30' if key == 'AutoCurveSpeedLowerLimit' else self.values.get(key)
@@ -132,6 +132,19 @@ def test_navigation_control_reaches_published_automatic_turn(navi_drive, turn_ty
   instruction = navi_drive.publications['navInstructionCarrot']
   assert instruction.valid
   assert instruction.navInstructionCarrot.maneuverPrimaryText == 'Current maneuver'
+
+
+def test_disabled_automatic_turn_preserves_navigation_guidance(navi_drive):
+  navi_drive.serv.params.put_nonblocking('AutoTurnControlEnabled', False)
+  navi_drive.serv.update_params()
+
+  result = navi_drive.update()
+
+  assert navi_drive.serv.params.get_int('AutoTurnControl') == 2
+  assert result.atcType == 'none'
+  assert result.xTurnInfo == 1
+  assert result.xDistToTurn == 20
+  assert navi_drive.publications['navInstructionCarrot'].valid
 
 
 def test_navigation_control_speed_camera_reaches_published_deceleration(navi_drive):

@@ -15,6 +15,18 @@ FRAME_STATUS = {0x80: "returned", 0xC0: "rejected"}
 MAX_RETURN_LAG_NS = 20_000_000
 
 
+def blinker_stalk_crc_valid(data):
+  """Check the CRC on a recorded 8-byte EV6 BLINKER_STALKS frame."""
+  if len(data) != 8:
+    return False
+  crc = 0
+  for value in data[1:]:
+    crc ^= value
+    for _ in range(8):
+      crc = ((crc << 1) ^ (0x1D if crc & 0x80 else 0)) & 0xFF
+  return data[0] == (crc ^ 0x65)
+
+
 def _valid_spas(address, data):
   return (len(data) == STOCK_SPAS_LENGTHS[address] and
           int.from_bytes(data[:2], "little") == hkg_can_fd_checksum(address, None, data))

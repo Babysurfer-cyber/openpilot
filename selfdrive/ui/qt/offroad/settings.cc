@@ -447,10 +447,16 @@ Ev6BlinkerTestPanel::Ev6BlinkerTestPanel(QWidget *parent) : ListWidget(parent) {
   left_count = new LabelControl(tr("Left lever count"));
   right_count = new LabelControl(tr("Right lever count"));
   lamps = new LabelControl(tr("Lamp feedback"));
+  atc_direction = new LabelControl(tr("Navigation ATC direction"));
   addItem(lever);
   addItem(left_count);
   addItem(right_count);
   addItem(lamps);
+  addItem(atc_direction);
+
+  auto *output_status = new QLabel(tr("Automatic output unavailable"), this);
+  output_status->setWordWrap(true);
+  addItem(output_status);
 }
 
 bool Ev6BlinkerTestPanel::updateState(const UIState &state) {
@@ -492,10 +498,31 @@ bool Ev6BlinkerTestPanel::updateState(const UIState &state) {
     lamp_state = monitoring ? tr("Waiting for feedback") : tr("Monitor unavailable");
   }
 
+  QString atc_state;
+  if (available) {
+    atc_state = tr("ATC data unavailable");
+    // carrotMan has no SubMaster frequency check. Its producer runs at 20 Hz.
+    constexpr uint64_t atc_max_age_ns = 500'000'000;
+    const uint64_t now_ns = nanos_since_boot();
+    const uint64_t atc_received_ns = sm.rcv_time("carrotMan");
+    if (fresh("carrotMan") && sm["carrotMan"].isCarrotMan() && atc_received_ns <= now_ns && now_ns - atc_received_ns < atc_max_age_ns) {
+      const auto atc_type = sm["carrotMan"].getCarrotMan().getAtcType();
+      const std::string_view type(atc_type.begin(), atc_type.size());
+      if (type == "turn left" || type == "fork left" || type == "atc left") {
+        atc_state = tr("Left");
+      } else if (type == "turn right" || type == "fork right" || type == "atc right") {
+        atc_state = tr("Right");
+      } else {
+        atc_state = tr("No active direction");
+      }
+    }
+  }
+
   lever->setText(lever_position);
   left_count->setText(valid ? QString::number(car.getLeftBlinkerStalkCount()) : QString());
   right_count->setText(valid ? QString::number(car.getRightBlinkerStalkCount()) : QString());
   lamps->setText(lamp_state);
+  atc_direction->setText(atc_state);
   return available;
 }
 

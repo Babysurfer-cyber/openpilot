@@ -148,10 +148,10 @@ jobs:
     - name: Build openpilot
       id: build_openpilot
       run: ${{ env.RUN }} "scons -j$(nproc)"
-    - name: EV6 native lamp guard and lane-change regressions
+    - name: EV6 lamp, ATC, and lane-change regressions
       timeout-minutes: 10
       run: |
-        ${{ env.RUN }} "python -m pytest -o addopts='' -q selfdrive/controls/tests/test_one_touch_lamp_guard.py selfdrive/controls/tests/test_pre_lane_change_blocked.py opendbc_repo/opendbc/car/hyundai/tests/test_blocked_lane_change_blinker.py"
+        ${{ env.RUN }} "python -m pytest -o addopts='' -q selfdrive/controls/tests/test_atc_blinker_request.py selfdrive/carrot/tests/test_carrot_navi_atc.py selfdrive/controls/tests/test_one_touch_lamp_guard.py selfdrive/controls/tests/test_pre_lane_change_blocked.py opendbc_repo/opendbc/car/hyundai/tests/test_blocked_lane_change_blinker.py"
     - name: Build native safety test library
       id: build_safety
       if: ${{ !cancelled() && steps.build_openpilot.outcome == 'success' }} # codespell:ignore cancelled
@@ -161,7 +161,12 @@ jobs:
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
       timeout-minutes: 10
       run: |
-        ${{ env.RUN }} "python -m pytest -o addopts='' -q tools/lib/tests/test_ev6_spas_check.py tools/lib/tests/test_ev6_spas_topology.py tools/lib/tests/test_ev6_parked_blink_trial.py"
+        ${{ env.RUN }} "python -m pytest -o addopts='' -q tools/lib/tests/test_ev6_spas_check.py tools/lib/tests/test_ev6_spas_topology.py tools/lib/tests/test_ev6_parked_blink_trial.py tools/lib/tests/test_ev6_m18_capture.py tools/lib/tests/test_ev6_kick_preflight.py tools/lib/tests/test_ev6_aprk_probe_replay.py selfdrive/car/tests/test_aprk_session_probe.py"
+    - name: EV6 APRK H7 queue probe
+      if: ${{ !cancelled() && steps.build_openpilot.outcome == 'success' }} # codespell:ignore cancelled
+      timeout-minutes: 10
+      run: |
+        ${{ env.RUN }} "bash panda/tests/test_aprk_queue_probe.sh && PANDA_H7_APRK_QUEUE_PROBE=1 scons -C panda --minimal -j$(nproc) board/obj/panda_h7_aprk_queue_probe.elf"
     - name: Hyundai CAN-FD safety regression
       if: ${{ !cancelled() && steps.build_safety.outcome == 'success' }} # codespell:ignore cancelled
       timeout-minutes: 10

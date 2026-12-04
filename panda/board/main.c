@@ -29,6 +29,29 @@
 #include "can_comms.h"
 #include "main_comms.h"
 
+#ifdef PANDA_H7_APRK_QUEUE_PROBE
+  #if !defined(STM32H7) || !defined(ALLOW_DEBUG)
+    #error "the APRK queue probe requires a debug H7 build"
+  #endif
+  #include "stm32h7/aprk_queue_selftest.h"
+
+static void __attribute__((noreturn)) run_isolated_aprk_queue_probe(void) {
+  // Power-saving helpers leave the ignition CAN transceiver on. Disable every
+  // transceiver directly before touching the test controller's transmit slot.
+  for (uint8_t i = 1U; i <= 4U; i++) {
+    current_board->enable_can_transceiver(i, false);
+  }
+  const bool passed = aprk_queue_selftest();
+  led_set(LED_BLUE, false);
+  led_set(LED_GREEN, passed);
+  led_set(LED_RED, !passed);
+  // This image terminates after its isolated test. No host command interface is started.
+  while (true) {
+    __WFI();
+  }
+}
+#endif
+
 
 // ********************* Serial debugging *********************
 
@@ -321,15 +344,21 @@ int main(void) {
 
   // init board
   current_board->init();
+#ifndef PANDA_H7_APRK_QUEUE_PROBE
   current_board->set_can_mode(CAN_MODE_NORMAL);
   if (current_board->harness_config->has_harness) {
     harness_init();
   }
+#endif
 
   // panda has an FPU, let's use it!
   enable_fpu();
 
   microsecond_timer_init();
+
+#ifdef PANDA_H7_APRK_QUEUE_PROBE
+  run_isolated_aprk_queue_probe();
+#endif
 
   current_board->set_siren(false);
   if (current_board->fan_max_rpm > 0U) {

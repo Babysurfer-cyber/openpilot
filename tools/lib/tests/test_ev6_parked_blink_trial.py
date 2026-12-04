@@ -3,6 +3,8 @@ import pytest
 from cereal import log
 from openpilot.tools.lib.ev6_parked_blink_trial import (
   MAX_FEEDBACK_GAP_NS,
+  MAX_LAMP_ON_NS,
+  POST_PULSE_DARK_NS,
   TRIAL_TIMEOUT_NS,
   ParkedBlinkTrialResult,
   observe_parked_blink_trial,
@@ -108,3 +110,58 @@ def test_short_recording_does_not_establish_a_timeout():
 def test_rejects_duplicate_car_state_timestamps():
   with pytest.raises(ValueError, match="strictly chronological"):
     observe_parked_blink_trial([_sample(), _sample()], START_NS, "right")
+
+
+@pytest.mark.parametrize(("direction", "lamp"), [("left", "leftBlinkerLampRaw"), ("right", "rightBlinkerLampRaw")])
+def test_observes_a_complete_pulse_and_a_dark_followup(direction, lamp):
+  on_at, off_at = 100 * MS, 400 * MS
+  dark_until = off_at + POST_PULSE_DARK_NS
+
+  def samples():
+    for stamp in range(0, dark_until + 1, 50 * MS):
+      yield _sample(stamp, **{lamp: on_at <= stamp < off_at})
+    pytest.fail("the observer consumed events after a verified pulse")
+
+  assert observe_parked_blink_trial(samples(), START_NS, direction, verify_full_pulse=True) == ParkedBlinkTrialResult(
+    "single_lamp_pulse", START_NS + dark_until, START_NS + on_at, START_NS + off_at,
+  )
+
+
+@pytest.mark.parametrize(("overrides", "reason"), [
+  ({"leftBlinkerLampRaw": True}, "repeated_lamp_onset"),
+  ({"rightBlinkerLampRaw": True}, "opposite_lamp"),
+  ({"leftBlinkerLampRaw": True, "rightBlinkerLampRaw": True}, "both_lamps"),
+  ({"rightBlinkerStalkCount": 1, "leftBlinkerLampRaw": True}, "driver_input"),
+  ({"gearShifter": "drive"}, "not_in_park"),
+  ({"blinkerLampFeedbackValid": False}, "feedback_invalid"),
+])
+def test_pulse_followup_requires_park_with_no_other_lamp_or_driver_input(overrides, reason):
+  samples = [_sample(), _sample(40 * MS, leftBlinkerLampRaw=True), _sample(80 * MS), _sample(120 * MS, **overrides)]
+  assert observe_parked_blink_trial(samples, START_NS, "left", verify_full_pulse=True) == ParkedBlinkTrialResult(
+    reason, START_NS + 120 * MS, START_NS + 40 * MS, START_NS + 80 * MS,
+  )
+
+
+def test_pulse_without_a_confirmed_off_sample_is_not_success():
+  samples = [_sample()]
+  samples += [_sample(stamp, leftBlinkerLampRaw=True) for stamp in range(50 * MS, MAX_LAMP_ON_NS + 50 * MS, 50 * MS)]
+  samples.append(_sample(MAX_LAMP_ON_NS + 60 * MS))
+  assert observe_parked_blink_trial(samples, START_NS, "left", verify_full_pulse=True) == ParkedBlinkTrialResult(
+    "lamp_off_not_confirmed", START_NS + MAX_LAMP_ON_NS + 50 * MS, START_NS + 50 * MS,
+  )
+
+
+def test_gap_across_the_dark_followup_deadline_cannot_confirm_a_single_pulse():
+  samples = [_sample(), _sample(40 * MS, leftBlinkerLampRaw=True), _sample(80 * MS)]
+  samples += [_sample(stamp) for stamp in range(170 * MS, 1_000 * MS + 1, 90 * MS)]
+  samples.append(_sample(1_120 * MS))
+  assert observe_parked_blink_trial(samples, START_NS, "left", verify_full_pulse=True) == ParkedBlinkTrialResult(
+    "feedback_gap", START_NS + 1_080 * MS, START_NS + 40 * MS, START_NS + 80 * MS,
+  )
+
+
+def test_recording_ending_at_off_cannot_confirm_a_single_pulse():
+  samples = [_sample(), _sample(40 * MS, leftBlinkerLampRaw=True), _sample(80 * MS)]
+  assert observe_parked_blink_trial(samples, START_NS, "left", verify_full_pulse=True) == ParkedBlinkTrialResult(
+    "recording_ended", START_NS + 80 * MS, START_NS + 40 * MS, START_NS + 80 * MS,
+  )

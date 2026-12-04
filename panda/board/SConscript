@@ -16,3 +16,8 @@ for project_name, project in build_projects.items():
     flags.append('-DENABLE_SPI')
 
   build_project(project_name, project, flags)
+
+if os.environ.get("PANDA_H7_APRK_QUEUE_PROBE") == "1":
+  if os.environ.get("RELEASE"):
+    raise ValueError("the H7 APRK queue probe is a debug-only build")
+  build_project("panda_h7_aprk_queue_probe", base_project_h7, ["-DPANDA", "-DPANDA_H7_APRK_QUEUE_PROBE"], elf_only=True)

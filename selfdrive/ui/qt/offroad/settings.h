@@ -71,6 +71,7 @@ private:
   LabelControl *left_count;
   LabelControl *right_count;
   LabelControl *lamps;
+  LabelControl *atc_direction;
 };
 
 class TogglesPanel : public ListWidget {
