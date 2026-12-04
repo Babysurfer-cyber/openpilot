@@ -25,7 +25,7 @@ REGISTERED_KEYS = set(re.findall(r'\{"([^"]+)"\s*,', (ROOT / "common/params_keys
 
 def replay_definitions(**dependencies):
   tree = ast.parse(REPLAY.read_text())
-  functions = {"get_car_params_callback", "generate_params_config"}
+  functions = {"get_car_params_callback", "calibration_car_params_callback", "generate_params_config"}
   classes = {"DummySocket", "ProcessContainer"}
   methods = {"_setup_env", "_clean_env", "stop"}
   selected = []
@@ -77,7 +77,8 @@ class ReplayParams:
     return self.defaults[key]
 
 
-def test_explicit_fingerprint_uses_class_registry_and_persists_parameters():
+@pytest.mark.parametrize("callback_name", ["get_car_params_callback", "calibration_car_params_callback"])
+def test_explicit_fingerprint_uses_class_registry_and_persists_parameters(callback_name):
   params = ReplayParams()
   calls = []
 
@@ -88,7 +89,7 @@ def test_explicit_fingerprint_uses_class_registry_and_persists_parameters():
       return car.CarParams.new_message(carFingerprint=fingerprint, mass=1700.)
 
   functions = replay_definitions(Params=lambda: params, interfaces={"TEST_CAR": CarInterface})
-  functions["get_car_params_callback"](None, None, (), "TEST_CAR")
+  functions[callback_name](None, None, (), "TEST_CAR")
   assert calls == ["TEST_CAR"]
   with car.CarParams.from_bytes(params.values["CarParams"]) as decoded:
     assert decoded.carFingerprint == "TEST_CAR"
@@ -96,7 +97,8 @@ def test_explicit_fingerprint_uses_class_registry_and_persists_parameters():
 
 
 @pytest.mark.parametrize("alpha_long,is_release", [(False, False), (False, True), (True, False), (True, True)])
-def test_cached_fingerprint_passes_current_flags_and_preserves_parameters(alpha_long, is_release):
+@pytest.mark.parametrize("callback_name", ["get_car_params_callback", "calibration_car_params_callback"])
+def test_cached_fingerprint_passes_current_flags_and_preserves_parameters(alpha_long, is_release, callback_name):
   recorded = car.CarParams.new_message(carFingerprint="RECORDED_CAR", mass=1840., wheelbase=2.75)
   recorded_bytes = recorded.to_bytes()
   params = ReplayParams({"CarParamsCache": recorded_bytes, "AlphaLongitudinalEnabled": alpha_long,
@@ -119,9 +121,48 @@ def test_cached_fingerprint_passes_current_flags_and_preserves_parameters(alpha_
     return SimpleNamespace(CP=cached_params.as_builder())
 
   functions = replay_definitions(Params=lambda: params, can_comm_callbacks=can_callbacks, get_car=get_car)
-  functions["get_car_params_callback"](None, None, [can_message.as_reader()], None)
+  functions[callback_name](None, None, [can_message.as_reader()], None)
   assert calls == [(alpha_long, is_release, 1)]
   assert params.values["CarParams"] == recorded_bytes
+
+
+@pytest.mark.parametrize("not_car", [False, True])
+def test_calibration_stores_the_recorded_parameters_without_refingerprinting(not_car):
+  params = ReplayParams()
+  recorded = car.CarParams.new_message(carFingerprint="RECORDED_CAR", mass=1840., wheelbase=2.75, notCar=not_car)
+  recorded_bytes = recorded.as_reader().as_builder().to_bytes()
+  messages = [SimpleNamespace(which=lambda: "carParams", carParams=recorded.as_reader())]
+  functions = replay_definitions(Params=lambda: params, interfaces={})
+  functions["calibration_car_params_callback"](None, None, messages, None)
+  assert params.values["CarParams"] == recorded_bytes
+
+
+def test_calibration_explicit_fingerprint_overrides_recorded_parameters():
+  params = ReplayParams()
+  calls = []
+
+  class CarInterface:
+    @staticmethod
+    def get_non_essential_params(fingerprint):
+      calls.append(fingerprint)
+      return car.CarParams.new_message(carFingerprint=fingerprint, mass=1700.)
+
+  recorded = car.CarParams.new_message(carFingerprint="RECORDED_CAR", mass=1840.)
+  messages = [SimpleNamespace(which=lambda: "carParams", carParams=recorded.as_reader())]
+  functions = replay_definitions(Params=lambda: params, interfaces={"TEST_CAR": CarInterface})
+  functions["calibration_car_params_callback"](None, None, messages, "TEST_CAR")
+  assert calls == ["TEST_CAR"]
+  with car.CarParams.from_bytes(params.values["CarParams"]) as decoded:
+    assert decoded.carFingerprint == "TEST_CAR"
+    assert decoded.mass == 1700.
+
+
+def test_calibration_without_recorded_parameters_or_can_fails_clearly():
+  params = ReplayParams()
+  functions = replay_definitions(Params=lambda: params)
+  with pytest.raises(AssertionError, match="CAN messages are required for fingerprinting"):
+    functions["calibration_car_params_callback"](None, None, (), None)
+  assert "CarParams" not in params.values
 
 
 @pytest.mark.parametrize("openpilot_long", [False, True])
