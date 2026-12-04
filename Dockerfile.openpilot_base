@@ -1,3 +1,12 @@
+# The vendored x86_64 QMapLibre library was built against ICU 66.
+# Obtain the matching runtime from Ubuntu's signed focal package index,
+# without adding a foreign distribution to the final image's apt sources.
+FROM ubuntu:20.04 AS maplibre_icu66
+RUN mkdir -p /icu66 && \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      apt-get update && cd /icu66 && apt-get download libicu66; \
+    fi
+
 FROM ubuntu:24.04
 
 ENV PYTHONUNBUFFERED=1
@@ -17,6 +26,12 @@ RUN /tmp/tools/install_ubuntu_dependencies.sh && \
     rm -rf /var/lib/apt/lists/* /tmp/* && \
     cd /usr/lib/gcc/arm-none-eabi/* && \
     rm -rf arm/ thumb/nofp thumb/v6* thumb/v8* thumb/v7+fp thumb/v7-r+fp.sp
+
+# Install only the legacy runtime needed by the existing x86_64 map binary.
+COPY --from=maplibre_icu66 /icu66/ /tmp/maplibre-icu66/
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      dpkg -i /tmp/maplibre-icu66/libicu66_*.deb && ldconfig; \
+    fi && rm -rf /tmp/maplibre-icu66
 
 # Add OpenCL
 RUN apt-get update && apt-get install -y --no-install-recommends \

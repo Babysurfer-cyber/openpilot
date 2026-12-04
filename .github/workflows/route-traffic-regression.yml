@@ -5,6 +5,10 @@ on:
     branches: [ms-xy-radar3]
     paths:
       - .github/workflows/route-traffic-regression.yml
+      - .github/workflows/selfdrive_tests.yaml
+      - Dockerfile.openpilot_base
+      - release/build_devel.sh
+      - uv.lock
       - selfdrive/carrot/route_congestion_cruise.py
       - selfdrive/carrot/tests/test_route_congestion_cruise.py
       - selfdrive/car/tests/test_auto_mode_policy.py

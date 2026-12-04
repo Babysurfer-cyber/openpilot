@@ -56,7 +56,10 @@ git clean -xdff
 # do the files copy
 echo "[-] copying files T=$SECONDS"
 cd $SOURCE_DIR
-cp -pR --parents $(./release/release_files.py) $TARGET_DIR/
+# Read each path as one argument, including vehicle filenames with spaces.
+mapfile -t release_files < <(./release/release_files.py)
+test "${#release_files[@]}" -gt 0
+cp -pR --parents "${release_files[@]}" "$TARGET_DIR/"
 
 # in the directory
 cd $TARGET_DIR

@@ -1,5 +1,5 @@
 """Route traffic is a one-shot event per section, not a sticky speed clamp."""
-import unittest
+import unittest  # noqa: TID251 -- standalone CI intentionally uses the standard library.
 from types import SimpleNamespace as NS
 
 from openpilot.selfdrive.carrot.route_congestion_cruise import (
@@ -15,7 +15,8 @@ class NaviSM:
     self.alive = {'carrotNavi': True}
     self.valid = {'carrotNavi': True}
     self.recv_time = {'carrotNavi': NOW}
-    meta = lambda seq=1: NS(present=True, sequence=seq, receivedMonoTimeNanos=int((NOW - 0.1) * 1e9))
+    def meta(seq=1):
+      return NS(present=True, sequence=seq, receivedMonoTimeNanos=int((NOW - 0.1) * 1e9))
     self.nav = NS(
       connected=True, sessionId='test',
       navigationStatus=NS(meta=meta(), guidanceActive=True, offRoute=False, routePresent=True),
