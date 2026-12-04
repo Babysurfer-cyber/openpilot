@@ -203,7 +203,7 @@ class RouteCongestionCruiseCap:
     if not matches:
       return None
     # Prefer the record with the largest intersection; adjacent zones must
-    # remain independent even if a new update moves a boundary a few metres.
+    # remain independent even if a new update moves a boundary a few meters.
     return max(matches, key=lambda z: min(z.end_m, section.end_m) - max(z.start_m, section.start_m))
 
   def _refresh_boundaries(self, snapshot: RouteTrafficSnapshot) -> None:

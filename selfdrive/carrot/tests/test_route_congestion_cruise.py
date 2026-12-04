@@ -15,7 +15,8 @@ class NaviSM:
     self.alive = {'carrotNavi': True}
     self.valid = {'carrotNavi': True}
     self.recv_time = {'carrotNavi': NOW}
-    meta = lambda seq=1: NS(present=True, sequence=seq, receivedMonoTimeNanos=int((NOW - 0.1) * 1e9))
+    def meta(seq=1):
+      return NS(present=True, sequence=seq, receivedMonoTimeNanos=int((NOW - 0.1) * 1e9))
     self.nav = NS(
       connected=True, sessionId='test',
       navigationStatus=NS(meta=meta(), guidanceActive=True, offRoute=False, routePresent=True),
