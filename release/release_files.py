@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import re
+import sys
 from pathlib import Path
 
 HERE = os.path.abspath(os.path.dirname(__file__))
@@ -34,4 +35,7 @@ if __name__ == "__main__":
     if blacklisted and not whitelisted:
       continue
 
-    print(rf)
+    if '--null' in sys.argv[1:]:
+      sys.stdout.buffer.write(os.fsencode(rf) + b'\0')
+    else:
+      print(rf)

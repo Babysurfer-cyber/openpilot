@@ -14,6 +14,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check existing Auto Mode test syntax and release file enumeration
+        run: |
+          python3 -m py_compile selfdrive/car/tests/test_auto_mode_policy.py release/release_files.py
+          bash -n release/build_devel.sh
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          names = subprocess.check_output(["python3", "release/release_files.py", "--null"]).split(b"\0")
+          expected = b"opendbc_repo/opendbc/car/torque_data/lat_models/MAZDA_CX9 2021.json"
+          assert expected in names and Path(expected.decode()).is_file()
+          assert names[-1] == b""
+          PY
       - name: Run real congestion unit tests without simulator dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/safe-test-import"

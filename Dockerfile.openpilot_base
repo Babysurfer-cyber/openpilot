@@ -55,6 +55,18 @@ RUN mkdir -p /tmp/opencl-driver-intel && \
     cd / && \
     rm -rf /tmp/opencl-driver-intel
 
+# The checked-in x86_64 QMapLibre binary links the ICU 66 ABI from Ubuntu
+# 20.04. Install only that ABI from the signed Ubuntu archive, without
+# enabling a permanent older distribution repository or replacing Noble ICU.
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu focal main' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu focal-updates main' > /tmp/icu66.list && \
+      apt-get -o Dir::Etc::sourcelist=/tmp/icu66.list -o Dir::Etc::sourceparts=- update && \
+      mkdir -p /tmp/icu66 && cd /tmp/icu66 && \
+      apt-get -o Dir::Etc::sourcelist=/tmp/icu66.list -o Dir::Etc::sourceparts=- download libicu66 && \
+      dpkg -i ./libicu66_*.deb && ldconfig && \
+      cd / && rm -rf /tmp/icu66 /tmp/icu66.list /var/lib/apt/lists/*; \
+    fi
+
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=graphics,utility,compute
 ENV QTWEBENGINE_DISABLE_SANDBOX=1
