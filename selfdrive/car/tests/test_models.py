@@ -4,6 +4,7 @@ import pytest
 import random
 import unittest # noqa: TID251
 from collections import defaultdict, Counter
+from functools import partial
 import hypothesis.strategies as st
 from hypothesis import Phase, given, settings
 from parameterized import parameterized_class
@@ -18,14 +19,17 @@ from opendbc.car.tests.routes import non_tested_cars, routes, CarTestRoute
 from opendbc.car.values import Platform, PLATFORMS
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.params import Params
 from openpilot.selfdrive.pandad import can_capnp_to_list
 from openpilot.selfdrive.test.helpers import read_segment_list
 from openpilot.system.hardware.hw import DEFAULT_DOWNLOAD_CACHE_ROOT
-from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, openpilotci_source, internal_source, comma_api_source
+from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, auto_source, openpilotci_source, internal_source, comma_api_source
 from openpilot.tools.lib.route import SegmentName
 
 SafetyModel = car.CarParams.SafetyModel
 SteerControlType = structs.CarParams.SteerControlType
+# This replay harness also runs with the branch's C3 message/safety schema.
+HAS_STEERING_DISENGAGE = "steeringDisengage" in car.CarState.schema.fields
 
 NUM_JOBS = int(os.environ.get("NUM_JOBS", "1"))
 JOB_ID = int(os.environ.get("JOB_ID", "0"))
@@ -124,7 +128,7 @@ class TestCarModelBase(unittest.TestCase):
 
       try:
         sources = [internal_source] if len(INTERNAL_SEG_LIST) else [openpilotci_source, comma_api_source]
-        lr = LogReader(segment_range, sources=sources, sort_by_time=True)
+        lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
         return cls.get_testing_data_from_logreader(lr)
       except (LogsUnavailable, AssertionError):
         pass
@@ -160,6 +164,9 @@ class TestCarModelBase(unittest.TestCase):
     del cls.can_msgs
 
   def setUp(self):
+    # Reproduce discovery from the recorded route before constructing CarState.
+    Params().put("FingerPrints", repr(self.fingerprint))
+    Params().put_bool("ControlsReady", True)
     self.CI = self.CarInterface(self.CP.copy())
     assert self.CI
 
@@ -264,14 +271,20 @@ class TestCarModelBase(unittest.TestCase):
       self.skipTest("Skipping test for notCar")
 
     def test_car_controller(car_control):
-      now_nanos = 0
       msgs_sent = 0
       CI = self.CarInterface(self.CP)
-      for _ in range(round(10.0 / DT_CTRL)):  # make sure we hit the slowest messages
-        CI.update([])
+      # Replay actual input for startup and TX: camera-SCC commands require
+      # current OEM templates, and an empty stream must not fabricate them.
+      warmup_frames = round(2.5 / DT_CTRL)
+      tx_frames = round(10.0 / DT_CTRL)
+      self.assertGreaterEqual(len(self.can_msgs), warmup_frames + tx_frames)
+      for msg in self.can_msgs[:warmup_frames]:
+        CI.update(msg)
+      for msg in self.can_msgs[warmup_frames:warmup_frames + tx_frames]:
+        now_nanos = msg[0]
+        CI.update(msg)
         _, sendcan = CI.apply(car_control, now_nanos)
 
-        now_nanos += DT_CTRL * 1e9
         msgs_sent += len(sendcan)
         for addr, dat, bus in sendcan:
           to_send = libsafety_py.make_CANPacket(addr, bus % 4, dat)
@@ -323,7 +336,7 @@ class TestCarModelBase(unittest.TestCase):
       prev_panda_gas = self.safety.get_gas_pressed_prev()
       prev_panda_brake = self.safety.get_brake_pressed_prev()
       prev_panda_regen_braking = self.safety.get_regen_braking_prev()
-      prev_panda_steering_disengage = self.safety.get_steering_disengage_prev()
+      prev_panda_steering_disengage = self.safety.get_steering_disengage_prev() if HAS_STEERING_DISENGAGE else None
       prev_panda_vehicle_moving = self.safety.get_vehicle_moving()
       prev_panda_vehicle_speed_min = self.safety.get_vehicle_speed_min()
       prev_panda_vehicle_speed_max = self.safety.get_vehicle_speed_max()
@@ -353,7 +366,7 @@ class TestCarModelBase(unittest.TestCase):
       if self.safety.get_regen_braking_prev() != prev_panda_regen_braking:
         self.assertEqual(CS.regenBraking, self.safety.get_regen_braking_prev())
 
-      if self.safety.get_steering_disengage_prev() != prev_panda_steering_disengage:
+      if HAS_STEERING_DISENGAGE and self.safety.get_steering_disengage_prev() != prev_panda_steering_disengage:
         self.assertEqual(CS.steeringDisengage, self.safety.get_steering_disengage_prev())
 
       if self.safety.get_vehicle_moving() != prev_panda_vehicle_moving and not self.CP.notCar:
@@ -431,7 +444,8 @@ class TestCarModelBase(unittest.TestCase):
           brake_pressed = False
       checks['brakePressed'] += brake_pressed != self.safety.get_brake_pressed_prev()
       checks['regenBraking'] += CS.regenBraking != self.safety.get_regen_braking_prev()
-      checks['steeringDisengage'] += CS.steeringDisengage != self.safety.get_steering_disengage_prev()
+      if HAS_STEERING_DISENGAGE:
+        checks['steeringDisengage'] += CS.steeringDisengage != self.safety.get_steering_disengage_prev()
 
       if self.CP.pcmCruise:
         # On most pcmCruise cars, openpilot's state is always tied to the PCM's cruise state.

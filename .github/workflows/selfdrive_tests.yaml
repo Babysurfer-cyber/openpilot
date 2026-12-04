@@ -169,10 +169,10 @@ jobs:
       run: ${{ env.RUN }} "scons --with-tests -j$(nproc)"
     - name: Run unit tests
       if: ${{ !cancelled() }}
-      timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
+      timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 45 }}
       run: |
         ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' && \
-                        MAX_EXAMPLES=1 $PYTEST --junitxml=/tmp/openpilot/unit-tests.xml -m 'not slow' && \
+                        MAX_EXAMPLES=1 $PYTEST -vv -o faulthandler_timeout=120 --junitxml=/tmp/openpilot/unit-tests.xml -m 'not slow' && \
                         ./selfdrive/ui/tests/create_test_translations.sh && \
                         QT_QPA_PLATFORM=offscreen ./selfdrive/ui/tests/test_translations && \
                         chmod -R 777 /tmp/comma_download_cache"

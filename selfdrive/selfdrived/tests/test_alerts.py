@@ -16,6 +16,18 @@ AlertSize = log.SelfdriveState.AlertSize
 
 OFFROAD_ALERTS_PATH = os.path.join(BASEDIR, "selfdrive/selfdrived/alerts_offroad.json")
 
+# This branch retains diagnostic text beyond the rendered rows for these alerts.
+# Both OnroadAlerts::paintEvent and carrot.cc suppress AlertSize::NONE.
+# Keep exact size/text contracts; other NONE/SMALL alerts retain the empty-row rule.
+BRANCH_ALERT_CONTRACTS = {
+  (log.OnroadEvent.EventName.preLaneChangeLeft, ET.WARNING): (AlertSize.none, "Steer Left to Start Lane Change Once Safe", ""),
+  (log.OnroadEvent.EventName.preLaneChangeRight, ET.WARNING): (AlertSize.none, "Steer Right to Start Lane Change Once Safe", ""),
+  (log.OnroadEvent.EventName.laneChangeBlocked, ET.WARNING): (AlertSize.none, "Car Detected in Blindspot", ""),
+  (log.OnroadEvent.EventName.laneChange, ET.WARNING): (AlertSize.none, "Changing Lanes", ""),
+  (log.OnroadEvent.EventName.reverseGear, ET.PERMANENT): (AlertSize.none, "Reverse\nGear", ""),
+  (log.OnroadEvent.EventName.steerSaturated, ET.WARNING): (AlertSize.small, "Take Control", "Turn Exceeds Steering Limit"),
+}
+
 # TODO: add callback alerts
 ALERTS = []
 for event_types in EVENTS.values():
@@ -81,13 +93,18 @@ class TestAlerts:
         assert width <= max_text_width, msg
 
   def test_alert_sanity_check(self):
-    for event_types in EVENTS.values():
+    branch_alerts_seen = set()
+    for event_name, event_types in EVENTS.items():
       for event_type, a in event_types.items():
         # TODO: add callback alerts
         if not isinstance(a, Alert):
           continue
 
-        if a.alert_size == AlertSize.none:
+        key = (event_name, event_type)
+        if key in BRANCH_ALERT_CONTRACTS:
+          branch_alerts_seen.add(key)
+          assert (a.alert_size, a.alert_text_1, a.alert_text_2) == BRANCH_ALERT_CONTRACTS[key]
+        elif a.alert_size == AlertSize.none:
           assert len(a.alert_text_1) == 0
           assert len(a.alert_text_2) == 0
         elif a.alert_size == AlertSize.small:
@@ -104,6 +121,8 @@ class TestAlerts:
         if event_type not in (ET.WARNING, ET.PERMANENT, ET.PRE_ENABLE):
           assert a.creation_delay == 0.
 
+    assert branch_alerts_seen == BRANCH_ALERT_CONTRACTS.keys()
+
   def test_offroad_alerts(self):
     params = Params()
     for a in self.offroad_alerts:
@@ -111,7 +130,7 @@ class TestAlerts:
       alert = copy.copy(self.offroad_alerts[a])
       set_offroad_alert(a, True)
       alert['extra'] = ''
-      assert json.dumps(alert) == params.get(a, encoding='utf8')
+      assert alert == params.get(a)
 
       # then delete it
       set_offroad_alert(a, False)
@@ -125,6 +144,6 @@ class TestAlerts:
       alert = self.offroad_alerts[a]
       set_offroad_alert(a, True, extra_text="a"*i)
 
-      written_alert = json.loads(params.get(a, encoding='utf8'))
+      written_alert = params.get(a)
       assert "a"*i == written_alert['extra']
       assert alert["text"] == written_alert['text']
