@@ -30,6 +30,9 @@ def make_helper():
   helper.camera_pending = False
   helper.button_prev = ButtonType.unknown
   helper.button_cnt = 0
+  helper.carrot_cmd_index = helper.carrot_cmd_index_last = 0
+  helper.carrot_cmd = helper.carrot_arg = ""
+  helper.autoCruiseControl_cancel_timer = 0
   helper._cruise_cancel_state = False
   helper._activate_cruise = 0
   helper.tollgate_speed_changed = False
@@ -103,11 +106,15 @@ def test_active_section_control_does_not_force_old_setpoint():
   assert result < 100
 
 
-def test_tollgate_hold_keeps_reduced_target():
+def test_toll_restore_keeps_normal_road_sync_without_a_separate_reduction():
   helper, (CS, CC) = make_helper(), make_inputs(navTollExist=1)
   result = run_auto(helper, CS, CC)
-  assert result < 100
-  assert helper.prev_is_tollgate is True
+  # Toll retains the restore-speed synchronization path. The unchanged
+  # valid 80 km/h road limit is used; there is no separate 20% toll rule.
+  assert result == pytest.approx(80.0)
+  assert helper.auto_sync_speed is None
+  assert helper.auto_prev_limit == 80.0
+  assert helper.auto_speed_offset == 0.0
 
 
 def test_auto_mode_without_restore_keeps_normal_limit_sync():
@@ -180,19 +187,17 @@ def test_camera_pending_during_coast_still_holds_lower_restore_speed():
   assert run_auto(helper, CS, CC, backed_up=100, coast=60) == pytest.approx(60)
 
 
-def test_tollgate_transition_is_tracked_in_shadow_not_by_coasting_speed():
+def test_tollgate_transition_does_not_change_the_independent_shadow_target():
   helper, (CS, CC) = make_helper(), make_inputs(navTollExist=1)
   helper._v_cruise_kph_at_brake = 100
   helper._carrot_cruise_saved_op_speed = 100
   helper.carrot_cruise_active = True
   assert coast_frame(helper, CS, CC, 60) == pytest.approx(60)
-  assert helper._carrot_auto_shadow_target == pytest.approx(80)
-  assert helper.prev_is_tollgate
+  assert helper._carrot_auto_shadow_target == pytest.approx(100)
 
   CS.navTollExist = 0
   assert coast_frame(helper, CS, CC, 55) == pytest.approx(55)
   assert helper._carrot_auto_shadow_target == pytest.approx(100)
-  assert not helper.prev_is_tollgate
 
   helper.carrot_cruise_active = False
   assert run_auto(helper, CS, CC, backed_up=100, coast=55) == pytest.approx(100)

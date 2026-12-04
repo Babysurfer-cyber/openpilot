@@ -9,6 +9,16 @@ runs:
         ${{ env.RUN }} "OPENPILOT_CI_FULL_BUILD=1 scons -j$(nproc)"
         ${{ env.RUN }} "release/check-dirty.sh"
     - shell: bash
+      name: Diagnose installer binary sizes
+      if: always()
+      run: |
+        ${{ env.RUN }} "if [ -f selfdrive/ui/installer/installers/installer_openpilot ]; then
+                          find selfdrive/ui/installer/installers -maxdepth 1 -type f -name 'installer_*' ! -name '*.o' -exec stat --format='%n %s bytes' {} +
+                          readelf --section-headers --wide selfdrive/ui/installer/installers/installer_openpilot
+                        else
+                          echo 'No installer binary was produced by the preceding build.'
+                        fi"
+    - shell: bash
       name: Cleanup scons cache and rebuild
       run: |
           ${{ env.RUN }} "rm -rf /tmp/scons_cache/* && \

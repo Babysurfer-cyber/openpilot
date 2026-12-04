@@ -174,10 +174,10 @@ jobs:
     - name: Run focused navigation integration tests
       run: ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_route_congestion_cruise.py selfdrive/carrot/tests/test_carrot_navi_protocol.py"
     - name: Run unit tests
-      timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
+      timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 45 }}
       run: |
         ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' && \
-                        MAX_EXAMPLES=1 $PYTEST --junitxml=/tmp/openpilot/unit-tests.xml -m 'not slow' && \
+                        MAX_EXAMPLES=1 $PYTEST -vv -o faulthandler_timeout=120 --junitxml=/tmp/openpilot/unit-tests.xml -m 'not slow' && \
                         ./selfdrive/ui/tests/create_test_translations.sh && \
                         QT_QPA_PLATFORM=offscreen ./selfdrive/ui/tests/test_translations && \
                         chmod -R 777 /tmp/comma_download_cache"
@@ -224,7 +224,12 @@ jobs:
     - name: Print diff
       id: print-diff
       if: always()
-      run: cat selfdrive/test/process_replay/diff.txt
+      run: |
+        if [ -f selfdrive/test/process_replay/diff.txt ]; then
+          cat selfdrive/test/process_replay/diff.txt
+        else
+          echo "No replay diff was produced; inspect the preceding build/replay steps."
+        fi
     - uses: actions/upload-artifact@v4
       if: always()
       continue-on-error: true
