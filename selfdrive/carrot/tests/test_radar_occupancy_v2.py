@@ -96,9 +96,16 @@ def test_fused_committed_entry_advances_from_limit_to_lead() -> None:
   )
 
   assert model.update(1.16, (early,))[0].stage < OccupancyStage.LIMIT
-  assert model.update(1.27, (early,))[0].stage == OccupancyStage.LIMIT
-  assert model.update(1.35, (committed,))[0].stage == OccupancyStage.LIMIT
-  assert model.update(1.46, (committed,))[0].stage >= OccupancyStage.LEAD
+  assert model.update(1.22, (early,))[0].stage == OccupancyStage.LIMIT
+  assert model.update(1.25, (committed,))[0].stage == OccupancyStage.LIMIT
+  assert model.update(1.27, (committed,))[0].stage >= OccupancyStage.LEAD
+
+
+def test_sparse_observations_preserve_elapsed_confirmation_time() -> None:
+  model = RadarOccupancyModelV2()
+  committed = evidence()
+  assert model.update(1.16, (committed,))[0].stage < OccupancyStage.LIMIT
+  assert model.update(1.27, (committed,))[0].stage == OccupancyStage.LEAD
 
 
 def test_inconsistent_ghost_motion_stays_below_limit() -> None:

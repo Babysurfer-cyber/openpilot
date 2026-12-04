@@ -122,3 +122,6 @@ docs/MODEL_SELECTOR_FEATURE.md
 /selfdrive/modeld/models/dmonitoring_model_tinygrad.pkl.chunk*
 /selfdrive/modeld/models/driving_policy_tinygrad.pkl.chunk*
 /selfdrive/modeld/models/driving_vision_tinygrad.pkl.chunk*
+
+# Exact build-generated outputs; tracked sources remain checked.
+/selfdrive/ui/tests/test_signal_display

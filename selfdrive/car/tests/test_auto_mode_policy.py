@@ -3,7 +3,7 @@
 import pytest
 
 from cereal import car, custom, log
-from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive
+from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive as integrated_drive
 
 
 @pytest.fixture
@@ -118,45 +118,49 @@ def test_missing_pure_limit_never_falls_back_to_adjacent_road_on_mainline(auto_d
   assert step(drive, 1.01) == 100.
 
 
-def test_toll_reduction_has_priority_and_restores_without_manual_input(auto_drive):
+def test_toll_signal_does_not_reduce_or_restore_an_unchanged_setpoint(auto_drive):
   drive = auto_drive
   helper = configure(drive)
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 80.
+  assert step(drive, 1.) == 100.
   for index in range(1, 20):
-    assert step(drive, 1. + index * .01) == 80.
-  assert not helper.tollgate_speed_changed
+    assert step(drive, 1. + index * .01) == 100.
+  assert helper.auto_prev_limit == 100.
   drive.state.navTollExist = 0
   assert step(drive, 1.21) == 100.
 
 
-def test_real_speed_button_during_toll_suppresses_automatic_restore(auto_drive):
+def test_real_speed_button_during_toll_remains_authoritative_after_exit(auto_drive):
   drive = auto_drive
   helper = configure(drive)
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 80.
+  assert step(drive, 1.) == 100.
   manual_speed = tap(drive, 1.1)
-  assert manual_speed > 80.
-  assert helper.tollgate_speed_changed
+  assert manual_speed == 101.
+  assert helper.auto_prev_limit == 100.
   drive.state.navTollExist = 0
   assert step(drive, 1.2) == manual_speed
 
 
 def test_toll_entry_never_increases_an_already_low_set_speed(auto_drive):
   drive = auto_drive
-  configure(drive, speed=20., pure=20., mixed=20., prior=20.)
+  # The driver may select 20, but a road limit below 30 is invalid input.
+  # Use a valid unchanged road limit to isolate the toll observation.
+  configure(drive, speed=20., pure=30., mixed=30., prior=30.)
   drive.state.navTollExist = 1
   assert step(drive, 1.) == 20.
+  drive.state.navTollExist = 0
+  assert step(drive, 1.01) == 20.
 
 
-def test_automatic_toll_restore_obeys_110_cap(auto_drive):
+def test_toll_signal_does_not_apply_an_auto_ceiling_to_manual_speed(auto_drive):
   drive = auto_drive
   configure(drive, speed=120., mixed=100.)
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 95.
-  assert step(drive, 1.01) == 95.
+  assert step(drive, 1.) == 120.
+  assert step(drive, 1.01) == 120.
   drive.state.navTollExist = 0
-  assert step(drive, 1.02) == 110.
+  assert step(drive, 1.02) == 120.
 
 
 def test_other_automatic_acceleration_cannot_override_mode5_target(auto_drive):
@@ -231,9 +235,14 @@ def test_synthetic_carrot_restore_resynchronizes_without_learning_an_offset(auto
   helper = configure(drive, speed=50., pure=60., mixed=60., prior=100., offset=0.)
   helper.carrot_cruise_active = helper.prev_carrot_active = True
   helper._v_cruise_kph_at_brake = 100.
+  # The pre-coast OP setpoint is independent of the older brake backup.
+  helper._carrot_cruise_saved_op_speed = 60.
   helper.carrot_cruise_min_timer = 0
-  helper.desiredSource = 'VTRUN'
-  helper.desiredSpeed = 55.
+  # Full updates consume the live publisher and invalidate cached VTRUN data.
+  drive.sm.data['carrotMan'] = custom.CarrotMan(
+    nRoadLimitSpeed=60, desiredSource='VTRUN', desiredSpeed=55, vTurnSpeed=55,
+  )
+  drive.sm.alive['carrotMan'] = drive.sm.valid['carrotMan'] = True
   drive.state.vEgo = drive.state.vEgoCluster = 15.
   assert step(drive, 1.) == 60.
   assert not helper.carrot_cruise_active
@@ -298,18 +307,18 @@ def test_manual_toll_entry_frame_takes_priority_and_disables_later_restore(auto_
   assert helper.auto_speed_offset <= 10.
 
 
-def test_explicit_remote_speed_during_toll_cancels_restore_without_offset_learning(auto_drive):
+def test_explicit_remote_speed_during_toll_survives_exit_without_offset_learning(auto_drive):
   drive = auto_drive
   helper = configure(drive, offset=0.)
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 80.
+  assert step(drive, 1.) == 100.
   drive.sm.data['carrotMan'] = custom.CarrotMan(
     nRoadLimitSpeed=100, desiredSpeed=250, carrotCmdIndex=1,
     carrotCmd='SPEED', carrotArg='75',
   )
   drive.sm.alive['carrotMan'] = True
   assert step(drive, 1.1) == 75.
-  assert helper.tollgate_speed_changed
+  assert helper.auto_prev_limit == 100.
   assert helper.auto_speed_offset == 0.
   drive.state.navTollExist = 0
   assert step(drive, 1.2) == 75.
@@ -321,6 +330,7 @@ def test_lfa_coasting_restore_resynchronizes_without_learning_an_offset(auto_dri
   drive.settings['LfaButtonMode'] = helper._lfa_button_mode = 2
   helper.carrot_cruise_active = helper.prev_carrot_active = True
   helper._v_cruise_kph_at_brake = 100.
+  helper._carrot_cruise_saved_op_speed = 60.
   helper.carrot_cruise_min_timer = 500
   helper.desiredSource = ''
   drive.state.vEgo = drive.state.vEgoCluster = 15.
@@ -360,48 +370,54 @@ def test_can_recovery_preserves_trusted_manual_speed_through_reengagement(auto_d
   assert helper.v_cruise_kph == 120.
 
 
-def test_coast_restore_requested_during_toll_finishes_sync_after_toll_exit(auto_drive):
+def test_toll_signal_does_not_reduce_coasting_or_its_saved_target(auto_drive):
   drive = auto_drive
   helper = configure(drive, speed=50., pure=100., mixed=100.)
   helper.carrot_cruise_active = helper.prev_carrot_active = True
   helper._v_cruise_kph_at_brake = 100.
+  helper._carrot_cruise_saved_op_speed = 100.
   helper.carrot_cruise_min_timer = 500
   helper.desiredSource = ''
   drive.state.vEgo = drive.state.vEgoCluster = 55. / 3.6
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 40.
-  assert helper.v_cruise_before_tollgate == 50.
-
-  helper.desiredSource = 'VTRUN'
-  helper.desiredSpeed = 55.
-  helper.carrot_cruise_min_timer = 0
-  assert step(drive, 1.01) == 40.
-  assert not helper.carrot_cruise_active
-  assert helper.auto_sync_speed == 40.
-  assert helper.auto_speed_offset == 10.
+  assert step(drive, 1.) == 50.
+  assert helper._carrot_auto_shadow_target == 100.
 
   drive.state.navTollExist = 0
-  assert step(drive, 1.02) == 110.
+  assert step(drive, 1.01) == 50.
+  assert helper._carrot_auto_shadow_target == 100.
+
+  drive.sm.data['carrotMan'] = custom.CarrotMan(
+    nRoadLimitSpeed=100, desiredSource='VTRUN', desiredSpeed=55, vTurnSpeed=55,
+  )
+  drive.sm.alive['carrotMan'] = drive.sm.valid['carrotMan'] = True
+  helper.carrot_cruise_min_timer = 0
+  assert step(drive, 1.02) == 100.
+  assert not helper.carrot_cruise_active
+  assert helper.auto_sync_speed is None
+  assert helper.auto_speed_offset == 10.
+
+  assert step(drive, 1.03) == 100.
   assert helper.auto_sync_speed is None
   assert not helper.auto_mode_needs_sync
 
 
-def test_explicit_remote_go_during_toll_cancels_restore_without_learning(auto_drive):
+def test_explicit_remote_go_during_toll_survives_exit_without_learning(auto_drive):
   drive = auto_drive
   helper = configure(drive, mixed=100., offset=3.)
   drive.settings['CruiseButtonMode'] = helper._cruise_button_mode = 2
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 80.
+  assert step(drive, 1.) == 100.
   drive.sm.data['carrotMan'] = custom.CarrotMan(
     nRoadLimitSpeed=100, desiredSpeed=250, carrotCmdIndex=1,
     carrotCmd='CRUISE', carrotArg='GO',
   )
   drive.sm.alive['carrotMan'] = True
-  assert step(drive, 1.1) == 90.
-  assert helper.tollgate_speed_changed
+  assert step(drive, 1.1) == 110.
+  assert helper.auto_prev_limit == 100.
   assert helper.auto_speed_offset == 3.
   drive.state.navTollExist = 0
-  assert step(drive, 1.2) == 90.
+  assert step(drive, 1.2) == 110.
 
 
 def test_manual_camera_override_survives_navigation_loss_and_recovery(auto_drive):
@@ -458,33 +474,34 @@ def test_mode_reentry_while_cruise_enabled_does_not_restart_offset_learning_dela
   assert helper.auto_speed_offset != 3.
 
 
-def test_can_recovery_during_toll_does_not_apply_the_reduction_twice(auto_drive):
+def test_can_recovery_during_toll_restores_the_actual_trusted_setpoint(auto_drive):
   drive = auto_drive
   helper = configure(drive, mixed=100.)
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 80.
+  assert step(drive, 1.) == 100.
   can_error = log.OnroadEvent(name='canError', noEntry=True, immediateDisable=True)
   assert drive.step(1.1, enabled=False, can_valid=False, events=[can_error],
                     engageable=False, full_update=True) == 0
   helper.v_cruise_kph = helper.v_cruise_cluster_kph = 60.
   assert drive.step(1.3, can_valid=True, engageable=True, full_update=True) == 0
   assert drive.step(1.501, full_update=True) == 1
-  assert helper.v_cruise_kph == 80.
+  assert helper.v_cruise_kph == 100.
   assert drive.step(1.51, enabled=True, full_update=True) == 0
-  assert helper.v_cruise_kph == 80.
-  assert step(drive, 1.52) == 80.
+  assert helper.v_cruise_kph == 100.
+  assert step(drive, 1.52) == 100.
 
 
-def test_new_pure_limit_at_toll_exit_takes_priority_over_the_old_backup(auto_drive):
+def test_new_pure_limit_at_toll_exit_uses_the_unchanged_road_limit_formula(auto_drive):
   drive = auto_drive
   helper = configure(drive, pure=100., mixed=50.)
   drive.state.navTollExist = 1
-  assert step(drive, 1.) == 80.
+  assert step(drive, 1.) == 100.
   drive.state.navSpeedLimit = 60.
   drive.state.navTollExist = 0
-  assert step(drive, 1.01) == 70.
+  # Half of the 100 -> 60 difference is retained as the 20 km/h buffer.
+  assert step(drive, 1.01) == 80.
   assert helper.auto_prev_limit == 60.
-  assert step(drive, 1.02) == 70.
+  assert step(drive, 1.02) == 80.
 
 
 @pytest.mark.parametrize('braking_field', ('brakePressed', 'regenBraking'))
@@ -550,7 +567,7 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
   nav.route.meta.receivedMonoTimeNanos = 1_100_000_000
   assert step(drive, 1.1) == 70.
   assert len(chimes) == 1  # No new text or announcement
-  assert helper.log == 'Auto traffic cap: 70 km/h'
+  assert helper.log == 'Auto traffic jam: 110 -> 70 km/h'
 
   nav.route.meta.sequence = 3
   nav.route.meta.receivedMonoTimeNanos = 1_200_000_000
@@ -588,7 +605,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   nav.route.meta.receivedMonoTimeNanos = 1_100_000_000
   assert step(drive, 1.1) == 90.
   assert len(chimes) == 1
-  assert helper.log == 'Auto traffic cap: 90 km/h'
+  assert helper.log == 'Auto traffic slow: 110 -> 90 km/h'
 
   nav.route.trafficSections[1].congestionCode = 1  # slow -> good: no restoration
   nav.route.meta.sequence = 3
@@ -614,25 +631,28 @@ def _capture_mode5_alerts(helper, monkeypatch):
   return alerts
 
 
-def test_auto_mode_chimes_once_on_toll_exit(auto_drive, monkeypatch):
+def test_toll_signal_is_silent_but_a_real_limit_change_still_chimes_once(auto_drive, monkeypatch):
   drive = auto_drive
   helper = configure(drive, speed=120., pure=100., mixed=100., prior=100.)
   alerts = _capture_mode5_alerts(helper, monkeypatch)
 
   drive.state.navTollExist = 1
-  assert step(drive, 1.0) == 95.
-  assert [kind for kind, _ in alerts] == ['prompt']  # Existing entry beep.
+  assert step(drive, 1.0) == 120.
+  assert not alerts
 
-  assert step(drive, 1.01) == 95.
-  assert len(alerts) == 1
+  assert step(drive, 1.01) == 120.
+  assert not alerts
 
   drive.state.navTollExist = 0
-  assert step(drive, 1.02) == 110.
-  assert [kind for kind, _ in alerts] == ['prompt', 'chime']  # Added exit beep.
-  assert helper.log.startswith('Auto target change:')  # HUD AUTO blink.
+  assert step(drive, 1.02) == 120.
+  assert not alerts
 
-  assert step(drive, 1.03) == 110.
-  assert len(alerts) == 2  # No repeat at steady speed.
+  drive.state.navSpeedLimit = 80.
+  assert step(drive, 1.03) == 100.
+  assert [kind for kind, _ in alerts] == ['prompt']
+
+  assert step(drive, 1.04) == 100.
+  assert len(alerts) == 1  # No repeat at steady speed.
 
 
 def test_mode5_camera_release_uses_existing_beep_once(auto_drive, monkeypatch):

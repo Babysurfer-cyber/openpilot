@@ -3,6 +3,7 @@ import time
 from typing import Sized, cast
 
 import cereal.messaging as messaging
+from cereal.services import SERVICE_LIST
 from cereal.messaging.tests.test_messaging import events, random_sock, random_socks, \
                                                   random_bytes, random_carstate, assert_carstate, \
                                                   zmq_sleep
@@ -26,7 +27,12 @@ class TestSubMaster:
     sm = messaging.SubMaster(socks)
     assert sm.frame == -1
     assert not any(sm.updated.values())
-    assert not any(sm.alive.values())
+    # On-demand services have no publication deadline and start alive/valid;
+    # periodic services must still wait for their first received message.
+    expected_alive = {s: SERVICE_LIST[s].frequency <= 1e-5 for s in socks}
+    assert sm.alive == expected_alive
+    assert sm.freq_ok == expected_alive
+    assert sm.valid == expected_alive
     assert all(t == 0. for t in sm.recv_time.values())
     assert all(f == 0 for f in sm.recv_frame.values())
     assert all(t == 0 for t in sm.logMonoTime.values())
