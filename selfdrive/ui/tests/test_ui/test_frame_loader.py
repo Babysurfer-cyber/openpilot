@@ -30,7 +30,7 @@ def _get_one():
   ret = decoded
   private_route = 'https://private.example/route?lat=37.123'
   raise error
-''', '/test/tools/lib/framereader.py', 'exec'), scope)
+''', '<test>/tools/lib/framereader.py', 'exec'), scope)
   return scope['_get_one']
 
 
