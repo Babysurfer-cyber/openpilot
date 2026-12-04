@@ -173,6 +173,9 @@ jobs:
       run: ${{ env.RUN }} "OPENPILOT_CI_FULL_BUILD=1 scons -j$(nproc)"
     - name: Run focused navigation integration tests
       run: ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_route_congestion_cruise.py selfdrive/carrot/tests/test_carrot_navi_protocol.py"
+    - name: Run approved runtime error regressions
+      if: ${{ !cancelled() }}
+      run: ${{ env.RUN }} "pytest -o addopts='' -q opendbc_repo/opendbc/car/hyundai/tests/test_auto_hold.py selfdrive/selfdrived/tests/test_runtime_error_fixes.py"
     - name: Run unit tests
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 45 }}
       run: |
