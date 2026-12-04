@@ -44,3 +44,33 @@ transmission on the target.
 
 No production sender, safety allowlist, Panda firmware, UI or ATC integration
 has been changed by this review. PR #109 remains a draft offline-only policy.
+
+## Firmware comparison and offline C validation
+
+The donor adds a receive-to-transmit callback to the shared safety hook ABI,
+then connects the callback to its FDCAN driver and Hyundai safety model.
+The target has no equivalent callback or Piggyback state. This is a
+cross-layer change, not an isolated Python port. The donor source reports
+historical bus-off during unsynchronized attempts; compatibility with the
+installed target harness is not established.
+
+Added `panda/tests/ev6_piggyback_model.h` and
+`panda/tests/test_ev6_piggyback_model.c`: a host-only evidence model with
+one observation per fresh request, cancellation, timeout, unsigned timer
+wrap, and seven invalid-input cases. No physical CAN packets or output
+permissions are generated. The model is deliberately disconnected from the
+production safety hooks and cannot certify a real transport.
+
+Local host validation:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined \
+  panda/tests/test_ev6_piggyback_model.c -o /tmp/ev6_model
+/tmp/ev6_model
+```
+
+Result: PASS: 4 groups (including 7 fault inputs). Full firmware build,
+Panda safety regression, physical CAN and vehicle test not run. The local
+runtime cannot resolve github.com for a full checkout. The production
+firmware remains unchanged; the requested actual transmission path is not
+ported or enabled.
