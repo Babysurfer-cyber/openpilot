@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 if __package__:
-  from .test_laneless_atc_standalone import ButtonType, load_real_methods
+  from openpilot.selfdrive.car.tests.test_laneless_atc_standalone import ButtonType, load_real_methods
 else:
   from test_laneless_atc_standalone import ButtonType, load_real_methods
 

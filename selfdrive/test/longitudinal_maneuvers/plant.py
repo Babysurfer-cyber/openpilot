@@ -20,11 +20,11 @@ class SimulationInputs(dict):
     super().__init__(messages)
     self.frame = frame
     now = time.monotonic()
-    self.seen = defaultdict(bool, {name: True for name in messages})
-    self.valid = defaultdict(bool, {name: True for name in messages})
-    self.alive = defaultdict(bool, {name: True for name in messages})
-    self.updated = defaultdict(bool, {name: True for name in messages})
-    self.recv_time = defaultdict(float, {name: now for name in messages})
+    self.seen = defaultdict(bool, dict.fromkeys(messages, True))
+    self.valid = defaultdict(bool, dict.fromkeys(messages, True))
+    self.alive = defaultdict(bool, dict.fromkeys(messages, True))
+    self.updated = defaultdict(bool, dict.fromkeys(messages, True))
+    self.recv_time = defaultdict(float, dict.fromkeys(messages, now))
     self.logMonoTime = defaultdict(int, {name: int(now * 1e9) for name in messages})
 
   def all_checks(self, service_list=None):
