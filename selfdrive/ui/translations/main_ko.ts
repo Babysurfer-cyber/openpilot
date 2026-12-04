@@ -1153,6 +1153,30 @@
         <source>Monitor unavailable</source>
         <translation>모니터링 불가</translation>
     </message>
+    <message>
+        <source>Navigation ATC direction</source>
+        <translation>내비게이션 ATC 방향</translation>
+    </message>
+    <message>
+        <source>Automatic output unavailable</source>
+        <translation>자동 점등 요청 사용 불가</translation>
+    </message>
+    <message>
+        <source>ATC data unavailable</source>
+        <translation>ATC 데이터 확인 불가</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>왼쪽</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>오른쪽</translation>
+    </message>
+    <message>
+        <source>No active direction</source>
+        <translation>방향 요청 없음</translation>
+    </message>
 </context>
 <context>
     <name>ExperimentalModeButton</name>

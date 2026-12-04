@@ -1153,6 +1153,30 @@
         <source>Monitor unavailable</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Navigation ATC direction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Automatic output unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ATC data unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No active direction</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ExperimentalModeButton</name>

@@ -73,3 +73,15 @@ python -m openpilot.tools.ev6_spas_check rlog.zst --observe-pulse left --start-a
 ```
 
 `--start-at-ns`에는 양쪽 램프가 꺼져 있는 시험 시작 시점의 `logMonoTime`을 나노초 단위로 넣습니다. 좌우 방향은 각각 `left` 또는 `right`입니다. 550ms 이내에 해당 방향이 켜지고, 켜진 뒤 1초 이내에 꺼진 다음 1초간 어두운 상태가 이어지면 `single_lamp_pulse`로 분류합니다. 재점등, 운전자 입력, P단 이탈, 반대쪽이나 양쪽 점등, 피드백 누락과 조기 녹화 종료는 별도로 보고합니다. 판독 범위는 기록된 차량 램프 상태이며 물리 램프 동작과 명령 출처는 별도로 확인해야 합니다.
+
+## ATC 최초 점등과 유지 요청
+
+원작자의 Rust 브랜치 `f2b7af7b`에는 EV6 HDA2의 APRK가 진단 세션에는 응답하고 통신 중단은 거절한 기록이 있습니다. 당시 정차 시험에서도 램프가 켜지지 않았습니다. 이 사례에 대응한 Panda Piggyback 변경은 커밋의 검증 기록상 실차에서 실행되지 않았습니다. 별도 EV6 ATC 기록에는 램프 방향이 맞았다는 언급이 있으나, 최초 점등의 송신 주체와 설치 버전은 기록에 명시되지 않습니다. [Piggyback 변경](https://github.com/ajouatom/openpilot/commit/2e1c2ac0a29a3491939a334c27c5ef23575324a3) · [ATC 기록](https://github.com/ajouatom/openpilot/commit/4d6a4c9183e9524e0e04a90a1c5436ec76c8ccfc)
+
+`AtcBlinkerSequencer`는 호출자가 승인한 ATC 요청을 받아 최초 점등 의도 `kick`을 한 번 반환합니다. 동일 요청의 송신 완료가 확인되고 같은 쪽 램프가 550ms 이내에 켜지면 유지 의도 `hold`를 반환합니다. 요청 종료, 운전자 레버 입력, 반대쪽 점등, 피드백 누락, 출력 경로 비가용 시 취소합니다. 취소된 요청 번호는 재사용할 수 없습니다. 호출자는 세션 안에서 증가하는 요청 번호, 단조 나노초 시각, 실제 송신 완료와 유효한 원시 램프·레버 피드백을 제공해야 합니다.
+
+현재 모듈은 점등 의도만 계산하며 실제 ATC·Blinkhold 송신 경로에 연결돼 있지 않습니다. 차량 점검 메뉴는 P 상태에서 ATC 방향, 레버 및 램프 피드백을 표시합니다. 소프트웨어 요청 순서는 다음 테스트에서 재현합니다.
+
+```sh
+python -m pytest -q selfdrive/controls/tests/test_atc_blinker_request.py
+```
