@@ -29,6 +29,32 @@ int main() {
   assert(!calculate(true, true, true, false, true, true, 0, 0).visible);
   assert(calculate(true, true, true, false, true, true, 20000, 20000).fraction == 0.0f);
 
+  // Safe preview is relative to the car, never longer than 1000 m.
+  const auto preview = route_progress::safe_preview(normal);
+  assert(preview.visible && preview.total_m == 1000 && preview.remaining_m == 1000);
+  assert(preview.traveled_m == 0 && preview.fraction == 0.0f);
+  auto clip = [&](int start, int length, int expected_start, int expected_length) {
+    auto s = route_progress::clip_safe_segment(normal, start, length);
+    assert(s.start_m == expected_start && s.length_m == expected_length);
+  };
+  clip(7000, 300, 0, 0);       // behind
+  clip(7300, 200, 0, 100);     // spans current position
+  clip(7600, 400, 200, 400);   // wholly visible
+  clip(8300, 300, 900, 100);   // spans 1km boundary
+  clip(8400, 100, 0, 0);       // starts at boundary
+  clip(8500, 100, 0, 0);       // entirely beyond boundary
+  clip(7400, 1000, 0, 1000);   // exact horizon
+  clip(7400, 0, 0, 0);         // invalid segment
+  clip(-1, 100, 0, 0);         // invalid segment
+  auto short_route = calculate(true, true, true, false, true, true, 2000, 450);
+  assert(route_progress::safe_preview(short_route).total_m == 450);
+  auto short_clip = route_progress::clip_safe_segment(short_route, 1900, 200);
+  assert(short_clip.start_m == 350 && short_clip.length_m == 100);
+  assert(!route_progress::safe_preview({}).visible);
+  assert(!route_progress::safe_preview(calculate(true, true, true, false, true, true, 2000, 0)).visible);
+  // Verify the underlying destination-route snapshot is unchanged.
+  assert(normal.total_m == 20000 && normal.remaining_m == 12600 && normal.traveled_m == 7400);
+
   // Route guidance classification must not depend on ATC control mode.
   // These are the raw CarrotNavi SDK turn types, not carrotMan's atcType.
   assert(route_progress::atc_route_maneuver(12));   // left turn

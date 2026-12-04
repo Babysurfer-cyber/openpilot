@@ -195,6 +195,10 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
   route_record = _record(snapshot, "route")
   route = _dict(route_record.get("value")) if route_record.get("present") else {}
   traffic_present, traffic_sections = extract_route_traffic(route)
+  # Recognize the explicit marker emitted by v133 Custom SafeTraffic. Do not
+  # interpret an arbitrary unguided route as a forward-road preview.
+  safe_ahead = (route.get("safe_guidance_ahead") is True or
+                route.get("source") == "naver_safe_guidance_ahead")
   polyline = []
   for point_value in _list(route.get("polyline"))[:MAX_ROUTE_POINTS]:
     point = _dict(point_value)
@@ -214,6 +218,21 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
     status_meta["present"] and type(status.get("guidance_active")) is bool
     and type(status.get("off_route")) is bool
   )
+
+  if safe_ahead:
+    # Reject partial/mixed provenance, simulated GPS, and inconsistent offsets.
+    total = route.get("total_distance_m")
+    remain = route.get("remain_distance_m")
+    moved = route.get("moved_distance_m")
+    if not (route.get("safe_guidance_ahead") is True
+            and route.get("source") == "naver_safe_guidance_ahead"
+            and route.get("traffic_source") in ("naver_traffic_status", "naver_route_sections", "naver_route_traffics")
+            and status_meta["present"] and status.get("mode") == "guidance"
+            and status.get("guidance_active") is True and status.get("off_route") is False
+            and vehicle_meta["present"] and vehicle.get("virtual_gps") is False
+            and type(total) is int and type(remain) is int and type(moved) is int
+            and 0 < remain <= total <= 2_000_000 and moved == total - remain):
+      traffic_present, traffic_sections = False, []
 
   return {
     "schemaVersion": SCHEMA_VERSION,
@@ -311,6 +330,7 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
       "polyline": polyline,
       "trafficPresent": traffic_present,
       "trafficSections": traffic_sections,
+      "safeGuidanceAhead": safe_ahead,
     },
     "navigationStatus": {
       "meta": status_meta,

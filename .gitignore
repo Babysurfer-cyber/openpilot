@@ -116,10 +116,12 @@ CLAUDE.md
 # 모델 셀렉터 기능 정리 문서 (체리픽 참조용)
 docs/MODEL_SELECTOR_FEATURE.md
 
-# Exact build-generated outputs; tracked sources remain checked.
+# Build-generated outputs (never ignore tracked source or translation changes)
 /opendbc_repo/opendbc/dbc/generator/hyundai/hyundai_canfd_radar.dbc
 /selfdrive/carrot/radar_motion/_motion_native.cpp
 /selfdrive/modeld/models/dmonitoring_model_tinygrad.pkl.chunk*
 /selfdrive/modeld/models/driving_policy_tinygrad.pkl.chunk*
 /selfdrive/modeld/models/driving_vision_tinygrad.pkl.chunk*
+
+# Exact build-generated outputs; tracked sources remain checked.
 /selfdrive/ui/tests/test_signal_display

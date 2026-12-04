@@ -1,12 +1,3 @@
-# The vendored x86_64 QMapLibre library was built against ICU 66.
-# Obtain the matching runtime from Ubuntu's signed focal package index,
-# without adding a foreign distribution to the final image's apt sources.
-FROM ubuntu:20.04 AS maplibre_icu66
-RUN mkdir -p /icu66 && \
-    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
-      apt-get update && cd /icu66 && apt-get download libicu66; \
-    fi
-
 FROM ubuntu:24.04
 
 ENV PYTHONUNBUFFERED=1
@@ -26,12 +17,6 @@ RUN /tmp/tools/install_ubuntu_dependencies.sh && \
     rm -rf /var/lib/apt/lists/* /tmp/* && \
     cd /usr/lib/gcc/arm-none-eabi/* && \
     rm -rf arm/ thumb/nofp thumb/v6* thumb/v8* thumb/v7+fp thumb/v7-r+fp.sp
-
-# Install only the legacy runtime needed by the existing x86_64 map binary.
-COPY --from=maplibre_icu66 /icu66/ /tmp/maplibre-icu66/
-RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
-      dpkg -i /tmp/maplibre-icu66/libicu66_*.deb && ldconfig; \
-    fi && rm -rf /tmp/maplibre-icu66
 
 # Add OpenCL
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -70,6 +55,18 @@ RUN mkdir -p /tmp/opencl-driver-intel && \
     cd / && \
     rm -rf /tmp/opencl-driver-intel
 
+# The checked-in x86_64 QMapLibre binary links the ICU 66 ABI from Ubuntu
+# 20.04. Install only that ABI from the signed Ubuntu archive, without
+# enabling a permanent older distribution repository or replacing Noble ICU.
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+      printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu focal main' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu focal-updates main' > /tmp/icu66.list && \
+      apt-get -o Dir::Etc::sourcelist=/tmp/icu66.list -o Dir::Etc::sourceparts=- update && \
+      mkdir -p /tmp/icu66 && cd /tmp/icu66 && \
+      apt-get -o Dir::Etc::sourcelist=/tmp/icu66.list -o Dir::Etc::sourceparts=- download libicu66 && \
+      dpkg -i ./libicu66_*.deb && ldconfig && \
+      cd / && rm -rf /tmp/icu66 /tmp/icu66.list /var/lib/apt/lists/*; \
+    fi
+
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=graphics,utility,compute
 ENV QTWEBENGINE_DISABLE_SANDBOX=1
@@ -93,12 +90,6 @@ RUN cd /home/$USER && \
     PATH="$HOME/.local/bin:$PATH" uv pip install --python "$VIRTUAL_ENV/bin/python" --require-hashes --only-binary :all: --no-deps -r tools/ci-extra-requirements.txt && \
     python -c 'import cffi, xattr' && \
     rm -rf tools/ pyproject.toml uv.lock .cache
-
-# Replay imports the generated Kaitai parsers. Keep this CI/development
-# dependency pinned to the verified PyPI wheel, not device requirements.
-RUN printf '%s\n' 'kaitaistruct==0.11 --hash=sha256:5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561' > /tmp/kaitai-ci-requirements.txt && \
-    PATH="$HOME/.local/bin:$PATH" uv pip install --require-hashes --only-binary=:all: -r /tmp/kaitai-ci-requirements.txt && \
-    rm /tmp/kaitai-ci-requirements.txt
 
 USER root
 RUN sudo git config --global --add safe.directory /tmp/openpilot

@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-set -ex
+set -exo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)"
 
 SOURCE_DIR="$(git -C $DIR rev-parse --show-toplevel)"
 if [ -z "$TARGET_DIR" ]; then
   TARGET_DIR="$(mktemp -d)"
-fi
-
-# Local release validation is never a publication path.
-if [ "${CI_LOCAL_RELEASE:-0}" = 1 ] && [ -n "${BRANCH:-}" ]; then
-  echo "CI_LOCAL_RELEASE cannot publish a release"
-  exit 1
 fi
 
 # set git identity
@@ -23,20 +17,27 @@ rm -rf $TARGET_DIR
 mkdir -p $TARGET_DIR
 cd $TARGET_DIR
 cp -r $SOURCE_DIR/.git $TARGET_DIR
-pre-commit uninstall || true
+if command -v pre-commit >/dev/null 2>&1; then
+  pre-commit uninstall || true
+fi
 
-cd $TARGET_DIR
-
-if [ "${CI_LOCAL_RELEASE:-0}" = 1 ]; then
-  # A fork may not have the upstream publishing refs. Package the exact
-  # checked-out revision locally and still run all release content checks.
-  echo "[-] local-only release validation T=$SECONDS"
-  git checkout --detach -f "$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+cd "$TARGET_DIR"
+if [ "${CI_FORK_RELEASE_BUILD:-0}" = 1 ]; then
+  # CI-only staging: the fork need not mirror commaai's release branches.
+  # Build the exact checked-out source in this disposable target repository.
+  # Do not create or push any remote release branch.
+  if [ "${CI:-}" != true ] || [ -n "${BRANCH:-}" ]; then
+    echo "Fork release staging requires CI=true and no push branch" >&2
+    exit 1
+  fi
+  SOURCE_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+  git update-ref refs/heads/__nightly "$SOURCE_SHA"
+  git symbolic-ref HEAD refs/heads/__nightly
+  git read-tree "$SOURCE_SHA"
 else
   echo "[-] bringing __nightly and devel in sync T=$SECONDS"
   git fetch --depth 1 origin __nightly
   git fetch --depth 1 origin devel
-
   git checkout -f --track origin/__nightly
   git reset --hard __nightly
   git checkout __nightly
@@ -56,10 +57,7 @@ git clean -xdff
 # do the files copy
 echo "[-] copying files T=$SECONDS"
 cd $SOURCE_DIR
-# Read each path as one argument, including vehicle filenames with spaces.
-mapfile -t release_files < <(./release/release_files.py)
-test "${#release_files[@]}" -gt 0
-cp -pR --parents "${release_files[@]}" "$TARGET_DIR/"
+python3 ./release/release_files.py --null | xargs -0 -r cp -pR --parents -t "$TARGET_DIR/" --
 
 # in the directory
 cd $TARGET_DIR

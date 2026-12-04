@@ -65,7 +65,8 @@ AddOption('--mutation',
 AddOption('--minimal',
           action='store_false',
           dest='extras',
-          default=os.path.exists(File('#.lfsconfig').abspath), # minimal by default on release branch (where there's no LFS)
+          default=(os.path.exists(File('#.lfsconfig').abspath) or
+                   (os.environ.get('CI') == '1' and os.environ.get('OPENPILOT_CI_FULL_BUILD') == '1')), # explicit full test build in fork CI
           help='the minimum build to run openpilot. no tests, tools, etc.')
 
 # Forks may omit .lfsconfig even in a source checkout. CI must explicitly
@@ -73,7 +74,8 @@ AddOption('--minimal',
 AddOption('--with-tests',
           action='store_true',
           dest='extras',
-          default=os.path.exists(File('#.lfsconfig').abspath),
+          default=(os.path.exists(File('#.lfsconfig').abspath) or
+                   (os.environ.get('CI') == '1' and os.environ.get('OPENPILOT_CI_FULL_BUILD') == '1')),
           help='explicitly build test and development artifacts')
 
 ## Architecture name breakdown (arch)

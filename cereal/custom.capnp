@@ -217,6 +217,7 @@ struct CarrotNaviState @0xaedffd8f31e7b55d {
 		polyline @6 :List(Coordinate);
 		trafficPresent @7 :Bool;
 		trafficSections @8 :List(TrafficSection);
+		safeGuidanceAhead @9 :Bool;  # Explicit SafeGuiding preview; not destination guidance.
 	}
 
 	struct TrafficSection {

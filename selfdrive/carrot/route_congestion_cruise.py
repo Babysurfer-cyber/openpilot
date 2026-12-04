@@ -4,6 +4,7 @@ Traffic is a road-flow preview, not an obstacle sensor. A confirmed slow/jam
 section may lower the cruise setpoint once. Entering a confirmed slow section
 from jam may restore the posted-limit-plus-offset target capped at 90 km/h;
 a confirmed clear section may restore the normal target once.
+Guided routes and continuity-verified safety guidance use the same policy.
 Camera, tollgate, lead and actuator safety paths remain authoritative.
 """
 from __future__ import annotations
@@ -53,6 +54,7 @@ class RouteTrafficSnapshot:
   progress_m: int
   sequence: int
   sections: tuple[TrafficSection, ...]
+  safe_ahead: bool = False
 
   def key(self, section: TrafficSection) -> tuple[str, int, int, int, int]:
     return self.session_id, self.total_m, section.start_m, section.length_m, section.code
@@ -81,9 +83,15 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
     if not (nav.connected and nav.sessionId):
       return None
     status, route = nav.navigationStatus, nav.route
+    safe_ahead = getattr(route, "safeGuidanceAhead", False) is True
     if not (_fresh(status.meta, now_s) and status.guidanceActive and not status.offRoute
-            and status.routePresent and _fresh(route.meta, now_s) and route.trafficPresent):
+            and (status.routePresent or safe_ahead) and _fresh(route.meta, now_s) and route.trafficPresent):
       return None
+    if safe_ahead:
+      vehicle = nav.vehicle
+      if (status.mode != "guidance" or not _fresh(vehicle.meta, now_s)
+          or vehicle.virtualGps is not False):
+        return None
     total, remaining = route.totalDistanceM, route.remainingDistanceM
     if (type(total) is not int or type(remaining) is not int
         or not 0 < total <= 2_000_000 or not 0 <= remaining <= total):
@@ -106,7 +114,9 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
       else:
         sections.append(TrafficSection(start, length, code))
       last_end = start + length
-    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections))
+    if safe_ahead and (remaining <= 0 or route.movedDistanceM != total - remaining):
+      return None
+    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections), safe_ahead)
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
     return None
 
@@ -176,7 +186,9 @@ class RouteCongestionCruiseCap:
     self.reset()
 
   def reset(self) -> None:
-    self.route_key: tuple[str, int] | None = None
+    self.route_key: tuple[str, int, bool] | None = None
+    self.safe_last: tuple[int, int, float] | None = None
+    self.safe_coordinate_uncertain = False
     self.processed_zones: list[ProcessedTrafficZone] = []
     self.restricted_zone: ProcessedTrafficZone | None = None
     self.candidate_section: TrafficSection | None = None
@@ -270,20 +282,52 @@ class RouteCongestionCruiseCap:
              manual_speed_change: bool = False, gas_pressed: bool = False,
              clear_target_kph: float | None = None, now_s: float | None = None) -> tuple[float, str]:
     """Return (setpoint, action): slow/jam/slow_restore/clear or empty."""
-    if (not engaged or manual_speed_change or gas_pressed
-        or not (math.isfinite(target_kph) and math.isfinite(ego_kph))):
-      self._clear_candidate()
-      return target_kph, ""
+    eligible = (engaged and not manual_speed_change and not gas_pressed
+                and math.isfinite(target_kph) and math.isfinite(ego_kph))
     snapshot = _snapshot(sm, now_s)
     if snapshot is None:
       self._clear_candidate()
       return target_kph, ""
 
-    route_key = (snapshot.session_id, snapshot.total_m)
+    # SafeGuiding publishes a moving horizon, not a fixed destination.
+    # Changes in its total length alone must never erase processed zones.
+    route_key = (snapshot.session_id, 0 if snapshot.safe_ahead else snapshot.total_m, snapshot.safe_ahead)
+    if not eligible and not snapshot.safe_ahead:
+      self._clear_candidate()
+      return target_kph, ""
     if self.route_key != route_key:
       self.reset()
       self.route_key = route_key
 
+    if snapshot.safe_ahead:
+      # Use the same traffic policy as a guided route only while the moving
+      # preview retains a verifiable coordinate system. Restoration still
+      # requires the caller's trusted road-limit target and normal interlocks.
+      sample_time = time.monotonic() if now_s is None else now_s
+      if self.safe_last is not None:
+        last_seq, last_progress, last_time = self.safe_last
+        if snapshot.sequence != last_seq:
+          elapsed = sample_time - last_time
+          delta = snapshot.progress_m - last_progress
+          if (not math.isfinite(ego_kph) or snapshot.sequence < last_seq
+              or not 0 <= elapsed <= ITEM_TIMEOUT_S
+              or not -5 <= delta <= 20 + max(0., ego_kph) / 3.6 * elapsed):
+            # There is no stable physical road ID in this APK. A rebased
+            # coordinate system cannot safely inherit or clear zone identities.
+            # Retain the records and disable automatic traffic actions until
+            # a new navigation session (or a real guided route) is established.
+            self.safe_coordinate_uncertain = True
+        elif snapshot.progress_m != last_progress:
+          self.safe_coordinate_uncertain = True
+      if self.safe_last is None or self.safe_last[0] != snapshot.sequence:
+        self.safe_last = (snapshot.sequence, snapshot.progress_m, sample_time)
+      if self.safe_coordinate_uncertain:
+        self._clear_candidate()
+        return target_kph, ""
+
+    if not eligible:
+      self._clear_candidate()
+      return target_kph, ""
     self._refresh_boundaries(snapshot)
     section, action = self._select_action(snapshot, clear_target_kph)
     if section is None:

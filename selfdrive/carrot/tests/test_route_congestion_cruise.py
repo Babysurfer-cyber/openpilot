@@ -77,6 +77,127 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(2, 1420, 60.), (60., 'jam'))
     self.assertEqual(self.act(3, 1500, 90.), (90., ''))
 
+  def set_safe_preview(self):
+    self.sm.nav.navigationStatus.mode = "guidance"
+    self.sm.nav.navigationStatus.routePresent = False
+    self.sm.nav.vehicle = NS(meta=self.sm.nav.navigationStatus.meta, virtualGps=False)
+    self.sm.nav.route.safeGuidanceAhead = True
+
+  def safe_act(self, seq, progress, target=110., clear=110.):
+    self.sm.nav.route.movedDistanceM = progress
+    return self.act(seq, progress, target, clear)
+
+  def test_safe_preview_slow_jam_and_clear_restoration(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 900), (110., ''))
+    self.assertEqual(self.safe_act(2, 910), (90., 'slow'))
+    self.assertEqual(self.safe_act(3, 920, 100.), (100., ''))
+    # Move in small verified steps through the preview coordinate system.
+    seq = 4
+    for progress in range(930, 1200, 10):
+      self.assertEqual(self.safe_act(seq, progress, 100.), (100., ''))
+      seq += 1
+    self.assertEqual(self.safe_act(seq, 1200, 100.), (100., ''))
+    self.assertEqual(self.safe_act(seq + 1, 1210, 100.), (70., 'jam'))
+    seq += 2
+    target = 70.
+    for progress in range(1220, 1640, 10):
+      expected = (110., 'clear') if progress == 1610 else (target, '')
+      self.assertEqual(self.safe_act(seq, progress, target), expected)
+      target = expected[0]
+      seq += 1
+
+  def test_safe_preview_horizon_growth_preserves_processed_zone(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 1200), (110., ''))
+    self.assertEqual(self.safe_act(2, 1210), (70., 'jam'))
+    route = self.sm.nav.route
+    for seq, progress, total in ((3, 1220, 2010), (4, 1230, 2010),
+                                 (5, 1240, 2000), (6, 1250, 2000)):
+      route.totalDistanceM = total
+      route.remainingDistanceM = total - progress
+      route.movedDistanceM = progress
+      route.meta.sequence = seq
+      self.assertEqual(self.cap.update(100., 100., self.sm, engaged=True, now_s=NOW), (100., ''))
+
+  def test_safe_preview_coordinate_rebase_blocks_ambiguous_actions(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 1200), (110., ''))
+    self.assertEqual(self.safe_act(2, 1210), (70., 'jam'))
+    # Forward horizon is rebased at the vehicle; same road cannot be proven.
+    self.sm.move(0, 3, [(0, 100, 1), (100, 200, 3), (300, 1700, 1)])
+    for seq, progress in ((3, 0), (4, 10), (5, 20), (6, 30)):
+      self.assertEqual(self.safe_act(seq, progress, 100.), (100., ''))
+    self.assertTrue(self.cap.safe_coordinate_uncertain)
+    self.sm.nav.sessionId = 'new-session'
+    self.assertEqual(self.safe_act(7, 40, 100.), (100., ''))
+    self.assertEqual(self.safe_act(8, 50, 100.), (70., 'jam'))
+
+  def test_safe_preview_rejects_virtual_gps_and_bad_distance(self):
+    self.set_safe_preview()
+    self.sm.nav.vehicle.virtualGps = True
+    self.assertEqual(self.safe_act(1, 1200), (110., ''))
+    self.assertEqual(self.safe_act(2, 1210), (110., ''))
+    self.sm.nav.vehicle.virtualGps = False
+    self.sm.nav.route.movedDistanceM = 0
+    self.assertEqual(self.act(3, 1220), (110., ''))
+    self.assertEqual(self.safe_act(4, 1230), (110., ''))
+    self.assertEqual(self.safe_act(5, 1240), (70., 'jam'))
+
+  def test_safe_preview_jam_to_slow_and_clear_restore_once(self):
+    self.set_safe_preview()
+    self.sm.move(800, 1, [(0, 1000, 1), (1000, 200, 3),
+                          (1200, 400, 2), (1600, 400, 1)])
+    self.assertEqual(self.safe_act(1, 800), (110., ''))
+    self.assertEqual(self.safe_act(2, 810), (70., 'jam'))
+    target = 70.
+    for seq, progress in enumerate(range(820, 1640, 10), 3):
+      expected = ((90., 'slow_restore') if progress == 1210 else
+                  (110., 'clear') if progress == 1610 else (target, ''))
+      self.assertEqual(self.safe_act(seq, progress, target, clear=110.), expected)
+      target = expected[0]
+
+  def test_safe_preview_recovery_waits_for_a_trusted_target(self):
+    self.set_safe_preview()
+    self.sm.move(800, 1, [(0, 1000, 1), (1000, 200, 3),
+                          (1200, 400, 2), (1600, 400, 1)])
+    self.assertEqual(self.safe_act(1, 800), (110., ''))
+    self.assertEqual(self.safe_act(2, 810), (70., 'jam'))
+    seq = 3
+    for progress in range(820, 1220, 10):
+      self.assertEqual(self.safe_act(seq, progress, 70., clear=None), (70., ''))
+      seq += 1
+    self.assertEqual(self.safe_act(seq, 1220, 70., clear=80.), (70., ''))
+    self.assertEqual(self.safe_act(seq + 1, 1230, 70., clear=80.), (80., 'slow_restore'))
+    self.assertEqual(self.safe_act(seq + 2, 1240, 80., clear=80.), (80., ''))
+
+  def test_safe_and_guided_routes_use_identical_traffic_actions(self):
+    for clear_target, slow_target in ((110., 90.), (80., 80.)):
+      with self.subTest(clear_target=clear_target):
+        normal, safe = NaviSM(), NaviSM()
+        safe.nav.navigationStatus.mode = 'guidance'
+        safe.nav.navigationStatus.routePresent = False
+        safe.nav.vehicle = NS(meta=safe.nav.navigationStatus.meta, virtualGps=False)
+        safe.nav.route.safeGuidanceAhead = True
+        normal_cap, safe_cap = RouteCongestionCruiseCap(), RouteCongestionCruiseCap()
+        sections = [(0, 900, 1), (900, 300, 3), (1200, 400, 2), (1600, 400, 1)]
+        targets = [110., 110.]
+        actions = []
+        for seq, progress in enumerate(range(700, 1640, 10), 1):
+          results = []
+          for index, (sm, cap) in enumerate(((normal, normal_cap), (safe, safe_cap))):
+            sm.move(progress, seq, sections)
+            sm.nav.route.movedDistanceM = progress
+            result = cap.update(targets[index], 100., sm, engaged=True,
+                                clear_target_kph=clear_target, now_s=NOW)
+            targets[index] = result[0]
+            results.append(result)
+          self.assertEqual(results[0], results[1])
+          if results[0][1]:
+            actions.append((progress, *results[0]))
+        self.assertEqual(actions, [(710, 70., 'jam'), (1210, slow_target, 'slow_restore'),
+                                   (1610, clear_target, 'clear')])
+
   def test_two_different_route_sequences_required(self):
     for _ in range(10):
       self.assertEqual(self.act(1, 1410), (110., ''))

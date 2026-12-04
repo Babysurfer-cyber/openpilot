@@ -59,7 +59,7 @@ def test_navigation_discovery_preserves_carrotman_udp_destination(monkeypatch, t
   protocol.CarrotNaviDiscoveryBeacon().broadcast_once()
 
   assert len(sockets) == len(targets)
-  for sock, (source_ip, broadcast_ip) in zip(sockets, targets):
+  for sock, (source_ip, broadcast_ip) in zip(sockets, targets, strict=True):
     payload, destination = sock.sent
     assert payload['ip'] == source_ip and payload['navi_debug'] == 0
     assert payload.get('port', 0) == 7706
@@ -452,4 +452,124 @@ def test_invalid_route_traffic_is_not_published_as_live_congestion():
       assert raw["route"]["trafficPresent"] is False
       assert raw["route"]["trafficSections"] == []
       await control.close()
+  asyncio.run(scenario())
+
+
+
+def test_safe_preview_explicit_marker_and_invalid_provenance():
+  def record(value):
+    return {"present": True, "value": value, "sequence": 1,
+            "received_mono_ns": 1_000_000_000}
+  route = {"safe_guidance_ahead": True, "source": "naver_safe_guidance_ahead",
+           "traffic_source": "naver_traffic_status", "total_distance_m": 1000,
+           "remain_distance_m": 800, "moved_distance_m": 200,
+           "traffic_sections": [{"start_distance_m": 400, "length_m": 200, "congestion": "bad"}]}
+  status = {"mode": "guidance", "guidance_active": True,
+            "off_route": False, "route_present": False}
+  vehicle = {"lat": 37.0, "lon": 127.0, "virtual_gps": False}
+  snapshot = {"connected": True, "session_id": "safe", "items": {
+    "route": record(route), "navigation_status": record(status), "vehicle": record(vehicle)}}
+  payload = build_carrot_navi_payload(snapshot)
+  assert payload["route"]["safeGuidanceAhead"] is True
+  assert payload["route"]["trafficPresent"] is True
+  assert payload["navigationStatus"]["routePresent"] is False
+  for key, bad in (("source", "other"), ("traffic_source", "none"),
+                   ("moved_distance_m", 199), ("safe_guidance_ahead", False)):
+    original = route[key]
+    route[key] = bad
+    assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+    route[key] = original
+  vehicle["virtual_gps"] = True
+  assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+  vehicle["virtual_gps"] = False
+  status["mode"] = "simulation"
+  assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+
+
+@pytest.mark.parametrize("trusted_target", (80., 110.))
+def test_safe_preview_websocket_and_native_cereal_drive_one_shot_cap(trusted_target):
+  import time
+
+  from openpilot.selfdrive.carrot.route_congestion_cruise import RouteCongestionCruiseCap
+
+  class NaviSM(dict):
+    seen = alive = valid = {"carrotNavi": True}
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      control, manifest = await negotiate(client)
+      for name, value in (
+        ("vehicle", {"lat": 37., "lon": 127., "virtual_gps": False}),
+        ("navigation_status", {"mode": "guidance", "guidance_active": True,
+                               "off_route": False, "route_present": False}),
+      ):
+        socket = await open_item(client, manifest, name)
+        await send_item(receiver, socket, update(manifest, name, value))
+
+      route_socket = await open_item(client, manifest, "route")
+      cap = RouteCongestionCruiseCap()
+
+      def evaluate(target=110., *, clear=trusted_target, manual=False, stale_status=False):
+        event = log.Event.new_message(valid=True)
+        event.init("carrotNavi")
+        payload = build_carrot_navi_payload(receiver.cereal_snapshot())
+        if stale_status:
+          payload["navigationStatus"]["meta"]["receivedMonoTimeNanos"] -= 4_000_000_000
+        event.carrotNavi = payload
+        with log.Event.from_bytes(event.to_bytes()) as received:
+          nav = received.carrotNavi
+          assert nav.route.safeGuidanceAhead and nav.route.trafficPresent
+          assert not nav.navigationStatus.routePresent
+          now = time.monotonic()
+          sm = NaviSM(carrotNavi=nav)
+          sm.recv_time = {"carrotNavi": now}
+          return cap.update(target, 100., sm, engaged=True, manual_speed_change=manual,
+                            clear_target_kph=clear, now_s=now)
+
+      async def action(sequence, progress, target=110., **conditions):
+        await send_item(receiver, route_socket, update(manifest, "route", {
+          "safe_guidance_ahead": True, "source": "naver_safe_guidance_ahead",
+          "traffic_source": "naver_traffic_status", "total_distance_m": 1000,
+          "remain_distance_m": 1000 - progress, "moved_distance_m": progress,
+          "traffic_sections": [
+            {"start_distance_m": 0, "length_m": 300, "congestion": "good"},
+            {"start_distance_m": 300, "length_m": 200, "congestion": "very_bad"},
+            {"start_distance_m": 500, "length_m": 300, "congestion": "bad"},
+            {"start_distance_m": 800, "length_m": 200, "congestion": "good"},
+          ],
+        }, sequence=sequence))
+        return evaluate(target, **conditions)
+
+      # SafeGuiding uses the same two distinct-message confirmation as a route.
+      assert await action(1, 100) == (110., "")
+      assert evaluate() == (110., "")
+      assert evaluate() == (110., "")
+      assert await action(2, 110) == (70., "jam")
+      assert await action(3, 120) == (110., "")  # No sticky cap after one action.
+      sequences = iter(range(4, 200))
+      for progress in range(130, 500, 10):
+        assert await action(next(sequences), progress, 70.) == (70., "")
+
+      # No jam -> slow restoration for manual input, an unknown/nonfinite
+      # trusted target, or stale navigation. None may consume the return.
+      assert await action(next(sequences), 500, 70., manual=True) == (70., "")
+      assert await action(next(sequences), 510, 70., clear=None) == (70., "")
+      assert await action(next(sequences), 520, 70., clear=float("nan")) == (70., "")
+      assert await action(next(sequences), 530, 70., stale_status=True) == (70., "")
+      assert await action(next(sequences), 540, 70.) == (70., "")
+      assert evaluate(70.) == (70., "")
+      slow_target = min(trusted_target, 90.)
+      assert await action(next(sequences), 550, 70.) == (slow_target, "slow_restore")
+      assert await action(next(sequences), 560, 100.) == (100., "")
+      for progress in range(570, 800, 10):
+        assert await action(next(sequences), progress, slow_target) == (slow_target, "")
+
+      # After leaving slow traffic, restore only the supplied trusted target;
+      # repeat reads of one message and later observations never restore twice.
+      assert await action(next(sequences), 800, slow_target) == (slow_target, "")
+      assert evaluate(slow_target) == (slow_target, "")
+      assert await action(next(sequences), 810, slow_target) == (trusted_target, "clear")
+      assert await action(next(sequences), 820, 95.) == (95., "")
+      await control.close()
+
   asyncio.run(scenario())
