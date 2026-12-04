@@ -12,6 +12,7 @@ from opendbc.car.tests.test_car_interfaces import get_fuzzy_car_interface_args
 from opendbc.car.fw_versions import FW_VERSIONS, FW_QUERY_CONFIGS
 from opendbc.car.mock.values import CAR as MOCK
 from opendbc.car.values import PLATFORMS
+from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
@@ -37,6 +38,8 @@ class TestCarInterfaces:
     CarInterface = interfaces[car_name]
 
     args = get_fuzzy_car_interface_args(data.draw)
+    # Match card initialization: Hyundai reads the same observed fingerprint.
+    Params().put("FingerPrints", str(args["fingerprints"]))
 
     car_params = CarInterface.get_params(car_name, args['fingerprints'], args['car_fw'],
                                          alpha_long=args['alpha_long'], is_release=False, docs=False)
