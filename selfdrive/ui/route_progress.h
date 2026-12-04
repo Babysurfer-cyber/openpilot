@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
+
 // Display-only route progress. Optional per-section congestion from the
 // patched CarrotNM sender is validated and rendered separately in carrot.cc.
 // If traffic is absent or invalid, the original neutral/cyan progress remains.
@@ -34,6 +37,30 @@ inline Snapshot calculate(bool connected, bool status_present,
   const int traveled_m = total_m - normalized_remaining_m;
   return {true, total_m, traveled_m, normalized_remaining_m,
           static_cast<float>(traveled_m) / static_cast<float>(total_m)};
+}
+
+// Display-only SafeGuiding horizon. Keep the full route data for control.
+constexpr int SAFE_PREVIEW_MAX_M = 1000;
+
+inline Snapshot safe_preview(const Snapshot &route) {
+  if (!route.visible || route.remaining_m <= 0) return {};
+  const int ahead = std::min(route.remaining_m, SAFE_PREVIEW_MAX_M);
+  return {true, ahead, 0, ahead, 0.0f};
+}
+
+struct PreviewSegment {
+  int start_m = 0;
+  int length_m = 0;
+};
+
+inline PreviewSegment clip_safe_segment(const Snapshot &route, int start_m, int length_m) {
+  const auto preview = safe_preview(route);
+  if (!preview.visible || start_m < 0 || length_m <= 0) return {};
+  const int64_t origin = route.traveled_m;
+  const int64_t left = std::max<int64_t>(start_m, origin);
+  const int64_t right = std::min<int64_t>(int64_t(start_m) + length_m, origin + preview.total_m);
+  if (right <= left) return {};
+  return {static_cast<int>(left - origin), static_cast<int>(right - left)};
 }
 
 // Match the navigational maneuvers handled by CarrotServ's TBT mapping,

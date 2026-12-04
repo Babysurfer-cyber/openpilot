@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <string.h>  // Host libc declaration for the existing CAN-FD packet copy.
 
 #include "fake_stm.h"
 #include "can.h"

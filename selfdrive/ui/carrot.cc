@@ -1602,16 +1602,16 @@ public:
                     !fresh(vehicle.getMeta()) || vehicle.getVirtualGps()) return -1;
                 updateRouteProgress(sm);
                 if (s->fb_w < 1200 || !route_traffic_valid || route_state.remaining_m <= 0) return -1;
-                const int progress = route_state.traveled_m;
-                const int ahead = route_state.remaining_m;
-                // Crop the already-traveled part, keeping only the road ahead.
+                // Display at most the next 1000 m; never rescale the complete
+                // route into the preview or alter the control-side traffic data.
+                const auto preview = route_progress::safe_preview(route_state);
+                if (!preview.visible) return -1;
                 for (auto &segment : route_traffic_segments) {
-                    const int end = segment.start_m + segment.length_m;
-                    const int start = std::max(segment.start_m, progress);
-                    segment.start_m = std::max(0, start - progress);
-                    segment.length_m = std::max(0, end - start);
+                    const auto clipped = route_progress::clip_safe_segment(route_state, segment.start_m, segment.length_m);
+                    segment.start_m = clipped.start_m;
+                    segment.length_m = clipped.length_m;
                 }
-                route_state = route_progress::calculate(true, true, true, false, true, true, ahead, ahead);
+                route_state = preview;
                 constexpr int x = 20, y = 24, width = 640, margin = 37;
                 NVGcolor stroke_color = COLOR_WHITE;
                 ui_fill_rect(s->vg, {x, y, width, 80}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
