@@ -69,6 +69,7 @@ dependencies = [
 
   # logreader
   "zstandard",
+  "kaitaistruct ==0.11", # generated UBX/GNSS parser runtime
 ]
 
 [project.optional-dependencies]

@@ -20,6 +20,11 @@ void puth(unsigned int i) {
   printf("%u", i);
 }
 
+// Mirror the firmware debug API for host-only libpanda tests.
+void putui(uint32_t i) {
+  printf("%u", (unsigned int)i);
+}
+
 typedef struct {
   uint32_t CNT;
 } TIM_TypeDef;

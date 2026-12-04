@@ -59,7 +59,7 @@ def test_navigation_discovery_preserves_carrotman_udp_destination(monkeypatch, t
   protocol.CarrotNaviDiscoveryBeacon().broadcast_once()
 
   assert len(sockets) == len(targets)
-  for sock, (source_ip, broadcast_ip) in zip(sockets, targets):
+  for sock, (source_ip, broadcast_ip) in zip(sockets, targets, strict=True):
     payload, destination = sock.sent
     assert payload['ip'] == source_ip and payload['navi_debug'] == 0
     assert payload.get('port', 0) == 7706
@@ -452,4 +452,92 @@ def test_invalid_route_traffic_is_not_published_as_live_congestion():
       assert raw["route"]["trafficPresent"] is False
       assert raw["route"]["trafficSections"] == []
       await control.close()
+  asyncio.run(scenario())
+
+
+
+def test_safe_preview_explicit_marker_and_invalid_provenance():
+  def record(value):
+    return {"present": True, "value": value, "sequence": 1,
+            "received_mono_ns": 1_000_000_000}
+  route = {"safe_guidance_ahead": True, "source": "naver_safe_guidance_ahead",
+           "traffic_source": "naver_traffic_status", "total_distance_m": 1000,
+           "remain_distance_m": 800, "moved_distance_m": 200,
+           "traffic_sections": [{"start_distance_m": 400, "length_m": 200, "congestion": "bad"}]}
+  status = {"mode": "guidance", "guidance_active": True,
+            "off_route": False, "route_present": False}
+  vehicle = {"lat": 37.0, "lon": 127.0, "virtual_gps": False}
+  snapshot = {"connected": True, "session_id": "safe", "items": {
+    "route": record(route), "navigation_status": record(status), "vehicle": record(vehicle)}}
+  payload = build_carrot_navi_payload(snapshot)
+  assert payload["route"]["safeGuidanceAhead"] is True
+  assert payload["route"]["trafficPresent"] is True
+  assert payload["navigationStatus"]["routePresent"] is False
+  for key, bad in (("source", "other"), ("traffic_source", "none"),
+                   ("moved_distance_m", 199), ("safe_guidance_ahead", False)):
+    original = route[key]
+    route[key] = bad
+    assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+    route[key] = original
+  vehicle["virtual_gps"] = True
+  assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+  vehicle["virtual_gps"] = False
+  status["mode"] = "simulation"
+  assert build_carrot_navi_payload(snapshot)["route"]["trafficPresent"] is False
+
+
+def test_safe_preview_websocket_and_native_cereal_drive_one_shot_cap():
+  import time
+
+  from openpilot.selfdrive.carrot.route_congestion_cruise import RouteCongestionCruiseCap
+
+  class NaviSM(dict):
+    seen = alive = valid = {"carrotNavi": True}
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      control, manifest = await negotiate(client)
+      for name, value in (
+        ("vehicle", {"lat": 37., "lon": 127., "virtual_gps": False}),
+        ("navigation_status", {"mode": "guidance", "guidance_active": True,
+                               "off_route": False, "route_present": False}),
+      ):
+        socket = await open_item(client, manifest, name)
+        await send_item(receiver, socket, update(manifest, name, value))
+
+      route_socket = await open_item(client, manifest, "route")
+      cap = RouteCongestionCruiseCap()
+
+      async def action(sequence, progress, target=110.):
+        await send_item(receiver, route_socket, update(manifest, "route", {
+          "safe_guidance_ahead": True, "source": "naver_safe_guidance_ahead",
+          "traffic_source": "naver_traffic_status", "total_distance_m": 1000,
+          "remain_distance_m": 1000 - progress, "moved_distance_m": progress,
+          "traffic_sections": [
+            {"start_distance_m": 0, "length_m": 300, "congestion": "good"},
+            {"start_distance_m": 300, "length_m": 200, "congestion": "very_bad"},
+            {"start_distance_m": 500, "length_m": 500, "congestion": "good"},
+          ],
+        }, sequence=sequence))
+        event = log.Event.new_message(valid=True)
+        event.init("carrotNavi")
+        event.carrotNavi = build_carrot_navi_payload(receiver.cereal_snapshot())
+        with log.Event.from_bytes(event.to_bytes()) as received:
+          nav = received.carrotNavi
+          assert nav.route.safeGuidanceAhead and nav.route.trafficPresent
+          assert not nav.navigationStatus.routePresent
+          now = time.monotonic()
+          sm = NaviSM(carrotNavi=nav)
+          sm.recv_time = {"carrotNavi": now}
+          return cap.update(target, 100., sm, engaged=True, clear_target_kph=110., now_s=now)
+
+      # Two different route messages must confirm the same upcoming jam.
+      assert await action(1, 100) == (110., "")
+      assert await action(2, 110) == (70., "jam")
+      assert await action(3, 120) == (110., "")
+      # SafeGuiding has no destination: good traffic never restores speed.
+      for sequence, progress in enumerate(range(130, 530, 10), start=4):
+        assert await action(sequence, progress, 70.) == (70., "")
+      await control.close()
+
   asyncio.run(scenario())

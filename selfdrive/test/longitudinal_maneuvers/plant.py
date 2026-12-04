@@ -1,14 +1,50 @@
 #!/usr/bin/env python3
 import time
+from collections import defaultdict
 import numpy as np
 
 from cereal import log
 import cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper, DT_MDL
+from openpilot.common.params import Params
+from openpilot.selfdrive.carrot.carrot_functions import CarrotPlanner
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
+
+
+class SimulationInputs(dict):
+  """Current synthetic messages with the same freshness API as SubMaster."""
+  def __init__(self, messages, frame):
+    super().__init__(messages)
+    self.frame = frame
+    now = time.monotonic()
+    self.seen = defaultdict(bool, dict.fromkeys(messages, True))
+    self.valid = defaultdict(bool, dict.fromkeys(messages, True))
+    self.alive = defaultdict(bool, dict.fromkeys(messages, True))
+    self.updated = defaultdict(bool, dict.fromkeys(messages, True))
+    self.recv_time = defaultdict(float, dict.fromkeys(messages, now))
+    self.logMonoTime = defaultdict(int, {name: int(now * 1e9) for name in messages})
+
+  def all_checks(self, service_list=None):
+    names = self if service_list is None else service_list
+    return all(self.seen[name] and self.valid[name] and self.alive[name] for name in names)
+
+
+def free_flow_model_plan(speed, cruise_speed):
+  """Independent synthetic model: bounded acceleration toward cruise speed."""
+  target = max(0., float(cruise_speed)) if np.isfinite(cruise_speed) else speed
+  accel = float(np.clip(target - speed, -1., 1.))
+  reach_time = (target - speed) / accel if accel != 0. else 0.
+  times = np.array(ModelConstants.T_IDXS)
+  accelerating_time = np.minimum(times, reach_time)
+  position = (speed * accelerating_time + .5 * accel * accelerating_time ** 2
+              + target * (times - accelerating_time))
+  velocity = speed + accel * accelerating_time
+  acceleration = np.where(times < reach_time, accel, 0.)
+  return position, velocity, acceleration
 
 
 class Plant:
@@ -51,6 +87,16 @@ class Plant:
     from opendbc.car.honda.values import CAR
     from opendbc.car.honda.interface import CarInterface
 
+    # These simulations bypass manager_init. Use its registered defaults,
+    # retaining any explicit parameters supplied by an individual test.
+    params = Params()
+    for key in params.all_keys():
+      default = params.get_default_value(key)
+      if default is not None and params.get(key) is None:
+        params.put(key, default)
+    self.model_action_t = params.get_float("LongActuatorDelay") * .01 + DT_MDL
+    self.model_stopping_speed = params.get_float("VEgoStopping") * .01
+    self.carrot = CarrotPlanner()
     self.planner = LongitudinalPlanner(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC), init_v=self.speed)
 
   @property
@@ -101,39 +147,63 @@ class Plant:
       radar.radarState.leadOne = lead
     radar.radarState.leadTwo = lead
 
-    # Simulate model predicting slightly faster speed
-    # this is to ensure lead policy is effective when model
-    # does not predict slowdown in e2e mode
+    # A free-flow model follows the original cruise target; radar/MPC must
+    # still enforce the lead constraint. All model fields describe one plan.
+    model_x, model_v, model_a = free_flow_model_plan(self.speed, v_cruise)
     position = log.XYZTData.new_message()
-    position.x = [float(x) for x in (self.speed + 0.5) * np.array(ModelConstants.T_IDXS)]
+    position.x = model_x.tolist()
+    position.y = [0.] * ModelConstants.IDX_N
+    position.z = [0.] * ModelConstants.IDX_N
+    position.t = list(ModelConstants.T_IDXS)
     model.modelV2.position = position
     velocity = log.XYZTData.new_message()
-    velocity.x = [float(x) for x in (self.speed + 0.5) * np.ones_like(ModelConstants.T_IDXS)]
-    velocity.x[0] = float(self.speed) # always start at current speed
+    velocity.x = model_v.tolist()
+    velocity.y = velocity.z = [0.] * ModelConstants.IDX_N
+    velocity.t = list(ModelConstants.T_IDXS)
     model.modelV2.velocity = velocity
     acceleration = log.XYZTData.new_message()
-    acceleration.x = [float(x) for x in np.zeros_like(ModelConstants.T_IDXS)]
+    acceleration.x = model_a.tolist()
+    acceleration.t = list(ModelConstants.T_IDXS)
     model.modelV2.acceleration = acceleration
+    model.modelV2.orientationRate.z = [0.] * ModelConstants.IDX_N
+    desired_accel, should_stop, _, desired_velocity = get_accel_from_plan(
+      model_v, model_a, ModelConstants.T_IDXS,
+      action_t=self.model_action_t, vEgoStopping=self.model_stopping_speed,
+    )
+    model.modelV2.action.desiredAcceleration = float(desired_accel)
+    model.modelV2.action.desiredVelocity = float(desired_velocity)
+    model.modelV2.action.shouldStop = bool(should_stop)
     model.modelV2.meta.disengagePredictions.gasPressProbs = [float(prob_throttle) for _ in range(6)]
 
     control.controlsState.longControlState = LongCtrlState.pid if self.enabled else LongCtrlState.off
     ss.selfdriveState.experimentalMode = self.e2e
     ss.selfdriveState.personality = self.personality
+    ss.selfdriveState.enabled = ss.selfdriveState.active = self.enabled
     control.controlsState.forceDecel = self.force_decel
     car_state.carState.vEgo = float(self.speed)
+    car_state.carState.vEgoCluster = float(self.speed)
+    car_state.carState.aEgo = float(self.acceleration)
+    car_state.carState.canValid = True
+    car_state.carState.gearShifter = 'drive'
+    car_state.carState.vCluRatio = 1.0
+    car_state.carState.cruiseState.enabled = self.enabled
+    car_state.carState.cruiseState.available = True
     car_state.carState.standstill = bool(self.speed < 0.01)
     car_state.carState.vCruise = float(v_cruise * 3.6)
     car_control.carControl.orientationNED = [0., float(pitch), 0.]
+    car_control.carControl.enabled = self.enabled
+    car_control.carControl.longActive = self.enabled
 
     # ******** get controlsState messages for plotting ***
-    sm = {'radarState': radar.radarState,
+    sm = SimulationInputs({'radarState': radar.radarState,
           'carState': car_state.carState,
           'carControl': car_control.carControl,
           'controlsState': control.controlsState,
           'selfdriveState': ss.selfdriveState,
           'liveParameters': lp.liveParameters,
-          'modelV2': model.modelV2}
-    self.planner.update(sm)
+          'modelV2': model.modelV2}, self.rk.frame)
+    model.modelV2.timestampEof = sm.logMonoTime['modelV2']
+    self.planner.update(sm, self.carrot)
     self.acceleration = self.planner.output_a_target
     self.speed = self.speed + self.acceleration * self.ts
     self.should_stop = self.planner.output_should_stop

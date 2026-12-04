@@ -15,7 +15,8 @@ class NaviSM:
     self.alive = {'carrotNavi': True}
     self.valid = {'carrotNavi': True}
     self.recv_time = {'carrotNavi': NOW}
-    meta = lambda seq=1: NS(present=True, sequence=seq, receivedMonoTimeNanos=int((NOW - 0.1) * 1e9))
+    def meta(seq=1):
+      return NS(present=True, sequence=seq, receivedMonoTimeNanos=int((NOW - 0.1) * 1e9))
     self.nav = NS(
       connected=True, sessionId='test',
       navigationStatus=NS(meta=meta(), guidanceActive=True, offRoute=False, routePresent=True),
@@ -75,6 +76,70 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.assertEqual(self.act(1, 1410, 60.), (60., ''))
     self.assertEqual(self.act(2, 1420, 60.), (60., 'jam'))
     self.assertEqual(self.act(3, 1500, 90.), (90., ''))
+
+  def set_safe_preview(self):
+    self.sm.nav.navigationStatus.mode = "guidance"
+    self.sm.nav.navigationStatus.routePresent = False
+    self.sm.nav.vehicle = NS(meta=self.sm.nav.navigationStatus.meta, virtualGps=False)
+    self.sm.nav.route.safeGuidanceAhead = True
+
+  def safe_act(self, seq, progress, target=110., clear=110.):
+    self.sm.nav.route.movedDistanceM = progress
+    return self.act(seq, progress, target, clear)
+
+  def test_safe_preview_slow_jam_and_no_clear_acceleration(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 800), (110., ''))
+    self.assertEqual(self.safe_act(2, 810), (90., 'slow'))
+    self.assertEqual(self.safe_act(3, 820, 100.), (100., ''))
+    # Move in small verified steps through the preview coordinate system.
+    seq = 4
+    for progress in range(830, 1100, 10):
+      self.assertEqual(self.safe_act(seq, progress, 100.), (100., ''))
+      seq += 1
+    self.assertEqual(self.safe_act(seq, 1100, 100.), (100., ''))
+    self.assertEqual(self.safe_act(seq + 1, 1110, 100.), (70., 'jam'))
+    seq += 2
+    for progress in range(1120, 1640, 10):
+      self.assertEqual(self.safe_act(seq, progress, 70.), (70., ''))
+      seq += 1
+
+  def test_safe_preview_horizon_growth_preserves_processed_zone(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 1150), (110., ''))
+    self.assertEqual(self.safe_act(2, 1160), (70., 'jam'))
+    route = self.sm.nav.route
+    for seq, progress, total in ((3, 1170, 2010), (4, 1180, 2010),
+                                 (5, 1190, 2000), (6, 1200, 2000)):
+      route.totalDistanceM = total
+      route.remainingDistanceM = total - progress
+      route.movedDistanceM = progress
+      route.meta.sequence = seq
+      self.assertEqual(self.cap.update(100., 100., self.sm, engaged=True, now_s=NOW), (100., ''))
+
+  def test_safe_preview_coordinate_rebase_blocks_ambiguous_actions(self):
+    self.set_safe_preview()
+    self.assertEqual(self.safe_act(1, 1150), (110., ''))
+    self.assertEqual(self.safe_act(2, 1160), (70., 'jam'))
+    # Forward horizon is rebased at the vehicle; same road cannot be proven.
+    self.sm.move(0, 3, [(0, 100, 1), (100, 200, 3), (300, 1700, 1)])
+    for seq, progress in ((3, 0), (4, 10), (5, 20), (6, 30)):
+      self.assertEqual(self.safe_act(seq, progress, 100.), (100., ''))
+    self.assertTrue(self.cap.safe_coordinate_uncertain)
+    self.sm.nav.sessionId = 'new-session'
+    self.assertEqual(self.safe_act(7, 40, 100.), (100., ''))
+    self.assertEqual(self.safe_act(8, 50, 100.), (70., 'jam'))
+
+  def test_safe_preview_rejects_virtual_gps_and_bad_distance(self):
+    self.set_safe_preview()
+    self.sm.nav.vehicle.virtualGps = True
+    self.assertEqual(self.safe_act(1, 1150), (110., ''))
+    self.assertEqual(self.safe_act(2, 1160), (110., ''))
+    self.sm.nav.vehicle.virtualGps = False
+    self.sm.nav.route.movedDistanceM = 0
+    self.assertEqual(self.act(3, 1170), (110., ''))
+    self.assertEqual(self.safe_act(4, 1180), (110., ''))
+    self.assertEqual(self.safe_act(5, 1190), (70., 'jam'))
 
   def test_two_different_route_sequences_required(self):
     for _ in range(10):

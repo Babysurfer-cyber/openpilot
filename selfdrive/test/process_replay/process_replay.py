@@ -174,7 +174,7 @@ class ProcessContainer:
     return self.cfg.subs
 
   def _clean_env(self):
-    for k in self.environ_config.keys():
+    for k in (self.environ_config or {}).keys():
       if k in os.environ:
         del os.environ[k]
 
@@ -195,14 +195,19 @@ class ProcessContainer:
     elif "SIMULATION" in os.environ:
       del os.environ["SIMULATION"]
 
+    self.environ_config = environ_config
     params = Params()
+    # Replay bypasses manager_init; populate the same registered defaults.
+    # Explicit replay parameters below retain precedence.
+    for k in params.all_keys():
+      default_value = params.get_default_value(k)
+      if default_value is not None and params.get(k) is None:
+        params.put(k, default_value)
     for k, v in params_config.items():
       if isinstance(v, bool):
         params.put_bool(k, v)
       else:
         params.put(k, v)
-
-    self.environ_config = environ_config
 
   def _setup_vision_ipc(self, all_msgs: LogIterable, frs: dict[str, Any]):
     assert len(self.cfg.vision_pubs) != 0
@@ -264,7 +269,8 @@ class ProcessContainer:
     with self.prefix:
       self.process.signal(signal.SIGKILL)
       self.process.stop()
-      self.rc.close_context()
+      if self.rc is not None:
+        self.rc.close_context()
       self.prefix.clean_dirs()
       self._clean_env()
 
@@ -342,7 +348,7 @@ def card_fingerprint_callback(rc, pm, msgs, fingerprint):
 def get_car_params_callback(rc, pm, msgs, fingerprint):
   params = Params()
   if fingerprint:
-    CarInterface, _, _, _ = interfaces[fingerprint]
+    CarInterface = interfaces[fingerprint]
     CP = CarInterface.get_non_essential_params(fingerprint)
   else:
     can = DummySocket()
@@ -364,12 +370,24 @@ def get_car_params_callback(rc, pm, msgs, fingerprint):
       with car.CarParams.from_bytes(cached_params_raw) as _cached_params:
         cached_params = _cached_params
 
-    CP = get_car(*can_callbacks, lambda obd: None, Params().get_bool("ExperimentalLongitudinalEnabled"), cached_params=cached_params).CP
+    CP = get_car(*can_callbacks, lambda obd: None, params.get_bool("AlphaLongitudinalEnabled"),
+                 is_release=params.get_bool("IsReleaseBranch"), cached_params=cached_params).CP
 
     if not params.get_bool("DisengageOnAccelerator"):
       CP.alternativeExperience |= ALTERNATIVE_EXPERIENCE.DISABLE_DISENGAGE_ON_GAS
 
   params.put("CarParams", CP.to_bytes())
+
+
+def calibration_car_params_callback(rc, pm, msgs, fingerprint):
+  # calibrationd now reads CarParams from Params before polling cameraOdometry.
+  # Use the recorded parameters unless replay explicitly requests a fingerprint.
+  if fingerprint is None:
+    recorded_cp = next((m.carParams for m in msgs if m.which() == 'carParams'), None)
+    if recorded_cp is not None:
+      Params().put('CarParams', recorded_cp.as_builder().to_bytes())
+      return
+  get_car_params_callback(rc, pm, msgs, fingerprint)
 
 
 def selfdrived_rcv_callback(msg, cfg, frame):
@@ -517,9 +535,10 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="calibrationd",
-    pubs=["carState", "cameraOdometry", "carParams"],
+    pubs=["carState", "cameraOdometry"],
     subs=["liveCalibration"],
     ignore=["logMonoTime"],
+    init_callback=calibration_car_params_callback,
     should_recv_callback=calibration_rcv_callback,
   ),
   ProcessConfig(
@@ -770,7 +789,7 @@ def generate_params_config(lr=None, CP=None, fingerprint=None, custom_params=Non
         params_dict["CarParamsCache"] = CP.as_builder().to_bytes()
 
     if CP.openpilotLongitudinalControl:
-      params_dict["ExperimentalLongitudinalEnabled"] = True
+      params_dict["AlphaLongitudinalEnabled"] = True
 
     if CP.notCar:
       params_dict["JoystickDebugMode"] = True

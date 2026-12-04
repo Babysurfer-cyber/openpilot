@@ -16,6 +16,11 @@ void puth(unsigned int i) {
   printf("%u", i);
 }
 
+// Mirror the firmware decimal diagnostic output in host safety tests.
+void putui(uint32_t i) {
+  printf("%u", (unsigned int)i);
+}
+
 typedef struct {
   uint32_t CNT;
 } TIM_TypeDef;
