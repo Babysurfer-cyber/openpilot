@@ -379,6 +379,17 @@ def get_car_params_callback(rc, pm, msgs, fingerprint):
   params.put("CarParams", CP.to_bytes())
 
 
+def calibration_car_params_callback(rc, pm, msgs, fingerprint):
+  # calibrationd now reads CarParams from Params before polling cameraOdometry.
+  # Use the recorded parameters unless replay explicitly requests a fingerprint.
+  if fingerprint is None:
+    recorded_cp = next((m.carParams for m in msgs if m.which() == 'carParams'), None)
+    if recorded_cp is not None:
+      Params().put('CarParams', recorded_cp.as_builder().to_bytes())
+      return
+  get_car_params_callback(rc, pm, msgs, fingerprint)
+
+
 def selfdrived_rcv_callback(msg, cfg, frame):
   return (frame - 1) == 0 or msg.which() == 'carState'
 
@@ -524,9 +535,10 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="calibrationd",
-    pubs=["carState", "cameraOdometry", "carParams"],
+    pubs=["carState", "cameraOdometry"],
     subs=["liveCalibration"],
     ignore=["logMonoTime"],
+    init_callback=calibration_car_params_callback,
     should_recv_callback=calibration_rcv_callback,
   ),
   ProcessConfig(
