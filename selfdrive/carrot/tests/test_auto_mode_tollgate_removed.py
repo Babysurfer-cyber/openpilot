@@ -59,7 +59,7 @@ class TestAutoModeTollgateRemoved(unittest.TestCase):
     self.control = NS(enabled=True)
 
   def run_mode(self, speed=110., *, manual=False, physical=False):
-    return self.target(self.helper, self.car, speed, physical_speed_button=physical,
+    return self.target(self.helper, self.car, self.control, speed, physical_speed_button=physical,
                        manual_speed_change=manual, restore_speed=None)
 
   def test_tollgate_enter_dwell_exit_no_deceleration_or_restore(self):
