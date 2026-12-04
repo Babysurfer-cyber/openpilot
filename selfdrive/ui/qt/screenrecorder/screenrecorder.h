@@ -9,7 +9,7 @@
 #include <atomic>
 #include <mutex>
 
-#ifdef WSL2
+#if defined(WSL2) || defined(__APPLE__)
 
 class ScreenRecoder : public QPushButton {
 public:

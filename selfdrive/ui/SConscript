@@ -54,13 +54,16 @@ def is_running_on_wsl2():
   except FileNotFoundError:
     return False
 
-if is_running_on_wsl2():
+running_on_wsl2 = is_running_on_wsl2()
+if running_on_wsl2:
   qt_env.Append(CXXFLAGS=['-DWSL2'])
+
+if running_on_wsl2 or arch == "Darwin":
   base_libs.remove('OmxCore')
   qt_libs.remove('OmxCore')
   qt_src.remove("qt/screenrecorder/screenrecorder.cc")
   qt_src.remove("qt/screenrecorder/omx_encoder.cc")
-  print("Building for WSL2. Removing Screen Recorder")
+  print("Building without hardware Screen Recorder")
 
 # build translation files
 with open(File("translations/languages.json").abspath) as f:
