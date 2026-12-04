@@ -99,7 +99,7 @@ jobs:
         key: homebrew-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/mac_setup.sh') }}
         restore-keys: homebrew-${{ runner.os }}-${{ runner.arch }}-
     - name: Install dependencies
-      run: ./tools/mac_setup.sh
+      run: bash ./tools/mac_setup.sh
       env:
         # package install has DeprecationWarnings
         PYTHONWARNINGS: default
@@ -142,10 +142,18 @@ jobs:
     - uses: ./.github/workflows/setup-with-retry
     - name: Build openpilot
       run: ${{ env.RUN }} "scons -j$(nproc)"
+    - name: Run focused Auto Mode integration tests
+      timeout-minutes: 10
+      run: |
+        ${{ env.RUN }} "pytest -n 0 -q selfdrive/car/tests/test_auto_mode_policy.py -k 'route_congestion or route_slow or jam_to_slow'"
+    - name: Build test artifacts
+      if: ${{ !cancelled() }}
+      run: ${{ env.RUN }} "scons --with-tests -j$(nproc)"
     - name: Run unit tests
+      if: ${{ !cancelled() }}
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 20 }}
       run: |
-        ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' &> /dev/null && \
+        ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' && \
                         MAX_EXAMPLES=1 $PYTEST -m 'not slow' && \
                         ./selfdrive/ui/tests/create_test_translations.sh && \
                         QT_QPA_PLATFORM=offscreen ./selfdrive/ui/tests/test_translations && \
@@ -235,8 +243,8 @@ jobs:
       with:
         path: .ci_cache/comma_download_cache
         key: car_models-${{ hashFiles('selfdrive/car/tests/test_models.py', 'opendbc/car/tests/routes.py') }}-${{ matrix.job }}
-    - name: Build openpilot
-      run: ${{ env.RUN }} "scons -j$(nproc)"
+    - name: Build openpilot with safety test artifacts
+      run: ${{ env.RUN }} "scons --with-tests -j$(nproc)"
     - name: Test car models
       timeout-minutes: ${{ contains(runner.name, 'nsc') && (steps.routes-cache.outputs.cache-hit == 'true') && 1 || 20 }}
       run: |

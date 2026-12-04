@@ -68,6 +68,14 @@ AddOption('--minimal',
           default=os.path.exists(File('#.lfsconfig').abspath), # minimal by default on release branch (where there's no LFS)
           help='the minimum build to run openpilot. no tests, tools, etc.')
 
+# Forks may omit .lfsconfig even in a source checkout. CI must explicitly
+# request the test artifacts instead of relying on that release heuristic.
+AddOption('--with-tests',
+          action='store_true',
+          dest='extras',
+          default=os.path.exists(File('#.lfsconfig').abspath),
+          help='explicitly build test and development artifacts')
+
 ## Architecture name breakdown (arch)
 ## - larch64: linux tici aarch64
 ## - aarch64: linux pc aarch64
