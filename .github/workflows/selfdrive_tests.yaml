@@ -173,10 +173,18 @@ jobs:
       run: ${{ env.RUN }} "OPENPILOT_CI_FULL_BUILD=1 scons -j$(nproc)"
     - name: Run focused navigation integration tests
       run: ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_route_congestion_cruise.py selfdrive/carrot/tests/test_carrot_navi_protocol.py"
+    - name: Run focused Auto Mode integration tests
+      timeout-minutes: 10
+      run: |
+        ${{ env.RUN }} "pytest -n 0 -q selfdrive/car/tests/test_auto_mode_policy.py -k 'route_congestion or route_slow or jam_to_slow'"
+    - name: Build test artifacts
+      if: ${{ !cancelled() }}
+      run: ${{ env.RUN }} "scons --with-tests -j$(nproc)"
     - name: Run approved runtime error regressions
       if: ${{ !cancelled() }}
       run: ${{ env.RUN }} "pytest -o addopts='' -q opendbc_repo/opendbc/car/hyundai/tests/test_auto_hold.py selfdrive/selfdrived/tests/test_runtime_error_fixes.py"
     - name: Run unit tests
+      if: ${{ !cancelled() }}
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 45 }}
       run: |
         ${{ env.RUN }} "$PYTEST --collect-only -m 'not slow' && \

@@ -64,13 +64,13 @@ jobs:
           t = TestTrafficZoneOneShot()
           t.setUp()
           t.set_safe_preview()
-          assert t.safe_act(1, 1150) == (110., '')
-          assert t.safe_act(2, 1160) == (70., 'jam')
+          assert t.safe_act(1, 1200) == (110., '')
+          assert t.safe_act(2, 1210) == (70., 'jam')
           # Driver adjusts speed after first one-shot. Only the total horizon
           # length changes; the physical congestion section remains identical.
           route = t.sm.nav.route
           route.totalDistanceM = 2010
-          for seq, progress in ((3, 1170), (4, 1180)):
+          for seq, progress in ((3, 1220), (4, 1230)):
             route.meta.sequence = seq
             route.movedDistanceM = progress
             route.remainingDistanceM = route.totalDistanceM - progress

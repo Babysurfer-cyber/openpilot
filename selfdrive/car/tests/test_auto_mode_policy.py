@@ -532,7 +532,7 @@ def test_ic_mixed_source_survives_unknown_class_even_after_a_high_auto_target(au
   assert helper.auto_prev_limit == 100.
 
 
-def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatch):
+def test_200m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatch):
   """Confirmed jam uses the existing AUTO chime event without announcement text."""
   drive = auto_drive
   helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
@@ -548,7 +548,7 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
     },
     route={
       'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
-      'totalDistanceM': 20_000, 'remainingDistanceM': 11_300, 'trafficPresent': True,
+      'totalDistanceM': 20_000, 'remainingDistanceM': 11_200, 'trafficPresent': True,
       'trafficSections': [
         {'startDistanceM': 0, 'lengthM': 9_000, 'congestionCode': 1},
         {'startDistanceM': 9_000, 'lengthM': 5_000, 'congestionCode': 3},
@@ -576,7 +576,7 @@ def test_300m_route_congestion_uses_auto_mode_notice_once(auto_drive, monkeypatc
 
 
 
-def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
+def test_100m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   drive = auto_drive
   helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
   drive.state.vEgo = drive.state.vEgoCluster = 14.  # ~50.4 km/h: no speed threshold.
@@ -588,7 +588,7 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
     navigationStatus={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
                       'guidanceActive': True, 'offRoute': False, 'routePresent': True},
     route={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
-           'totalDistanceM': 20_000, 'remainingDistanceM': 11_200, 'trafficPresent': True,
+           'totalDistanceM': 20_000, 'remainingDistanceM': 11_100, 'trafficPresent': True,
            'trafficSections': [
              {'startDistanceM': 0, 'lengthM': 9_000, 'congestionCode': 1},
              {'startDistanceM': 9_000, 'lengthM': 5_000, 'congestionCode': 2},
@@ -612,6 +612,87 @@ def test_200m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   nav.route.meta.receivedMonoTimeNanos = 1_200_000_000
   assert step(drive, 1.2) == 90.
   assert len(chimes) == 1
+
+
+@pytest.mark.parametrize(('limit', 'expected'), [(100., 90.), (70., 80.)])
+def test_jam_to_slow_restores_capped_offset_through_full_update(auto_drive, monkeypatch, limit, expected):
+  drive = auto_drive
+  helper = configure(drive, speed=110., pure=limit, mixed=limit, prior=limit)
+  chimes = []
+  monkeypatch.setattr(helper, '_auto_mode_chime', lambda: chimes.append(True))
+  nav = custom.CarrotNaviState.new_message(
+    schemaVersion=1, sessionId='test-jam-slow-restore', connected=True,
+    navigationStatus={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
+                      'guidanceActive': True, 'offRoute': False, 'routePresent': True},
+    route={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000},
+           'totalDistanceM': 20_000, 'remainingDistanceM': 11_200, 'trafficPresent': True,
+           'trafficSections': [
+             {'startDistanceM': 0, 'lengthM': 9_000, 'congestionCode': 1},
+             {'startDistanceM': 9_000, 'lengthM': 5_000, 'congestionCode': 3},
+             {'startDistanceM': 14_000, 'lengthM': 3_000, 'congestionCode': 2},
+             {'startDistanceM': 17_000, 'lengthM': 3_000, 'congestionCode': 1},
+           ]},
+  )
+  drive.sm.data['carrotNavi'] = nav
+  drive.sm.seen = {'carrotNavi': True}
+  drive.sm.alive['carrotNavi'] = drive.sm.valid['carrotNavi'] = True
+
+  def frame(seq, progress, now):
+    nav.route.remainingDistanceM = 20_000 - progress
+    for meta in (nav.route.meta, nav.navigationStatus.meta):
+      meta.sequence = seq
+      # Reception precedes the consumer's update. Equal float/nanosecond
+      # timestamps can round into the future and correctly fail freshness.
+      meta.receivedMonoTimeNanos = round((now - .01) * 1e9)
+    return step(drive, now)
+
+  assert frame(1, 8800, 1.0) == 110.
+  assert frame(2, 8810, 1.1) == 70.
+  assert len(chimes) == 1
+  assert frame(3, 13_950, 1.2) == 70.
+  assert frame(4, 14_000, 1.3) == 70.
+  assert frame(5, 14_010, 1.4) == expected
+  assert helper.log.startswith('Auto traffic slow_restore:')
+  assert len(chimes) == 2
+  assert frame(6, 14_020, 1.5) == expected
+  assert len(chimes) == 2
+
+
+@pytest.mark.parametrize(('limit', 'slow_target', 'clear_target'), [(100., 90., 110.), (70., 80., 80.)])
+def test_safe_guidance_restores_trusted_targets_through_full_update(auto_drive, monkeypatch, limit, slow_target, clear_target):
+  drive = auto_drive
+  helper = configure(drive, speed=110., pure=limit, mixed=limit, prior=limit)
+  chimes = []
+  monkeypatch.setattr(helper, '_auto_mode_chime', lambda: chimes.append(True))
+  meta = {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 990_000_000}
+  nav = custom.CarrotNaviState.new_message(
+    schemaVersion=1, sessionId='safe-guidance-restoration', connected=True,
+    navigationStatus={'meta': meta, 'mode': 'guidance', 'guidanceActive': True,
+                      'offRoute': False, 'routePresent': False},
+    vehicle={'meta': meta, 'virtualGps': False},
+    route={'meta': meta, 'totalDistanceM': 200, 'remainingDistanceM': 120,
+           'movedDistanceM': 80, 'safeGuidanceAhead': True, 'trafficPresent': True,
+           'trafficSections': [
+             {'startDistanceM': 0, 'lengthM': 100, 'congestionCode': 1},
+             {'startDistanceM': 100, 'lengthM': 40, 'congestionCode': 3},
+             {'startDistanceM': 140, 'lengthM': 40, 'congestionCode': 2},
+             {'startDistanceM': 180, 'lengthM': 20, 'congestionCode': 1},
+           ]},
+  )
+  drive.sm.data['carrotNavi'] = nav
+  drive.sm.seen = {'carrotNavi': True}
+  drive.sm.alive['carrotNavi'] = drive.sm.valid['carrotNavi'] = True
+  for seq, progress in enumerate(range(80, 200, 10), 1):
+    now = 1. + (seq - 1) * .1
+    nav.route.remainingDistanceM = 200 - progress
+    nav.route.movedDistanceM = progress
+    for item in (nav.route.meta, nav.navigationStatus.meta, nav.vehicle.meta):
+      item.sequence = seq
+      item.receivedMonoTimeNanos = round((now - .01) * 1e9)
+    expected = 110. if progress == 80 else 70. if progress < 150 else slow_target if progress < 190 else clear_target
+    assert step(drive, now) == expected
+  assert len(chimes) == (3 if clear_target > slow_target else 2)
+  assert helper.log.startswith('Auto traffic clear:')
 
 
 def _capture_mode5_alerts(helper, monkeypatch):
