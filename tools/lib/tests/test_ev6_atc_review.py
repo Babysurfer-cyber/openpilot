@@ -26,10 +26,10 @@ def test_classification(kind, expected):
 @pytest.mark.parametrize("kind", ["turn left", "turn right"])
 @pytest.mark.parametrize("flags,expected", [
   ({"valid": False}, "invalid"),
-  ({"cancelled": True}, "cancelled"),
+  ({"canceled": True}, "canceled"),
   ({"manual_input": True}, "driver_priority"),
   ({"hazards": True}, "driver_priority"),
-  ({"manual_input": True, "cancelled": True}, "driver_priority"),
+  ({"manual_input": True, "canceled": True}, "driver_priority"),
   ({"valid": False, "hazards": True}, "invalid"),
 ])
 def test_priority(kind, flags, expected):
