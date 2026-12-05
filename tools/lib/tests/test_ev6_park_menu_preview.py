@@ -56,7 +56,7 @@ def test_manual_cancel():
   menu = ParkMenuPreview()
   menu.update(0, sample(0))
   menu.update(1, sample(1))
-  assert menu.update(0, sample(2)).status == "cancelled"
+  assert menu.update(0, sample(2)).status == "canceled"
   assert menu.update(2, sample(3)).status == "preview_started"
 
 
