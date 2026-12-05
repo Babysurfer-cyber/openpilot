@@ -87,3 +87,47 @@ def test_park_exit_and_missing_transport():
   assert p.step(r, obs(0.1, parked=True, driving_engaged=False)).kick == 1
   assert p.step(r, obs(0.2)).hold == 0
   assert p.step(r, obs(0.3, parked=True, driving_engaged=False)).kick == 0
+
+
+@pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), True])
+def test_invalid_simulation_timeout(bad):
+  with pytest.raises(ValueError):
+    KickHoldPolicy(ack_timeout=bad)
+
+
+@pytest.mark.parametrize("req", [Request(1, True), Request(1, 1.0), Request(1, 1, park_test=1)])
+def test_malformed_request(req):
+  assert KickHoldPolicy().step(req, obs(0)).status == "invalid_request"
+
+
+def test_repeated_timestamp_ends_session():
+  p = KickHoldPolicy()
+  r = Request(1, 1)
+  p.step(r, obs(0))
+  p.step(r, obs(0.2, left_lamp=True))
+  end = p.step(r, obs(0.2, left_lamp=True))
+  assert end.status == "invalid_time" and end.ended
+  assert not p.step(r, obs(0.3)).ended
+  assert p.step(r, obs(0.4)).status == "consumed"
+
+
+@pytest.mark.parametrize("failure", [
+  {"driver_override": True}, {"valid": False}, {"right_lamp": True},
+  {"hold_ready": False}, {"driving_engaged": False},
+])
+def test_abort_records_single_end(failure):
+  p = KickHoldPolicy()
+  r = Request(1, 1)
+  p.step(r, obs(0))
+  result = p.step(r, obs(0.1, **failure))
+  assert result.ended and (result.kick, result.hold) == (0, 0)
+  assert not p.step(r, obs(0.2)).ended
+  assert p.step(r, obs(0.3)).status == "consumed"
+
+
+def test_release_records_end_once():
+  p = KickHoldPolicy()
+  r = Request(1, 2)
+  p.step(r, obs(0))
+  assert p.step(None, obs(0.1)).ended
+  assert not p.step(None, obs(0.2)).ended
