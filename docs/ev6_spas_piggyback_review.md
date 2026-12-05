@@ -114,3 +114,38 @@ Stage 2 source audit complete. No common safety ABI change, production hook,
 allowlist or physical output was added. The listed runtime gates remain
 unverified. At the time of review the stage 1 docs CI passed and selfdrive
 CI was still in progress (run 47472436789).
+
+
+## Stage 3 — Hyundai EV6 vehicle-policy compatibility audit
+
+Reviewed donor and target Hyundai CAN-FD safety, interface and platform
+definitions. The EV6 2022–24 HDA II platform documentation and vehicle
+specifications match in both branches, but those definitions do not identify
+the installed vehicle's actual firmware or bus topology.
+
+| Source | Donor blob | Target blob |
+| --- | --- | --- |
+| safety_hyundai_canfd.h | 09cb4abc92fa536668c1a592e61b963887192b3d | 0aa81093700bdd1b58a0e08dfa5f306f53b7d621 |
+| safety_hyundai_spas.h | a7b63451d1d5daf55e672a48990ea074c0fd9bd6 | absent |
+| interface.py | ae5c4201bc4fc735aa6b42ddde26f840863077ef | b548caf42161ef1f02b00c6db07ad432370feb64 |
+| values.py | 113ad191733adf0c3e1572c4b3f157c2b76794be | f9c83d25bc574c88388155f041d6ff2b2edfbc05 |
+
+Both CAN-FD safety implementations contain steering torque checks,
+longitudinal acceleration checks and conditional cruise-button handling.
+Both interfaces select HDA II steering safety configuration and longitudinal
+control configuration. Presence of these checks is not evidence that their
+runtime behavior is identical. The donor adds substantial SPAS-specific
+state; the target lacks its standalone SPAS header.
+
+Vehicle-specific regression acceptance:
+- Verify actual CarParams fingerprint, safety mode and configuration against
+  recorded vehicle data rather than inferring HDA II from the model name.
+- Preserve steering and longitudinal limits, checks, and cancellation.
+- Preserve normal driver indication and hazard priority, including when
+  an experimental request expires or communication is lost.
+- Verify no-output and relay-malfunction behavior and clean mode reset.
+- Review physical-bus health and OEM operation in an isolated bench.
+
+Stage 3 source audit complete; no production Hyundai safety changes.
+No firmware build, vehicle test, or new runtime safety test was performed
+in this stage. Actual SPAS transmission remains unimplemented in PR #109.
