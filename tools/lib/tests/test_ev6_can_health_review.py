@@ -43,3 +43,26 @@ def test_negative_counter():
 
 def test_existing_error():
   assert compare(replace(BASE, tx_errors=3), END) == ("tx_errors_nonzero",)
+
+
+@pytest.mark.parametrize("field,value", [
+  ("time_ns", None), ("time_ns", "200"), ("time_ns", True),
+  ("time_ns", float("nan")), ("time_ns", -1),
+  ("bus", None), ("bus", False), ("bus", -1),
+  ("total_errors", 0.0), ("bus_off_count", None),
+  ("tx_errors", "0"), ("rx_errors", False),
+])
+@pytest.mark.parametrize("endpoint", ["before", "after"])
+def test_invalid_numeric_evidence(field, value, endpoint):
+  before = replace(BASE, **{field: value}) if endpoint == "before" else BASE
+  after = replace(END, **{field: value}) if endpoint == "after" else END
+  assert compare(before, after) == ("invalid_counter",)
+
+
+@pytest.mark.parametrize("field", ["bus_off", "error_warning", "error_passive"])
+@pytest.mark.parametrize("value", [None, 0, 1, "", "false"])
+@pytest.mark.parametrize("endpoint", ["before", "after"])
+def test_invalid_status_evidence(field, value, endpoint):
+  before = replace(BASE, **{field: value}) if endpoint == "before" else BASE
+  after = replace(END, **{field: value}) if endpoint == "after" else END
+  assert compare(before, after) == ("invalid_status",)
