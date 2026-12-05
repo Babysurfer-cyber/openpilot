@@ -74,3 +74,43 @@ Panda safety regression, physical CAN and vehicle test not run. The local
 runtime cannot resolve github.com for a full checkout. The production
 firmware remains unchanged; the requested actual transmission path is not
 ported or enabled.
+
+
+## Stage 2 — common safety interface compatibility audit
+
+Compared the donor `bin9208/carrot-rust-dev` and target PR #109.
+The donor extends the common callback structure; the target has init, RX,
+TX, forwarding and four message integrity callbacks. This extension affects
+the common safety interface rather than only one Hyundai vehicle. The target
+registry contains 22 entries when both CANFD and ALLOW_DEBUG are compiled,
+including silent/no-output and other manufacturers' policies.
+
+Verified the following target file blob IDs are identical between
+`ms-xy-radar3` and PR head `1bf3d7187b007cad28a5a0bd2cdaac4377132f88`:
+
+| Path | Git blob SHA |
+| --- | --- |
+| panda/board/drivers/fdcan.h | 85e68388756642786bbeed8fea44384b93a43798 |
+| opendbc_repo/opendbc/safety/safety.h | a77e99063e5372b70ee3280ab29adb1e5a99dc20 |
+| opendbc_repo/opendbc/safety/safety_declarations.h | f89edc491c5ff0503635d4fcc1543aa298d94dab |
+| opendbc_repo/opendbc/safety/safety/safety_hyundai_canfd.h | 0aa81093700bdd1b58a0e08dfa5f306f53b7d621 |
+
+These are source comparisons, not runtime test results.
+
+Required regression evidence before a shared safety interface change can be
+approved:
+
+- Silent and no-output modes remain incapable of physical output.
+- Unrelated vehicle policies retain the same RX validity, TX rejection,
+  forwarding and integrity-check behavior.
+- Invalid or stale input, mode changes, reset, bus-off and driver override
+  cannot leave an outstanding request or unexpected output.
+- Existing steering, longitudinal, relay malfunction and watchdog tests
+  pass with the production build configuration.
+- Compile the firmware and the safety test library and run the full safety
+  suite; separately validate hardware behavior on an isolated bench.
+
+Stage 2 source audit complete. No common safety ABI change, production hook,
+allowlist or physical output was added. The listed runtime gates remain
+unverified. At the time of review the stage 1 docs CI passed and selfdrive
+CI was still in progress (run 47472436789).
