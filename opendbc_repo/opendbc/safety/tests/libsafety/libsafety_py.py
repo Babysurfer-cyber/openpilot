@@ -1,6 +1,6 @@
 import os
 from cffi import FFI
-from typing import Protocol
+from typing import Protocol, cast
 
 from opendbc.safety import LEN_TO_DLC
 from opendbc.safety.tests.libsafety.safety_helpers import PandaSafety, setup_safety_helpers
@@ -28,7 +28,7 @@ ffi.cdef("""
 bool safety_rx_hook(CANPacket_t *to_send);
 bool safety_tx_hook(CANPacket_t *to_push);
 bool safety_rx_tx_hook(const CANPacket_t *to_push, CANPacket_t *to_send);
-int safety_fwd_hook(int bus_num, int addr);
+int safety_fwd_hook(CANPacket_t *to_send);
 int set_safety_hooks(uint16_t mode, uint16_t param);
 """)
 
@@ -60,9 +60,6 @@ class Panda(PandaSafety, Protocol):
   def set_safety_hooks(self, mode: int, param: int) -> int: ...
 
 
-libsafety: Panda = ffi.dlopen(libsafety_fn)
-
-
 # helpers
 
 def make_CANPacket(addr: int, bus: int, dat):
@@ -75,3 +72,21 @@ def make_CANPacket(addr: int, bus: int, dat):
   libsafety.can_set_checksum(ret)
 
   return ret
+
+
+class _HostSafety:
+  """Adapt legacy address/bus test calls to the current packet-based C ABI."""
+
+  def __init__(self, lib):
+    self._lib = lib
+
+  def __getattr__(self, name):
+    return getattr(self._lib, name)
+
+  def safety_fwd_hook(self, bus_num: int, addr: int) -> int:
+    # Existing forwarding tests assume an eight-byte, zero-filled packet.
+    packet = make_CANPacket(addr, bus_num, bytes(8))
+    return self._lib.safety_fwd_hook(packet)
+
+
+libsafety = cast(Panda, _HostSafety(ffi.dlopen(libsafety_fn)))
