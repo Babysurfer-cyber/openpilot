@@ -49,7 +49,7 @@ class ParkMenuPreview:
       was_active = self._active != 0
       self._active = 0
       self._armed = True
-      return MenuPreview(0, "cancelled" if was_active else "idle")
+      return MenuPreview(0, "canceled" if was_active else "idle")
     if self._active:
       if selection != self._active:
         return self._stop("direction_changed")
