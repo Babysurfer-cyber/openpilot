@@ -17,11 +17,14 @@ class Snapshot:
 
 def compare(before: Snapshot, after: Snapshot) -> tuple[str, ...]:
   """Flag observed errors or discontinuities in two recorded snapshots."""
-  if before.bus != after.bus or after.time_ns <= before.time_ns:
-    return ("invalid_interval",)
   if any(type(v) is not int or v < 0 for s in (before, after)
          for v in (s.time_ns, s.bus, s.total_errors, s.bus_off_count, s.tx_errors, s.rx_errors)):
     return ("invalid_counter",)
+  if any(type(v) is not bool for s in (before, after)
+         for v in (s.bus_off, s.error_warning, s.error_passive)):
+    return ("invalid_status",)
+  if before.bus != after.bus or after.time_ns <= before.time_ns:
+    return ("invalid_interval",)
   flags = []
   for name in ("total_errors", "bus_off_count"):
     a, b = getattr(before, name), getattr(after, name)
