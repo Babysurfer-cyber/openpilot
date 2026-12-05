@@ -102,3 +102,25 @@ def test_model_update_gap_and_long_steady_lamp_fail_closed():
   g.begin(1, monitor_available=True)
   tick(g, True, frames=26)
   assert g.expired
+
+
+@pytest.mark.parametrize("direction", (1, 2))
+def test_valid_hazard_immediately_expires_both_directions(direction):
+  g = OneTouchLampGuard()
+  g.begin(direction, monitor_available=True)
+  g.update(.05, feedback_valid=True, left_on=direction == 1, right_on=direction == 2)
+  assert g.start_allowed
+  g.update(.05, feedback_valid=True, left_on=True, right_on=True)
+  assert g.expired and not g.start_allowed
+
+
+def test_fourth_flash_timeout_boundary():
+  g = OneTouchLampGuard()
+  tap(g)
+  flash(g)
+  flash(g)
+  tick(g, False)
+  tick(g, False, frames=10)
+  assert not g.expired and not g.start_allowed
+  tick(g, False)
+  assert g.expired and not g.start_allowed
