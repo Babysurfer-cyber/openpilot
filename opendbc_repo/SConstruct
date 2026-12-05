@@ -22,6 +22,11 @@ AddOption('--asan',
           help='turn on ASAN')
 
 # safety options
+AddOption('--coverage',
+          action='store_true',
+          default=False,
+          help='build with test coverage options')
+
 AddOption('--ubsan',
           action='store_true',
           help='turn on UBSan')
