@@ -10,6 +10,7 @@ publish fresh raw lamp feedback. It never generates turn-signal CAN messages.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isclose
 
 
 RAW_FEEDBACK_TIMEOUT_S = 0.25
@@ -62,7 +63,10 @@ class OneTouchLampGuard:
     if self.elapsed_s >= MAX_SESSION_S:
       self.expired = True
       return
-    if not feedback_valid or (left_on and right_on):
+    if feedback_valid and left_on and right_on:
+      self.expired = True
+      return
+    if not feedback_valid:
       self.invalid_s += dt
       if self.invalid_s >= RAW_FEEDBACK_TIMEOUT_S:
         self.expired = True
@@ -97,5 +101,6 @@ class OneTouchLampGuard:
       self.expired = True
     # An unsupported hold can end at the third factory flash. Wait for real
     # fourth-ON feedback, but do not keep a stale request indefinitely.
-    if self.waiting_for_fourth_flash and self.phase_s >= NEXT_FLASH_TIMEOUT_S:
+    if self.waiting_for_fourth_flash and (self.phase_s >= NEXT_FLASH_TIMEOUT_S or
+                                         isclose(self.phase_s, NEXT_FLASH_TIMEOUT_S, rel_tol=0.0, abs_tol=1e-9)):
       self.expired = True
