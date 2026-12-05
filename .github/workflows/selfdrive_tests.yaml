@@ -223,6 +223,54 @@ jobs:
       env:
         CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  safety_baseline_comparison:
+    name: Host safety comparison (${{ matrix.version }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: baseline
+            ref: f5d891b710756d7629ae449356d9d74520dabf0c
+          - version: reviewed-head
+            ref: d9d9b227d9e22238e3590863b1e581e79b7a7224
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/workflows/setup-with-retry
+      - name: Prepare baseline host build option only
+        if: matrix.version == 'baseline'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("opendbc_repo/SConstruct")
+          source = p.read_text()
+          anchor = "# safety options\n"
+          assert source.count(anchor) == 1
+          assert "AddOption('--coverage'" not in source
+          p.write_text(source.replace(anchor, anchor + "AddOption('--coverage',\n          action='store_true',\n          default=False,\n          help='build with test coverage options')\n\n"))
+          PY
+          git diff -- opendbc_repo/SConstruct
+      - name: Build host dependencies
+        run: ${{ env.RUN }} "OPENPILOT_CI_FULL_BUILD=1 scons -j$(nproc)"
+      - name: Rebuild host safety library
+        run: ${{ env.RUN }} "cd opendbc_repo && rm -f opendbc/safety/tests/libsafety/libsafety.so && scons -j2 opendbc/safety/tests/libsafety/libsafety.so"
+      - name: Run identical focused safety tests
+        timeout-minutes: 20
+        run: ${{ env.RUN }} "pytest -o addopts='' -n logical -q --junitxml=/tmp/openpilot/host-safety-comparison.xml opendbc_repo/opendbc/safety/tests/test_defaults.py opendbc_repo/opendbc/safety/tests/test_hyundai_canfd.py"
+      - name: Upload host safety results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-safety-${{ matrix.version }}
+          path: host-safety-comparison.xml
+          if-no-files-found: warn
+
   process_replay:
     name: process replay
     runs-on:
