@@ -34,6 +34,7 @@ class Intent:
   kick: int = 0
   hold: int = 0
   status: str = "idle"
+  ended: bool = False  # offline lifecycle evidence, not a transport command
 
 
 class KickHoldPolicy:
@@ -44,6 +45,9 @@ class KickHoldPolicy:
   """
   def __init__(self, ack_timeout=1.0, lamp_timeout=1.5, test_duration=3.0,
                session_timeout=30.0):
+    for value in (ack_timeout, lamp_timeout, test_duration, session_timeout):
+      if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError("simulation timeouts must be finite and positive")
     self.ack_timeout = ack_timeout
     self.lamp_timeout = lamp_timeout
     self.test_duration = test_duration
@@ -58,22 +62,24 @@ class KickHoldPolicy:
     self.holding = False
 
   def _stop(self, status):
+    ended = self.active is not None
     self.active = None
     self.holding = False
     self.seen_lamp = False
-    return Intent(status=status)
+    return Intent(status=status, ended=ended)
 
   def step(self, request, obs):
     new = False
     if request is not None:
       if (type(request.generation) is not int or request.generation < 0
-          or request.side not in (1, 2)):
+          or type(request.side) is not int or request.side not in (1, 2)
+          or type(request.park_test) is not bool):
         return self._stop("invalid_request")
       if request.generation > self.last_generation:
         self.last_generation = request.generation
         new = True
 
-    if not math.isfinite(obs.now) or (self.last_time is not None and obs.now < self.last_time):
+    if not math.isfinite(obs.now) or (self.last_time is not None and obs.now <= self.last_time):
       return self._stop("invalid_time")
     self.last_time = obs.now
     if request is None:
