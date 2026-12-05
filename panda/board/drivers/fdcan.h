@@ -226,7 +226,7 @@ void can_rx(uint8_t can_number) {
     ignition_can_hook(&to_push);
 
     // Optional candidate after valid RX. Never bypass the normal TX hook.
-    CANPacket_t rx_tx_candidate = {0};
+    CANPacket_t rx_tx_candidate;
     if (rx_valid && safety_rx_tx_hook(&to_push, &rx_tx_candidate)) {
       can_send(&rx_tx_candidate, bus_number, false);
     }
