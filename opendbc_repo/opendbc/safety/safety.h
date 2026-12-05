@@ -300,6 +300,7 @@ bool safety_rx_tx_hook(const CANPacket_t *to_push, CANPacket_t *to_send) {
   bool candidate = false;
   if ((current_safety_mode == SAFETY_HYUNDAI_CANFD) && !relay_malfunction &&
       (current_hooks->rx_tx != NULL)) {
+    *to_send = (CANPacket_t){0};
     candidate = current_hooks->rx_tx(to_push, to_send);
     candidate = candidate && !relay_malfunction &&
                 (GET_BUS(to_send) == GET_BUS(to_push)) &&
