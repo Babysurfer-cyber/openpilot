@@ -221,8 +221,15 @@ void can_rx(uint8_t can_number) {
       can_health[can_number].total_fwd_cnt += 1U;
     }
 
-    safety_rx_invalid += safety_rx_hook(&to_push) ? 0U : 1U;
+    const bool rx_valid = safety_rx_hook(&to_push);
+    safety_rx_invalid += rx_valid ? 0U : 1U;
     ignition_can_hook(&to_push);
+
+    // Optional candidate after valid RX. Never bypass the normal TX hook.
+    CANPacket_t rx_tx_candidate;
+    if (rx_valid && safety_rx_tx_hook(&to_push, &rx_tx_candidate)) {
+      can_send(&rx_tx_candidate, bus_number, false);
+    }
 
     led_set(LED_BLUE, true);
     rx_buffer_overflow += can_push(&can_rx_q, &to_push) ? 0U : 1U;
