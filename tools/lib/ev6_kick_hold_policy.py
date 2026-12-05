@@ -116,6 +116,9 @@ class KickHoldPolicy:
     limit = self.test_duration if request.park_test else self.session_timeout
     if elapsed >= limit:
       return self._stop("session_timeout")
+    # A late edge cannot restore continuity after the observation budget expired.
+    if self.holding and obs.now - self.last_edge >= self.lamp_timeout:
+      return self._stop("hold_lost")
     if lamp != self.last_lamp:
       self.last_edge = obs.now
       self.last_lamp = lamp
