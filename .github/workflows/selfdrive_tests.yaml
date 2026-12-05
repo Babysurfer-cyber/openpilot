@@ -181,17 +181,22 @@ jobs:
       if: ${{ !cancelled() }}
       run: ${{ env.RUN }} "scons --with-tests -j$(nproc)"
     - name: Build host safety test library
+      id: host_safety_build
       if: ${{ !cancelled() }}
       timeout-minutes: 5
-      run: ${{ env.RUN }} "scons --with-tests -j2 opendbc_repo/opendbc/safety/tests/libsafety/libsafety.so"
+      run: ${{ env.RUN }} "cd opendbc_repo && scons -j2 opendbc/safety/tests/libsafety/libsafety.so"
     - name: Verify inactive RX interface (no vehicle output)
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.host_safety_build.outcome == 'success' }}
       timeout-minutes: 5
       run: ${{ env.RUN }} "pytest -o addopts='' -q opendbc_repo/opendbc/safety/tests/test_rx_tx_inactive.py"
+    - name: Run focused host safety regressions
+      if: ${{ !cancelled() && steps.host_safety_build.outcome == 'success' }}
+      timeout-minutes: 20
+      run: ${{ env.RUN }} "pytest -o addopts='' -n logical -q opendbc_repo/opendbc/safety/tests/test_defaults.py opendbc_repo/opendbc/safety/tests/test_hyundai_canfd.py"
     - name: Run host-only opendbc safety regressions
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.host_safety_build.outcome == 'success' }}
       timeout-minutes: 30
-      run: ${{ env.RUN }} "pytest -o addopts='' -n logical -q opendbc_repo/opendbc/safety/tests"
+      run: ${{ env.RUN }} "pytest -o addopts='' --continue-on-collection-errors -n 0 -q opendbc_repo/opendbc/safety/tests"
     - name: Run approved runtime error regressions
       if: ${{ !cancelled() }}
       run: ${{ env.RUN }} "pytest -o addopts='' -q opendbc_repo/opendbc/car/hyundai/tests/test_auto_hold.py selfdrive/selfdrived/tests/test_runtime_error_fixes.py"
