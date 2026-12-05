@@ -6,7 +6,7 @@ from dataclasses import dataclass
 class AtcSample:
   atc_type: str
   valid: bool = True
-  cancelled: bool = False
+  canceled: bool = False
   manual_input: bool = False
   hazards: bool = False
 
@@ -16,8 +16,8 @@ def classify(sample: AtcSample) -> str:
     return "invalid"
   if sample.manual_input or sample.hazards:
     return "driver_priority"
-  if sample.cancelled:
-    return "cancelled"
+  if sample.canceled:
+    return "canceled"
   if sample.atc_type in ("turn left", "fork left", "atc left"):
     return "left_direction_observed"
   if sample.atc_type in ("turn right", "fork right", "atc right"):
