@@ -47,3 +47,32 @@ def test_visual_preview(panel, events, expected):
     else:
       buttons[action].invoke()
   assert (view.display.get(), view.status.get()) == expected
+
+
+@pytest.mark.parametrize("side,label", [(0, "off"), (1, "left"), (2, "right")])
+def test_synthetic_report_opt_in(panel, side, label):
+  view, now, buttons, _ = panel
+  assert view.report_text.get() == "Report: disabled\nEvidence: unknown\nSynthetic lamp: unknown"
+  now[0] = 1
+  buttons[side].invoke()
+  old_status = view.status.get()
+  view.report_enabled.set(True)
+  view.render_report()
+  assert view.report_text.get() == f"Report: incomplete\nEvidence: invalid_evidence\nSynthetic lamp: {label}"
+  assert view.status.get() == old_status
+  view.report_enabled.set(False)
+  view.render_report()
+  assert view.report_text.get().startswith("Report: disabled")
+  assert view.status.get() == old_status
+
+
+def test_report_follows_preview_timeout(panel):
+  view, now, buttons, _ = panel
+  view.report_enabled.set(True)
+  now[0] = 1
+  buttons[1].invoke()
+  assert view.report_text.get().endswith("Synthetic lamp: left")
+  now[0] = 4
+  view.render()
+  assert view.status.get() == "timeout"
+  assert view.report_text.get().endswith("Synthetic lamp: off")
