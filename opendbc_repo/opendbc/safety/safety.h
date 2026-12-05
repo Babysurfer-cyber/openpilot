@@ -295,6 +295,23 @@ int safety_fwd_hook(CANPacket_t *to_send) {
   return (relay_malfunction ? -1 : current_hooks->fwd(to_send));
 }
 
+// Only a vehicle-specific callback can propose a candidate. This is not TX authorization.
+bool safety_rx_tx_hook(const CANPacket_t *to_push, CANPacket_t *to_send) {
+  bool candidate = false;
+  if ((current_safety_mode == SAFETY_HYUNDAI_CANFD) && !relay_malfunction &&
+      (current_hooks->rx_tx != NULL)) {
+    candidate = current_hooks->rx_tx(to_push, to_send);
+    candidate = candidate && !relay_malfunction &&
+                (GET_BUS(to_send) == GET_BUS(to_push)) &&
+                (GET_ADDR(to_send) == GET_ADDR(to_push)) &&
+                (GET_LEN(to_send) == GET_LEN(to_push)) &&
+                (to_send->fd == to_push->fd) &&
+                (to_send->extended == to_push->extended) &&
+                !to_send->returned && !to_send->rejected;
+  }
+  return candidate;
+}
+
 bool get_longitudinal_allowed(void) {
   return controls_allowed && !gas_pressed_prev;
 }
