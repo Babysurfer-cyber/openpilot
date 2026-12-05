@@ -37,7 +37,7 @@ transmission on the target.
   clean release under timing faults, stale inputs and restart.
 - Verify an independent driver override and that a rejected or expired
   request cannot re-arm without a new event.
-- Demonstrate physical lamp acknowledgement, bounded kick release and
+- Demonstrate physical lamp acknowledgment, bounded kick release and
   the existing hold handoff on an isolated setup.
 - Validate Park-only left/right test and existing manual indication,
   steering and longitudinal regressions before any driving integration.
