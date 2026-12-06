@@ -124,3 +124,46 @@ def test_fourth_flash_timeout_boundary():
   assert not g.expired and not g.start_allowed
   tick(g, False)
   assert g.expired and not g.start_allowed
+
+
+@pytest.mark.parametrize("direction", (1, 2))
+@pytest.mark.parametrize("fourth_seen", (False, True))
+def test_pending_fourth_flash_direction_symmetry(direction, fourth_seen):
+  g = OneTouchLampGuard()
+  g.begin(direction, monitor_available=True)
+
+  def sample(on, frames=1):
+    for _ in range(frames):
+      g.update(.05, feedback_valid=True,
+               left_on=on and direction == 1, right_on=on and direction == 2)
+
+  sample(True)
+  for _ in range(2):
+    sample(False, 7)
+    sample(True, 7)
+  sample(False)
+  assert g.waiting_for_fourth_flash and not g.start_allowed
+  sample(False, 10)
+  assert not g.expired and not g.start_allowed
+  if fourth_seen:
+    sample(True)
+    assert g.rises == 4 and g.start_allowed
+  else:
+    sample(False)
+    assert g.expired and not g.start_allowed
+    sample(True)
+    assert g.expired and not g.start_allowed
+
+
+@pytest.mark.parametrize("direction", (1, 2))
+def test_valid_hazard_cancels_pending_fourth_flash(direction):
+  g = OneTouchLampGuard()
+  g.begin(direction, monitor_available=True)
+  for _ in range(3):
+    g.update(.05, feedback_valid=True, left_on=direction == 1, right_on=direction == 2)
+    g.update(.05, feedback_valid=True, left_on=False, right_on=False)
+  assert g.waiting_for_fourth_flash and not g.start_allowed
+  g.update(.05, feedback_valid=True, left_on=True, right_on=True)
+  assert g.expired and not g.start_allowed
+  g.update(.05, feedback_valid=True, left_on=direction == 1, right_on=direction == 2)
+  assert g.expired and not g.start_allowed
