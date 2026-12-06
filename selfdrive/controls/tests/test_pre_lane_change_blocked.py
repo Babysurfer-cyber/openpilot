@@ -446,3 +446,37 @@ def test_old_model_message_defaults_to_no_block_reason():
   event.init('modelV2')
   with log.Event.from_bytes(event.to_bytes()) as decoded:
     assert decoded.modelV2.meta.laneChangeBlocked == 0
+
+
+@pytest.mark.parametrize('block', ('bsd', 'solid'))
+def test_valid_raw_hazard_consumes_pending_fourth_flash_request(rig, block):
+  _arm_raw_one_touch_blocked(rig, block)
+  for _ in range(2):
+    _raw_lamp_phase(rig, False)
+    _raw_lamp_phase(rig, True)
+  _raw_lamp_phase(rig, False)
+  assert rig.helper.one_touch_lamp_guard.waiting_for_fourth_flash
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+
+  # Valid simultaneous physical lamp feedback must consume the request in
+  # this update, even if the debounced indicator still looks directional.
+  counts = (rig.state.leftBlinkerStalkCount, rig.state.rightBlinkerStalkCount)
+  rig.state.leftBlinkerLampRaw = True
+  rig.state.rightBlinkerLampRaw = True
+  assert rig.step() == LCS.off
+  assert rig.helper.one_touch_lamp_guard.expired
+  assert rig.helper.one_touch_completed
+  assert not rig.helper.one_touch_triggered
+  assert rig.helper.lane_change_blocked == 0
+
+  # Returning to a directional lamp and clearing the original obstruction
+  # cannot revive the consumed physical request without another stalk tap.
+  rig.state.leftBlinkerLampRaw = rig.side == 'left'
+  rig.state.rightBlinkerLampRaw = rig.side == 'right'
+  rig.blindspot(False)
+  rig.solid(0)
+  for _ in range(30):
+    assert rig.step() == LCS.off
+    assert not rig.helper.one_touch_triggered
+    assert rig.helper.lane_change_blocked == 0
+  assert (rig.state.leftBlinkerStalkCount, rig.state.rightBlinkerStalkCount) == counts
