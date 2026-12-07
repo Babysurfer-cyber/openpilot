@@ -131,6 +131,7 @@ class DesireHelper:
     self.carrot_cmd_index_last = 0
     self.atc_type = ""
     self.atc_active = 0  # 0: 없음, 1: ATC 동작, 2: 충돌
+    self.atc_blinker = 0  # CanfdBlinkerKick: 0 없음, 1 좌, 2 우 (ATC가 켜려는 방향지시등)
 
     # auto lane change
     self.auto_lane_change_enable = False
@@ -893,4 +894,12 @@ class DesireHelper:
         self.desire = log.Desire.none
 
     self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
+
+    # CanfdBlinkerKick: the turn signal ATC wants lit (modelV2.meta.atcBlinker). Only ATC's own request: never while
+    # the driver's lever request leads, after a BSD/stalk cancel, or once a manual crossing consumed it. The car side
+    # also yields to any lever input, hazard or opposite lamp. A lamp lit this way does not start a lane change:
+    # driver_enabled needs a stalk input (one_touch_triggered / blinkerLever), not just the lamp.
+    atc_lamp = (atc_st in (BLINKER_LEFT, BLINKER_RIGHT) and not driver_enabled and not self.bsd_cancelled
+                and blinker_state == atc_st)
+    self.atc_blinker = int(atc_st) if atc_lamp else 0
     return self.desire

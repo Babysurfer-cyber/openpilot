@@ -8,6 +8,8 @@ from opendbc.car.hyundai import hyundaicanfd, hyundaican
 from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBlinker
+from opendbc.car.hyundai import blinker_kick
+from opendbc.car.hyundai.blinker_kick import BlinkerKick
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.vehicle_model import VehicleModel
@@ -184,6 +186,8 @@ class CarController(CarControllerBase):
     self.corner_radar_cutin = False
     self.blocked_lane_change_blinker = BlockedLaneChangeBlinker()
     self.blocked_blinker_source = None
+    # CanfdBlinkerKick: ATC turn signal through the parking ECU's SPAS2 BLINKER_CONTROL (panda flag set at fingerprint)
+    self.blinker_kick = BlinkerKick(CP, self.CAN.ECAN, self.CAN.ACAN, Params()) if CP.flags & HyundaiFlags.CANFD else None
 
     self.steerDeltaUpOrg = self.steerDeltaUp = self.steerDeltaUpLC = self.params.STEER_DELTA_UP
     self.steerDeltaDownOrg = self.steerDeltaDown = self.steerDeltaDownLC = self.params.STEER_DELTA_DOWN
@@ -205,6 +209,27 @@ class CarController(CarControllerBase):
       left_lamp=left_lamp, right_lamp=right_lamp, lamp_valid=lamp_valid,
       lateral_active=CC.latActive and supported,
     )
+
+  def _update_blinker_kick(self, CC, CS, now_nanos):
+    """ATC turn-signal request (modelV2.meta.atcBlinker: 1 left, 2 right) -> SPAS1/SPAS2 (+ APRK UDS) frames."""
+    CS.blinker_kick_hold = blinker_kick.OFF
+    if self.blinker_kick is None:
+      return []
+    if not self.blinker_kick.configured:
+      # sends nothing; answers the status/test menu with why the flag was withheld on this start
+      return self.blinker_kick.update(now_nanos, self.frame, CS, blinker_kick.OFF, False, False, (False, False, False))
+    atc = int(getattr(CS.MD.meta, 'atcBlinker', 0)) if getattr(CS, 'MD_valid', False) else 0
+    request = blinker_kick.LEFT if atc == 1 else blinker_kick.RIGHT if atc == 2 else blinker_kick.OFF
+    engaged = bool(CC.enabled or CC.latActive)
+    stopped = engaged and CS.out.vEgo < blinker_kick.HOLD_STOP_SPEED
+    left_lamp, right_lamp, lamp_valid, _ = read_blinker_feedback(CS, now_nanos)
+    # ADRV_0x1ea (and its LEFT/RIGHT_BLINK_HOLD) is only sent by create_ccnc_messages on camera-SCC + openpilot long
+    hold_available = bool(self.CP.flags & HyundaiFlags.CAMERA_SCC and self.CP.openpilotLongitudinalControl
+                          and getattr(CS, 'adrv_0x1ea', None) is not None)
+    frames = self.blinker_kick.update(now_nanos, self.frame, CS, request, engaged, stopped,
+                                      (left_lamp, right_lamp, lamp_valid), hold_available)
+    CS.blinker_kick_hold = self.blinker_kick.hold
+    return frames
 
   def update(self, CC, CS, now_nanos):
     
@@ -404,7 +429,10 @@ class CarController(CarControllerBase):
           can_sends.extend(hyundaicanfd.create_lfa_icon_non_camera_scc(self.packer, CS, self.CAN, CC))
           
       # blinkers (기존에 이미 있던 코드)
-      if hda2 and self.CP.flags & HyundaiFlags.ENABLE_BLINKERS:
+      kick_frames = self._update_blinker_kick(CC, CS, now_nanos)
+      if kick_frames:
+        can_sends.extend(kick_frames)
+      elif hda2 and self.CP.flags & HyundaiFlags.ENABLE_BLINKERS and not (self.blinker_kick and self.blinker_kick.configured):
         can_sends.extend(hyundaicanfd.create_spas_messages(self.packer, self.CAN, self.frame, CC.leftBlinker, CC.rightBlinker))
 
       if self.camera_scc_params in [2, 3]:

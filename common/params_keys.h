@@ -257,6 +257,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FingerPrints", {PERSISTENT | CLEAR_ON_MANAGER_START, STRING}},
     {"IsLdwsCar", {PERSISTENT, INT, "0"}},
     {"CanfdHDA2", {PERSISTENT, INT, "0"}},
+    {"CanfdBlinkerKick", {PERSISTENT, INT, "0"}},
+    {"CanfdBlinkerKickMode", {PERSISTENT, INT, "1"}},
+    {"CanfdBlinkerKickHoldMode", {PERSISTENT, INT, "0"}},
+    {"CanfdBlinkerKickTest", {CLEAR_ON_MANAGER_START, INT, "0"}},
+    {"CanfdBlinkerKickStatus", {CLEAR_ON_MANAGER_START, STRING}},
     {"CanfdDebug", {PERSISTENT, INT, "0"}},
 
     {"SoundVolumeAdjust", {PERSISTENT, INT, "100"}},
