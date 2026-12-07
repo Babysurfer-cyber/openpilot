@@ -83,6 +83,8 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEERING_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
+  # CanfdBlinkerKick: SPAS2 BLINKER_CONTROL via the parking ECU's SPAS stream (panda piggyback), see blinker_kick.py
+  CANFD_BLINKER_KICK = 32768
 
 
 class HyundaiFlags(IntFlag):

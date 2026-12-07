@@ -1188,6 +1188,7 @@ struct ModelDataV2 {
     laneChangeAvailableLeft @18 :Bool;
     laneChangeAvailableRight @19 :Bool;
     laneChangeBlocked @20 :UInt8;  # 0: none, 1: BSD, 2: lane line
+    atcBlinker @21 :UInt8;  # 0: none, 1: left, 2: right (ATC turn-signal request, CanfdBlinkerKick)
 
     # deprecated
     brakeDisengageProbDEPRECATED @2 :Float32;

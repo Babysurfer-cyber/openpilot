@@ -9,6 +9,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.hyundai.carcontroller import CarController
 from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.radar_interface import RadarInterface
+from opendbc.car.hyundai.blinker_kick import KICK_PARAM, kick_compatible
 
 from openpilot.common.params import Params
 
@@ -130,6 +131,16 @@ class CarInterface(CarInterfaceBase):
       if ret.flags & HyundaiFlags.CANFD_CAMERA_SCC:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
 
+      # CanfdBlinkerKick: ATC turn signal through the parking ECU's SPAS2 BLINKER_CONTROL. Panda admits 0x7B1 UDS and
+      # SPAS1/SPAS2 only with this flag, on the ECAN it derives from HDA2/CAMERA_SCC (must match CanBus here).
+      if params.get_int(KICK_PARAM) > 0:
+        panda_ecan = 1 if (ret.flags & HyundaiFlags.CANFD_HDA2 and not ret.flags & HyundaiFlags.CANFD_CAMERA_SCC) else 0
+        if kick_compatible(fingerprint, CAN.ECAN) and CAN.ECAN == panda_ecan:
+          ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_BLINKER_KICK.value
+          print(f"$$$CANFD BLINKER_KICK enabled (ECAN={CAN.ECAN}, ACAN={CAN.ACAN})")
+        else:
+          print(f"$$$CANFD BLINKER_KICK not enabled: SPAS1(0x165/24)/SPAS2(0x16A/32)/0x3C1 not seen on ECAN={CAN.ECAN}")
+
     else:
       # Shared configuration for non CAN-FD cars
       ret.alphaLongitudinalAvailable = True #candidate not in (UNSUPPORTED_LONGITUDINAL_CAR | CAMERA_SCC_CAR)
@@ -238,6 +249,13 @@ class CarInterface(CarInterfaceBase):
     #ret.dashcamOnly = candidate in {CAR.KIA_OPTIMA_H, }
 
     return ret
+
+  def update(self, can_packets):
+    # CanfdBlinkerKick reads the raw stock SPAS stream, APRK replies and the 0x3C1 lever (CRC, counter, timing)
+    kick = getattr(getattr(self, 'CC', None), 'blinker_kick', None)
+    if kick is not None:
+      kick.observe(can_packets)
+    return super().update(can_packets)
 
   @staticmethod
   def init(CP, can_recv, can_send):
