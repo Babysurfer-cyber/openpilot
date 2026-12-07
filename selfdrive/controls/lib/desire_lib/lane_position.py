@@ -1,6 +1,6 @@
-"""Lane-2 / lane-1 judgement for auto overtake (highway, Korean lane numbering: lane 1 = leftmost).
+"""Lane-2 / lane-1 judgment for auto overtake (highway, Korean lane numbering: lane 1 = leftmost).
 
-The driving model only reports the ego lane, one neighbour lane per side and the road edges, so the whole road
+The driving model only reports the ego lane, one neighbor lane per side and the road edges, so the whole road
 cannot be counted. Lane 2 is therefore judged as "exactly one real lane on the left":
 
   * a real lane is at least LANE_MIN_WIDTH_M wide (1 s average). Narrower space is a shoulder or road margin.

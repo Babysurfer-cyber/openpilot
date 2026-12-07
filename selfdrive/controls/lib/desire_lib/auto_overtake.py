@@ -2,7 +2,7 @@
 
 This module only decides *when* to ask for a lane change and which turn signal to light. The lane change itself
 runs through DesireHelper's existing FSM with the driver's own lane-change settings (LaneChangeNeedTorque,
-LaneChangeDelay), except that BSD is always honoured for an automatic overtake or return.
+LaneChangeDelay), except that BSD is always honored for an automatic overtake or return.
 
 States (display value in parentheses, see DISPLAY):
   IDLE           (0)  not active
@@ -53,7 +53,7 @@ LAMP_CONFIRM_TIMEOUT_S = 1.0
 LAMP_LOST_S = 1.5
 SIGNAL_MIN_S = 3.0
 START_WAIT_MAX_S = 10.0         # LaneChangeNeedTorque 1: waiting for the driver's torque
-FSM_IDLE_MAX_S = 0.3            # the FSM must follow a signalled request
+FSM_IDLE_MAX_S = 0.3            # the FSM must follow a signaled request
 
 # passing / return
 LANE1_MIN_S = 5.0
@@ -104,7 +104,7 @@ def _finite(value, default=math.nan) -> float:
 
 
 def adjacent_lane_leads(leads):
-  """Radar tracks centred in the adjacent lane (|dPath| 1.8 .. 5.4 m), nearest first."""
+  """Radar tracks centered in the adjacent lane (|dPath| 1.8 .. 5.4 m), nearest first."""
   result = []
   for lead in leads or ():
     if not getattr(lead, "status", False):
@@ -174,7 +174,7 @@ class AutoOvertake:
 
   @property
   def owns_lane_change(self) -> bool:
-    """The FSM's current lane change was started by this module (BSD is then always honoured)."""
+    """The FSM's current lane change was started by this module (BSD is then always honored)."""
     return self.state in CHANGING_STATES and not self.seen_finishing
 
   def bsd_active(self, direction: int) -> bool:

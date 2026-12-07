@@ -842,7 +842,7 @@ class DesireHelper:
             else:
               before_lane_cross = False
             if bsd_detected and before_lane_cross:
-              self._abort_overtake_lane_change("OVT BSD: lane change cancelled before crossing")
+              self._abort_overtake_lane_change("OVT BSD: lane change canceled before crossing")
               desire_enabled = False
           elif not ignore_bsd:
             if self.lane_change_direction == LaneChangeDirection.left:
