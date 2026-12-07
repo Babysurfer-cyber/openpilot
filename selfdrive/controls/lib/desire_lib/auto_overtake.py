@@ -7,7 +7,7 @@ LaneChangeDelay), except that BSD is always honored for an automatic overtake or
 States (display value in parentheses, see DISPLAY):
   IDLE           (0)  not active
   ARMED          (1)  start conditions held for TRIGGER_CONFIRM_S, waiting for lane 1 to stay clear   "추월 대기"
-  SIGNAL_LEFT    (2)  left lamp requested, waiting for the lamp and the minimum signal time            "추월 중"
+  SIGNAL_LEFT    (2)  left lamp requested, waiting for the lamp to light (and LaneChangeDelay)           "추월 중"
   CHANGING_LEFT  (2)  lane change to lane 1 in progress                                                  "추월 중"
   PASSING        (2)  in lane 1 until a lane-2 car is measured 20 m behind                               "추월 중"
   RETURN_WAIT    (3)  overtake done, waiting for lane 2 to stay clear                                    "복귀 대기"
@@ -55,7 +55,6 @@ BSD_HOLD_S = 1.0
 # turn signal
 LAMP_CONFIRM_TIMEOUT_S = 1.0
 LAMP_LOST_S = 1.5
-SIGNAL_MIN_S = 3.0
 START_WAIT_MAX_S = 10.0         # LaneChangeNeedTorque 1: waiting for the driver's torque
 FSM_IDLE_MAX_S = 0.3            # the FSM must follow a signaled request
 
@@ -366,7 +365,9 @@ class AutoOvertake:
     if not safe:
       return "target lane blocked"
 
-    self.start_allowed = self.lamp_confirmed and self.lamp_on_timer >= max(SIGNAL_MIN_S, lane_change_delay)
+    # No fixed minimum signal time: the lane change may start once the lamp is seen lit, after the driver's
+    # own LaneChangeDelay (0 by default).
+    self.start_allowed = self.lamp_confirmed and self.lamp_on_timer >= lane_change_delay
     if self.start_allowed:
       self.start_allowed_timer += DT_MDL
       if self.start_allowed_timer > START_WAIT_MAX_S:

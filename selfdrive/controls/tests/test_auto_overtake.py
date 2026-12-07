@@ -207,12 +207,11 @@ def test_full_overtake_and_return(rig, capsys):
   assert rig.helper.atc_blinker == 1
   assert rig.helper.lane_change_state == LCS.preLaneChange
 
-  # the lamp must be on for at least three seconds before the lane change starts
+  # no fixed minimum signal time: the lane change starts as soon as the lamp is seen lit
   signal_frames = 0
   while rig.step() == S.SIGNAL_LEFT:
     signal_frames += 1
-    assert signal_frames < frames(4.0)
-  assert signal_frames >= frames(3.0)
+    assert signal_frames < frames(0.5)
   assert rig.ovt.state == S.CHANGING_LEFT
 
   rig.geometry(LANE1_LINES, LANE1_EDGES)
@@ -472,7 +471,17 @@ def test_raw_lamp_feedback_counts(rig):
   assert rig.run_until(S.CHANGING_LEFT, 4.0)
 
 
-def test_lane_change_delay_extends_minimum_signal_time(monkeypatch):
+def test_return_starts_right_after_the_lamp_lights(rig):
+  rig.to_passing()
+  assert rig.run_until(S.SIGNAL_RIGHT, 15.0)
+  signal_frames = 0
+  while rig.step() == S.SIGNAL_RIGHT:
+    signal_frames += 1
+    assert signal_frames < frames(0.5)
+  assert rig.ovt.state == S.CHANGING_RIGHT
+
+
+def test_lane_change_delay_still_sets_the_signal_time(monkeypatch):
   rig = Rig(monkeypatch, LaneChangeDelay=50)  # 5.0 s
   rig.to_signal_left()
   signal_frames = 0

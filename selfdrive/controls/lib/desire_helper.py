@@ -779,7 +779,7 @@ class DesireHelper:
               self.lane_change_state = LaneChangeState.off
               self.lane_change_direction = LaneChangeDirection.none
             elif ovt_enabled:
-              # 자동 추월/복귀: 깜빡이 점등 확인과 최소 점등시간이 지나고 대상 차로가 비어야 시작합니다.
+              # 자동 추월/복귀: 깜빡이 점등이 확인되고(LaneChangeDelay 설정 시 그 시간 후) 대상 차로가 비어야 시작합니다.
               # BSD는 LaneChangeBsd 설정과 무관하게 항상 확인하고, 차선 종류(점선)는 추월 모듈이 확인합니다.
               ovt_ready = (self.auto_overtake.start_allowed
                            and (side.lane_available or side.edge_available)
