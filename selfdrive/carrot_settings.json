@@ -1781,17 +1781,17 @@
       "group": "시작",
       "name": "CanfdBlinkerKickHoldMode",
       "title": "깜빡이 제어: 유지 방식(0)",
-      "descr": "0: 요청 동안 SPAS 명령 계속 송신(기본값)\n1: 램프 점등 확인까지만 SPAS, 이후 블링크 홀드(ADRV_0x1ea)로 유지, 램프가 꺼지면 다시 SPAS\n(1은 카메라SCC 배선 + 롱컨에서만 동작, 그 외에는 0으로 동작)",
+      "descr": "0: 요청 동안 SPAS 명령 계속 송신(기본값)\n1: 점멸마다 램프가 켜질 때까지만 짧게 SPAS + 블링크 홀드(ADRV_0x1ea). 순정 점멸 주기(0.7초)에 맞춰 다음 점멸을 다시 켬(SPAS 송신량이 0의 약 5%)\n(1은 카메라SCC 배선 + 롱컨에서만 동작, 그 외에는 0으로 동작)",
       "egroup": "START",
       "etitle": "Blinker control: hold(0)",
-      "edescr": "0: Keep sending SPAS for the whole request (default)\n1: SPAS until the lamp is seen on, then hold with the blink hold (ADRV_0x1ea); SPAS again if the lamp stops\n(1 needs the camera SCC harness + openpilot long, otherwise works as 0)",
+      "edescr": "0: Keep sending SPAS for the whole request (default)\n1: A short SPAS kick per flash until the lamp is seen on, plus the blink hold (ADRV_0x1ea); the next flash is kicked at the stock flasher period (0.7 s), about 5% of the SPAS frames of 0\n(1 needs the camera SCC harness + openpilot long, otherwise works as 0)",
       "min": 0,
       "max": 1,
       "default": 0,
       "unit": 1,
       "cgroup": "启动设置",
       "ctitle": "转向灯控制: 保持方式(0)",
-      "cdescr": "0: 请求期间持续发送SPAS(默认)\n1: 灯亮后用闪烁保持(ADRV_0x1ea)维持, 灯灭则重新发送SPAS\n(1仅适用于摄像头SCC线束+纵向控制)"
+      "cdescr": "0: 请求期间持续发送SPAS(默认)\n1: 每次闪烁仅短暂发送SPAS直到灯亮, 并发送闪烁保持(ADRV_0x1ea); 按原厂闪烁周期(0.7秒)点亮下一次闪烁\n(1仅适用于摄像头SCC线束+纵向控制)"
     },
     {
       "group": "시작",
