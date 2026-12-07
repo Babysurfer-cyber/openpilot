@@ -1498,14 +1498,12 @@ protected:
             int bx = tbt_x + 100;
             int by = tbt_y + 67 - compact_content_lift;
 
-            // Display uses actual ego speed; original ATC blink eligibility and phase remain.
-            const bool icon_in_display_window =
-                atc_guide_icon_in_range(xDistToTurn, atc_icon_display_distance_m);
+            // Show the next maneuver steadily until it reaches the original blink window.
             const bool icon_blink_active = atc_display_icon_blink_active(
                 xTurnInfo, xDistToTurn, atc_icon_display_distance_m, atc_guide_start_distance_m,
                 atc_decel_active, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
             const bool show_maneuver_icon =
-                icon_in_display_window && (!icon_blink_active || _blinker_pulse);
+                atc_maneuver_icon_visible(xDistToTurn, icon_blink_active, _blinker_pulse);
             {
               int off_x = 0;
               int off_y = 0;
@@ -1543,7 +1541,7 @@ protected:
                   }
                   break;
               case 6:
-                  if (icon_in_display_window) {
+                  if (show_maneuver_icon) {
                       ui_draw_text(s, bx, by + 20, "TG", 60, COLOR_WHITE, BOLD);
                   }
                   break;

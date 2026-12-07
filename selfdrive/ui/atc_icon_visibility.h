@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-// HUD-only display distance from actual ego speed (m/s), not the road limit.
+// The former display window still caps blinking based on actual ego speed (m/s).
 inline float atc_icon_display_distance(float ego_speed_mps) {
   if (!std::isfinite(ego_speed_mps) || ego_speed_mps < 0.0f) return 0.0f;
   constexpr float min_speed_mps = 30.0f / 3.6f;
@@ -32,11 +32,15 @@ inline bool atc_guide_icon_blink_active(int maneuver, int distance_m, float guid
          current_atc_decel_active && !canceled;
 }
 
-// Preserve original ATC blink eligibility; do not blink outside the visible window.
+// Keep the original blink limits even when the steady icon is visible farther away.
 inline bool atc_display_icon_blink_active(int maneuver, int distance_m, float display_start_m,
                                          float guide_start_m, bool current_atc_decel_active,
                                          bool canceled) {
   return atc_guide_icon_in_range(distance_m, display_start_m) &&
          atc_guide_icon_blink_active(maneuver, distance_m, guide_start_m,
                                    current_atc_decel_active, canceled);
+}
+
+inline bool atc_maneuver_icon_visible(int distance_m, bool blink_active, bool pulse) {
+  return distance_m > 0 && (!blink_active || pulse);
 }

@@ -10,8 +10,7 @@ int main() {
   const bool blinking_icon = atc_guide_icon_blink_active(2, 140, 200.0f, true, false);
   assert(blinking_icon);
   for (bool pulse : {false, true}) {
-    const bool icon_drawn = atc_guide_icon_in_range(140, 200.0f) &&
-                            (!blinking_icon || pulse);
+    const bool icon_drawn = atc_maneuver_icon_visible(140, blinking_icon, pulse);
     // With the same pulse the badge's yellow phase is exactly when the
     // blinking TBT icon is visible; otherwise the native mode color shows.
     assert(atc_mode_background_yellow(true, blinking_icon, pulse) == icon_drawn);

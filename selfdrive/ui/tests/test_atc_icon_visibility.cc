@@ -36,7 +36,22 @@ int main() {
   assert(!atc_display_icon_blink_active(2, 160, 160.0f, 350.0f, true, true));
   assert(!atc_display_icon_blink_active(2, 160, 160.0f, 350.0f, false, false));
 
-  // At the ATC start distance the icon becomes visible, not one metre earlier.
+  // The next maneuver stays visible beyond either blink limit, even on the pulse's off phase.
+  for (int distance : {51, 160, 501, 2500}) {
+    const bool blinking = atc_display_icon_blink_active(2, distance, low_speed_range, 160.0f, true, false);
+    assert(!blinking);
+    assert(atc_maneuver_icon_visible(distance, blinking, false));
+    assert(atc_maneuver_icon_visible(distance, blinking, true));
+  }
+  const bool at_original_blink_start = atc_display_icon_blink_active(2, 50, low_speed_range, 160.0f, true, false);
+  assert(at_original_blink_start);
+  assert(!atc_maneuver_icon_visible(50, at_original_blink_start, false));
+  assert(atc_maneuver_icon_visible(50, at_original_blink_start, true));
+  assert(atc_maneuver_icon_visible(50, false, false));  // no active deceleration or canceled
+  assert(!atc_maneuver_icon_visible(0, false, true));
+  assert(!atc_maneuver_icon_visible(-1, false, true));
+
+  // The shared distance predicate includes the exact blink start boundary.
   for (float threshold : {160.0f, 200.0f, 230.0f, 290.0f, 350.0f}) {
     const int d = static_cast<int>(threshold);
     assert(!atc_guide_icon_in_range(d + 1, threshold));
