@@ -384,16 +384,51 @@ static void canfd_copy_packet(CANPacket_t* dst, const CANPacket_t* src) {
 // communication control with 7F 28 22; Ioniq 5 PE never answers 0x7B1). A host frame with the same id queued at
 // a random moment can start together with the stock one: error frames / bus-off. So while the stock stream is on
 // the bus the newest host frame is held here and sent right behind the next stock frame (rx_tx hook). Without a
-// stock stream (ECU silenced) frames go out directly.
+// stock stream, direct frames require an acknowledged communication-control request and a live session lease.
 typedef struct {
   CANPacket_t pkt;
   bool pending;
   uint32_t push_us;
   uint32_t stock_us;
+  uint32_t stock_raw_us;
+  bool stock_seen;
 } HyundaiSpasPiggyback;
 static HyundaiSpasPiggyback hyundai_spas_pb[2];  // 0x165, 0x16A
 #define HYUNDAI_SPAS_PB_STOCK_US 100000U  // stock stream counts as present this long after its last frame
 #define HYUNDAI_SPAS_PB_HOLD_US 50000U    // a held frame older than this is dropped, not sent
+#define HYUNDAI_SPAS_ACK_TIMEOUT_US 400000U
+#define HYUNDAI_SPAS_DIRECT_LEASE_US 2000000U  // the active ECU session sends tester present once a second
+static bool hyundai_spas_disable_pending = false;
+static uint32_t hyundai_spas_disable_us = 0U;
+static bool hyundai_spas_direct_authorized = false;
+static bool hyundai_spas_direct_started = false;
+static uint32_t hyundai_spas_direct_lease_us = 0U;
+
+static void hyundai_spas_reset_direct(void) {
+  hyundai_spas_disable_pending = false;
+  hyundai_spas_direct_authorized = false;
+  hyundai_spas_direct_started = false;
+  for (int i = 0; i < 2; i++) {
+    hyundai_spas_pb[i].pending = false;
+  }
+}
+
+static bool hyundai_spas_direct_allowed(uint32_t now) {
+  if (hyundai_spas_disable_pending &&
+      (get_ts_elapsed(now, hyundai_spas_disable_us) >= HYUNDAI_SPAS_ACK_TIMEOUT_US)) {
+    hyundai_spas_disable_pending = false;
+  }
+  if (hyundai_spas_direct_authorized &&
+      (get_ts_elapsed(now, hyundai_spas_direct_lease_us) >= HYUNDAI_SPAS_DIRECT_LEASE_US)) {
+    hyundai_spas_reset_direct();
+  }
+  // Absence alone is not evidence that APRK accepted communication control. Both stock IDs must have been
+  // valid before our request, and no raw stock frame (even one with a bad CRC/length) may still be on the bus.
+  return hyundai_spas_direct_authorized &&
+         hyundai_spas_pb[0].stock_seen && hyundai_spas_pb[1].stock_seen &&
+         (get_ts_elapsed(now, hyundai_spas_pb[0].stock_raw_us) >= HYUNDAI_SPAS_PB_STOCK_US) &&
+         (get_ts_elapsed(now, hyundai_spas_pb[1].stock_raw_us) >= HYUNDAI_SPAS_PB_STOCK_US);
+}
 static CanfdBufferedFwd* canfd_bfwd_find(int addr, int dst_bus) {
   for (int i = 0; canfd_bfwd[i].addr > 0; i++) {
     if (canfd_bfwd[i].enabled &&
@@ -612,11 +647,11 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *to_send_const) {
     }
   }
 
-  // CanfdBlinkerKick UDS on the parking ECU: extended session, communication control off (no response requested),
+  // CanfdBlinkerKick UDS on the parking ECU: extended session, communication control off (positive response requested),
   // default session and tester present only. The buses are limited by the allowlist added in hyundai_canfd_init.
   if (addr == 0x7B1) {
     uint32_t uds = GET_BYTES(to_send, 0, 4);
-    bool uds_ok = (uds == 0x00031002U) || (uds == 0x01832803U) || (uds == 0x00011002U) || (uds == 0x00803E02U);
+    bool uds_ok = (uds == 0x00031002U) || (uds == 0x01032803U) || (uds == 0x00011002U) || (uds == 0x00803E02U);
     if (!hyundai_canfd_kick || !uds_ok || (GET_LEN(to_send) != 8U) || (GET_BYTES(to_send, 4, 4) != 0x0U)) {
       tx = false;
     }
@@ -683,18 +718,49 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *to_send_const) {
 
   canfd_record_tx_time(GET_BUS(to_send), addr, tx);
 
+  // Direct SPAS requires an acknowledged communication-control request on the bus that carries stock SPAS.
+  // A session request/default reset cannot leave an old direct authorization or a queued turn command behind.
+  if (hyundai_canfd_kick && (addr == 0x7B1) && tx && !relay_malfunction &&
+      tx_msg_safety_check(to_send, current_safety_config.tx_msgs, current_safety_config.tx_msgs_len)) {
+    uint32_t now = microsecond_timer_get();
+    uint32_t uds = GET_BYTES(to_send, 0, 4);
+    if ((uds == 0x00031002U) || (uds == 0x00011002U)) {
+      hyundai_spas_reset_direct();
+    } else if ((uds == 0x01032803U) && (GET_BUS(to_send) == hyundai_canfd_kick_ecan)) {
+      hyundai_spas_reset_direct();
+      hyundai_spas_disable_pending = hyundai_spas_pb[0].stock_seen && hyundai_spas_pb[1].stock_seen &&
+                                    (get_ts_elapsed(now, hyundai_spas_pb[0].stock_us) < HYUNDAI_SPAS_PB_STOCK_US) &&
+                                    (get_ts_elapsed(now, hyundai_spas_pb[1].stock_us) < HYUNDAI_SPAS_PB_STOCK_US);
+      hyundai_spas_disable_us = now;
+    } else if ((uds == 0x00803E02U) && (GET_BUS(to_send) == hyundai_canfd_kick_ecan)) {
+      if (hyundai_spas_direct_authorized &&
+          (get_ts_elapsed(now, hyundai_spas_direct_lease_us) < HYUNDAI_SPAS_DIRECT_LEASE_US)) {
+        hyundai_spas_direct_lease_us = now;
+      } else {
+        hyundai_spas_reset_direct();
+      }
+    }
+  }
+
   // Held only once accepted: the rx_tx hook sends a held frame without passing the tx hook or the allowlist again.
   if (hyundai_canfd_kick && ((addr == 0x165) || (addr == 0x16A)) && (GET_BUS(to_send) == hyundai_canfd_kick_ecan)) {
     const bool accepted = tx && !relay_malfunction &&
                           tx_msg_safety_check(to_send, current_safety_config.tx_msgs, current_safety_config.tx_msgs_len);
     HyundaiSpasPiggyback *pb = &hyundai_spas_pb[(addr == 0x165) ? 0 : 1];
     uint32_t now = microsecond_timer_get();
-    if (accepted && (get_ts_elapsed(now, pb->stock_us) < HYUNDAI_SPAS_PB_STOCK_US)) {
-      canfd_copy_packet(&pb->pkt, to_send);
-      pb->pending = true;
-      pb->push_us = now;
-      extern bool safety_tx_buffered_for_fwd;
-      safety_tx_buffered_for_fwd = true;
+    if (accepted) {
+      if (hyundai_spas_direct_allowed(now)) {
+        pb->pending = false;
+        hyundai_spas_direct_started = true;
+      } else {
+        // Missing or invalid stock never turns a piggyback request into direct CAN traffic. Keep it accepted
+        // but held, so loss does not look like a panda firmware rejection; only a fresh stock frame releases it.
+        canfd_copy_packet(&pb->pkt, to_send);
+        pb->pending = true;
+        pb->push_us = now;
+        extern bool safety_tx_buffered_for_fwd;
+        safety_tx_buffered_for_fwd = true;
+      }
     }
   }
 
@@ -704,14 +770,44 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *to_send_const) {
 static bool hyundai_canfd_rx_tx_hook(const CANPacket_t *to_push, CANPacket_t *to_send) {
   int addr = GET_ADDR(to_push);
   bool send = false;
-  if (hyundai_canfd_kick && (GET_BUS(to_push) == hyundai_canfd_kick_ecan) && ((addr == 0x165) || (addr == 0x16A))) {
+  if (!hyundai_canfd_kick || (GET_BUS(to_push) != hyundai_canfd_kick_ecan) ||
+      ((addr != 0x7B9) && (addr != 0x165) && (addr != 0x16A))) {
+    return false;
+  }
+  uint32_t now = microsecond_timer_get();
+  if (hyundai_spas_disable_pending &&
+      (get_ts_elapsed(now, hyundai_spas_disable_us) >= HYUNDAI_SPAS_ACK_TIMEOUT_US)) {
+    hyundai_spas_disable_pending = false;
+  }
+  if ((addr == 0x7B9) && (GET_LEN(to_push) == 8U)) {
+    // Canonical single-frame UDS replies only. A reply on ACAN cannot authorize replacing an ECAN stream.
+    bool negative = (GET_BYTE(to_push, 0) == 3U) && (GET_BYTE(to_push, 1) == 0x7FU) &&
+                    ((GET_BYTE(to_push, 2) == 0x10U) || (GET_BYTE(to_push, 2) == 0x28U) || (GET_BYTE(to_push, 2) == 0x3EU));
+    bool changed_session = (GET_BYTE(to_push, 0) >= 2U) && (GET_BYTE(to_push, 0) <= 7U) &&
+                           (GET_BYTE(to_push, 1) == 0x50U) && (GET_BYTE(to_push, 2) != 3U);
+    if (negative || changed_session) {
+      hyundai_spas_reset_direct();
+    } else if ((GET_BYTE(to_push, 0) == 2U) && (GET_BYTE(to_push, 1) == 0x68U) && (GET_BYTE(to_push, 2) == 3U) &&
+               hyundai_spas_disable_pending &&
+               (get_ts_elapsed(now, hyundai_spas_disable_us) < HYUNDAI_SPAS_ACK_TIMEOUT_US)) {
+      hyundai_spas_disable_pending = false;
+      hyundai_spas_direct_authorized = true;
+      hyundai_spas_direct_started = false;
+      hyundai_spas_direct_lease_us = now;
+    }
+  }
+  if ((addr == 0x165) || (addr == 0x16A)) {
+    HyundaiSpasPiggyback *pb = &hyundai_spas_pb[(addr == 0x165) ? 0 : 1];
+    pb->stock_raw_us = now;
+    if (hyundai_spas_direct_started) {
+      hyundai_spas_reset_direct();
+    }
     if ((GET_LEN(to_push) != ((addr == 0x165) ? 24U : 32U)) ||
         (hyundai_canfd_get_checksum(to_push) != hyundai_common_canfd_compute_checksum(to_push))) {
       return false;
     }
-    HyundaiSpasPiggyback *pb = &hyundai_spas_pb[(addr == 0x165) ? 0 : 1];
-    uint32_t now = microsecond_timer_get();
     pb->stock_us = now;
+    pb->stock_seen = true;
     if (pb->pending) {
       pb->pending = false;
       if (get_ts_elapsed(now, pb->push_us) < HYUNDAI_SPAS_PB_HOLD_US) {
@@ -798,6 +894,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
   for (int i = 0; i < 2; i++) {
     hyundai_spas_pb[i] = (HyundaiSpasPiggyback){0};
   }
+  hyundai_spas_reset_direct();
 
   hyundai_common_init(param);
   // ECAN is bus 0 on the camera-SCC harness and on HDA1, bus 1 on the stock HDA2 harness (hyundaicanfd.CanBus)
