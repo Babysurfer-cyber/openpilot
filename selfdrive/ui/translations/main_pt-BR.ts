@@ -789,6 +789,38 @@
         <source>ATC Auto Map Change(0)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>CANFD: Blinker control (ATC)(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1: openpilot turns the turn signal on while ATC is active (SPAS2 BLINKER_CONTROL via panda). Reboot required</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CANFD: Blinker control, parking ECU(1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Only behind a silenced parking ECU, 1:Auto(UDS, then piggyback behind the stock frames), 2:Piggyback only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CANFD: Blinker control, hold(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Send SPAS for the whole request, 1:SPAS until the lamp is on, then ADRV blink hold (camera SCC + long only)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CANFD: Blinker control TEST(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1:Left, 2:Right for 5s. P gear, standing, car on, cruise off. Resets to 0. error:panda_rejected in CanfdBlinkerKickStatus = panda firmware not updated</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ConfirmationDialog</name>

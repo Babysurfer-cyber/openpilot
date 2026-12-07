@@ -9,6 +9,7 @@ and its Python ancestor carrot-wip (opendbc/car/hyundai/spas.py, carcontroller.a
 How the lamp is lit (2022 EV6 HDA2: the parking ECU answers 10 03 but refuses 28 83 01 with 7F 28 22 and keeps
 its own SPAS1/SPAS2 stream running):
   1. Ask the parking ECU (APRK, 0x7B1) for an extended session and to go quiet (CanfdBlinkerKickMode 0/1).
+     Request 28 03 01 with a response: only an explicit ECAN 68 03 reply followed by stock silence permits direct SPAS.
   2. Refused or unanswered (mode 1), or no UDS at all (mode 2): send SPAS1/SPAS2 with BLINKER_CONTROL 3/4 every
      control frame. Panda holds each frame and sends it right behind the next stock frame with the stock counter + 1
      (SPAS2), so the body controller takes it as the next frame and the same id never starts twice at once.
@@ -37,10 +38,10 @@ LEVER = 0x3C1
 APRK = 0x7B1
 APRK_RESPONSE = 0x7B9
 
-# UDS on the parking ECU: extended session, communication control off without a response, default session,
+# UDS on the parking ECU: extended session, communication control off with an explicit response, default session,
 # tester present (no response). Panda admits exactly these four payloads on 0x7B1.
 UDS_EXTENDED = bytes((0x02, 0x10, 0x03, 0, 0, 0, 0, 0))
-UDS_COM_DISABLE = bytes((0x03, 0x28, 0x83, 0x01, 0, 0, 0, 0))
+UDS_COM_DISABLE = bytes((0x03, 0x28, 0x03, 0x01, 0, 0, 0, 0))
 UDS_DEFAULT = bytes((0x02, 0x10, 0x01, 0, 0, 0, 0, 0))
 UDS_PRESENT = bytes((0x02, 0x3E, 0x80, 0, 0, 0, 0, 0))
 
@@ -160,8 +161,11 @@ class StockMonitor:
     st.consecutive = min(20, st.consecutive + 1) if advancing else 1
     st.stamp, st.counter = now, data[2]
 
+  def stock_fresh(self, now: float) -> bool:
+    return all(0 <= now - s.stamp < STOCK_TTL for s in self.stock.values())
+
   def stock_ready(self, now: float) -> bool:
-    return all(s.consecutive >= 10 and 0 <= now - s.stamp < STOCK_TTL for s in self.stock.values())
+    return self.stock_fresh(now) and all(s.consecutive >= 10 for s in self.stock.values())
 
   def next_counters(self) -> list[int]:
     return [(self.stock[address].counter + 1) % 256 for address in (SPAS1, SPAS2)]
@@ -224,7 +228,7 @@ class BlinkerKick:
     self.stock = StockMonitor(ecan)
     self.can_at = -math.inf
     self.stock_at = -math.inf
-    self.ack_at = self.nack_at = -math.inf
+    self.ack_at = self.com_ack_at = self.nack_at = -math.inf
     self.last_reply = ""
     # panda refused our SPAS/UDS frames: old panda firmware without CanfdBlinkerKick, or relay malfunction
     self.rejected_at = -math.inf
@@ -237,6 +241,7 @@ class BlinkerKick:
     self.settings_at = -math.inf
     self.setting = False
     self.mode = MODE_AUTO
+    self.session_mode = MODE_AUTO
     self.hold_mode = HOLD_CONTINUOUS
     self.lamp_hold = False   # HOLD_LAMP selected and ADRV_0x1ea available on this car
     self.test_setting = 0
@@ -289,13 +294,22 @@ class BlinkerKick:
         if src == self.ecan and address in SPAS:
           self.stock_at = max(self.stock_at, stamp)
           self.stock.observe(address, src, data, stamp)
-        elif address == APRK_RESPONSE and src in (self.ecan, self.acan) and len(data) >= 3:
-          if data[1] == 0x50 and data[2] == 0x03:
-            self.ack_at = max(self.ack_at, stamp)
-            self.last_reply = "50 03"
-          elif data[1] == 0x7F and data[2] == 0x28:
+        elif address == APRK_RESPONSE and src in (self.ecan, self.acan) and len(data) == 8:
+          if 0x02 <= data[0] <= 0x07 and data[1:3] == bytes((0x50, 0x03)):
+            # DiagnosticSessionControl may include the server's P2/P2* timing parameters.
+            if self.aprk == APRK_ASK and 0 <= stamp - self.aprk_at < REPLY_FRAMES / 100:
+              self.ack_at = max(self.ack_at, stamp)
+              self.last_reply = "50 03"
+          elif data[0] == 0x02 and data[1:3] == bytes((0x68, 0x03)):
+            # Only the ECU on the stock SPAS bus can authorize replacing that stream.
+            # An unrelated ACAN reply, or a reply outside this request's 400 ms window, cannot do so.
+            if (src == self.ecan and self.aprk == APRK_WAIT_QUIET and src in self.aprk_buses
+                and 0 <= stamp - self.aprk_at < REPLY_FRAMES / 100):
+              self.com_ack_at = max(self.com_ack_at, stamp)
+              self.last_reply = "68 03"
+          elif data[0] == 0x03 and data[1:3] == bytes((0x7F, 0x28)) and stamp >= self.aprk_at:
             self.nack_at = max(self.nack_at, stamp)
-            self.last_reply = f"7F 28 {data[3]:02X}" if len(data) > 3 else "7F 28"
+            self.last_reply = f"7F 28 {data[3]:02X}"
         elif address == LEVER and src == self.ecan:
           self._observe_lever(data, stamp)
         elif (address in SPAS and src == self.ecan + REJECTED_OFFSET) or \
@@ -349,6 +363,7 @@ class BlinkerKick:
   def _start(self, side: int, now: float, testing: bool):
     self.side = side
     self.started = now
+    self.session_mode = self.mode
     self.testing = testing
     self.test_until = now + TEST_LENGTH if testing else 0.
     self.lamp_prev = False
@@ -382,6 +397,8 @@ class BlinkerKick:
     self.side = OFF
     self.testing = False
     self.test_until = 0.
+    self.signal_hold.reset()
+    self.lamp_confirmed = False
 
   def _reset_test_param(self):
     self.test_setting = 0
@@ -450,7 +467,11 @@ class BlinkerKick:
     want = OFF
     if not self.testing:
       model = request if (request in (LEFT, RIGHT) and engaged) else OFF
-      want = self.signal_hold.update(now, model, self.side, stopped, float(out.steeringAngleDeg),
+      # Seed only a lamp seen ON in this session. Keep that confirmation through normal blink-dark phases;
+      # a request still in its UDS handshake has not lit a lamp and must not survive its cancellation.
+      lamp_on = bool(lamps[2] and ((self.side == LEFT and lamps[0]) or (self.side == RIGHT and lamps[1])))
+      confirmed_side = self.side if lamps[2] and (self.lamp_confirmed or lamp_on) else OFF
+      want = self.signal_hold.update(now, model, confirmed_side, stopped, float(out.steeringAngleDeg),
                                      driver_active or hazard)
       if want == OFF:
         self.consumed = OFF
@@ -471,6 +492,9 @@ class BlinkerKick:
         reason, consume = "can_invalid", False
       elif not driver_valid:
         reason, consume = "lever_lost", False
+      elif self.mode != self.session_mode:
+        # A live switch to piggyback-only must not inherit an already-silenced ECU session.
+        reason = "mode_changed"
       elif self.aprk == APRK_FAILED:
         reason = "aprk_failed"
       elif self.rejected_at >= self.started:
@@ -538,6 +562,7 @@ class BlinkerKick:
     self.aprk = APRK_FAILED if failed else APRK_IDLE
     self.aprk_buses = ()
     self.aprk_acked = False
+    self.com_ack_at = -math.inf
     return ret
 
   def _aprk_blinkers(self, now: float, frame: int, lamps) -> list[CanData]:
@@ -553,42 +578,57 @@ class BlinkerKick:
         self._activate(now, frame, acked=False, path="piggyback")
       else:
         self.aprk_buses = (self.ecan, self.acan)
+        self.com_ack_at = -math.inf
         ret += self._uds(UDS_EXTENDED, self.aprk_buses)
         self.aprk, self.aprk_frame, self.aprk_at = APRK_ASK, frame, now
         return ret
     elif self.aprk == APRK_ASK:
       if self.ack_at >= self.aprk_at:
+        # A session response does not explain a stream already missing before communication control.
+        if not self.stock.stock_fresh(now):
+          self._end("stock_lost", now, consume=False)
+          return self._give_back(failed=False)
         ret += self._uds(UDS_COM_DISABLE, self.aprk_buses)
-        self.aprk, self.aprk_frame = APRK_WAIT_QUIET, frame
+        self.aprk, self.aprk_frame, self.aprk_at = APRK_WAIT_QUIET, frame, now
         return ret
       if frame - self.aprk_frame < REPLY_FRAMES:
         return ret
       if self.mode == MODE_ACK_ONLY:
         return self._give_back(failed=True)
-      # No answer: the stock stream stays on the bus; panda sends each of our frames right behind the stock one.
+      # An unanswered session may still have been accepted by the ECU: return it before piggybacking.
+      ret += self._give_back(failed=False)
       self._activate(now, frame, acked=False, path="piggyback(no_reply)")
     elif self.aprk == APRK_WAIT_QUIET:
-      if frame - self.aprk_frame >= QUIET_FRAMES and now - self.stock_at >= APRK_QUIET:
-        self._activate(now, frame, acked=True, path="silenced")
-      elif self.nack_at >= self.aprk_at or frame - self.aprk_frame >= REPLY_FRAMES:
+      # Negative replies take priority even if a positive reply and silence were also observed.
+      if self.nack_at >= self.aprk_at or frame - self.aprk_frame >= REPLY_FRAMES:
         if self.mode == MODE_ACK_ONLY:
           return self._give_back(failed=True)
         # The ECU took the session but refused to go quiet (EV6 HDA2: 7F 28 22) or kept sending: hand the session
         # back now and send behind the stock frames, as when it never answers.
         ret += self._give_back(failed=False)
         self._activate(now, frame, acked=False, path="piggyback(refused)")
+      elif (self.com_ack_at >= self.aprk_at and frame - self.aprk_frame >= QUIET_FRAMES
+            and now - self.stock_at >= APRK_QUIET):
+        self._activate(now, frame, acked=True, path="silenced")
       else:
         return ret
     elif self.aprk == APRK_FAILED:
       return ret
 
     # APRK_ACTIVE
+    if self.aprk_acked and self.nack_at >= self.aprk_at:
+      return ret + self._give_back(failed=True)
     if self.aprk_acked and self.stock_at > self.aprk_at:
       # The ECU came back: never write over its own stream directly.
       if self.mode == MODE_ACK_ONLY:
         return ret + self._give_back(failed=True)
       ret += self._give_back(failed=False)
       self._activate(now, frame, acked=False, path="piggyback(ecu_back)")
+    # A piggyback needs fresh CRC-valid frames from both stock senders, including on its transition frame.
+    # Counter re-admission is a start condition; a single advancing-counter discontinuity is not a stream loss.
+    if not self.aprk_acked and not self.stock.stock_fresh(now):
+      self._end("stock_lost", now, consume=False)
+      return ret + self._give_back(failed=False)
     if self.aprk_buses and frame % PRESENT_FRAMES == 0:
       ret += self._uds(UDS_PRESENT, self.aprk_buses)
     kick = self._want_spas(now, lamps)
