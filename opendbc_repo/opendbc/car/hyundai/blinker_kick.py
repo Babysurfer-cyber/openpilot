@@ -5,6 +5,7 @@ Ported for this branch from ajouatom/openpilot bin9208/carrot-rust-dev
   rust/crates/card/src/brands/hyundai/kick.rs   Kick: lever priority, parked test, aprk_blinkers
   opendbc/safety/safety/safety_hyundai_canfd.h  CANFD_BLINKER_KICK, piggyback rx_tx hook
 and its Python ancestor carrot-wip (opendbc/car/hyundai/spas.py, carcontroller.aprk_blinkers).
+The test (CanfdBlinkerKickTest) runs here in P or in D, with the car stopped.
 
 How the lamp is lit (2022 EV6 HDA2: the parking ECU answers 10 03 but refuses 28 83 01 with 7F 28 22 and keeps
 its own SPAS1/SPAS2 stream running):
@@ -77,8 +78,9 @@ REQUEST_MAX = 300.       # no request is kept longer
 REJECTED_OFFSET = 0xC0   # pandad: a frame panda's safety refused comes back on its bus + 0xC0 (CAN_REJECTED_BUS_OFFSET)
 RETRY_AFTER = 1.0        # after a health loss, a continuing request may start again this much later
 LAMP_STALL = 1.2         # HOLD_LAMP: no ON edge this long while held -> kick again
-TEST_LENGTH = 5.0        # parked test length
-TEST_WAIT = 1.0          # a parked test request waits this long for its conditions before it is refused
+TEST_LENGTH = 5.0        # stationary test length
+TEST_WAIT = 1.0          # a test request waits this long for its conditions before it is refused
+TEST_STOPPED_SPEED = 0.1  # m/s: a test starts only with the car stopped, in P or D
 
 # SignalHold (spas.rs): a turn lamp outlives the ATC desire while the wheel is still turned this far toward it,
 # as a lever self-cancels only once the wheel comes back, or while the car waits at a standstill.
@@ -249,6 +251,8 @@ class BlinkerKick:
     self.test_armed = False
     self.test_side = OFF
     self.test_wait_until = -math.inf
+    self.test_gear = ""      # "P" or "D": the gear the running test started in, and must stay in
+    self.test_vmax = 0.      # D: the car may pull away during the test; the top speed goes into the result
     # request session
     self.side = OFF
     self.started = 0.
@@ -376,7 +380,7 @@ class BlinkerKick:
     self.spas_sent = 0
     self.ended = ""
     self.aprk_path = ""
-    print(f"CanfdBlinkerKick: start {SIDE_NAME[side]}{' (parked test)' if testing else ''}")
+    print(f"CanfdBlinkerKick: start {SIDE_NAME[side]}{f' (test in {self.test_gear})' if testing else ''}")
 
   def _end(self, reason: str, now: float, consume: bool):
     if consume:
@@ -387,8 +391,10 @@ class BlinkerKick:
       lamp = "ON" if self.lamp_confirmed else "none"
       outcome = "done" if reason == "test_done" else f"stopped:{reason}"
       reply = f" reply={self.last_reply}" if self.last_reply else ""
-      self.test_result = " ".join((f"test_{outcome}:{SIDE_NAME[self.side]}", f"lamp={lamp}", f"flashes={self.lamp_edges}",
-                                   f"kicks={self.kick_count}", f"path={self.aprk_path or '-'}")) + reply
+      vmax = f" vmax={self.test_vmax * 3.6:.0f}km/h" if self.test_vmax >= 0.5 else ""
+      self.test_result = " ".join((f"test_{outcome}:{SIDE_NAME[self.side]}", f"gear={self.test_gear}", f"lamp={lamp}",
+                                   f"flashes={self.lamp_edges}", f"kicks={self.kick_count}",
+                                   f"path={self.aprk_path or '-'}")) + vmax + reply
       self._reset_test_param()
     print(f"CanfdBlinkerKick: end {SIDE_NAME[self.side]} ({reason}) lamp_edges={self.lamp_edges} kicks={self.kick_count}",
           f"path={self.aprk_path or '-'} spas_sent={self.spas_sent}")
@@ -433,10 +439,12 @@ class BlinkerKick:
     stock_ready = self.stock.stock_ready(now)
     can_valid = bool(out.canValid)
     gear = out.gearShifter
-    parked = (gear == GearShifter.park and abs(out.vEgo) < 0.01 and bool(out.standstill) and can_valid
-              and not out.cruiseState.enabled)
+    gear_name = "P" if gear == GearShifter.park else "D" if gear == GearShifter.drive else ""
+    cruise = bool(out.cruiseState.enabled)
+    car_stopped = bool(out.standstill) and abs(out.vEgo) < TEST_STOPPED_SPEED
 
-    # parked test: starts on the setting's edge (1 left, 2 right) once its conditions hold, within TEST_WAIT
+    # stationary test: starts on the setting's edge (1 left, 2 right) once its conditions hold, within TEST_WAIT.
+    # P or D, stopped, cruise off: D checks that the body controller takes the command outside P as well.
     if not self.test_seen and self.params is not None and math.isfinite(self.settings_at):
       self.test_seen = True
       if self.test_setting in (1, 2):
@@ -450,16 +458,18 @@ class BlinkerKick:
       self.test_side = LEFT if self.test_setting == 1 else RIGHT
       self.test_wait_until = now + TEST_WAIT
     if self.test_side:
-      reason = ("disabled" if not self.setting else "not_parked" if not parked else "busy" if self.side else
+      reason = ("disabled" if not self.setting else "gear" if not gear_name else "moving" if not car_stopped else
+                "cruise_on" if cruise else "can_invalid" if not can_valid else "busy" if self.side else
                 "lamp_on" if (left_on or right_on) else "lever_invalid" if not driver_valid else
                 "driver" if driver_active else "no_stock_spas" if not stock_ready else "")
       if not reason:
+        self.test_gear, self.test_vmax = gear_name, 0.
         self._start(self.test_side, now, testing=True)
         self.test_side = OFF
         self._reset_test_param()  # one press, one test: a new value set while it runs is refused as busy
       elif now >= self.test_wait_until:
         self.test_result = f"test_refused:{reason}"
-        print(f"CanfdBlinkerKick: parked test refused ({reason})")
+        print(f"CanfdBlinkerKick: test refused ({reason})")
         self.test_side = OFF
         self._reset_test_param()
 
@@ -477,6 +487,8 @@ class BlinkerKick:
         self.consumed = OFF
 
     # end the running request
+    if self.testing:
+      self.test_vmax = max(self.test_vmax, float(out.vEgo))
     if self.side:
       opposite = right_on if self.side == LEFT else left_on
       reason, consume = "", True
@@ -500,10 +512,13 @@ class BlinkerKick:
       elif self.rejected_at >= self.started:
         reason = "panda_rejected"
       elif self.testing:
+        # D: pulling away does not end it (5 s at most, the lever cancels it at any time)
         if now >= self.test_until:
           reason = "test_done"
-        elif not parked:
-          reason = "not_parked"
+        elif gear_name != self.test_gear:
+          reason = "gear_changed"
+        elif cruise:
+          reason = "cruise_on"
       elif want != self.side:
         reason = "request_ended"
       elif gear != GearShifter.drive:
@@ -661,7 +676,7 @@ class BlinkerKick:
     return reason or "restart_car"
 
   def _update_unavailable(self, now: float):
-    """No Kick flag on this start: say why, and refuse the parked test instead of leaving it unanswered."""
+    """No Kick flag on this start: say why, and refuse the test instead of leaving it unanswered."""
     if self.params is None or self.CP_flags is None:
       return
     refreshed = self.settings_at

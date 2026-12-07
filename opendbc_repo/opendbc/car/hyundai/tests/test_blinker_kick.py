@@ -572,12 +572,20 @@ def test_hold_lamp_mode_keeps_kicking_without_lamp_feedback():
   assert len(spas(out)) == 200 and s.kick.hold == OFF
 
 
-# ---------------------------------------------------------------- parked test
+# ---------------------------------------------------------------- stationary test (P or D)
 
-def parked(s):
-  s.out.gearShifter = GearShifter.park
+def parked(s, gear=GearShifter.park):
+  s.out.gearShifter = gear
   s.out.vEgo = 0.
   s.out.standstill = True
+
+
+def start_test(s, setting=1):
+  s.params.values[bk.TEST_PARAM] = setting
+  for _ in range(60):  # the setting is read every SETTINGS_PERIOD
+    s.step(engaged=False)
+    if s.kick.testing:
+      return
 
 
 @pytest.mark.parametrize("setting,side", [(1, LEFT), (2, RIGHT)])
@@ -599,19 +607,64 @@ def test_parked_test_lights_the_lamp_for_five_seconds(setting, side):
   assert set(directions(out)) == {side}
   assert not s.kick.testing and s.kick.ended == "test_done"
   status = s.params.values[bk.STATUS_PARAM]
-  assert f"test_done:{bk.SIDE_NAME[side]}" in status and "lamp=ON" in status and "path=piggyback(refused)" in status
-  assert "reply=7F 28 22" in status and "last_end" not in status
+  assert f"test_done:{bk.SIDE_NAME[side]} gear=P" in status and "lamp=ON" in status and "path=piggyback(refused)" in status
+  assert "reply=7F 28 22" in status and "last_end" not in status and "vmax" not in status
   assert spas(s.run(1., engaged=False)) == []
 
 
-def test_parked_test_refused_when_not_parked():
+@pytest.mark.parametrize("setup,reason", [
+  (lambda s: None, "moving"),                                             # D at 54 km/h
+  (lambda s: parked(s, GearShifter.reverse), "gear"),
+  (lambda s: parked(s, GearShifter.neutral), "gear"),
+  (lambda s: (parked(s, GearShifter.drive), setattr(s.out.cruiseState, "enabled", True)), "cruise_on"),
+  (lambda s: (parked(s, GearShifter.drive), setattr(s.out, "vEgo", 0.3)), "moving"),
+])
+def test_test_refused_unless_stopped_in_p_or_d_with_cruise_off(setup, reason):
   s = Sim()
+  setup(s)
   s.run(1.)
   s.params.values[bk.TEST_PARAM] = 1
   out = s.run(0.5 + bk.TEST_WAIT + 0.1, engaged=False)
   assert out == [] and not s.kick.side
   assert s.params.values[bk.TEST_PARAM] == 0
-  assert "test_refused:not_parked" in s.params.values[bk.STATUS_PARAM]
+  assert f"test_refused:{reason}" in s.params.values[bk.STATUS_PARAM]
+
+
+@pytest.mark.parametrize("setting,side", [(1, LEFT), (2, RIGHT)])
+def test_d_gear_test_lights_the_lamp_and_survives_pulling_away(setting, side):
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  parked(s, GearShifter.drive)
+  s.run(1.)
+  start_test(s, setting)
+  assert s.kick.testing and s.kick.side == side and s.kick.test_gear == "D"
+  out = s.run(2., engaged=False)
+  # the driver pulls away during the test: it keeps going to its end
+  s.out.standstill = False
+  s.out.vEgo = 4.
+  out += s.run(bk.TEST_LENGTH, engaged=False)
+  assert set(directions(out)) == {side}
+  assert not s.kick.testing and s.kick.ended == "test_done"
+  status = s.params.values[bk.STATUS_PARAM]
+  assert f"test_done:{bk.SIDE_NAME[side]} gear=D lamp=ON" in status and "vmax=14km/h" in status
+
+
+@pytest.mark.parametrize("change,reason", [
+  (lambda s: setattr(s.out, "gearShifter", GearShifter.park), "gear_changed"),
+  (lambda s: setattr(s.out, "gearShifter", GearShifter.reverse), "gear_changed"),
+  (lambda s: setattr(s.out.cruiseState, "enabled", True), "cruise_on"),
+  (lambda s: setattr(s, "lever", 1), "driver"),
+])
+def test_d_gear_test_ends_on_gear_change_cruise_or_lever(change, reason):
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  parked(s, GearShifter.drive)
+  s.run(1.)
+  start_test(s)
+  s.run(1., engaged=False)
+  assert s.kick.testing
+  change(s)
+  s.run(0.1, engaged=False)
+  assert not s.kick.side and s.kick.ended == reason
+  assert f"test_stopped:{reason}:left gear=D" in s.params.values[bk.STATUS_PARAM]
 
 
 def test_parked_test_waits_for_the_stock_stream():
@@ -634,7 +687,7 @@ def test_parked_test_ends_when_the_car_leaves_park():
   s.run(1., engaged=False)
   s.out.gearShifter = GearShifter.drive
   s.run(0.1, engaged=False)
-  assert s.kick.ended == "not_parked" and "test_stopped:not_parked" in s.params.values[bk.STATUS_PARAM]
+  assert s.kick.ended == "gear_changed" and "test_stopped:gear_changed:left gear=P" in s.params.values[bk.STATUS_PARAM]
 
 
 def test_a_test_value_left_from_before_startup_is_not_run():

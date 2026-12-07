@@ -1797,17 +1797,17 @@
       "group": "시작",
       "name": "CanfdBlinkerKickTest",
       "title": "깜빡이 제어 테스트(0)",
-      "descr": "1: 좌측, 2: 우측 깜빡이를 5초간 켜서 실제 점등을 확인합니다.\n조건: CanfdBlinkerKick=1 후 재부팅, 시동 ON, P단, 정차, 크루즈 해제, 레버 중립.\n시동을 켠 뒤에 값을 넣으세요(시동 전 값은 stale로 거부). 실행/거부 후 자동으로 0이 됩니다. 결과: http://<기기IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 이면 판다 펌웨어가 갱신되지 않은 것입니다(재빌드/재부팅으로 판다 플래시).\nunavailable:restart_car 이면 시동을 껐다 켜고, unavailable:not_seen(...) 이면 그 메시지가 ECAN에서 보이지 않은 것입니다.",
+      "descr": "1: 좌측, 2: 우측 깜빡이를 5초간 켜서 실제 점등을 확인합니다.\n조건: CanfdBlinkerKick=1 후 재부팅, 시동 ON, P단 또는 D단 정차, 크루즈 해제, 레버 중립.\nD단: 테스트 중 출발해도 5초까지 계속되고(결과에 vmax 표시), 기어 변경·크루즈 ON·레버 조작 시 바로 끝납니다.\n시동을 켠 뒤에 값을 넣으세요(시동 전 값은 stale로 거부). 실행/거부 후 자동으로 0이 됩니다. 결과: http://<기기IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 이면 판다 펌웨어가 갱신되지 않은 것입니다(재빌드/재부팅으로 판다 플래시).\nunavailable:restart_car 이면 시동을 껐다 켜고, unavailable:not_seen(...) 이면 그 메시지가 ECAN에서 보이지 않은 것입니다.",
       "egroup": "START",
       "etitle": "Blinker control TEST(0)",
-      "edescr": "1: Left, 2: Right turn signal for 5 s to check that the lamp really lights.\nNeeds CanfdBlinkerKick=1 + reboot, car on, P gear, standing, cruise off, lever neutral.\nSet it with the car on (a value set before is refused as stale). Resets to 0 after running or refusing. Result: http://<device_ip>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected means the panda firmware was not updated (rebuild/reboot to flash the panda).\nunavailable:restart_car: restart the car. unavailable:not_seen(...): those messages were not seen on ECAN.",
+      "edescr": "1: Left, 2: Right turn signal for 5 s to check that the lamp really lights.\nNeeds CanfdBlinkerKick=1 + reboot, car on, stopped in P or D, cruise off, lever neutral.\nD: pulling away does not end it within its 5 s (vmax in the result); a gear change, cruise on or the lever ends it at once.\nSet it with the car on (a value set before is refused as stale). Resets to 0 after running or refusing. Result: http://<device_ip>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected means the panda firmware was not updated (rebuild/reboot to flash the panda).\nunavailable:restart_car: restart the car. unavailable:not_seen(...): those messages were not seen on ECAN.",
       "min": 0,
       "max": 2,
       "default": 0,
       "unit": 1,
       "cgroup": "启动设置",
       "ctitle": "转向灯控制测试(0)",
-      "cdescr": "1: 左, 2: 右 转向灯点亮5秒以确认实际点亮。\n条件: CanfdBlinkerKick=1并重启, 车辆启动, P挡, 静止, 巡航关闭。\n请在车辆启动后设置。执行后自动归0。结果: http://<设备IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 表示熊猫固件未更新。\nunavailable:restart_car 请重新启动车辆。"
+      "cdescr": "1: 左, 2: 右 转向灯点亮5秒以确认实际点亮。\n条件: CanfdBlinkerKick=1并重启, 车辆启动, P挡或D挡静止, 巡航关闭。D挡: 换挡、巡航开启或拨杆操作时立即结束。\n请在车辆启动后设置。执行后自动归0。结果: http://<设备IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 表示熊猫固件未更新。\nunavailable:restart_car 请重新启动车辆。"
     },
     {
       "group": "시작",

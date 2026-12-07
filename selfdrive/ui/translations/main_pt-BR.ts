@@ -818,7 +818,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>1:Left, 2:Right for 5s. P gear, standing, car on, cruise off. Resets to 0. error:panda_rejected in CanfdBlinkerKickStatus = panda firmware not updated</source>
+        <source>1:Left, 2:Right for 5s. Stopped in P or D, car on, cruise off. Resets to 0. error:panda_rejected in CanfdBlinkerKickStatus = panda firmware not updated</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
