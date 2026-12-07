@@ -12,7 +12,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
   DESIRES, TURN_DESIRES
 )
-from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
+from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
@@ -189,6 +189,8 @@ class DesireHelper:
     self.lane_change_stalk_counts = None
     # FSM이 실제로 시작한 출처는 추월 정책 중단/초기화와 무관하게 해당 변경이 끝날 때까지 유지합니다.
     self.lane_change_overtake_request = False
+    self.lane_change_atc_request = False
+    self.atc_bsd_wait_direction = BLINKER_NONE
 
     # 자동 추월 (ATC 모드 2 + 고속도로에서만 동작)
     self.auto_overtake = AutoOvertake()
@@ -478,7 +480,7 @@ class DesireHelper:
   # main update
   # ─────────────────────────────────────────────
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
-             overtake_inputs_valid=False):
+             overtake_inputs_valid=False, bsd_car_state_fresh=True):
     self.lane_change_blocked = 0
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
@@ -494,6 +496,7 @@ class DesireHelper:
     if left_stalk_changed or right_stalk_changed:
       self.bsd_cancelled = False
       self.bsd_stalk_cancelled = False
+      self.atc_bsd_wait_direction = BLINKER_NONE
       self.one_touch_completed = False
       self.stalk_direction = BLINKER_LEFT if left_stalk_changed and not right_stalk_changed else \
                              BLINKER_RIGHT if right_stalk_changed and not left_stalk_changed else BLINKER_NONE
@@ -559,6 +562,7 @@ class DesireHelper:
                         ("turn left", "turn right", "fork left", "fork right", "atc left", "atc right"))
     if new_atc_command or new_atc_maneuver:
       self.bsd_cancelled = False
+      self.atc_bsd_wait_direction = BLINKER_NONE
     # 새로운 ATC 요청이 와도 취소된 물리 레버 입력은 새 레버 조작 전까지 소비 상태입니다.
     if self.bsd_stalk_cancelled or self.one_touch_completed:
       self.one_touch_triggered = False
@@ -652,6 +656,9 @@ class DesireHelper:
       self.atc_type in ("fork left", "atc left")
     )
     atc_lane_change_only = atc_lane_change_requested and not driver_enabled
+    atc_owns_request = atc_enabled and not driver_enabled and not ovt_enabled
+    if not atc_owns_request or blinker_state != self.atc_bsd_wait_direction:
+      self.atc_bsd_wait_direction = BLINKER_NONE
     # Do not treat a blocked->available retry as permission to cross solid/unknown lines.
     # Geometry-based ATC at the last lane still works when the lane/road edge opens up.
     atc_lane_change_retry_line_blocked = (
@@ -792,7 +799,9 @@ class DesireHelper:
               solid_line_blocked = (self.laneLineCheck >= 2) and (not side.lane_change_available_geom) and \
                                    (side.lane_available or side.edge_available)
               block_released = side.lane_change_available_released
-              block_released_auto = block_released and not atc_lane_change_retry_line_blocked
+              # Retry the active ATC request if missing BSD data alone blocked its start.
+              bsd_retry = self.atc_bsd_wait_direction == blinker_state and side.lane_change_available
+              block_released_auto = (block_released or bsd_retry) and not atc_lane_change_retry_line_blocked
               start_gate = (side.lane_change_available_geom and self.lane_change_delay == 0) or \
                            side.lane_line_info_edge_detect or solid_line_blocked or block_released_auto or atc_line_release
 
@@ -827,6 +836,12 @@ class DesireHelper:
                     if side.lane_change_available or atc_line_release:
                       self.lane_change_state = LaneChangeState.laneChangeStarting
 
+              if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_owns_request
+                  and not side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.atc_bsd_wait_direction = blinker_state
+                self.desireLog = f"ATC: {side.name} BSD data unavailable"
+
         elif self.lane_change_state == LaneChangeState.laneChangeStarting:
           self.lane_change_ll_prob = max(self.lane_change_ll_prob - 2 * DT_MDL, 0.0)
           direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
@@ -840,6 +855,9 @@ class DesireHelper:
           before_lane_cross = self._update_bsd_abort_window(modeldata)
           # 자동 추월/복귀는 LaneChangeBsd 설정과 무관하게 BSD를 항상 확인하고 토크로 무시하지 않습니다.
           ovt_change = self.lane_change_overtake_request
+          atc_change = self.lane_change_atc_request
+          bsd_data_lost = (before_lane_cross and (ovt_change or atc_change)
+                           and not side_bsd_data_valid(carstate, direction, car_state_fresh=bsd_car_state_fresh))
           ignore_bsd = (self.laneChangeBsd < 0) and not ovt_change
           bsd_detected = torque_override = False
           if ovt_change:
@@ -853,9 +871,11 @@ class DesireHelper:
             # 이 창이 닫힌 뒤에는 기존 마무리 경로를 유지하여 갑작스러운 복귀 조향을 만들지 않습니다.
             policy_canceled = not self.auto_overtake.owns_lane_change
             rear_blocked = self.lane_change_direction == LaneChangeDirection.right and not self.auto_overtake.passed
-            if before_lane_cross and (bsd_detected or policy_canceled or rear_blocked):
+            if before_lane_cross and (bsd_detected or bsd_data_lost or policy_canceled or rear_blocked):
               if bsd_detected:
                 reason = "OVT BSD: lane change canceled before crossing"
+              elif bsd_data_lost:
+                reason = "OVT BSD data lost before crossing"
               elif policy_canceled:
                 reason = "OVT canceled before crossing"
               else:
@@ -863,6 +883,10 @@ class DesireHelper:
               self._abort_overtake_lane_change(reason)
               overtake_aborted = True
               desire_enabled = False
+          elif bsd_data_lost:
+            self._consume_lane_change_request(carrotMan, "ATC BSD data lost before crossing",
+                                              preserve_new_stalk=True, carstate=carstate)
+            desire_enabled = False
           elif not ignore_bsd:
             if self.lane_change_direction == LaneChangeDirection.left:
               bsd_detected = self.left.bsd_hold_counter > 0
@@ -917,6 +941,9 @@ class DesireHelper:
             else:
               self.lane_change_state = LaneChangeState.off
     
+    if self.lane_change_state != LaneChangeState.preLaneChange:
+      self.atc_bsd_wait_direction = BLINKER_NONE
+
     # timer
     if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):
       self.lane_change_timer = 0.0
@@ -955,6 +982,7 @@ class DesireHelper:
         self.held_crossed = self.held_model_seen = self.held_repeat_pending = False
         self.lane_change_driver_request = driver_enabled and self.one_touch_triggered
         self.lane_change_overtake_request = ovt_enabled
+        self.lane_change_atc_request = atc_owns_request
         self.lane_change_stalk_counts = (self.prev_left_stalk_count, self.prev_right_stalk_count)
     else:
       self.bsd_abort_allowed = False
@@ -966,6 +994,7 @@ class DesireHelper:
       if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):
         self.lane_change_driver_request = False
         self.lane_change_overtake_request = False
+        self.lane_change_atc_request = False
         self.lane_change_stalk_counts = None
 
     # final desire

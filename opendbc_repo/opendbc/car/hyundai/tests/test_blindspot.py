@@ -8,11 +8,11 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car import gen_empty_fingerprint, structs
 from opendbc.car.hyundai.blindspot import CornerBsdSupplement
 from opendbc.car.hyundai.blindspot_inputs import (
-  CORNER_MESSAGES, MAX_SAMPLE_AGE_NS, STOCK_BSD_MESSAGE, CornerSample,
+  CORNER_MESSAGES, MAX_SAMPLE_AGE_NS, STOCK_BSD_MESSAGE, BlindspotInputState, CornerSample,
   read_corner_samples, register_seen_messages,
 )
 from opendbc.car.hyundai.carstate import CarState
-from opendbc.car.hyundai import carstate, hyundaicanfd, interface
+from opendbc.car.hyundai import blindspot_inputs, carstate, hyundaicanfd, interface
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import CAR, HyundaiFlags
 
@@ -172,7 +172,7 @@ def test_existing_warning_zone_limits_are_preserved(velocity, limit):
 
 
 class CanFeed:
-  def __init__(self, stock=True):
+  def __init__(self, stock=True, monitor=False):
     self.now = START
     self.packer = CANPacker("hyundai_canfd_generated")
     self.pt = CANParser("hyundai_canfd_generated", [], 0)
@@ -181,6 +181,8 @@ class CanFeed:
     self.state = CarState.__new__(CarState)
     self.state.CP = SimpleNamespace(enableBsm=stock)
     self.state.corner_bsd = CornerBsdSupplement()
+    self.state.bsd_inputs = BlindspotInputState()
+    self.state.bsd_data_monitor_available = monitor
     self.state.adrv_0x1ea = self.state.ccnc_0x162 = None
     self.state.controls_ready_count = 500
 
@@ -190,6 +192,9 @@ class CanFeed:
     packets = [(self.now, frames)]
     self.pt.update(packets)
     self.cam.update(packets)
+    return self.car_state()
+
+  def car_state(self):
     ret = structs.CarState.new_message()
     self.state._update_canfd_blindspots(ret, self.pt, self.cam)
     return ret
@@ -355,14 +360,21 @@ def test_stock_source_loss_does_not_block_fresh_other_bus():
 
 
 @pytest.mark.parametrize("name", CORNER_MESSAGES)
-@pytest.mark.parametrize("distance", (0.0, 0.1, float("nan"), float("inf"), -1.0))
-def test_invalid_distance_does_not_create_near_object(name, distance):
+@pytest.mark.parametrize("distance,lateral,valid", [
+  (0.0, 2.0, True), (0.1, 2.0, True), (float("nan"), 2.0, False), (float("inf"), 2.0, False),
+  (-1.0, 2.0, False), (204.8, 2.0, False), (1.0, float("nan"), False), (1.0, -1.0, False),
+])
+def test_empty_and_invalid_samples_have_different_validity(name, distance, lateral, valid):
   feed = CanFeed()
   register_seen_messages(feed.cam, CORNER_MESSAGES)
   feed.cam._add_message(name, float("nan"))
-  feed.cam.vl[name].update(LF_DETECT_DISTANCE=distance, LF_DETECT_LATERAL=2.0)
-  feed.cam.ts_nanos[name]["LF_DETECT_DISTANCE"] = feed.now
-  assert read_corner_samples(feed.cam, feed.now)["LF"].distance == 0.0
+  feed.cam.vl[name].update(LF_DETECT_DISTANCE=distance, LF_DETECT_LATERAL=lateral)
+  feed.cam.ts_nanos[name].update(COUNTER=feed.now, LF_DETECT_DISTANCE=feed.now, LF_DETECT_LATERAL=feed.now)
+  sample = read_corner_samples(feed.cam, feed.now).get("LF")
+  if valid:
+    assert sample is not None and sample.distance == 0.0
+  else:
+    assert sample is None
 
 
 def test_valid_measurement_needs_real_timestamp():
@@ -378,6 +390,144 @@ def test_camera_measurement_age_boundary(age_ns, accepted):
   feed.decoded([("ADRV_0x1ea", 2, {"LF_DETECT_DISTANCE": 3.0})])
   samples = read_corner_samples(feed.cam, feed.now + age_ns)
   assert ("LF" in samples) == accepted
+
+
+@pytest.mark.parametrize("corner_message", CORNER_MESSAGES)
+@pytest.mark.parametrize("stock_bus", (0, 2))
+def test_monitored_ev6_recovers_stock_and_corner_streams_independently(corner_message, stock_bus):
+  feed = CanFeed(stock=False, monitor=True)
+  ret = feed.step()
+  assert ret.bsdDataMonitorAvailable
+  assert not any((ret.leftBsdStockValid, ret.rightBsdStockValid, ret.leftBsdCornerValid, ret.rightBsdCornerValid))
+
+  stock = (STOCK_BSD_MESSAGE, stock_bus, {})
+  corner = (corner_message, 2, {})
+  ret = feed.decoded([stock, corner])
+  assert all((ret.leftBsdStockValid, ret.rightBsdStockValid, ret.leftBsdCornerValid, ret.rightBsdCornerValid))
+  assert not ret.leftBlindspot and not ret.rightBlindspot
+
+  ret = feed.step([corner], elapsed_ns=MAX_SAMPLE_AGE_NS + 1)
+  assert not ret.leftBsdStockValid and not ret.rightBsdStockValid
+  assert ret.leftBsdCornerValid and ret.rightBsdCornerValid
+
+  ret = feed.step([stock], elapsed_ns=MAX_SAMPLE_AGE_NS + 1)
+  assert ret.leftBsdStockValid and ret.rightBsdStockValid
+  assert not ret.leftBsdCornerValid and not ret.rightBsdCornerValid
+  ret = feed.step([corner])
+  assert all((ret.leftBsdStockValid, ret.rightBsdStockValid, ret.leftBsdCornerValid, ret.rightBsdCornerValid))
+
+
+def test_partial_stock_indicators_are_unknown_on_one_side_without_clearing_oem_warning():
+  feed = CanFeed(monitor=True)
+  stock = (STOCK_BSD_MESSAGE, 0, {"FL_INDICATOR": 1})
+  ret = feed.decoded([stock])
+  assert ret.leftBsdStockValid and ret.rightBsdStockValid
+  feed.pt.ts_nanos[STOCK_BSD_MESSAGE]["INDICATOR_LEFT_TWO"] -= 1
+  ret = feed.car_state()
+  assert ret.leftBlindspot and not ret.leftBsdStockValid
+  assert not ret.rightBlindspot and ret.rightBsdStockValid
+  assert feed.step([stock]).leftBsdStockValid
+
+
+def test_partial_corner_message_does_not_mark_other_side_unknown():
+  feed = CanFeed(monitor=True)
+  name = "ADRV_0x1ea"
+  ret = feed.decoded([(name, 2, {})])
+  assert ret.leftBsdCornerValid and ret.rightBsdCornerValid
+  feed.cam.ts_nanos[name]["LR_DETECT_LATERAL"] -= 1
+  ret = feed.car_state()
+  assert not ret.leftBsdCornerValid and ret.rightBsdCornerValid
+  assert ret.rightRearRadarValid
+
+
+@pytest.mark.parametrize("monitor", (False, True))
+def test_declared_radar_blockage_is_not_clear_lane_evidence(monitor):
+  feed = CanFeed(monitor=monitor)
+  adrv = ("ADRV_0x1ea", 2, {"LF_DETECT_DISTANCE": 3.0})
+  ret = feed.decoded([adrv, ("CCNC_0x162", 2, {"FAULT_LCA": 3})])
+  assert ret.leftBlindspot  # the close observation still protects the driver
+  assert ret.leftBsdCornerValid != monitor
+  assert ret.rightBsdCornerValid != monitor
+  assert ret.rightRearRadarValid != monitor
+  ret = feed.step([adrv], elapsed_ns=MAX_SAMPLE_AGE_NS + 1)
+  assert ret.leftBsdCornerValid and ret.rightBsdCornerValid and ret.rightRearRadarValid
+
+
+def test_no_can_packets_ages_cached_observations_and_restores_fresh_data(monkeypatch):
+  receive_clock = START
+  monkeypatch.setattr(blindspot_inputs, "monotonic_ns", lambda: receive_clock)
+  feed = CanFeed(monitor=True)
+  specs = [(STOCK_BSD_MESSAGE, 0, {"FL_INDICATOR": 1}), ("ADRV_0x1ea", 2, {})]
+  assert feed.decoded(specs).leftBlindspot
+  receive_clock += MAX_SAMPLE_AGE_NS
+  ret = feed.car_state()  # no CANParser.update to supply an advancing CAN timestamp
+  assert ret.leftBsdStockValid and ret.leftBsdCornerValid and ret.leftBlindspot
+  receive_clock += 1
+  ret = feed.car_state()
+  assert not ret.leftBsdStockValid and not ret.leftBsdCornerValid and not ret.leftBlindspot
+  ret = feed.step(specs, elapsed_ns=MAX_SAMPLE_AGE_NS + 10_000_000)
+  assert ret.leftBsdStockValid and ret.leftBsdCornerValid and ret.leftBlindspot
+
+
+def test_delayed_can_packet_does_not_rewind_or_freeze_age(monkeypatch):
+  receive_clock = START
+  monkeypatch.setattr(blindspot_inputs, "monotonic_ns", lambda: receive_clock)
+  feed = CanFeed(monitor=True)
+  frame = ("ADRV_0x1ea", 2, {})
+  assert feed.decoded([frame]).leftBsdCornerValid
+  receive_clock += 300_000_000
+  assert feed.car_state().leftBsdCornerValid
+
+  # The next frame arrives late with a CAN timestamp already 200 ms old.
+  assert feed.step([frame], elapsed_ns=100_000_000).leftBsdCornerValid
+  receive_clock += 100_000_001
+  assert not feed.car_state().leftBsdCornerValid
+
+
+def test_out_of_order_receive_in_one_batch_is_not_a_clear_target_lane():
+  feed = CanFeed(monitor=True)
+  name = "ADRV_0x1ea"
+  assert feed.decoded([(name, 2, {})]).leftBsdCornerValid
+  feed.cam.update([
+    (feed.now + elapsed_ns, [feed.packer.make_can_msg(name, 2, {})])
+    for elapsed_ns in (100_000_000, 40_000_000, 60_000_000)
+  ])
+  assert not feed.car_state().leftBsdCornerValid
+  assert not feed.step([(name, 2, {})], elapsed_ns=80_000_000).leftBsdCornerValid
+  assert feed.step([(name, 2, {})], elapsed_ns=30_000_000).leftBsdCornerValid
+
+
+@pytest.mark.parametrize("rate", (10, 20, 100))
+def test_real_can_cache_keeps_receive_timestamp_at_each_supported_rate(rate):
+  feed = CanFeed(monitor=True)
+  name = "ADRV_0x1ea"
+  frames = [(name, 2, {}), (STOCK_BSD_MESSAGE, 0, {})]
+  assert feed.decoded(frames).leftBsdCornerValid
+  period = 100 // rate
+  observed_at = feed.now
+  for tick in range(1, 100 + 1):
+    ret = feed.step(frames if tick % period == 0 else ())
+    if tick % period == 0:
+      observed_at = feed.now
+    assert feed.cam.ts_nanos[name]["LF_DETECT_DISTANCE"] == observed_at
+    assert feed.pt.ts_nanos[STOCK_BSD_MESSAGE]["FL_INDICATOR"] == observed_at
+    assert ret.leftBsdCornerValid and ret.leftBsdStockValid
+  ret = feed.step(elapsed_ns=MAX_SAMPLE_AGE_NS + 1)
+  assert not ret.leftBsdCornerValid and not ret.leftBsdStockValid
+
+
+def test_bad_checksum_does_not_refresh_oem_corner_data():
+  feed = CanFeed(monitor=True)
+  name = "CCNC_0x162"
+  frame = (name, 2, {})
+  assert feed.decoded([frame]).rightBsdCornerValid
+  address, packet, bus = feed.packer.make_can_msg(*frame)
+  corrupted = bytes((packet[0] ^ 1,)) + packet[1:]
+  feed.now += MAX_SAMPLE_AGE_NS + 1
+  feed.cam.update([(feed.now, [(address, corrupted, bus)])])
+  ret = feed.car_state()
+  assert not ret.rightBsdCornerValid and not ret.rightRearRadarValid
+  assert feed.step([frame]).rightBsdCornerValid
 
 
 @pytest.mark.parametrize("name,distance", (("ADRV_0x1ea", 30.0), ("CCNC_0x162", 30.0)))
@@ -405,7 +555,8 @@ def test_camera_only_oem_bsm_is_detected(monkeypatch):
   assert cp.enableBsm
 
 
-def test_real_ev6_carstate_update_runs_bsd_after_startup_discovery(monkeypatch):
+@pytest.mark.parametrize("camera_scc", (False, True))
+def test_real_ev6_carstate_update_runs_bsd_after_startup_discovery(monkeypatch, camera_scc):
   class Params:
     def get(self, key, *args, **kwargs):
       return str({0: {}, 1: {}, 2: {}, 4: {}, 5: {}, 6: {}}) if key == "FingerPrints" else None
@@ -415,8 +566,9 @@ def test_real_ev6_carstate_update_runs_bsd_after_startup_discovery(monkeypatch):
       return False
   for module in (carstate, hyundaicanfd):
     monkeypatch.setattr(module, "Params", Params)
+  flags = HyundaiFlags.CANFD | (HyundaiFlags.CANFD_CAMERA_SCC if camera_scc else 0)
   cp = structs.CarParams.new_message(
-    brand="hyundai", carFingerprint=CAR.KIA_EV6, flags=int(HyundaiFlags.CANFD),
+    brand="hyundai", carFingerprint=CAR.KIA_EV6, flags=int(flags),
     enableBsm=True, wheelSpeedFactor=1.0, openpilotLongitudinalControl=True,
   )
   cp.init("safetyConfigs", 1)
@@ -437,3 +589,6 @@ def test_real_ev6_carstate_update_runs_bsd_after_startup_discovery(monkeypatch):
   assert result.leftBlindspot
   assert not result.rightBlindspot
   assert result.leftLongDist == pytest.approx(3.0)
+  assert result.bsdDataMonitorAvailable == camera_scc
+  assert result.leftBsdCornerValid and result.rightBsdCornerValid
+  assert not result.leftBsdStockValid and not result.rightBsdStockValid

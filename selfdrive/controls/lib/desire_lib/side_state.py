@@ -10,6 +10,23 @@ from .lane_math import calculate_lane_width
 from .hysteresis import ExistCounter
 
 
+def car_state_receipt_fresh(sm, now: float) -> bool:
+  """Check the CarState transport independently of its per-sensor health."""
+  received = sm.recv_time["carState"]
+  return sm.all_valid(["carState"]) and 0.0 < received <= now < received + 0.1
+
+
+def side_bsd_data_valid(carstate, side: str, *, car_state_fresh: bool = True) -> bool:
+  """Whether the required sensors on the specified side can report a clear lane."""
+  if not getattr(carstate, "bsdDataMonitorAvailable", False):
+    return True
+  if not car_state_fresh or not carstate.canValid:
+    return False
+  if side == "left":
+    return bool(carstate.leftBsdStockValid and carstate.leftBsdCornerValid)
+  return bool(carstate.rightBsdStockValid and carstate.rightBsdCornerValid)
+
+
 @dataclass
 class SideState:
   name: str  # "left" / "right"
