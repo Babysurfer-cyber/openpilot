@@ -568,41 +568,55 @@ class Ev6Flasher:
     return [round(b - a, 3) for a, b in zip(self.on_edges, self.on_edges[1:], strict=False)]
 
 
-def test_hold_lamp_mode_flashes_at_the_stock_rate_when_the_hold_starts_no_flash():
-  # Log 00000d91: HOLD_LAMP flashed every 1.25 s (a kick 1.2 s after each ON edge), continuous SPAS every 0.70 s.
+def test_hold_lamp_mode_hands_over_to_a_working_hold_after_the_first_kick():
+  # 00000d92: driving, the blink hold kept a lever one-touch flashing at the stock 0.70 s
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+  lamp = Ev6Flasher(s, hold_works=True)
+  s.lamp_source = lamp
+  s.run(0.5)
+  out = s.run(5., request=LEFT, hold_available=True)
+  assert s.kick.kick_count == 1, "one kick lights the lamp, the hold does the rest"
+  assert len(spas(out)) < 20 and set(directions(out)) == {LEFT}
+  assert len(lamp.on_edges) >= 7 and s.kick.held_flashes == len(lamp.on_edges) - 1
+  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods()), lamp.periods()
+  assert s.kick.hold == LEFT
+
+
+def test_hold_lamp_mode_kicks_only_the_flash_the_hold_misses_then_hands_back():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+  lamp = Ev6Flasher(s, hold_works=True)
+  s.lamp_source = lamp
+  s.run(0.5)
+  s.run(2.0, request=LEFT, hold_available=True)
+  assert s.kick.kick_count == 1 and s.kick.held_flashes >= 2
+  # the hold misses one flash: that flash is kicked HOLD_WAIT after the last ON edge
+  lamp.hold_works = False
+  edges = len(lamp.on_edges)
+  s.run(bk.HOLD_WAIT + 0.1, request=LEFT, hold_available=True)
+  assert s.kick.kick_count == 2 and len(lamp.on_edges) == edges + 1
+  assert bk.HOLD_WAIT <= lamp.periods()[-1] <= bk.HOLD_WAIT + 0.05, lamp.periods()
+  # the hold works again: it has the lamp back, no more kicks
+  lamp.hold_works = True
+  held = s.kick.held_flashes
+  out = s.run(3.0, request=LEFT, hold_available=True)
+  assert spas(out) == [] and s.kick.kick_count == 2 and s.kick.held_flashes >= held + 3
+  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods()[edges + 1:]), lamp.periods()
+
+
+def test_hold_lamp_mode_kicks_every_flash_when_the_hold_lights_none():
+  # 00000d91, P at a standstill: one kick gave one flash, the hold lit none (mode 0: continuous SPAS, 0.70 s)
   s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
   lamp = Ev6Flasher(s)
   s.lamp_source = lamp
   s.run(0.5)
   out = s.run(5., request=LEFT, hold_available=True)
   periods = lamp.periods()
-  assert len(lamp.on_edges) >= 7, periods
-  assert periods[0] <= bk.LAMP_PERIOD + bk.HOLD_PROBE + 0.03, "one probe period for the hold, once"
-  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in periods[1:]), periods
-  assert s.kick.hold == LEFT and not s.kick.hold_flashes
+  assert len(lamp.on_edges) >= 6, periods
+  assert all(bk.HOLD_WAIT <= p <= bk.HOLD_WAIT + 0.05 for p in periods), periods
+  assert s.kick.held_flashes == 0 and s.kick.kick_count == len(lamp.on_edges)
+  assert s.kick.hold == LEFT
   assert len(spas(out)) < 60, "short kicks only, not the continuous 500"
   assert set(directions(out)) == {LEFT}
-
-
-def test_hold_lamp_mode_leaves_a_flashing_hold_alone_and_kicks_again_when_it_stops():
-  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
-  lamp = Ev6Flasher(s, hold_works=True)
-  s.lamp_source = lamp
-  s.run(0.5)
-  out = s.run(1.0, request=LEFT, hold_available=True)
-  assert set(directions(out)) == {LEFT}
-  assert s.kick.hold == LEFT and s.kick.hold_flashes and s.kick.kick_count == 1
-  out = s.run(2.0, request=LEFT, hold_available=True)
-  assert spas(out) == [], "the blink hold flashes the lamp; no SPAS"
-  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods())
-  # the hold stops flashing the lamp: one stall kick, then a kick every stock period again
-  lamp.hold_works = False
-  edges = len(lamp.on_edges)
-  out = s.run(bk.LAMP_STALL + 2.5, request=LEFT, hold_available=True)
-  periods = lamp.periods()[edges - 1:]
-  assert periods[0] <= bk.LAMP_STALL + 0.05
-  assert len(periods) >= 4 and all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in periods[1:]), periods
-  assert not s.kick.hold_flashes and set(directions(out)) == {LEFT}
 
 
 def test_hold_lamp_mode_without_adrv_falls_back_to_continuous():
