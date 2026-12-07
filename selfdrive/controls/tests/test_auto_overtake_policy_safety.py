@@ -6,7 +6,8 @@ import pytest
 
 from cereal import car, custom, log
 from openpilot.common.realtime import DT_MDL
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import REAR_NEAR_HOLD_S, AutoOvertake, OvertakeState
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (REAR_CONFIRM_TIMEOUT_S, REAR_NEAR_HOLD_S, AutoOvertake,
+                                                                       OvertakeState)
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_RIGHT
 
 
@@ -186,3 +187,41 @@ def test_reaching_lane1_clears_earlier_rear_evidence(inputs):
   tick(policy, inputs)   # the FSM reports off after finishing: the lane change is done
   assert policy.state == OvertakeState.PASSING
   assert not policy.rear_confirmed and not policy.passed
+
+
+def _passing_policy(inputs):
+  policy = AutoOvertake()
+  inputs.radar.leadOne.status = False
+  policy._set_state(OvertakeState.PASSING)
+  return policy
+
+
+def test_no_rear_observation_waives_the_confirmation_only_after_60s(inputs):
+  policy = _passing_policy(inputs)
+  frames_60s = round(REAR_CONFIRM_TIMEOUT_S / DT_MDL)
+  tick(policy, inputs, frames_60s - 2)
+  assert policy.state == OvertakeState.PASSING and not policy.passed and not policy.rear_waived
+  tick(policy, inputs, 3)
+  assert policy.rear_waived and policy.passed
+  assert policy.state == OvertakeState.RETURN_WAIT
+  assert policy.request == policy.lamp == BLINKER_NONE
+
+
+def test_a_measured_confirmation_is_not_replaced_by_the_waiver(inputs):
+  policy = _passing_policy(inputs)
+  observed_rear(inputs, distance=22.)
+  tick(policy, inputs)
+  observed_rear(inputs, distance=0.)
+  tick(policy, inputs, round(REAR_CONFIRM_TIMEOUT_S / DT_MDL) + 5)
+  assert policy.rear_confirmed and not policy.rear_waived
+
+
+def test_the_waiver_does_not_clear_a_closer_lane2_car(inputs):
+  policy = _passing_policy(inputs)
+  tick(policy, inputs, round(REAR_CONFIRM_TIMEOUT_S / DT_MDL) + 5)
+  assert policy.rear_waived
+  policy._set_state(OvertakeState.RETURN_WAIT)
+  observed_rear(inputs, distance=12.)
+  tick(policy, inputs, 40)
+  assert policy.state == OvertakeState.RETURN_WAIT and not policy.passed
+  assert policy.request == policy.lamp == BLINKER_NONE

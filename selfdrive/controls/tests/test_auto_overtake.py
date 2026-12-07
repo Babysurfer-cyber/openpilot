@@ -541,12 +541,49 @@ def test_atc_off_cancels(rig):
 
 # ───────────────────────── return ─────────────────────────
 
-def test_no_car_measured_behind_keeps_lane1(rig):
+def test_no_car_measured_behind_waits_60s_then_returns(rig):
   rig.to_passing()
-  rig.clear_passed_target()  # e.g. the overtaken car left the highway: no measured evidence, no automatic return
-  assert not rig.run_until(S.RETURN_WAIT, 20.0)
-  assert rig.ovt.state == S.PASSING
+  rig.clear_passed_target()  # e.g. the overtaken car left the highway: nothing is ever measured behind
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_CONFIRM_TIMEOUT_S - 1.0)
+  assert rig.ovt.state == S.PASSING and rig.helper.auto_overtake_state == 2
   assert rig.helper.atc_blinker == 0
+  assert rig.run_until(S.RETURN_WAIT, 2.0)
+  assert rig.ovt.reason == "no car 20 m behind in 60 s"
+  # only the 20 m confirmation is waived: the ordinary return checks still run
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+  assert rig.run_until(S.CHANGING_RIGHT, 1.0)
+
+
+@pytest.mark.parametrize("block", ["bsd", "front_gap", "slow_car"])
+def test_waived_rear_confirmation_keeps_the_other_return_checks(rig, block):
+  rig.to_passing()
+  rig.clear_passed_target()
+  if block == "bsd":
+    rig.state.rightBlindspot = True
+  elif block == "front_gap":
+    rig.right_car(dist=20., kph=110.)
+  else:
+    rig.right_car(dist=70., kph=80.)
+  assert rig.run_until(S.RETURN_WAIT, ovt_module.REAR_CONFIRM_TIMEOUT_S + 1.0)
+  assert not rig.run_until(S.SIGNAL_RIGHT, 5.0)
+
+
+def test_a_lane2_car_closer_than_20m_still_blocks_after_60s(rig):
+  rig.to_passing()
+  rig.passed_target(dist=12.)  # a lane-2 car keeps following 12 m behind
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_CONFIRM_TIMEOUT_S + 5.0)
+  rig.clear_passed_target()
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_NEAR_HOLD_S - 0.2)
+  assert rig.run_until(S.RETURN_WAIT, 0.5)
+
+
+def test_rear_wait_restarts_with_each_overtake(rig):
+  rig.to_passing()
+  rig.clear_passed_target()
+  assert rig.run_until(S.RETURN_WAIT, ovt_module.REAR_CONFIRM_TIMEOUT_S + 1.0)
+  rig.state.brakePressed = True
+  assert rig.step() == S.IDLE
+  assert not rig.ovt.rear_waived and not rig.ovt.passed
 
 
 def test_a_car_following_in_lane1_is_not_the_overtaken_car(rig):

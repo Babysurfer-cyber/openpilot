@@ -9,7 +9,7 @@ States (display value in parentheses, see DISPLAY):
   ARMED          (1)  start conditions held for TRIGGER_CONFIRM_S, waiting for lane 1 to stay clear   "추월 대기"
   SIGNAL_LEFT    (2)  left lamp requested, waiting for the lamp to light (and LaneChangeDelay)           "추월 중"
   CHANGING_LEFT  (2)  lane change to lane 1 in progress                                                  "추월 중"
-  PASSING        (2)  in lane 1 until a lane-2 car is measured 20 m behind                               "추월 중"
+  PASSING        (2)  in lane 1 until a lane-2 car is measured 20 m behind (at most 60 s)                "추월 중"
   RETURN_WAIT    (3)  overtake done, waiting for lane 2 to stay clear                                    "복귀 대기"
   SIGNAL_RIGHT   (3)  right lamp requested                                                               "복귀 대기"
   CHANGING_RIGHT (3)  lane change back to lane 2 in progress                                             "복귀 대기"
@@ -18,7 +18,8 @@ Nothing here runs unless navLinkClass == 1 (highway) with fresh vehicle navigati
 
 The overtaken car is confirmed behind by the OEM display corner radar (carState.rightRearLongDist / LatDist), not by
 a radar track id: the front radar never reports a car behind ego, and the corner radar ids differ from the front
-radar's. A blue ego left line (bus-only lane 1) never starts an overtake.
+radar's. If none is measured within 60 s in lane 1, that confirmation is waived. A blue ego left line (bus-only
+lane 1) never starts an overtake.
 """
 from enum import IntEnum
 import math
@@ -65,6 +66,7 @@ TARGET_LENGTH_M = 5.0
 REAR_PASSED_M = TARGET_LENGTH_M + PASS_MARGIN_M   # a lane-2 car at least this far behind ego
 REAR_NEAR_HOLD_S = 2.0          # a lane-2 car closer than REAR_PASSED_M blocks the return at least this long
 REAR_MIN_DIST_M = 0.1           # display corner radar: 0 m means nothing detected
+REAR_CONFIRM_TIMEOUT_S = 60.0   # in lane 1 this long without a car measured 20 m behind: stop waiting for one
 RIGHT_LANE_SLOW_SCAN_M = 100.0
 
 COOLDOWN_S = 10.0
@@ -169,6 +171,7 @@ class AutoOvertake:
     self.seen_finishing = False
 
     self.rear_confirmed = False      # a lane-2 car was measured >= REAR_PASSED_M behind since reaching lane 1
+    self.rear_waived = False         # none was measured within REAR_CONFIRM_TIMEOUT_S: the return no longer waits
     self.rear_near_hold = 0.0        # a lane-2 car was measured closer than REAR_PASSED_M behind
     self.rear_distance = 0.0
     self.passed = False
@@ -220,6 +223,7 @@ class AutoOvertake:
 
   def _reset_target(self):
     self.rear_confirmed = False
+    self.rear_waived = False
     self.rear_near_hold = 0.0
     self.rear_distance = 0.0
     self.passed = False
@@ -325,6 +329,10 @@ class AutoOvertake:
     The display radar reports at most about 25 m, so the overtaken car drops out soon after it is 20 m behind:
     the confirmation is kept, but a lane-2 car seen closer than 20 m blocks the return again for
     REAR_NEAR_HOLD_S. BSD, the lane-2 front gap and the slow-car check still apply on every frame.
+
+    The overtaken car may never be measured (it left the highway, or the display radar missed it). After
+    REAR_CONFIRM_TIMEOUT_S in lane 1 the 20 m confirmation is waived; a lane-2 car actually measured closer than
+    20 m behind still blocks the return.
     """
     self.rear_distance = rear_right_distance(carstate)
     if 0.0 < self.rear_distance < REAR_PASSED_M:
@@ -333,7 +341,7 @@ class AutoOvertake:
       self.rear_near_hold = max(0.0, self.rear_near_hold - DT_MDL)
       if self.rear_distance >= REAR_PASSED_M:
         self.rear_confirmed = True
-    self.passed = self.rear_confirmed and self.rear_near_hold <= 0.0
+    self.passed = (self.rear_confirmed or self.rear_waived) and self.rear_near_hold <= 0.0
 
   def _right_lane_has_slow_car(self, carstate, radarState) -> bool:
     v_cruise_kph = self._v_cruise_kph(carstate)
@@ -507,10 +515,12 @@ class AutoOvertake:
       return
 
     if state == OvertakeState.PASSING:
-      self._track_rear(carstate)
       self.lane1_timer += DT_MDL
+      if not self.rear_confirmed and self.lane1_timer >= REAR_CONFIRM_TIMEOUT_S:
+        self.rear_waived = True
+      self._track_rear(carstate)
       if self.passed and self.lane1_timer >= LANE1_MIN_S:
-        self._set_state(OvertakeState.RETURN_WAIT, "passed")
+        self._set_state(OvertakeState.RETURN_WAIT, "passed" if self.rear_confirmed else "no car 20 m behind in 60 s")
       return
 
     if state == OvertakeState.RETURN_WAIT:
