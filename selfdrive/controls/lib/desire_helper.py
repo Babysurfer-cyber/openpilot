@@ -779,7 +779,7 @@ class DesireHelper:
               self.lane_change_state = LaneChangeState.off
               self.lane_change_direction = LaneChangeDirection.none
             elif ovt_enabled:
-              # 자동 추월/복귀: 깜빡이 점등 확인과 최소 점등시간이 지나고 대상 차로가 비어야 시작합니다.
+              # 자동 추월/복귀: 깜빡이 점등이 확인되고(LaneChangeDelay 설정 시 그 시간 후) 대상 차로가 비어야 시작합니다.
               # BSD는 LaneChangeBsd 설정과 무관하게 항상 확인하고, 차선 종류(점선)는 추월 모듈이 확인합니다.
               ovt_ready = (self.auto_overtake.start_allowed
                            and (side.lane_available or side.edge_available)
@@ -852,8 +852,14 @@ class DesireHelper:
             # 기존 거리 관측이 계속 유효한 초기 구간에서만 자동 요청 중단도 FSM에 반영합니다.
             # 이 창이 닫힌 뒤에는 기존 마무리 경로를 유지하여 갑작스러운 복귀 조향을 만들지 않습니다.
             policy_canceled = not self.auto_overtake.owns_lane_change
-            if before_lane_cross and (bsd_detected or policy_canceled):
-              reason = "OVT BSD: lane change canceled before crossing" if bsd_detected else "OVT canceled before crossing"
+            rear_blocked = self.lane_change_direction == LaneChangeDirection.right and not self.auto_overtake.passed
+            if before_lane_cross and (bsd_detected or policy_canceled or rear_blocked):
+              if bsd_detected:
+                reason = "OVT BSD: lane change canceled before crossing"
+              elif policy_canceled:
+                reason = "OVT canceled before crossing"
+              else:
+                reason = "OVT rear clearance lost before crossing"
               self._abort_overtake_lane_change(reason)
               overtake_aborted = True
               desire_enabled = False
@@ -998,6 +1004,6 @@ class DesireHelper:
         and not driver_enabled and (ovt_enabled or not atc_lamp)):
       self.atc_blinker = int(ovt_lamp)
     self.auto_overtake_state = self.auto_overtake.display_state
-    if self.auto_overtake.active:
+    if self.auto_overtake.active and not overtake_aborted:
       self.desireLog = self.auto_overtake.debug
     return self.desire

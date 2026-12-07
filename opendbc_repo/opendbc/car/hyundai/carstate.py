@@ -1015,6 +1015,8 @@ class CarState(CarStateBase):
 
     now_ns = max(cp._last_update_nanos, cp_cam._last_update_nanos)
     samples = read_corner_samples(cp_cam, now_ns)
+    # Keep a fresh empty observation distinguishable from a missing or stale stream.
+    ret.rightRearRadarValid = "RR" in samples
     for corner, longitudinal, lateral in (
       ("LF", "leftLongDist", "leftLatDist"), ("RF", "rightLongDist", "rightLatDist"),
       ("LR", "leftRearLongDist", "leftRearLatDist"), ("RR", "rightRearLongDist", "rightRearLatDist"),
