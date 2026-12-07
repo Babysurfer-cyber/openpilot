@@ -24,6 +24,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
@@ -353,11 +354,11 @@ class ModelState:
     return combined_outputs_dict
 
 
-def _auto_overtake_inputs_valid(sm, now: float) -> bool:
+def _auto_overtake_inputs_valid(sm, now: float, car_state_fresh: bool) -> bool:
   # Check receipt times after inference as well. CarrotMan publishes at 20 Hz,
   # but is declared on-demand, so SubMaster does not age out its last route.
-  max_ages = {"carState": 0.1, "carControl": 0.1, "radarState": 10 * DT_MDL, "carrotMan": 10 * DT_MDL}
-  return sm.all_valid(list(max_ages)) and all(
+  max_ages = {"carControl": 0.1, "radarState": 10 * DT_MDL, "carrotMan": 10 * DT_MDL}
+  return car_state_fresh and sm.all_valid(list(max_ages)) and all(
     0.0 < sm.recv_time[service] <= now < sm.recv_time[service] + max_age
     for service, max_age in max_ages.items()
   )
@@ -552,8 +553,11 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
+      now = time.monotonic()
+      car_state_fresh = car_state_receipt_fresh(sm, now)
       DH.update(sm['carState'], modelv2_send.modelV2, sm['carControl'].latActive, lane_change_prob, sm['carrotMan'], sm['radarState'],
-                overtake_inputs_valid=_auto_overtake_inputs_valid(sm, time.monotonic()))
+                overtake_inputs_valid=_auto_overtake_inputs_valid(sm, now, car_state_fresh),
+                bsd_car_state_fresh=car_state_fresh)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked

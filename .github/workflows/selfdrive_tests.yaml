@@ -171,6 +171,14 @@ jobs:
     - uses: ./.github/workflows/setup-with-retry
     - name: Build openpilot
       run: ${{ env.RUN }} "OPENPILOT_CI_FULL_BUILD=1 scons -j$(nproc)"
+    - name: Run EV6 BSD handoff and automatic lane change regressions
+      run: |
+        ${{ env.RUN }} "pytest -n 0 -q opendbc_repo/opendbc/car/hyundai/tests/test_blindspot.py \
+                        opendbc_repo/opendbc/car/hyundai/tests/test_blindspot_handoff_scenarios.py \
+                        selfdrive/controls/tests/test_auto_overtake.py \
+                        selfdrive/controls/tests/test_auto_overtake_policy_safety.py \
+                        selfdrive/controls/tests/test_pre_lane_change_blocked.py \
+                        selfdrive/controls/tests/test_one_touch_lamp_guard.py"
     - name: Run CAN-FD blinker kick and safety regressions
       run: |
         ${{ env.RUN }} "pytest -n 0 -q opendbc_repo/opendbc/car/hyundai/tests/test_blinker_kick.py \

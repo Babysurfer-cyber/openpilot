@@ -1,4 +1,6 @@
 """Auto overtake (ATC mode 2, highway): lane 2 -> lane 1 -> lane 2 through the real DesireHelper FSM."""
+from types import SimpleNamespace
+
 import pytest
 
 from cereal import car, custom, log
@@ -9,6 +11,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeSt
 from openpilot.selfdrive.controls.lib.desire_lib import lane_position
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosition, line_is_blue, line_is_dashed,
                                                                        line_is_lane1_boundary)
+from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 
 LCS = log.LaneChangeState
 DT = 0.05
@@ -71,6 +74,7 @@ class Rig:
     self.lamp_follows_request = True
     self.clock_ns = 1_000_000_000
     self.overtake_inputs_valid = True
+    self.bsd_car_state_fresh = True
 
   def geometry(self, lines, edges):
     for line, y in zip(self.model.laneLines, lines, strict=True):
@@ -107,7 +111,8 @@ class Rig:
       self.clock_ns += 50_000_000
       self.model.timestampEof = self.clock_ns
       self.helper.update(self.state, self.model, self.active, self.probability, self.carrot, self.radar,
-                         overtake_inputs_valid=self.overtake_inputs_valid)
+                         overtake_inputs_valid=self.overtake_inputs_valid,
+                         bsd_car_state_fresh=self.bsd_car_state_fresh)
     return self.ovt.state
 
   def run_until(self, state, seconds):
@@ -973,3 +978,179 @@ def test_existing_atc_torque_policy_ignores_overtake_validity(monkeypatch):
   rig.step(2)
   assert rig.helper.lane_change_state == LCS.laneChangeStarting
   assert not rig.helper.lane_change_overtake_request
+
+
+# ───────────────────────── EV6 BSD receipt validity ─────────────────────────
+
+def _monitor_bsd(rig):
+  rig.state.bsdDataMonitorAvailable = True
+  rig.state.leftBsdStockValid = rig.state.leftBsdCornerValid = True
+  rig.state.rightBsdStockValid = rig.state.rightBsdCornerValid = True
+
+
+@pytest.mark.parametrize("missing_field", ("leftBsdStockValid", "leftBsdCornerValid"))
+def test_left_overtake_waits_for_both_left_bsd_sources(rig, missing_field):
+  _monitor_bsd(rig)
+  setattr(rig.state, missing_field, False)
+  # A separate outage on the right does not prevent a left maneuver.
+  rig.state.rightBsdStockValid = rig.state.rightBsdCornerValid = False
+  assert rig.run_until(S.ARMED, 8.0)
+  assert not rig.run_until(S.SIGNAL_LEFT, 2.0)
+  assert rig.ovt.reason == "left BSD data unavailable"
+  assert rig.helper.atc_blinker == 0
+  setattr(rig.state, missing_field, True)
+  assert rig.run_until(S.SIGNAL_LEFT, 1.5)
+
+
+@pytest.mark.parametrize("missing_field", ("rightBsdStockValid", "rightBsdCornerValid"))
+def test_return_waits_for_both_right_bsd_sources(rig, missing_field):
+  _monitor_bsd(rig)
+  rig.to_passing()
+  setattr(rig.state, missing_field, False)
+  # Valid right-rear clearance is necessary but cannot substitute for side BSD sources.
+  assert rig.run_until(S.RETURN_WAIT, 15.0)
+  assert not rig.run_until(S.SIGNAL_RIGHT, 2.0)
+  assert rig.ovt.passed and rig.ovt.reason == "right BSD data unavailable"
+  assert rig.helper.atc_blinker == 0
+  rig.state.leftBsdStockValid = rig.state.leftBsdCornerValid = False
+  setattr(rig.state, missing_field, True)
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
+@pytest.mark.parametrize("direction", ("left", "right"))
+@pytest.mark.parametrize("early", (True, False))
+def test_lost_target_bsd_data_uses_overtake_abort_window(rig, direction, early):
+  _monitor_bsd(rig)
+  if direction == "left":
+    rig.to_changing_left()
+  else:
+    rig.to_passing()
+    assert rig.run_until(S.CHANGING_RIGHT, 8.0)
+  assert rig.helper.bsd_abort_allowed
+  rig.probability = 1.0
+  if not early:
+    line = 1 if direction == "left" else 2
+    rig.model.laneLines[line].y = [-0.8 if direction == "left" else 0.8] * 33
+    rig.step()
+    assert not rig.helper.bsd_abort_allowed
+  setattr(rig.state, f"{direction}BsdStockValid", False)
+  rig.step()
+  if early:
+    assert rig.helper.lane_change_state == LCS.off
+    assert rig.helper.atc_blinker == 0
+    assert "BSD data lost before crossing" in rig.helper.desireLog
+    assert rig.step() == (S.IDLE if direction == "left" else S.RETURN_WAIT)
+  else:
+    assert rig.helper.lane_change_state == LCS.laneChangeStarting
+    rig.probability = 0.0
+    assert rig.run_until(S.PASSING if direction == "left" else S.IDLE, 3.0)
+
+
+def _atc_right_pre(monkeypatch):
+  rig = Rig(monkeypatch, AutoOvertake=0)
+  _monitor_bsd(rig)
+  rig.step(frames(5.5))
+  rig.carrot.atcType = "atc right"
+  rig.step(2)
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.state.rightLaneLine = WHITE_SOLID
+  rig.step()
+  rig.state.rightLaneLine = WHITE_DASHED
+  return rig
+
+
+@pytest.mark.parametrize("missing_field", ("rightBsdStockValid", "rightBsdCornerValid"))
+def test_atc_waits_for_target_side_data_and_retries_the_same_request(monkeypatch, missing_field):
+  rig = _atc_right_pre(monkeypatch)
+  rig.state.leftBsdStockValid = rig.state.leftBsdCornerValid = False
+  setattr(rig.state, missing_field, False)
+  rig.step(10)  # The dashed-line edge occurred while data were unavailable.
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  assert rig.helper.desireLog == "ATC: right BSD data unavailable"
+  setattr(rig.state, missing_field, True)
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert rig.helper.lane_change_atc_request
+
+
+@pytest.mark.parametrize(("received", "valid", "expected"), (
+  (0.0, True, False),
+  (99.89, True, False),
+  (99.9, True, False),
+  (99.91, False, False),
+  (100.01, True, False),
+  (99.91, True, True),
+  (100.0, True, True),
+))
+def test_bsd_car_state_transport_validity(received, valid, expected):
+  sm = SimpleNamespace(recv_time={"carState": received}, all_valid=lambda services: valid)
+  assert car_state_receipt_fresh(sm, 100.0) == expected
+
+
+def test_atc_does_not_start_from_cached_car_state(monkeypatch):
+  rig = _atc_right_pre(monkeypatch)
+  rig.bsd_car_state_fresh = False
+  rig.step(10)
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  assert rig.helper.desireLog == "ATC: right BSD data unavailable"
+  rig.bsd_car_state_fresh = True
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+
+
+def test_atc_bsd_data_recovery_does_not_override_a_solid_line(monkeypatch):
+  rig = _atc_right_pre(monkeypatch)
+  rig.state.rightBsdStockValid = False
+  rig.step(10)
+  rig.state.rightLaneLine = WHITE_SOLID
+  rig.state.rightBsdStockValid = True
+  rig.step(10)
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+
+
+@pytest.mark.parametrize("early", (True, False))
+@pytest.mark.parametrize("cause", ("corner_data", "car_state_transport"))
+def test_atc_target_bsd_data_loss_uses_existing_crossing_window(monkeypatch, early, cause):
+  rig = _atc_right_pre(monkeypatch)
+  rig.probability = 1.0
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting and rig.helper.lane_change_atc_request
+  if not early:
+    rig.model.laneLines[2].y = [0.8] * 33
+    rig.step()
+    assert not rig.helper.bsd_abort_allowed
+  if cause == "corner_data":
+    rig.state.rightBsdCornerValid = False
+  else:
+    rig.bsd_car_state_fresh = False
+  rig.step()
+  if early:
+    assert rig.helper.lane_change_state == LCS.off
+    assert rig.helper.atc_blinker == 0
+    assert rig.helper.desireLog == "ATC BSD data lost before crossing"
+    rig.state.rightBsdCornerValid = rig.bsd_car_state_fresh = True
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.off
+  else:
+    assert rig.helper.lane_change_state == LCS.laneChangeStarting
+    rig.probability = 0.0
+    rig.step(frames(2.5))
+    assert rig.helper.lane_change_state == LCS.preLaneChange
+
+
+def test_driver_one_touch_still_starts_when_bsd_data_are_unavailable(monkeypatch):
+  rig = Rig(monkeypatch, AutoOvertake=0)
+  _monitor_bsd(rig)
+  rig.state.leftBsdStockValid = rig.state.leftBsdCornerValid = False
+  rig.bsd_car_state_fresh = False
+  rig.step(frames(5.5))
+  rig.lamp_follows_request = False
+  rig.state.leftBlinker = rig.state.leftBlinkerLampRaw = True
+  rig.state.leftBlinkerStalkCount += 1
+  rig.state.blinkerLever = 1
+  rig.probability = 1.0
+  rig.step()
+  rig.state.blinkerLever = 0
+  rig.step(3)
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert rig.helper.lane_change_driver_request and not rig.helper.lane_change_atc_request

@@ -288,6 +288,11 @@ struct CarState {
   rightBlinkerLampRaw @99 :Bool;
   navCameraDistance @100 :Float32;  # positive only for a matching decoded 4BE camera; 0 unknown
   rightRearRadarValid @101 :Bool;  # recent OEM display radar, including an empty observation
+  bsdDataMonitorAvailable @102 :Bool;  # the EV6 Camera SCC source topology is monitored
+  leftBsdStockValid @103 :Bool;
+  rightBsdStockValid @104 :Bool;
+  leftBsdCornerValid @105 :Bool;  # healthy front and rear OEM display-radar observations for this side
+  rightBsdCornerValid @106 :Bool;
 
   struct Tpms {
     fl @0 :Float32;

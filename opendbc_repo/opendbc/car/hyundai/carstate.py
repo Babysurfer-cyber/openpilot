@@ -10,7 +10,8 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.blindspot import CornerBsdSupplement
 from opendbc.car.hyundai.blindspot_inputs import (
-  CORNER_MESSAGES, STOCK_BSD_MESSAGE, read_corner_samples, read_stock_blindspots, register_seen_messages,
+  CORNER_MESSAGES, STOCK_BSD_MESSAGE, BlindspotInputState, corner_radar_blocked, read_corner_samples,
+  read_stock_blindspots, register_seen_messages,
 )
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams, CAMERA_SCC_CAR, HyundaiExtFlags
 from opendbc.car.interfaces import CarStateBase
@@ -187,6 +188,8 @@ class CarState(CarStateBase):
 
     self.cp_bsm = None
     self.corner_bsd = CornerBsdSupplement()
+    self.bsd_inputs = BlindspotInputState()
+    self.bsd_data_monitor_available = CP.carFingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
     self.time_zone = "UTC"
     
     self.cp = None
@@ -1006,17 +1009,22 @@ class CarState(CarStateBase):
     # BSD discovery stays live after monitor_fingerprint's startup window.
     # Read factory distance messages before our ECAN cluster forwarding.
     register_seen_messages(cp_cam, CORNER_MESSAGES)
-    if self.CP.enableBsm:
-      for parser in (cp, cp_cam):
-        register_seen_messages(parser, (STOCK_BSD_MESSAGE,))
+    stock_parsers = (cp, cp_cam) if self.CP.enableBsm or self.bsd_data_monitor_available else ()
+    for parser in stock_parsers:
+      register_seen_messages(parser, (STOCK_BSD_MESSAGE,))
     for name, attr in (("ADRV_0x1ea", "adrv_0x1ea"), ("CCNC_0x162", "ccnc_0x162")):
       if any(cp_cam.ts_nanos.get(name, {}).values()):
         setattr(self, attr, cp_cam.vl[name])
 
-    now_ns = max(cp._last_update_nanos, cp_cam._last_update_nanos)
-    samples = read_corner_samples(cp_cam, now_ns)
+    now_ns = self.bsd_inputs.reference_time(max(cp._last_update_nanos, cp_cam._last_update_nanos))
+    source_timestamps = self.bsd_inputs.source_timestamps
+    samples = read_corner_samples(cp_cam, now_ns, source_timestamps)
     # Keep a fresh empty observation distinguishable from a missing or stale stream.
-    ret.rightRearRadarValid = "RR" in samples
+    ret.bsdDataMonitorAvailable = self.bsd_data_monitor_available
+    radar_blocked = self.bsd_data_monitor_available and corner_radar_blocked(cp_cam, now_ns, source_timestamps)
+    ret.leftBsdCornerValid = not radar_blocked and "LF" in samples and "LR" in samples
+    ret.rightRearRadarValid = not radar_blocked and "RR" in samples
+    ret.rightBsdCornerValid = ret.rightRearRadarValid and "RF" in samples
     for corner, longitudinal, lateral in (
       ("LF", "leftLongDist", "leftLatDist"), ("RF", "rightLongDist", "rightLatDist"),
       ("LR", "leftRearLongDist", "leftRearLatDist"), ("RR", "rightRearLongDist", "rightRearLatDist"),
@@ -1028,7 +1036,7 @@ class CarState(CarStateBase):
     self.lr_distance, self.rr_distance = ret.leftRearLongDist, ret.rightRearLongDist
     supplemental = self.corner_bsd.update(now_ns, samples)
     self.bsd_limits = self.corner_bsd.limits.copy()
-    stock_left, stock_right = read_stock_blindspots((cp, cp_cam), now_ns) if self.CP.enableBsm else (False, False)
+    stock_left, stock_right, ret.leftBsdStockValid, ret.rightBsdStockValid = read_stock_blindspots(stock_parsers, now_ns, source_timestamps)
     # A supplemental expiry or cancellation must never clear a fresh OEM BSD.
     ret.leftBlindspot = stock_left or supplemental["L"]
     ret.rightBlindspot = stock_right or supplemental["R"]

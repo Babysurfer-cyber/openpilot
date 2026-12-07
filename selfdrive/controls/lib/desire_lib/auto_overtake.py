@@ -30,6 +30,7 @@ from cereal import log
 
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import BusLaneMonitor, LanePosition, line_is_dashed
+from openpilot.selfdrive.controls.lib.desire_lib.side_state import side_bsd_data_valid
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -266,6 +267,8 @@ class AutoOvertake:
     side = "left" if direction == BLINKER_LEFT else "right"
     if self.bsd_hold[side] > 0.0:
       return False, f"{side} BSD"
+    if not side_bsd_data_valid(carstate, side):
+      return False, f"{side} BSD data unavailable"
     if direction == BLINKER_LEFT:
       if not self.lane.left_lane_exists:
         return False, "no lane 1"
