@@ -1,5 +1,6 @@
 from cereal import log
 import math
+import traceback
 from openpilot.common.conversions import Conversions as CV
 from openpilot.common.realtime import DT_MDL
 import numpy as np
@@ -14,6 +15,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -185,6 +187,19 @@ class DesireHelper:
     self.held_repeat_pending = False
     self.lane_change_driver_request = False
     self.lane_change_stalk_counts = None
+    # FSM이 실제로 시작한 출처는 추월 정책 중단/초기화와 무관하게 해당 변경이 끝날 때까지 유지합니다.
+    self.lane_change_overtake_request = False
+
+    # 자동 추월 (ATC 모드 2 + 고속도로에서만 동작)
+    self.auto_overtake = AutoOvertake()
+    self.autoOvertake = 0
+    self.autoTurnControl = 0
+    self.autoTurnControlEnabled = False
+    self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
+
+  def _param_bool(self, key):
+    get_bool = getattr(self.params, "get_bool", None)
+    return bool(get_bool(key)) if get_bool is not None else self.params.get_int(key) > 0
 
   def _one_touch_held(self, carstate):
     return bool(carstate.blinkerLever == 1 and self.stalk_max_level == 1
@@ -223,6 +238,18 @@ class DesireHelper:
       self.one_touch_completed = self.bsd_stalk_cancelled = False
       self.stalk_max_level, self.stalk_press_timer = saved_level, saved_timer
       self.one_touch_triggered = bool(saved_level == 1 and (carstate.blinkerLever == 0 or saved_timer >= 0.3))
+
+  def _abort_overtake_lane_change(self, reason):
+    # 자동 추월이 시작한 차선변경만 끝냅니다. 운전자/ATC 요청 상태(bsd_cancelled 등)는 건드리지 않아
+    # 이후 ATC 출구 차선변경이 막히지 않습니다. 추월 모듈은 다음 프레임에 중단을 보고 취소/복귀대기로 갑니다.
+    self.lane_change_state = LaneChangeState.off
+    self.lane_change_direction = LaneChangeDirection.none
+    self.turn_direction = TurnDirection.none
+    self.maneuver_type = "none"
+    self.lane_change_ll_prob = 1.0
+    self.auto_overtake.request = self.auto_overtake.lamp = BLINKER_NONE
+    self.auto_overtake.start_allowed = False
+    self.desireLog = reason
 
   def _held_next_lane_ready(self, carstate, modeldata):
     if (self.laneChangeNeedTorque < 0 or not carstate.canValid or not math.isfinite(carstate.vEgo)
@@ -281,6 +308,11 @@ class DesireHelper:
       self.laneLineCheck = self.params.get_int("LaneLineCheck")
       self.laneChangeDelay = self.params.get_float("LaneChangeDelay") * 0.1
       self.modelTurnSpeedFactor = self.params.get_float("ModelTurnSpeedFactor") * 0.1
+    # LFA 롱클릭 ATC 토글이 1초 안에 추월을 멈추도록 자주 읽습니다.
+    if self.frame % 20 == 0:
+      self.autoOvertake = self.params.get_int("AutoOvertake")
+      self.autoTurnControl = self.params.get_int("AutoTurnControl")
+      self.autoTurnControlEnabled = self._param_bool("AutoTurnControlEnabled")
 
   def _make_model_turn_speed(self, modeldata):
     if self.modelTurnSpeedFactor > 0:
@@ -445,8 +477,10 @@ class DesireHelper:
   # ─────────────────────────────────────────────
   # main update
   # ─────────────────────────────────────────────
-  def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState):
+  def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
+             overtake_inputs_valid=False):
     self.lane_change_blocked = 0
+    overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
     self.frame += 1
     self._update_params_periodic()
@@ -542,6 +576,23 @@ class DesireHelper:
     # desire state from model
     self._check_desire_state(modeldata, carstate, self.maneuver_type)
 
+    # 자동 추월: 이전 프레임의 FSM 상태를 보고 이번 프레임의 차선변경 요청/깜빡이를 정합니다.
+    # 추월 로직의 예외가 modeld(차선변경 FSM 전체)를 멈추지 않도록, 예외 시 추월만 초기화합니다.
+    try:
+      self.auto_overtake.update(
+        carstate=carstate, modeldata=modeldata, radarState=radarState, carrotMan=carrotMan,
+        lateral_active=lateral_active,
+        enabled=bool(overtake_inputs_valid and self.autoOvertake > 0
+                     and self.autoTurnControl == 2 and self.autoTurnControlEnabled),
+        need_torque=self.laneChangeNeedTorque, lane_change_delay=self.laneChangeDelay,
+        driver_lever=left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0,
+        fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,
+      )
+    except Exception:
+      traceback.print_exc()
+      self.auto_overtake = AutoOvertake()
+      self.auto_overtake.cooldown = 10.0
+
     # blinkers
     driver_st, driver_changed, driver_enabled = self._update_driver_blinker(carstate)
     # 1단을 실제로 누르는 중에는 램프의 순간 소등과 무관하게 그 방향 입력을 유지합니다.
@@ -555,6 +606,13 @@ class DesireHelper:
       driver_enabled = False
     if self.bsd_cancelled:
       atc_enabled = False
+
+    # 자동 추월 요청은 운전자 입력과 ATC 요청이 없을 때만 ATC 요청처럼 FSM에 들어갑니다.
+    ovt_enabled = (self.auto_overtake.request in (BLINKER_LEFT, BLINKER_RIGHT)
+                   and not driver_enabled and not atc_enabled)
+    if ovt_enabled:
+      atc_st = self.auto_overtake.request
+      atc_enabled = True
 
     desire_enabled = driver_enabled or atc_enabled
     blinker_state = driver_st if driver_enabled else atc_st
@@ -585,9 +643,12 @@ class DesireHelper:
       atc_enabled and
       self.atc_type in ("fork left", "fork right", "atc left", "atc right")
     )
+    # ATC 좌측 차선변경은 기존처럼 항상 토크가 필요합니다. 자동 추월/복귀는 별도 분기에서
+    # LaneChangeNeedTorque 설정을 따르므로 여기에 포함하지 않습니다.
     atc_lane_change_manual_only = (
       atc_enabled and
       not driver_enabled and
+      not ovt_enabled and
       self.atc_type in ("fork left", "atc left")
     )
     atc_lane_change_only = atc_lane_change_requested and not driver_enabled
@@ -717,6 +778,15 @@ class DesireHelper:
             if not desire_enabled or below_lane_change_speed:
               self.lane_change_state = LaneChangeState.off
               self.lane_change_direction = LaneChangeDirection.none
+            elif ovt_enabled:
+              # 자동 추월/복귀: 깜빡이 점등 확인과 최소 점등시간이 지나고 대상 차로가 비어야 시작합니다.
+              # BSD는 LaneChangeBsd 설정과 무관하게 항상 확인하고, 차선 종류(점선)는 추월 모듈이 확인합니다.
+              ovt_ready = (self.auto_overtake.start_allowed
+                           and (side.lane_available or side.edge_available)
+                           and not side.side_object_detected
+                           and not self.auto_overtake.bsd_active(blinker_state))
+              if ovt_ready and (self.laneChangeNeedTorque <= 0 or torque_applied):
+                self.lane_change_state = LaneChangeState.laneChangeStarting
             else:
               # 차선변경 시작 조건:
               solid_line_blocked = (self.laneLineCheck >= 2) and (not side.lane_change_available_geom) and \
@@ -768,9 +838,26 @@ class DesireHelper:
           # 차선을 넘기 전 BSD 감지 시 차선변경 자동 취소 및 원래 차선 복귀
           # 여기서는 차선변경 요청만 해제하며, 반대 방향의 강제 복귀 조향은 만들지 않습니다.
           before_lane_cross = self._update_bsd_abort_window(modeldata)
-          ignore_bsd = (self.laneChangeBsd < 0)
+          # 자동 추월/복귀는 LaneChangeBsd 설정과 무관하게 BSD를 항상 확인하고 토크로 무시하지 않습니다.
+          ovt_change = self.lane_change_overtake_request
+          ignore_bsd = (self.laneChangeBsd < 0) and not ovt_change
           bsd_detected = torque_override = False
-          if not ignore_bsd:
+          if ovt_change:
+            if self.lane_change_direction in (LaneChangeDirection.left, LaneChangeDirection.right):
+              raw_bsd = carstate.leftBlindspot if self.lane_change_direction == LaneChangeDirection.left else carstate.rightBlindspot
+              bsd_detected = bool(raw_bsd or self.auto_overtake.bsd_active(
+                BLINKER_LEFT if self.lane_change_direction == LaneChangeDirection.left else BLINKER_RIGHT))
+            else:
+              before_lane_cross = False
+            # 기존 거리 관측이 계속 유효한 초기 구간에서만 자동 요청 중단도 FSM에 반영합니다.
+            # 이 창이 닫힌 뒤에는 기존 마무리 경로를 유지하여 갑작스러운 복귀 조향을 만들지 않습니다.
+            policy_canceled = not self.auto_overtake.owns_lane_change
+            if before_lane_cross and (bsd_detected or policy_canceled):
+              reason = "OVT BSD: lane change canceled before crossing" if bsd_detected else "OVT canceled before crossing"
+              self._abort_overtake_lane_change(reason)
+              overtake_aborted = True
+              desire_enabled = False
+          elif not ignore_bsd:
             if self.lane_change_direction == LaneChangeDirection.left:
               bsd_detected = self.left.bsd_hold_counter > 0
               torque_override = carstate.steeringPressed and (carstate.steeringTorque > 0) and (self.laneChangeBsd != 1)
@@ -861,6 +948,7 @@ class DesireHelper:
         self.held_crossing.begin(modeldata, direction)
         self.held_crossed = self.held_model_seen = self.held_repeat_pending = False
         self.lane_change_driver_request = driver_enabled and self.one_touch_triggered
+        self.lane_change_overtake_request = ovt_enabled
         self.lane_change_stalk_counts = (self.prev_left_stalk_count, self.prev_right_stalk_count)
     else:
       self.bsd_abort_allowed = False
@@ -871,6 +959,7 @@ class DesireHelper:
       self.held_crossed = self.held_model_seen = self.held_repeat_pending = False
       if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):
         self.lane_change_driver_request = False
+        self.lane_change_overtake_request = False
         self.lane_change_stalk_counts = None
 
     # final desire
@@ -900,6 +989,15 @@ class DesireHelper:
     # also yields to any lever input, hazard or opposite lamp. A lamp lit this way does not start a lane change:
     # driver_enabled needs a stalk input (one_touch_triggered / blinkerLever), not just the lamp.
     atc_lamp = (atc_st in (BLINKER_LEFT, BLINKER_RIGHT) and not driver_enabled and not self.bsd_cancelled
-                and blinker_state == atc_st)
+                and blinker_state == atc_st and not (ovt_enabled and overtake_aborted))
     self.atc_blinker = int(atc_st) if atc_lamp else 0
+
+    # 자동 추월/복귀 깜빡이도 같은 CanfdBlinkerKick 경로로 켭니다. 운전자 입력이나 실제 ATC 요청이 있으면 양보합니다.
+    ovt_lamp = self.auto_overtake.lamp
+    if (not overtake_aborted and ovt_lamp in (BLINKER_LEFT, BLINKER_RIGHT)
+        and not driver_enabled and (ovt_enabled or not atc_lamp)):
+      self.atc_blinker = int(ovt_lamp)
+    self.auto_overtake_state = self.auto_overtake.display_state
+    if self.auto_overtake.active:
+      self.desireLog = self.auto_overtake.debug
     return self.desire

@@ -4,6 +4,7 @@
 #include "selfdrive/ui/atc_icon_visibility.h"
 #include "selfdrive/ui/atc_mode_background.h"
 #include "selfdrive/ui/navi_signal_hud.h"
+#include "selfdrive/ui/auto_overtake_hud.h"
 
 #include <cassert>
 #include <chrono>
@@ -224,16 +225,16 @@ static void ui_draw_signal_assist(UIState *s, float cx, float cy) {
  * Four traffic-indication positions (red / amber / left / straight).
  * Observation only: do NOT connect these values to any vehicle control.
  */
-static void ui_draw_naver_signal_hud(UIState *s, int hud_left, int hud_top) {
+static bool ui_draw_naver_signal_hud(UIState *s, int hud_left, int hud_top) {
   const SubMaster &sm = *s->sm;
-  if (!sm.alive("carrotNavi") || !sm.valid("carrotNavi")) return;
+  if (!sm.alive("carrotNavi") || !sm.valid("carrotNavi")) return false;
   const auto nav = sm["carrotNavi"].getCarrotNavi();
   const auto hud = nav.getSignalHud();
   const auto meta = hud.getMeta();
 
   std::vector<navi_signal_hud::Lamp> lamps;
   const auto candidates = hud.getCandidates();
-  if (candidates.size() > 4) return;
+  if (candidates.size() > 4) return false;
   for (const auto candidate : candidates) {
     lamps.push_back({std::string(candidate.getDirection().cStr()),
                      std::string(candidate.getState().cStr()),
@@ -247,13 +248,13 @@ static void ui_draw_naver_signal_hud(UIState *s, int hud_left, int hud_top) {
   const auto lights = navi_signal_hud::four_lights(
       nav.getConnected() || meta.getPresent(), meta.getPresent(), now_ns,
       meta.getReceivedMonoTimeNanos(), lamps);
-  if (!lights.valid) return;
+  if (!lights.valid) return false;
 
   // Align the compact bar with the left edge of the existing 475px HUD panel.
   constexpr int width = 475;
   constexpr int height = 68;
   constexpr int gap = 10;
-  if (s->fb_w < width + 16 || hud_top < height + gap + 8) return;
+  if (s->fb_w < width + 16 || hud_top < height + gap + 8) return false;
   const int x = std::max(8, std::min(hud_left, s->fb_w - width - 8));
   const int y = hud_top - height - gap;
   const float cy = y + height / 2.0f;
@@ -310,6 +311,37 @@ static void ui_draw_naver_signal_hud(UIState *s, int hud_left, int hud_top) {
   nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
   ui_draw_text(s, x + 305, cy, countdown.c_str(), 44,
                lights.remaining_valid ? time_color : COLOR_WHITE_ALPHA(155), BOLD, 0.0f);
+  nvgRestore(s->vg);
+  return true;
+}
+
+/*
+ * Auto overtake state in the same slot as the traffic-signal bar, shown only
+ * while that bar has nothing to show. Display only: never feeds control.
+ */
+static void ui_draw_auto_overtake_hud(UIState *s, int hud_left, int hud_top) {
+  const SubMaster &sm = *s->sm;
+  if (!sm.alive("modelV2") || !sm.valid("modelV2")) return;
+  const int state = sm["modelV2"].getModelV2().getMeta().getAutoOvertakeState();
+  const char *label = auto_overtake_hud::label(state);
+  if (label == nullptr) return;
+
+  constexpr int width = 475;
+  constexpr int height = 68;
+  constexpr int gap = 10;
+  if (s->fb_w < width + 16 || hud_top < height + gap + 8) return;
+  const int x = std::max(8, std::min(hud_left, s->fb_w - width - 8));
+  const int y = hud_top - height - gap;
+  const float cy = y + height / 2.0f;
+
+  const NVGcolor text_color = state == auto_overtake_hud::kWaiting ? nvgRGBA(255, 200, 60, 255) :
+                              state == auto_overtake_hud::kOvertaking ? COLOR_GREEN :
+                              nvgRGBA(120, 200, 255, 255);
+  nvgSave(s->vg);
+  NVGcolor border = COLOR_GREY_ALPHA(170);
+  ui_fill_rect(s->vg, {x, y, width, height}, COLOR_BLACK_ALPHA(195), height / 2.0f, 2, &border);
+  nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+  ui_draw_text(s, x + width / 2.0f, cy, label, 42, text_color, BOLD, 0.0f);
   nvgRestore(s->vg);
 }
 
@@ -2929,7 +2961,10 @@ public:
         // 👇 좌측 하단 HUD 배경 그리기 (위아래 5px씩 다시 늘림!)
         ui_fill_rect(s->vg, { bx - 120, by - 85, 475, 295 }, bg_color, 30, 5, &stroke_color);
         // Show read-only Naver signal candidates immediately above this HUD box.
-        ui_draw_naver_signal_hud(s, bx - 120, by - 85);
+        // With no signal information (highways), the same slot shows the auto overtake state.
+        if (!ui_draw_naver_signal_hud(s, bx - 120, by - 85)) {
+          ui_draw_auto_overtake_hud(s, bx - 120, by - 85);
+        }
 
         // draw speed
         char speed[32];

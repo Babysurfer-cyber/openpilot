@@ -821,6 +821,14 @@
         <source>1:Left, 2:Right for 5s. P gear, standing, car on, cruise off. Resets to 0. error:panda_rejected in CanfdBlinkerKickStatus = panda firmware not updated</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>ATC: Auto overtake(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:off, 1:on. Works only with ATC mode 2 enabled on a highway: lane 2 -&gt; lane 1 -&gt; lane 2. Automatic return requires a radar track confirming the same vehicle is behind.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ConfirmationDialog</name>
