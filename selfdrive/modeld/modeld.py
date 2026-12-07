@@ -547,6 +547,7 @@ def main(demo=False):
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked
       modelv2_send.modelV2.meta.atcBlinker = DH.atc_blinker
+      modelv2_send.modelV2.meta.autoOvertakeState = DH.auto_overtake_state
       modelv2_send.modelV2.meta.desireLog = DH.desireLog #carrot
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction

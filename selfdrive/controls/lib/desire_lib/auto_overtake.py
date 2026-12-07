@@ -1,0 +1,540 @@
+"""Auto overtake: lane 2 -> lane 1 -> lane 2 on a highway, only while ATC mode 2 is enabled.
+
+This module only decides *when* to ask for a lane change and which turn signal to light. The lane change itself
+runs through DesireHelper's existing FSM with the driver's own lane-change settings (LaneChangeNeedTorque,
+LaneChangeDelay), except that BSD is always honoured for an automatic overtake or return.
+
+States (display value in parentheses, see DISPLAY):
+  IDLE           (0)  not active
+  ARMED          (1)  start conditions held for TRIGGER_CONFIRM_S, waiting for lane 1 to stay clear   "추월 대기"
+  SIGNAL_LEFT    (2)  left lamp requested, waiting for the lamp and the minimum signal time            "추월 중"
+  CHANGING_LEFT  (2)  lane change to lane 1 in progress                                                  "추월 중"
+  PASSING        (2)  in lane 1 until the overtaken car is behind                                        "추월 중"
+  RETURN_WAIT    (3)  overtake done, waiting for lane 2 to stay clear                                    "복귀 대기"
+  SIGNAL_RIGHT   (3)  right lamp requested                                                               "복귀 대기"
+  CHANGING_RIGHT (3)  lane change back to lane 2 in progress                                             "복귀 대기"
+
+Nothing here runs unless navLinkClass == 1 (highway) with fresh vehicle navigation data.
+"""
+from enum import IntEnum
+import math
+
+from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_MDL
+from cereal import log
+
+from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT
+from openpilot.selfdrive.controls.lib.desire_lib.lane_position import LanePosition, line_is_dashed
+
+LaneChangeState = log.LaneChangeState
+LaneChangeDirection = log.LaneChangeDirection
+
+# start conditions
+LEAD_MAX_DIST_M = 100.0
+LEAD_MIN_SPEED_KPH = 60.0
+LEAD_SLOWER_THAN_CRUISE_KPH = 20.0
+LEFT_LANE_FASTER_KPH = 20.0
+LEFT_LANE_SCAN_M = 150.0
+ROUTE_MANEUVER_BLOCK_M = 2000.0
+ROUTE_MANEUVER_PASSED_M = -200.0
+TRIGGER_CONFIRM_S = 3.0
+TRIGGER_LOST_S = 0.5
+
+# target-lane safety
+SIDE_CLEAR_CONFIRM_S = 1.0
+SIDE_FRONT_GAP_MIN_M = 25.0
+SIDE_FRONT_GAP_TIME_S = 1.2
+ADJ_LANE_MIN_LAT_M = 1.8
+ADJ_LANE_MAX_LAT_M = 5.4
+BSD_HOLD_S = 1.0
+
+# turn signal
+LAMP_CONFIRM_TIMEOUT_S = 1.0
+LAMP_LOST_S = 1.5
+SIGNAL_MIN_S = 3.0
+START_WAIT_MAX_S = 10.0         # LaneChangeNeedTorque 1: waiting for the driver's torque
+FSM_IDLE_MAX_S = 0.3            # the FSM must follow a signalled request
+
+# passing / return
+LANE1_MIN_S = 5.0
+PASS_MARGIN_M = 15.0
+TARGET_LENGTH_M = 5.0
+RIGHT_LANE_SLOW_SCAN_M = 100.0
+
+COOLDOWN_S = 10.0
+
+ATC_IDLE_TYPES = ("", "none")
+V_CRUISE_MIN_KPH = 30.0
+V_CRUISE_MAX_KPH = 200.0
+
+
+class OvertakeState(IntEnum):
+  IDLE = 0
+  ARMED = 1
+  SIGNAL_LEFT = 2
+  CHANGING_LEFT = 3
+  PASSING = 4
+  RETURN_WAIT = 5
+  SIGNAL_RIGHT = 6
+  CHANGING_RIGHT = 7
+
+
+# modelV2.meta.autoOvertakeState: 0 none, 1 추월 대기, 2 추월 중, 3 복귀 대기
+DISPLAY = {
+  OvertakeState.IDLE: 0,
+  OvertakeState.ARMED: 1,
+  OvertakeState.SIGNAL_LEFT: 2,
+  OvertakeState.CHANGING_LEFT: 2,
+  OvertakeState.PASSING: 2,
+  OvertakeState.RETURN_WAIT: 3,
+  OvertakeState.SIGNAL_RIGHT: 3,
+  OvertakeState.CHANGING_RIGHT: 3,
+}
+
+SIGNAL_STATES = (OvertakeState.SIGNAL_LEFT, OvertakeState.SIGNAL_RIGHT)
+CHANGING_STATES = (OvertakeState.CHANGING_LEFT, OvertakeState.CHANGING_RIGHT)
+
+
+def _finite(value, default=math.nan) -> float:
+  try:
+    value = float(value)
+  except (TypeError, ValueError):
+    return default
+  return value if math.isfinite(value) else default
+
+
+def adjacent_lane_leads(leads):
+  """Radar tracks centred in the adjacent lane (|dPath| 1.8 .. 5.4 m), nearest first."""
+  result = []
+  for lead in leads or ():
+    if not getattr(lead, "status", False):
+      continue
+    d_rel = _finite(getattr(lead, "dRel", math.nan))
+    v_lead = _finite(getattr(lead, "vLead", math.nan))
+    d_path = abs(_finite(getattr(lead, "dPath", math.nan)))
+    if math.isfinite(d_rel) and math.isfinite(v_lead) and d_rel > 0.0 and \
+       ADJ_LANE_MIN_LAT_M <= d_path <= ADJ_LANE_MAX_LAT_M:
+      result.append(lead)
+  result.sort(key=lambda lead: float(lead.dRel))
+  return result
+
+
+def atc_requesting(atc_type: str) -> bool:
+  return atc_type.strip().lower() not in ATC_IDLE_TYPES
+
+
+def atc_requesting_side(atc_type: str, side: str) -> bool:
+  atc_type = atc_type.strip().lower()
+  return atc_type not in ATC_IDLE_TYPES and "canceled" not in atc_type and side in atc_type
+
+
+class AutoOvertake:
+  def __init__(self):
+    self.lane = LanePosition()
+    self.state = OvertakeState.IDLE
+    self.state_timer = 0.0
+    self.cooldown = 0.0
+    self.retry_holdoff = 0.0
+
+    self.trigger_timer = 0.0
+    self.trigger_lost_timer = 0.0
+    self.clear_timer = 0.0
+
+    self.lamp_confirmed = False
+    self.lamp_on_timer = 0.0         # time since the lamp was first seen on
+    self.lamp_off_timer = 0.0        # time since the lamp was last seen on
+    self.start_allowed_timer = 0.0
+    self.fsm_idle_timer = 0.0
+    self.seen_starting = False
+    self.seen_finishing = False
+
+    self.target_id = -1
+    self.target_d0 = 0.0
+    self.target_v = 0.0
+    self.progress = 0.0
+    self.passed = False
+    self.lane1_timer = 0.0
+
+    self.bsd_hold = {"left": 0.0, "right": 0.0}
+
+    # outputs
+    self.request = BLINKER_NONE      # lane-change request for the FSM
+    self.lamp = BLINKER_NONE         # turn signal to light (modelV2.meta.atcBlinker)
+    self.start_allowed = False       # the FSM may start the requested lane change this frame
+    self.reason = ""
+
+  # ───────────────────────── outputs ─────────────────────────
+  @property
+  def display_state(self) -> int:
+    return DISPLAY[self.state]
+
+  @property
+  def active(self) -> bool:
+    return self.state != OvertakeState.IDLE
+
+  @property
+  def owns_lane_change(self) -> bool:
+    """The FSM's current lane change was started by this module (BSD is then always honoured)."""
+    return self.state in CHANGING_STATES and not self.seen_finishing
+
+  def bsd_active(self, direction: int) -> bool:
+    return self.bsd_hold["left" if direction == BLINKER_LEFT else "right"] > 0.0
+
+  @property
+  def debug(self) -> str:
+    return f"OVT:{self.state.name}" + (f" {self.reason}" if self.reason else "")
+
+  # ───────────────────────── helpers ─────────────────────────
+  def _set_state(self, state: OvertakeState, reason: str = ""):
+    if state != self.state:
+      self.state = state
+      self.state_timer = 0.0
+      self.clear_timer = 0.0
+      self.trigger_lost_timer = 0.0
+      self.lamp_confirmed = False
+      self.lamp_on_timer = self.lamp_off_timer = 0.0
+      self.start_allowed_timer = 0.0
+      self.fsm_idle_timer = 0.0
+      self.seen_starting = self.seen_finishing = False
+    if reason:
+      self.reason = reason
+
+  def _reset_target(self):
+    self.target_id = -1
+    self.target_d0 = self.target_v = self.progress = 0.0
+    self.passed = False
+    self.lane1_timer = 0.0
+
+  def cancel(self, reason: str, cooldown: bool = True):
+    if cooldown:
+      self.cooldown = COOLDOWN_S
+    self.trigger_timer = 0.0
+    self.retry_holdoff = 0.0
+    self._reset_target()
+    self._set_state(OvertakeState.IDLE, reason)
+
+  def _back_to_return_wait(self, reason: str):
+    # A blocked return keeps the sequence: the car is in lane 1 because of an automatic overtake.
+    self.retry_holdoff = COOLDOWN_S
+    self._set_state(OvertakeState.RETURN_WAIT, reason)
+
+  def _update_bsd(self, carstate):
+    for side, blindspot in (("left", carstate.leftBlindspot), ("right", carstate.rightBlindspot)):
+      self.bsd_hold[side] = BSD_HOLD_S if blindspot else max(0.0, self.bsd_hold[side] - DT_MDL)
+
+  @staticmethod
+  def _lamp_on(carstate, direction: int) -> bool:
+    raw_valid = getattr(carstate, "blinkerLampFeedbackValid", False)
+    if direction == BLINKER_LEFT:
+      return bool((raw_valid and getattr(carstate, "leftBlinkerLampRaw", False)) or carstate.leftBlinker)
+    return bool((raw_valid and getattr(carstate, "rightBlinkerLampRaw", False)) or carstate.rightBlinker)
+
+  @staticmethod
+  def _v_cruise_kph(carstate) -> float:
+    v_cruise = _finite(getattr(carstate, "vCruise", math.nan))
+    return v_cruise if V_CRUISE_MIN_KPH <= v_cruise <= V_CRUISE_MAX_KPH else math.nan
+
+  def _side_safe(self, carstate, radarState, direction: int) -> tuple[bool, str]:
+    side = "left" if direction == BLINKER_LEFT else "right"
+    if self.bsd_hold[side] > 0.0:
+      return False, f"{side} BSD"
+    if direction == BLINKER_LEFT:
+      if not self.lane.left_lane_exists:
+        return False, "no lane 1"
+      line = carstate.leftLaneLine
+      leads = adjacent_lane_leads(radarState.leadsLeft)
+    else:
+      if not self.lane.right_lane_exists:
+        return False, "no lane 2"
+      line = carstate.rightLaneLine
+      leads = adjacent_lane_leads(radarState.leadsRight)
+    if not line_is_dashed(line):
+      return False, f"{side} line not dashed"
+    min_gap = max(SIDE_FRONT_GAP_MIN_M, SIDE_FRONT_GAP_TIME_S * max(0.0, carstate.vEgo))
+    if leads and float(leads[0].dRel) < min_gap:
+      return False, f"{side} front gap"
+    return True, ""
+
+  def _decel_control_active(self, carrotMan, v_cruise_kph: float) -> bool:
+    source = str(getattr(carrotMan, "desiredSource", "")).strip().lower()
+    desired = _finite(getattr(carrotMan, "desiredSpeed", math.nan))
+    # Road speed limit matching is not a deceleration control for overtaking.
+    return source not in ("", "road") and math.isfinite(desired) and desired < v_cruise_kph - 0.5
+
+  @staticmethod
+  def _route_blocks(carrotMan) -> bool:
+    turn_info = int(getattr(carrotMan, "xTurnInfo", -1))
+    dist = _finite(getattr(carrotMan, "xDistToTurn", math.nan))
+    upcoming = turn_info > 0 and math.isfinite(dist) and ROUTE_MANEUVER_PASSED_M < dist < ROUTE_MANEUVER_BLOCK_M
+    return upcoming or atc_requesting(str(getattr(carrotMan, "atcType", "")))
+
+  def _trigger(self, carstate, radarState, carrotMan, fsm_state) -> tuple[bool, str]:
+    if self.cooldown > 0.0:
+      return False, "cooldown"
+    if fsm_state != LaneChangeState.off:
+      return False, "lane change active"
+    if not self.lane.lane2_confirmed:
+      return False, "not lane 2"
+    v_cruise_kph = self._v_cruise_kph(carstate)
+    if not math.isfinite(v_cruise_kph):
+      return False, "no cruise speed"
+    lead = radarState.leadOne
+    if not (lead.status and lead.radar and 0.0 < lead.dRel <= LEAD_MAX_DIST_M):
+      return False, "no radar lead"
+    lead_kph = float(lead.vLead) * CV.MS_TO_KPH
+    if lead_kph < LEAD_MIN_SPEED_KPH:
+      return False, "lead below 60"
+    if v_cruise_kph - lead_kph < LEAD_SLOWER_THAN_CRUISE_KPH:
+      return False, "lead not slow"
+    left = [lead for lead in adjacent_lane_leads(radarState.leadsLeft) if float(lead.dRel) <= LEFT_LANE_SCAN_M]
+    # An empty lane 1 counts as fast: nothing is ahead there.
+    if left and float(left[0].vLead) * CV.MS_TO_KPH < lead_kph + LEFT_LANE_FASTER_KPH:
+      return False, "lane 1 not faster"
+    if self._decel_control_active(carrotMan, v_cruise_kph):
+      return False, "decel control"
+    if self._route_blocks(carrotMan):
+      return False, "route maneuver"
+    return True, ""
+
+  def _snapshot_target(self, radarState):
+    lead = radarState.leadOne
+    if lead.status and lead.dRel > 0.0:
+      self.target_id = int(getattr(lead, "radarTrackId", -1))
+      self.target_d0 = float(lead.dRel)
+      self.target_v = float(lead.vLead)
+      self.progress = 0.0
+
+  def _find_target(self, radarState):
+    if self.target_id < 0:
+      return None
+    for lead in (radarState.leadOne, radarState.leadRight, radarState.leadLeft):
+      if lead.status and int(getattr(lead, "radarTrackId", -1)) == self.target_id:
+        return lead
+    for leads in (radarState.leadsRight, radarState.leadsCenter, radarState.leadsLeft):
+      for lead in leads or ():
+        if int(getattr(lead, "radarTrackId", -1)) == self.target_id:
+          return lead
+    return None
+
+  def _track_target(self, carstate, radarState):
+    lead = self._find_target(radarState)
+    if lead is not None and math.isfinite(_finite(lead.dRel)):
+      self.progress = self.target_d0 - float(lead.dRel)
+      self.target_v = _finite(lead.vLead, self.target_v)
+    else:
+      self.progress += (carstate.vEgo - self.target_v) * DT_MDL
+    # its front 15 m behind ours: start gap + its length + margin
+    self.passed = self.passed or self.progress >= self.target_d0 + TARGET_LENGTH_M + PASS_MARGIN_M
+
+  def _right_lane_has_slow_car(self, carstate, radarState) -> bool:
+    v_cruise_kph = self._v_cruise_kph(carstate)
+    reference = v_cruise_kph if math.isfinite(v_cruise_kph) else carstate.vEgo * CV.MS_TO_KPH
+    for lead in adjacent_lane_leads(radarState.leadsRight):
+      if float(lead.dRel) > RIGHT_LANE_SLOW_SCAN_M:
+        break
+      if float(lead.vLead) * CV.MS_TO_KPH <= reference - LEAD_SLOWER_THAN_CRUISE_KPH:
+        return True
+    return False
+
+  def _signal(self, carstate, direction: int, lane_change_delay: float, safe: bool, fsm_state, fsm_direction):
+    """Common turn-signal phase. Returns (next_state_or_None, failure_reason)."""
+    self.request = self.lamp = direction
+    if self._lamp_on(carstate, direction):
+      if not self.lamp_confirmed:
+        self.lamp_confirmed = True
+        self.lamp_on_timer = 0.0
+      self.lamp_off_timer = 0.0
+    else:
+      self.lamp_off_timer += DT_MDL
+    if self.lamp_confirmed:
+      self.lamp_on_timer += DT_MDL
+    elif self.state_timer > LAMP_CONFIRM_TIMEOUT_S:
+      return "lamp not lit"
+    if self.lamp_confirmed and self.lamp_off_timer > LAMP_LOST_S:
+      return "lamp stopped"
+
+    if not safe:
+      return "target lane blocked"
+
+    self.start_allowed = self.lamp_confirmed and self.lamp_on_timer >= max(SIGNAL_MIN_S, lane_change_delay)
+    if self.start_allowed:
+      self.start_allowed_timer += DT_MDL
+      if self.start_allowed_timer > START_WAIT_MAX_S:
+        return "lane change not started"
+
+    expected = LaneChangeDirection.left if direction == BLINKER_LEFT else LaneChangeDirection.right
+    if fsm_state == LaneChangeState.laneChangeStarting and fsm_direction == expected:
+      return None
+    if fsm_state == LaneChangeState.off and self.state_timer > DT_MDL * 1.5:
+      self.fsm_idle_timer += DT_MDL
+      if self.fsm_idle_timer > FSM_IDLE_MAX_S:
+        return "lane change request ended"
+    else:
+      self.fsm_idle_timer = 0.0
+    return ""
+
+  def _changing(self, direction: int, fsm_state) -> str:
+    """Common lane-change phase. Returns 'done', 'aborted' or ''."""
+    if fsm_state == LaneChangeState.laneChangeStarting:
+      self.seen_starting = True
+    elif fsm_state == LaneChangeState.laneChangeFinishing:
+      self.seen_finishing = True
+    elif fsm_state == LaneChangeState.off:
+      return "done" if self.seen_finishing else "aborted"
+    # one lane only: stop asking as soon as the lane change is finishing
+    if not self.seen_finishing:
+      self.request = self.lamp = direction
+    return ""
+
+  # ───────────────────────── main ─────────────────────────
+  def update(self, *, carstate, modeldata, radarState, carrotMan, lateral_active: bool, enabled: bool,
+             need_torque: int, lane_change_delay: float, driver_lever: bool, fsm_state, fsm_direction):
+    self.request = self.lamp = BLINKER_NONE
+    self.start_allowed = False
+    self.cooldown = max(0.0, self.cooldown - DT_MDL)
+    self.retry_holdoff = max(0.0, self.retry_holdoff - DT_MDL)
+    self.state_timer += DT_MDL
+
+    link_ok = int(getattr(carstate, "navLinkClass", 0)) == 1 and bool(getattr(carstate, "navDataValid", False))
+    if not enabled or not link_ok or need_torque < 0:
+      # Nothing runs off a highway link or while the feature/ATC mode 2/auto lane change is off.
+      self.trigger_timer = 0.0
+      if self.active:
+        self.cancel("disabled" if link_ok else "not highway")
+      self.lane.reset()
+      self.bsd_hold = {"left": 0.0, "right": 0.0}
+      return
+
+    self._update_bsd(carstate)
+    self.lane.update(modeldata, carstate.leftLaneLine)
+
+    if self.active and (not lateral_active or driver_lever or carstate.brakePressed):
+      self.cancel("driver" if lateral_active else "lateral off")
+      return
+
+    atc_type = str(getattr(carrotMan, "atcType", ""))
+    state = self.state
+
+    if state in (OvertakeState.IDLE, OvertakeState.ARMED):
+      trigger_ok, reason = self._trigger(carstate, radarState, carrotMan, fsm_state)
+      if driver_lever or not lateral_active:
+        trigger_ok, reason = False, "driver"
+      if state == OvertakeState.IDLE:
+        self.trigger_timer = self.trigger_timer + DT_MDL if trigger_ok else 0.0
+        if self.trigger_timer >= TRIGGER_CONFIRM_S:
+          self._snapshot_target(radarState)
+          self._set_state(OvertakeState.ARMED, "armed")
+        return
+      # ARMED
+      if not trigger_ok:
+        self.trigger_lost_timer += DT_MDL
+        if self.trigger_lost_timer > TRIGGER_LOST_S:
+          self.trigger_timer = 0.0
+          self._reset_target()
+          self._set_state(OvertakeState.IDLE, reason)
+        return
+      self.trigger_lost_timer = 0.0
+      self._snapshot_target(radarState)
+      safe, reason = self._side_safe(carstate, radarState, BLINKER_LEFT)
+      self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
+      if self.clear_timer >= SIDE_CLEAR_CONFIRM_S:
+        self._set_state(OvertakeState.SIGNAL_LEFT, "signal left")
+        self.request = self.lamp = BLINKER_LEFT
+      elif not safe:
+        self.reason = reason
+      return
+
+    if state == OvertakeState.SIGNAL_LEFT:
+      if self._steering_against(carstate, BLINKER_LEFT):
+        self.cancel("driver steering")
+        return
+      if atc_requesting(atc_type):
+        self.cancel("ATC has priority")
+        return
+      trigger_ok, trigger_reason = self._trigger(carstate, radarState, carrotMan, LaneChangeState.off)
+      self.trigger_lost_timer = 0.0 if trigger_ok else self.trigger_lost_timer + DT_MDL
+      if self.trigger_lost_timer > TRIGGER_LOST_S:
+        self.cancel(trigger_reason)
+        return
+      if trigger_ok:
+        self._snapshot_target(radarState)
+      safe, safe_reason = self._side_safe(carstate, radarState, BLINKER_LEFT)
+      result = self._signal(carstate, BLINKER_LEFT, lane_change_delay, safe, fsm_state, fsm_direction)
+      if result is None:
+        self._set_state(OvertakeState.CHANGING_LEFT, "changing left")
+        self.request = self.lamp = BLINKER_LEFT
+      elif result:
+        self.cancel(safe_reason or result)
+      return
+
+    if state == OvertakeState.CHANGING_LEFT:
+      if self._steering_against(carstate, BLINKER_LEFT):
+        self.cancel("driver steering")
+        return
+      self._track_target(carstate, radarState)
+      result = self._changing(BLINKER_LEFT, fsm_state)
+      if result == "done":
+        self.lane1_timer = 0.0
+        self._set_state(OvertakeState.PASSING, "passing")
+      elif result == "aborted":
+        self.cancel("lane change aborted")
+      return
+
+    # ── in lane 1 ──
+    if atc_requesting_side(atc_type, "right"):
+      self.cancel("ATC exit has priority")
+      return
+
+    if state == OvertakeState.PASSING:
+      self._track_target(carstate, radarState)
+      self.lane1_timer += DT_MDL
+      if self.passed and self.lane1_timer >= LANE1_MIN_S:
+        self._set_state(OvertakeState.RETURN_WAIT, "passed")
+      return
+
+    if state == OvertakeState.RETURN_WAIT:
+      safe, reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
+      if safe and self._right_lane_has_slow_car(carstate, radarState):
+        safe, reason = False, "slow car in lane 2"
+      if safe and atc_requesting_side(atc_type, "left"):
+        safe, reason = False, "ATC left"
+      if safe and self.retry_holdoff > 0.0:
+        safe, reason = False, "retry holdoff"
+      self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
+      if self.clear_timer >= SIDE_CLEAR_CONFIRM_S:
+        self._set_state(OvertakeState.SIGNAL_RIGHT, "signal right")
+        self.request = self.lamp = BLINKER_RIGHT
+      elif not safe:
+        self.reason = reason
+      return
+
+    if state == OvertakeState.SIGNAL_RIGHT:
+      if self._steering_against(carstate, BLINKER_RIGHT):
+        self.cancel("driver steering")
+        return
+      safe, safe_reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
+      if safe and atc_requesting_side(atc_type, "left"):
+        safe, safe_reason = False, "ATC left"
+      result = self._signal(carstate, BLINKER_RIGHT, lane_change_delay, safe, fsm_state, fsm_direction)
+      if result is None:
+        self._set_state(OvertakeState.CHANGING_RIGHT, "changing right")
+        self.request = self.lamp = BLINKER_RIGHT
+      elif result:
+        self._back_to_return_wait(safe_reason or result)
+      return
+
+    if state == OvertakeState.CHANGING_RIGHT:
+      if self._steering_against(carstate, BLINKER_RIGHT):
+        self.cancel("driver steering")
+        return
+      result = self._changing(BLINKER_RIGHT, fsm_state)
+      if result == "done":
+        self.cancel("returned")
+      elif result == "aborted":
+        self._back_to_return_wait("return aborted")
+
+  @staticmethod
+  def _steering_against(carstate, direction: int) -> bool:
+    if not carstate.steeringPressed:
+      return False
+    return carstate.steeringTorque < 0 if direction == BLINKER_LEFT else carstate.steeringTorque > 0
