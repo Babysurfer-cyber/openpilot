@@ -72,6 +72,7 @@ QUIET_FRAMES = 10
 APRK_QUIET = 0.1         # the stock SPAS stream must stay off the bus this long before direct sending
 PRESENT_FRAMES = 100     # tester present once a second while a session is held
 REQUEST_MAX = 300.       # no request is kept longer
+REJECTED_OFFSET = 0xC0   # pandad: a frame panda's safety refused comes back on its bus + 0xC0 (CAN_REJECTED_BUS_OFFSET)
 RETRY_AFTER = 1.0        # after a health loss, a continuing request may start again this much later
 LAMP_STALL = 1.2         # HOLD_LAMP: no ON edge this long while held -> kick again
 TEST_LENGTH = 5.0        # parked test length
@@ -214,6 +215,9 @@ class BlinkerKick:
     self.stock_at = -math.inf
     self.ack_at = self.nack_at = -math.inf
     self.last_reply = ""
+    # panda refused our SPAS/UDS frames: old panda firmware without CanfdBlinkerKick, or relay malfunction
+    self.rejected_at = -math.inf
+    self.panda_rejected = False
     # driver lever (0x3C1)
     self.driver_direction: int | None = None
     self.driver_stamp = -math.inf
@@ -282,6 +286,12 @@ class BlinkerKick:
             self.last_reply = f"7F 28 {data[3]:02X}" if len(data) > 3 else "7F 28"
         elif address == LEVER and src == self.ecan:
           self._observe_lever(data, stamp)
+        elif (address in SPAS and src == self.ecan + REJECTED_OFFSET) or \
+             (address == APRK and src in (self.ecan + REJECTED_OFFSET, self.acan + REJECTED_OFFSET)):
+          self.rejected_at = max(self.rejected_at, stamp)
+          if not self.panda_rejected:
+            print("CanfdBlinkerKick: panda rejected our frame: panda firmware not updated or relay malfunction")
+          self.panda_rejected = True
 
   def _observe_lever(self, data, stamp: float):
     direction = lever_direction(data)
@@ -449,6 +459,8 @@ class BlinkerKick:
         reason, consume = "lever_lost", False
       elif self.aprk == APRK_FAILED:
         reason = "aprk_failed"
+      elif self.rejected_at >= self.started:
+        reason = "panda_rejected"
       elif self.testing:
         if now >= self.test_until:
           reason = "test_done"
@@ -600,6 +612,8 @@ class BlinkerKick:
       status = f"{status} | {self.test_result}"
     if self.ended and not self.side and not self.testing:
       status = f"{status} | last_end={self.ended}"
+    if self.panda_rejected:
+      status = f"error:panda_rejected(update panda firmware) | {status}"
     self.status = status
     if self.params is not None and status != self.status_written:
       self.status_written = status

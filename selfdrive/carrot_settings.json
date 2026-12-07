@@ -1781,17 +1781,17 @@
       "group": "시작",
       "name": "CanfdBlinkerKickTest",
       "title": "깜빡이 제어 테스트(0)",
-      "descr": "1: 좌측, 2: 우측 깜빡이를 5초간 켜서 실제 점등을 확인합니다.\n조건: CanfdBlinkerKick=1 후 재부팅, 시동 ON, P단, 정차, 크루즈 해제, 레버 중립.\n실행/거부 후 자동으로 0이 되며 결과는 CanfdBlinkerKickStatus에 기록됩니다.",
+      "descr": "1: 좌측, 2: 우측 깜빡이를 5초간 켜서 실제 점등을 확인합니다.\n조건: CanfdBlinkerKick=1 후 재부팅, 시동 ON, P단, 정차, 크루즈 해제, 레버 중립.\n실행/거부 후 자동으로 0이 됩니다. 결과: http://<기기IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 이면 판다 펌웨어가 갱신되지 않은 것입니다(재빌드/재부팅으로 판다 플래시).",
       "egroup": "START",
       "etitle": "Blinker control TEST(0)",
-      "edescr": "1: Left, 2: Right turn signal for 5 s to check that the lamp really lights.\nNeeds CanfdBlinkerKick=1 + reboot, car on, P gear, standing, cruise off, lever neutral.\nResets to 0 after running or refusing; the result goes to CanfdBlinkerKickStatus.",
+      "edescr": "1: Left, 2: Right turn signal for 5 s to check that the lamp really lights.\nNeeds CanfdBlinkerKick=1 + reboot, car on, P gear, standing, cruise off, lever neutral.\nResets to 0 after running or refusing. Result: http://<device_ip>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected means the panda firmware was not updated (rebuild/reboot to flash the panda).",
       "min": 0,
       "max": 2,
       "default": 0,
       "unit": 1,
       "cgroup": "启动设置",
       "ctitle": "转向灯控制测试(0)",
-      "cdescr": "1: 左, 2: 右 转向灯点亮5秒以确认实际点亮。\n条件: CanfdBlinkerKick=1并重启, 车辆启动, P挡, 静止, 巡航关闭。\n执行后自动归0。"
+      "cdescr": "1: 左, 2: 右 转向灯点亮5秒以确认实际点亮。\n条件: CanfdBlinkerKick=1并重启, 车辆启动, P挡, 静止, 巡航关闭。\n执行后自动归0。结果: http://<设备IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 表示熊猫固件未更新。"
     },
     {
       "group": "시작",

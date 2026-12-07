@@ -462,3 +462,30 @@ def test_a_stalled_can_stream_ends_the_request():
   out = s.run(0.5, request=LEFT)
   assert s.kick.ended == "lever_lost" and not s.kick.side
   assert len(spas(out)) < 40
+
+
+def test_old_panda_firmware_rejecting_our_frames_is_reported():
+  # Discord, old EV6: the P test did not light until the panda firmware was updated. Old firmware refuses
+  # 0x16A/0x7B1 and pandad hands the frames back on bus + 0xC0: stop and say so instead of failing silently.
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  parked(s)
+  s.run(1.)
+  s.params.values[bk.TEST_PARAM] = 1
+  for _ in range(60):
+    out = s.step(engaged=False)
+    if s.kick.testing:
+      break
+  assert s.kick.testing and spas(out)
+  rejected = [(f.address, f.dat, f.src + bk.REJECTED_OFFSET) for f in out]
+  s.kick.observe([(int(s.t * 1e9), rejected)])
+  s.run(0.1, engaged=False)
+  assert not s.kick.side and s.kick.ended == "panda_rejected"
+  status = s.params.values[bk.STATUS_PARAM]
+  assert status.startswith("error:panda_rejected") and "test_stopped:panda_rejected" in status
+  # our own echoes (returned, bus + 0x80) are not rejections
+  s2 = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s2.run(0.5)
+  out = s2.run(0.2, request=LEFT)
+  s2.kick.observe([(int(s2.t * 1e9), [(f.address, f.dat, f.src + 0x80) for f in out])])
+  s2.run(0.2, request=LEFT)
+  assert s2.kick.side == LEFT and not s2.kick.panda_rejected
