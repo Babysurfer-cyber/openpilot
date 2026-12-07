@@ -149,9 +149,6 @@ class AutoOvertake:
     self.seen_finishing = False
 
     self.target_id = -1
-    self.target_d0 = 0.0
-    self.target_v = 0.0
-    self.progress = 0.0
     self.passed = False
     self.lane1_timer = 0.0
 
@@ -201,7 +198,6 @@ class AutoOvertake:
 
   def _reset_target(self):
     self.target_id = -1
-    self.target_d0 = self.target_v = self.progress = 0.0
     self.passed = False
     self.lane1_timer = 0.0
 
@@ -279,7 +275,8 @@ class AutoOvertake:
     if not math.isfinite(v_cruise_kph):
       return False, "no cruise speed"
     lead = radarState.leadOne
-    if not (lead.status and lead.radar and 0.0 < lead.dRel <= LEAD_MAX_DIST_M):
+    if not (lead.status and lead.radar and math.isfinite(_finite(lead.vLead))
+            and 0.0 < lead.dRel <= LEAD_MAX_DIST_M):
       return False, "no radar lead"
     lead_kph = float(lead.vLead) * CV.MS_TO_KPH
     if lead_kph < LEAD_MIN_SPEED_KPH:
@@ -300,31 +297,32 @@ class AutoOvertake:
     lead = radarState.leadOne
     if lead.status and lead.dRel > 0.0:
       self.target_id = int(getattr(lead, "radarTrackId", -1))
-      self.target_d0 = float(lead.dRel)
-      self.target_v = float(lead.vLead)
-      self.progress = 0.0
 
   def _find_target(self, radarState):
     if self.target_id < 0:
       return None
     for lead in (radarState.leadOne, radarState.leadRight, radarState.leadLeft):
-      if lead.status and int(getattr(lead, "radarTrackId", -1)) == self.target_id:
+      if (lead.status and lead.radar and math.isfinite(_finite(lead.dRel))
+          and math.isfinite(_finite(lead.vLead))
+          and int(getattr(lead, "radarTrackId", -1)) == self.target_id):
         return lead
     for leads in (radarState.leadsRight, radarState.leadsCenter, radarState.leadsLeft):
       for lead in leads or ():
-        if int(getattr(lead, "radarTrackId", -1)) == self.target_id:
+        if (lead.status and lead.radar and math.isfinite(_finite(lead.dRel))
+            and math.isfinite(_finite(lead.vLead))
+            and int(getattr(lead, "radarTrackId", -1)) == self.target_id):
           return lead
     return None
 
-  def _track_target(self, carstate, radarState):
+  def _track_target(self, radarState):
     lead = self._find_target(radarState)
-    if lead is not None and math.isfinite(_finite(lead.dRel)):
-      self.progress = self.target_d0 - float(lead.dRel)
-      self.target_v = _finite(lead.vLead, self.target_v)
-    else:
-      self.progress += (carstate.vEgo - self.target_v) * DT_MDL
-    # its front 15 m behind ours: start gap + its length + margin
-    self.passed = self.passed or self.progress >= self.target_d0 + TARGET_LENGTH_M + PASS_MARGIN_M
+    self.passed = False
+    if lead is not None:
+      # A last-seen speed cannot establish an unseen vehicle's rear clearance.
+      # Retain the original target-length + margin, but require a current identified right-lane observation.
+      d_path = _finite(getattr(lead, "dPath", math.nan))
+      self.passed = (-ADJ_LANE_MAX_LAT_M <= d_path <= -ADJ_LANE_MIN_LAT_M
+                     and float(lead.dRel) <= -(TARGET_LENGTH_M + PASS_MARGIN_M))
 
   def _right_lane_has_slow_car(self, carstate, radarState) -> bool:
     v_cruise_kph = self._v_cruise_kph(carstate)
@@ -405,6 +403,16 @@ class AutoOvertake:
       self.bsd_hold = {"left": 0.0, "right": 0.0}
       return
 
+    errors = getattr(radarState, "radarErrors", None)
+    radar_fault = radarState is None or any(getattr(errors, name, False) for name in
+                                           ("canError", "radarFault", "wrongConfig", "radarUnavailableTemporary"))
+    if not carstate.canValid or radar_fault:
+      self.trigger_timer = 0.0
+      self.lane.reset()
+      if self.active:
+        self.cancel("invalid vehicle/radar data")
+      return
+
     self._update_bsd(carstate)
     self.lane.update(modeldata, carstate.leftLaneLine)
 
@@ -471,7 +479,7 @@ class AutoOvertake:
       if self._steering_against(carstate, BLINKER_LEFT):
         self.cancel("driver steering")
         return
-      self._track_target(carstate, radarState)
+      self._track_target(radarState)
       result = self._changing(BLINKER_LEFT, fsm_state)
       if result == "done":
         self.lane1_timer = 0.0
@@ -486,14 +494,17 @@ class AutoOvertake:
       return
 
     if state == OvertakeState.PASSING:
-      self._track_target(carstate, radarState)
+      self._track_target(radarState)
       self.lane1_timer += DT_MDL
       if self.passed and self.lane1_timer >= LANE1_MIN_S:
         self._set_state(OvertakeState.RETURN_WAIT, "passed")
       return
 
     if state == OvertakeState.RETURN_WAIT:
+      self._track_target(radarState)
       safe, reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
+      if not self.passed:
+        safe, reason = False, "target not measured behind"
       if safe and self._right_lane_has_slow_car(carstate, radarState):
         safe, reason = False, "slow car in lane 2"
       if safe and atc_requesting_side(atc_type, "left"):
@@ -511,6 +522,10 @@ class AutoOvertake:
     if state == OvertakeState.SIGNAL_RIGHT:
       if self._steering_against(carstate, BLINKER_RIGHT):
         self.cancel("driver steering")
+        return
+      self._track_target(radarState)
+      if not self.passed:
+        self._back_to_return_wait("target not measured behind")
         return
       safe, safe_reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
       if safe and atc_requesting_side(atc_type, "left"):

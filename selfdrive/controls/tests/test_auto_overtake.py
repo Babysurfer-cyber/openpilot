@@ -50,7 +50,8 @@ class Rig:
     self.ovt = self.helper.auto_overtake
     self.state = car.CarState.new_message(canValid=True, vEgo=110 * CV.KPH_TO_MS, vEgoCluster=110 * CV.KPH_TO_MS,
                                           gearShifter='drive', vCruise=110., navLinkClass=1, navDataValid=True,
-                                          leftLaneLine=WHITE_DASHED, rightLaneLine=WHITE_DASHED)
+                                          leftLaneLine=WHITE_DASHED, rightLaneLine=WHITE_DASHED,
+                                          blinkerLampMonitorAvailable=True, blinkerLampFeedbackValid=True)
     self.model = log.ModelDataV2.new_message()
     self.model.init('laneLines', 4)
     self.model.init('roadEdges', 2)
@@ -65,6 +66,10 @@ class Rig:
     self.active = True
     self.lamp_follows_request = True
     self.clock_ns = 1_000_000_000
+    self.overtake_inputs_valid = True
+    self.rear_target_replay = False
+    self.rear_target = None
+    self.rear_target_id = 7
 
   def geometry(self, lines, edges):
     for line, y in zip(self.model.laneLines, lines, strict=True):
@@ -84,14 +89,33 @@ class Rig:
     leads = self.radar.init('leadsRight', 1)
     leads[0].status, leads[0].dRel, leads[0].dPath, leads[0].vLead = True, dist, -3.5, kph * CV.KPH_TO_MS
 
+  def passed_target(self, dist=-25., kph=85., track_id=7):
+    # Explicit fresh measured evidence from the overtaken vehicle, not integration of its last speed.
+    self.rear_target_replay = True
+    self.rear_target_id = track_id
+    self.rear_target = dict(status=True, radar=True, radarTrackId=track_id,
+                            dRel=dist, dPath=-3.5, vLead=kph * CV.KPH_TO_MS)
+
+  def clear_passed_target(self):
+    self.rear_target_replay = True
+    self.rear_target = None
+
   def step(self, n=1):
     for _ in range(n):
       if self.lamp_follows_request:
         self.state.leftBlinker = self.helper.atc_blinker == 1
         self.state.rightBlinker = self.helper.atc_blinker == 2
+        self.state.leftBlinkerLampRaw = self.state.leftBlinker
+        self.state.rightBlinkerLampRaw = self.state.rightBlinker
+      if self.rear_target_replay:
+        right = [lead.to_dict() for lead in self.radar.leadsRight if lead.radarTrackId != self.rear_target_id]
+        if self.rear_target is not None:
+          right.append(self.rear_target)
+        self.radar.leadsRight = right
       self.clock_ns += 50_000_000
       self.model.timestampEof = self.clock_ns
-      self.helper.update(self.state, self.model, self.active, self.probability, self.carrot, self.radar)
+      self.helper.update(self.state, self.model, self.active, self.probability, self.carrot, self.radar,
+                         overtake_inputs_valid=self.overtake_inputs_valid)
     return self.ovt.state
 
   def run_until(self, state, seconds):
@@ -116,6 +140,7 @@ class Rig:
     self.lead(status=False)
     assert self.run_until(S.PASSING, 3.0)
     assert self.helper.lane_change_state == LCS.off
+    self.passed_target()
 
 
 @pytest.fixture
@@ -202,7 +227,8 @@ def test_full_overtake_and_return(rig, capsys):
   assert rig.helper.lane_change_state == LCS.off
   assert rig.helper.atc_blinker == 0
 
-  # passing: 60 m start gap + 20 m at (110 - 85) km/h, and at least five seconds in lane 1
+  # Fresh signed distance confirms the same vehicle is behind; minimum five seconds in lane 1 still applies.
+  rig.passed_target()
   assert rig.run_until(S.RETURN_WAIT, 15.0)
   assert rig.helper.auto_overtake_state == 3
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
@@ -512,8 +538,9 @@ def test_atc_left_request_holds_return(rig):
 
 def test_minimum_five_seconds_in_lane1(monkeypatch):
   rig = Rig(monkeypatch)
-  rig.lead(dist=30., kph=62.)   # passes in about four seconds
+  rig.lead(dist=30., kph=62.)   # minimum dwell still applies after measured rear clearance
   rig.to_passing()
+  rig.passed_target(kph=62.)
   passing_frames = 0
   while rig.step() == S.PASSING:
     passing_frames += 1
@@ -563,6 +590,7 @@ def test_return_waits_for_torque_when_need_torque_is_one(monkeypatch):
   rig.state.leftLaneLine = YELLOW_SOLID
   rig.lead(status=False)
   assert rig.run_until(S.PASSING, 3.0)
+  rig.passed_target()
   assert rig.run_until(S.SIGNAL_RIGHT, 17.0)
   assert not rig.run_until(S.CHANGING_RIGHT, 5.0)
   rig.state.steeringPressed, rig.state.steeringTorque = True, -1.
@@ -571,3 +599,149 @@ def test_return_waits_for_torque_when_need_torque_is_one(monkeypatch):
 
 def test_display_mapping():
   assert [ovt_module.DISPLAY[state] for state in S] == [0, 1, 2, 2, 2, 3, 3, 3]
+
+
+# ───────────────────────── FSM ownership / cancellation regression ─────────────────────────
+
+@pytest.mark.parametrize("cause", ["setting", "invalid_inputs", "navigation", "driver", "brake"])
+def test_auto_start_cancels_before_crossing_and_clears_lamp(rig, cause):
+  rig.to_changing_left()
+  rig.probability = 1.0
+  assert rig.helper.lane_change_overtake_request and rig.helper.bsd_abort_allowed
+  if cause == "setting":
+    MemoryParams.values["AutoOvertake"] = 0
+  elif cause == "invalid_inputs":
+    rig.overtake_inputs_valid = False
+  elif cause == "navigation":
+    rig.state.navDataValid = False
+  elif cause == "driver":
+    rig.state.leftBlinkerStalkCount += 1
+  else:
+    rig.state.brakePressed = True
+  for _ in range(frames(1.0) + 1):
+    rig.step()
+    if rig.helper.lane_change_state == LCS.off:
+      break
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.desire == log.Desire.none
+  assert rig.helper.atc_blinker == 0
+  assert not rig.helper.lane_change_overtake_request
+  assert not rig.helper.bsd_cancelled and not rig.helper.bsd_stalk_cancelled
+
+
+def test_auto_reset_keeps_live_bsd_priority_with_bsd_ignore(monkeypatch):
+  rig = Rig(monkeypatch, LaneChangeBsd=-1)
+  rig.to_changing_left()
+  rig.overtake_inputs_valid = False  # resetting the policy also resets its BSD hold history
+  rig.state.leftBlindspot = True
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.off
+  assert "BSD" in rig.helper.desireLog
+  assert rig.helper.atc_blinker == 0
+  assert not rig.helper.bsd_cancelled
+
+
+def test_auto_exception_during_start_aborts_before_crossing(rig, monkeypatch, capsys):
+  rig.to_changing_left()
+
+  def broken(*args, **kwargs):
+    raise RuntimeError("during automatic lane change")
+  monkeypatch.setattr(rig.ovt, "update", broken)
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.desire == log.Desire.none
+  assert rig.helper.atc_blinker == 0
+  assert rig.helper.auto_overtake.state == S.IDLE
+  assert not rig.helper.bsd_cancelled
+  assert "RuntimeError: during automatic lane change" in capsys.readouterr().err
+
+
+def test_auto_cancel_after_early_window_keeps_existing_settling_path(rig):
+  rig.to_changing_left()
+  rig.probability = 1.0
+  # The reliable abort window closes at <=1m and must never reopen for this maneuver.
+  rig.model.laneLines[1].y = [-0.8] * 33
+  rig.step()
+  assert not rig.helper.bsd_abort_allowed
+  rig.overtake_inputs_valid = False
+  rig.step()
+  assert rig.helper.auto_overtake.state == S.IDLE
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert rig.helper.lane_change_overtake_request
+  assert rig.helper.lane_change_direction == log.LaneChangeDirection.left
+  assert rig.helper.atc_blinker == 0
+  # A newly recognized farther line is not permission to force an abrupt handback.
+  rig.model.laneLines[1].y = [-1.75] * 33
+  rig.state.leftBlindspot = True
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert not rig.helper.bsd_abort_allowed
+  rig.probability = 0.0
+  for _ in range(frames(3.0)):
+    rig.step()
+    if rig.helper.lane_change_state == LCS.off:
+      break
+  assert rig.helper.lane_change_state == LCS.off
+  assert not rig.helper.lane_change_overtake_request
+  assert rig.helper.atc_blinker == 0
+
+
+def test_auto_bsd_abort_clears_same_frame_lamp(monkeypatch):
+  rig = Rig(monkeypatch, LaneChangeBsd=-1)
+  rig.to_changing_left()
+  rig.state.leftBlindspot = True
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.atc_blinker == 0
+  assert rig.helper.auto_overtake.request == rig.helper.auto_overtake.lamp == 0
+  assert not rig.helper.bsd_cancelled
+
+
+def test_return_bsd_abort_does_not_consume_later_atc(rig):
+  rig.to_passing()
+  assert rig.run_until(S.CHANGING_RIGHT, 17.0)
+  rig.state.rightBlindspot = True
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.atc_blinker == 0
+  assert rig.step() == S.RETURN_WAIT
+  assert not rig.helper.bsd_cancelled and not rig.helper.bsd_stalk_cancelled
+
+
+def test_overtake_requires_explicit_subscription_validity(rig):
+  # Existing callers that do not provide the new keyword remain compatible and cannot arm autonomous passing.
+  for _ in range(frames(10.0)):
+    rig.clock_ns += 50_000_000
+    rig.model.timestampEof = rig.clock_ns
+    rig.helper.update(rig.state, rig.model, rig.active, rig.probability, rig.carrot, rig.radar)
+  assert rig.helper.auto_overtake.state == S.IDLE
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.atc_blinker == 0
+
+
+def test_manual_one_touch_is_unchanged_without_overtake_input_validity(monkeypatch):
+  rig = Rig(monkeypatch, AutoOvertake=0, LaneChangeBsd=-1)
+  rig.overtake_inputs_valid = False
+  rig.step(frames(5.5))
+  rig.lamp_follows_request = False
+  rig.state.leftBlinker = rig.state.leftBlinkerLampRaw = True
+  rig.state.leftBlindspot = True  # the driver's existing BSD-ignore setting remains its own policy
+  rig.state.leftBlinkerStalkCount += 1
+  rig.state.blinkerLever = 1
+  for _ in range(frames(0.5)):
+    rig.step()
+    if rig.helper.lane_change_state == LCS.laneChangeStarting:
+      break
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert not rig.helper.lane_change_overtake_request
+
+
+def test_existing_atc_torque_policy_ignores_overtake_validity(monkeypatch):
+  rig = _atc_left_pre(monkeypatch, 0)
+  rig.overtake_inputs_valid = False
+  rig.step(frames(1.0))
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.state.steeringPressed, rig.state.steeringTorque = True, 1.
+  rig.step(2)
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert not rig.helper.lane_change_overtake_request

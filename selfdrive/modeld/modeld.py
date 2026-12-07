@@ -353,6 +353,16 @@ class ModelState:
     return combined_outputs_dict
 
 
+def _auto_overtake_inputs_valid(sm, now: float) -> bool:
+  # Check receipt times after inference as well. CarrotMan publishes at 20 Hz,
+  # but is declared on-demand, so SubMaster does not age out its last route.
+  max_ages = {"carState": 0.1, "carControl": 0.1, "radarState": 10 * DT_MDL, "carrotMan": 10 * DT_MDL}
+  return sm.all_valid(list(max_ages)) and all(
+    0.0 < sm.recv_time[service] <= now < sm.recv_time[service] + max_age
+    for service, max_age in max_ages.items()
+  )
+
+
 def main(demo=False):
   cloudlog.warning("modeld init")
 
@@ -542,7 +552,8 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      DH.update(sm['carState'], modelv2_send.modelV2, sm['carControl'].latActive, lane_change_prob, sm['carrotMan'], sm['radarState'])
+      DH.update(sm['carState'], modelv2_send.modelV2, sm['carControl'].latActive, lane_change_prob, sm['carrotMan'], sm['radarState'],
+                overtake_inputs_valid=_auto_overtake_inputs_valid(sm, time.monotonic()))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked

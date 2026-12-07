@@ -837,17 +837,17 @@
       "group": "조향일반",
       "name": "AutoOvertake",
       "title": "ATC: 자동 추월(0)",
-      "descr": "0:사용안함\n1:사용\nATC 모드 2 + LFA 롱클릭 ATC 켜짐 + 고속도로에서만 작동\n2차로 → 1차로 추월 → 2차로 복귀",
+      "descr": "0:사용안함\n1:사용\nATC 모드 2 + LFA 롱클릭 ATC 켜짐 + 고속도로에서만 작동\n2차로 → 1차로 추월 → 2차로 복귀\n같은 차량의 후방 거리가 확인될 때만 자동 복귀합니다.",
       "egroup": "LATSET",
       "etitle": "ATC: Auto overtake(0)",
-      "edescr": "0: off, 1: on. Works only with ATC mode 2 enabled on a highway: lane 2 -> lane 1 -> lane 2",
+      "edescr": "0: off, 1: on. Works only with ATC mode 2 enabled on a highway: lane 2 -> lane 1 -> lane 2. Automatic return requires a radar track confirming the same vehicle is behind.",
       "min": 0,
       "max": 1,
       "default": 0,
       "unit": 1,
       "cgroup": "转向设置",
       "ctitle": "ATC: 自动超车(0)",
-      "cdescr": "0: 不使用, 1: 使用. 仅在 ATC 模式 2 且高速公路上工作: 2车道 -> 1车道 -> 2车道"
+      "cdescr": "0: 不使用, 1: 使用. 仅在 ATC 模式 2 且高速公路上工作: 2车道 -> 1车道 -> 2车道。只有雷达确认同一辆车已在后方时才自动返回。"
     },
     {
       "group": "버튼설정",
