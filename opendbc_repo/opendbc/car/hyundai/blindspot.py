@@ -182,16 +182,18 @@ class CornerBsdSupplement:
   @staticmethod
   def _handoff(warning, other, other_sample):
     # Sensor loss or overlapping near returns do not establish a handoff.
-    if (not warning.may_handoff or other.origin is None or not other.may_handoff or other.in_zone
+    if (not warning.may_handoff or other.origin is None or other.in_zone
         or other.near_velocity is None or other.near_velocity >= 0.0
         or other_sample is None or other_sample.timestamp_ns <= other.near_ns):
       return
 
-    empty = other_sample.distance <= 0.1
+    empty = other.may_handoff and other_sample.distance <= 0.1
     # During an ego pass, the front display can switch immediately to a far
-    # vehicle as the close return moves to the rear. Carry the front-entry
-    # policy only when both ends of that handoff were close and timely.
-    front_replaced = (other.origin == "front" and not other.may_release
+    # vehicle as the close return moves to the rear. A fresh rear episode can
+    # inherit the front-entry release policy once prior independent holds have
+    # expired, including when the earlier returns overlapped.
+    front_replaced = (warning.origin == "rear" and other.origin == "front" and not other.may_release
+                      and max(warning.unresolved_deadline_ns, other.unresolved_deadline_ns) <= warning.near_ns
                       and 0 < warning.near_ns - other.near_ns <= MAX_SAMPLE_AGE_NS
                       and other.near_distance + warning.near_distance <= MAX_DISTANCE_STEP_M
                       and other_sample.distance - other.near_distance > MAX_DISTANCE_STEP_M)

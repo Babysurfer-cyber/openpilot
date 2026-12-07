@@ -283,3 +283,18 @@ def test_unavailable_front_sample_cannot_confirm_a_handoff_to_the_rear():
     if index < 24:
       assert result["R"]
   assert not result["R"]
+
+
+def test_consecutive_far_replacement_handoffs_follow_separate_rear_episodes():
+  trace = BsdTrace()
+  for index in range(7):
+    assert trace.step(RF=2.4 - index * 0.3, RR=12.8)["R"]
+  assert trace.step(RF=27.1)["R"]
+  for index in range(42):
+    assert trace.step(RF=12.9 - index * 0.3, RR=0.2 + index * 0.3)["R"]
+  # Both corners saw distinct near returns during the first pass. Its rear
+  # episode has already cleared by the time the second front reaches 0.6 m.
+  assert trace.step(RF=27.1)["R"]
+  for index in range(25):
+    assert trace.step(RF=26.8 - index * 0.3, RR=0.2 + index * 0.3)["R"]
+  assert not trace.step(elapsed_ns=2_000_000_000)["R"]
