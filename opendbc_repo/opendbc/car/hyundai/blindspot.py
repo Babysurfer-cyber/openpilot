@@ -8,6 +8,7 @@ from opendbc.car.hyundai.blindspot_inputs import CORNERS, MAX_SAMPLE_AGE_NS
 
 MAX_DISTANCE_STEP_M = 1.5
 
+
 @dataclass(slots=True)
 class _CornerWarning:
   origin: str | None = None
@@ -180,17 +181,31 @@ class CornerBsdSupplement:
 
   @staticmethod
   def _handoff(warning, other, other_sample):
-    # Carry the entry direction across a plausible isolated gap after an
-    # observed empty return. Simultaneous near returns and sensor loss leave
-    # independent holds because neither establishes a handoff.
-    if (warning.may_handoff and other.origin is not None and other.may_handoff and not other.in_zone
-        and other.near_velocity is not None and other.near_velocity < 0.0
-        and other_sample is not None and other_sample.distance <= 0.1
-        and other_sample.timestamp_ns > other.near_ns):
-      warning.origin = other.origin
-      warning.start_ns = other.start_ns
-      warning.may_handoff = False
+    # Sensor loss or overlapping near returns do not establish a handoff.
+    if (not warning.may_handoff or other.origin is None or not other.may_handoff or other.in_zone
+        or other.near_velocity is None or other.near_velocity >= 0.0
+        or other_sample is None or other_sample.timestamp_ns <= other.near_ns):
+      return
+
+    empty = other_sample.distance <= 0.1
+    # During an ego pass, the front display can switch immediately to a far
+    # vehicle as the close return moves to the rear. Carry the front-entry
+    # policy only when both ends of that handoff were close and timely.
+    front_replaced = (other.origin == "front" and not other.may_release
+                      and 0 < warning.near_ns - other.near_ns <= MAX_SAMPLE_AGE_NS
+                      and other.near_distance + warning.near_distance <= MAX_DISTANCE_STEP_M
+                      and other_sample.distance - other.near_distance > MAX_DISTANCE_STEP_M)
+    if not (empty or front_replaced):
+      return
+    warning.origin = other.origin
+    warning.start_ns = other.start_ns
+    warning.may_handoff = False
+    if empty:
       other.clear_current()
+    else:
+      # The distant replacement does not prove the identity of the rear
+      # return or justify shortening the older warning's existing deadline.
+      other.may_handoff = False
 
   def update(self, now_ns, samples):
     if now_ns < self.last_time_ns:

@@ -241,3 +241,45 @@ def test_new_near_return_does_not_inherit_old_occupancy_on_distance_jump():
     assert trace.step(LR=distance)["L"]
   assert trace.step(elapsed_ns=5_700_000_000)["L"]
   assert not trace.step(elapsed_ns=150_000_000)["L"]
+
+
+def test_front_to_rear_handoff_survives_replacement_by_far_front_return():
+  trace = BsdTrace()
+  for index in range(7):
+    assert trace.step(RF=2.4 - index * 0.3, RR=11.6 + index * 0.2)["R"]
+  # An EV6 capture showed a near front return disappear at 0.6 m while the
+  # same sensor already saw a far return. The near rear appeared 50 ms later.
+  assert trace.step(RF=27.1)["R"]
+  for index in range(25):
+    assert trace.step(RF=26.8 - index * 0.3, RR=0.2 + index * 0.3)["R"]
+  assert not trace.step(elapsed_ns=2_000_000_000)["R"]
+
+
+def test_stable_far_return_does_not_link_a_later_rear_vehicle():
+  trace = BsdTrace()
+  for index in range(6):
+    assert trace.step(RF=3.5 - index * 0.5, RR=11.8 + index * 0.2)["R"]
+  for _ in range(9):
+    assert trace.step(RF=27.1)["R"]
+  # The front has repeatedly reported the same far return for 450 ms
+  # before the first near rear reading. Independent rear departure applies.
+  for index in range(29):
+    result = trace.step(RF=27.1, RR=0.2 + index * 0.2)
+    if index < 24:
+      assert result["R"]
+  assert not result["R"]
+
+
+def test_unavailable_front_sample_cannot_confirm_a_handoff_to_the_rear():
+  trace = BsdTrace()
+  for index in range(6):
+    assert trace.step(RF=3.5 - index * 0.5, RR=11.8 + index * 0.2)["R"]
+  # Unlike a fresh empty or a clearly replaced front return, an unavailable
+  # sample does not establish that the old vehicle was seen moving behind us.
+  for index in range(29):
+    trace.now += trace.interval_ns
+    rear = CornerSample(0.2 + index * 0.2, 0.0, trace.now, "ADRV_0x1ea")
+    result = trace.bsd.update(trace.now, {"RR": rear})
+    if index < 24:
+      assert result["R"]
+  assert not result["R"]
