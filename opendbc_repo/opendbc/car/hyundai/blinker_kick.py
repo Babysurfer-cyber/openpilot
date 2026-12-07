@@ -14,6 +14,11 @@ its own SPAS1/SPAS2 stream running):
   2. Refused or unanswered (mode 1), or no UDS at all (mode 2): send SPAS1/SPAS2 with BLINKER_CONTROL 3/4 every
      control frame. Panda holds each frame and sends it right behind the next stock frame with the stock counter + 1
      (SPAS2), so the body controller takes it as the next frame and the same id never starts twice at once.
+     CanfdBlinkerKickSpas2Only 1 leaves SPAS1 out on every path: BLINKER_CONTROL is in SPAS2 only, and on the
+     2022 EV6 HDA2 the MDPS echoes the stock SPAS1 mode (byte 11) in 0xEA byte 5. With our all-zero SPAS1 (mode 0,
+     host counter) next to the stock one (mode 3), byte 5 went from 0x43 (mode 3) to 0x56 (6) 0.7..3.3 s into
+     continuous SPAS (6 of 7 runs in P), then the parking ECU followed (SPAS1 mode 6 -> 2, C2247-86). Setting 1
+     tells whether our SPAS1 is what the MDPS reacts to.
   3. Keep the lamp on: CanfdBlinkerKickHoldMode 0 keeps sending SPAS for the whole request (reference behaviour);
      mode 1 kicks each flash: SPAS only until the lamp is seen ON, then nothing until the next flash is due on the
      stock 0.70 s rhythm (RHYTHM_KICK after the ON edge). On the 2022 EV6 HDA2 continuous SPAS made the MDPS and the
@@ -66,6 +71,7 @@ HOLD_PER_FLASH = 1   # kick each flash on the stock rhythm, SPAS only until the 
 KICK_PARAM = "CanfdBlinkerKick"
 MODE_PARAM = "CanfdBlinkerKickMode"
 HOLD_PARAM = "CanfdBlinkerKickHoldMode"
+SPAS2_ONLY_PARAM = "CanfdBlinkerKickSpas2Only"
 TEST_PARAM = "CanfdBlinkerKickTest"
 STATUS_PARAM = "CanfdBlinkerKickStatus"
 
@@ -253,6 +259,8 @@ class BlinkerKick:
     self.session_mode = MODE_AUTO
     self.hold_mode = HOLD_CONTINUOUS
     self.per_flash = False   # HOLD_PER_FLASH selected
+    self.spas2_only = False  # CanfdBlinkerKickSpas2Only: no SPAS1 frames
+    self.session_spas2_only = False  # the value the running request started with
     self.test_setting = 0
     self.test_seen = False   # the first read of the test setting: a value left from before startup is never run
     self.test_armed = False
@@ -351,6 +359,7 @@ class BlinkerKick:
       self.setting = self.params.get_int(KICK_PARAM) > 0
       self.mode = self.params.get_int(MODE_PARAM)
       self.hold_mode = self.params.get_int(HOLD_PARAM)
+      self.spas2_only = self.params.get_int(SPAS2_ONLY_PARAM) == 1
       self.test_setting = self.params.get_int(TEST_PARAM)
     except Exception:
       self.setting = False
@@ -374,6 +383,7 @@ class BlinkerKick:
     self.side = side
     self.started = now
     self.session_mode = self.mode
+    self.session_spas2_only = self.spas2_only  # one request, one frame shape: a log shows which one ran
     self.testing = testing
     self.test_until = now + TEST_LENGTH if testing else 0.
     self.lamp_prev = False
@@ -400,10 +410,11 @@ class BlinkerKick:
       vmax = f" vmax={self.test_vmax * 3.6:.0f}km/h" if self.test_vmax >= 0.5 else ""
       self.test_result = " ".join((f"test_{outcome}:{SIDE_NAME[self.side]}", f"gear={self.test_gear}", f"lamp={lamp}",
                                    f"flashes={self.lamp_edges}", f"kicks={self.kick_count}",
-                                   f"path={self.aprk_path or '-'}")) + vmax + reply
+                                   f"path={self.aprk_path or '-'}", f"hold={self.hold_mode}",
+                                   f"spas={self._spas_name()}")) + vmax + reply
       self._reset_test_param()
     print(f"CanfdBlinkerKick: end {SIDE_NAME[self.side]} ({reason}) lamp_edges={self.lamp_edges} kicks={self.kick_count}",
-          f"path={self.aprk_path or '-'} spas_sent={self.spas_sent}")
+          f"path={self.aprk_path or '-'} spas_sent={self.spas_sent} spas={self._spas_name()}")
     self.ended = reason
     self.ended_test = self.testing   # a test reports its own end in test_result
     self.side = OFF
@@ -411,6 +422,9 @@ class BlinkerKick:
     self.test_until = 0.
     self.signal_hold.reset()
     self.lamp_confirmed = False
+
+  def _spas_name(self) -> str:
+    return "2only" if self.session_spas2_only else "1+2"
 
   def _reset_test_param(self):
     self.test_setting = 0
@@ -651,9 +665,12 @@ class BlinkerKick:
     kick = self._want_spas(now, lamps)
     # Behind a silenced ECU our stream replaces the stock one and must not stop; behind a live stock stream frames
     # are only needed while kicking (the stock frames carry BLINKER_CONTROL 0 in between).
+    # CanfdBlinkerKickSpas2Only: SPAS2 alone, also behind a silenced ECU (its SPAS1 is then simply absent)
     if kick or self.aprk_acked:
       direction = self.side if kick else OFF
       for i, address in enumerate((SPAS1, SPAS2)):
+        if address == SPAS1 and self.session_spas2_only:
+          continue
         ret.append(spas_frame(address, self.counters[i], direction, self.ecan))
         self.counters[i] = (self.counters[i] + 1) % 256
       self.spas_sent += 1
