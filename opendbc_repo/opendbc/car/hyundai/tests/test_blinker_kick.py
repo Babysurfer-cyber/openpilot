@@ -29,9 +29,14 @@ class FakeParams:
   def put_nonblocking(self, key, value):
     self.values[key] = value
 
+  def get(self, key):
+    value = self.values.get(key)
+    return None if value is None else str(value)
 
-def make_cp(kick=True, param=1 | 16):
+
+def make_cp(kick=True, param=1 | 16, flags=0):
   CP = structs.CarParams.new_message()
+  CP.flags = flags
   cfg = structs.CarParams.SafetyConfig.new_message()
   cfg.safetyModel = structs.CarParams.SafetyModel.hyundaiCanfd
   cfg.safetyParam = param | (int(HyundaiSafetyFlags.CANFD_BLINKER_KICK) if kick else 0)
@@ -156,11 +161,21 @@ def test_kick_compatible():
   assert not kick_compatible(None, 0)
 
 
+def test_kick_unavailable_says_why():
+  good = {1: {SPAS1: 24, SPAS2: 32, LEVER: 8}, 0: {}}
+  assert bk.kick_unavailable(good, 1, 1) == ""
+  assert bk.kick_unavailable(good, 0, 0) == "not_seen(0x165/24,0x16A/32,0x3C1/8)@ECAN0"
+  assert bk.kick_unavailable({1: {SPAS1: 24, SPAS2: 24, LEVER: 8}}, 1, 1) == "not_seen(0x16A/32(len 24))@ECAN1"
+  assert bk.kick_unavailable(good, 1, 0) == "bus(ECAN=1,panda=0)"
+  assert bk.kick_unavailable({5: {SPAS1: 24, SPAS2: 32, LEVER: 8}}, 5, 1) == "bus(ECAN=5,panda=1)"
+  assert bk.kick_unavailable(None, 1, 1) == "not_seen(0x165/24,0x16A/32,0x3C1/8)@ECAN1"
+
+
 def test_nothing_without_the_panda_flag():
   s = Sim(kick=False)
   assert not s.kick.configured
   assert s.run(2., request=LEFT) == []
-  assert s.params.values.get(bk.STATUS_PARAM) is None
+  assert s.params.values[bk.STATUS_PARAM].startswith("unavailable:")   # says why, sends nothing
 
 
 # ---------------------------------------------------------------- the parking ECU handshake
@@ -409,7 +424,7 @@ def test_parked_test_lights_the_lamp_for_five_seconds(setting, side):
   assert not s.kick.testing and s.kick.ended == "test_done"
   status = s.params.values[bk.STATUS_PARAM]
   assert f"test_done:{bk.SIDE_NAME[side]}" in status and "lamp=ON" in status and "path=piggyback(refused)" in status
-  assert "reply=7F 28 22" in status
+  assert "reply=7F 28 22" in status and "last_end" not in status
   assert spas(s.run(1., engaged=False)) == []
 
 
@@ -489,3 +504,33 @@ def test_old_panda_firmware_rejecting_our_frames_is_reported():
   s2.kick.observe([(int(s2.t * 1e9), [(f.address, f.dat, f.src + 0x80) for f in out])])
   s2.run(0.2, request=LEFT)
   assert s2.kick.side == LEFT and not s2.kick.panda_rejected
+
+
+@pytest.mark.parametrize("fingerprint,setting,expected", (
+  # the flag was withheld at start: the fingerprint saved for this start says why
+  ({1: {SPAS1: 24, SPAS2: 32}}, 1, "unavailable:not_seen(0x3C1/8)@ECAN1"),
+  # everything was there: the setting was turned on after the car started
+  ({1: {SPAS1: 24, SPAS2: 32, LEVER: 8}}, 1, "unavailable:restart_car"),
+  (None, 1, "unavailable:not_seen(0x165/24,0x16A/32,0x3C1/8)@ECAN1"),
+  ({1: {}}, 0, "off"),
+))
+def test_parked_test_without_the_flag_is_answered(fingerprint, setting, expected):
+  from opendbc.car.hyundai.values import HyundaiFlags
+  params = FakeParams(**{bk.KICK_PARAM: setting})
+  if fingerprint is not None:
+    params.values["FingerPrints"] = str(fingerprint)
+  kick = BlinkerKick(make_cp(kick=False, flags=int(HyundaiFlags.CANFD | HyundaiFlags.CANFD_HDA2)), 1, 0, params)
+  CS = NS(out=structs.CarState.new_message())
+  t = 100.
+  for _ in range(100):
+    assert kick.update(int(t * 1e9), 0, CS, OFF, False, False, (False, False, True)) == []
+    t += DT
+  assert params.values[bk.STATUS_PARAM] == expected
+  # the menu value is answered and cleared instead of sitting there unread
+  params.values[bk.TEST_PARAM] = 2
+  for _ in range(100):
+    kick.update(int(t * 1e9), 0, CS, OFF, False, False, (False, False, True))
+    t += DT
+  assert params.values[bk.TEST_PARAM] == 0
+  refused = "test_refused:unavailable" if setting else "test_refused:disabled"
+  assert params.values[bk.STATUS_PARAM] == f"{expected} | {refused}"

@@ -213,8 +213,11 @@ class CarController(CarControllerBase):
   def _update_blinker_kick(self, CC, CS, now_nanos):
     """ATC turn-signal request (modelV2.meta.atcBlinker: 1 left, 2 right) -> SPAS1/SPAS2 (+ APRK UDS) frames."""
     CS.blinker_kick_hold = blinker_kick.OFF
-    if self.blinker_kick is None or not self.blinker_kick.configured:
+    if self.blinker_kick is None:
       return []
+    if not self.blinker_kick.configured:
+      # sends nothing; answers the status/test menu with why the flag was withheld on this start
+      return self.blinker_kick.update(now_nanos, self.frame, CS, blinker_kick.OFF, False, False, (False, False, False))
     atc = int(getattr(CS.MD.meta, 'atcBlinker', 0)) if getattr(CS, 'MD_valid', False) else 0
     request = blinker_kick.LEFT if atc == 1 else blinker_kick.RIGHT if atc == 2 else blinker_kick.OFF
     engaged = bool(CC.enabled or CC.latActive)

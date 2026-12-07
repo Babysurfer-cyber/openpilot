@@ -9,7 +9,7 @@ from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.hyundai.carcontroller import CarController
 from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.radar_interface import RadarInterface
-from opendbc.car.hyundai.blinker_kick import KICK_PARAM, kick_compatible
+from opendbc.car.hyundai.blinker_kick import KICK_PARAM, kick_unavailable
 
 from openpilot.common.params import Params
 
@@ -135,11 +135,12 @@ class CarInterface(CarInterfaceBase):
       # SPAS1/SPAS2 only with this flag, on the ECAN it derives from HDA2/CAMERA_SCC (must match CanBus here).
       if params.get_int(KICK_PARAM) > 0:
         panda_ecan = 1 if (ret.flags & HyundaiFlags.CANFD_HDA2 and not ret.flags & HyundaiFlags.CANFD_CAMERA_SCC) else 0
-        if kick_compatible(fingerprint, CAN.ECAN) and CAN.ECAN == panda_ecan:
+        withheld = kick_unavailable(fingerprint, CAN.ECAN, panda_ecan)
+        if not withheld:
           ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_BLINKER_KICK.value
           print(f"$$$CANFD BLINKER_KICK enabled (ECAN={CAN.ECAN}, ACAN={CAN.ACAN})")
         else:
-          print(f"$$$CANFD BLINKER_KICK not enabled: SPAS1(0x165/24)/SPAS2(0x16A/32)/0x3C1 not seen on ECAN={CAN.ECAN}")
+          print(f"$$$CANFD BLINKER_KICK not enabled: {withheld}")
 
     else:
       # Shared configuration for non CAN-FD cars

@@ -21,6 +21,7 @@ request at once. No vehicle-name allowlist: the exact ECAN SPAS contract (0x165/
 message (0x3C1/8) must be present at fingerprint time, and ten advancing CRC-valid stock frames are required before
 a request starts. This module has no sockets or threads; Params are read through the object handed in.
 """
+import ast
 import math
 from dataclasses import dataclass
 
@@ -120,11 +121,19 @@ def lever_direction(data) -> int | None:
   return int(bool(data[3] & 0x40)) | (int(bool(data[4] & 0x01)) << 1)
 
 
+def kick_unavailable(fingerprint, ecan: int, panda_ecan: int) -> str:
+  """Why this car cannot take the Kick flag ("" when it can): stock SPAS1/SPAS2 with their exact lengths and the
+  independent lever message on ECAN, which must be the bus panda derives from HDA2/CAMERA_SCC (no multi-panda offset)."""
+  if ecan not in (0, 1) or ecan != panda_ecan:
+    return f"bus(ECAN={ecan},panda={panda_ecan})"
+  msgs = fingerprint.get(ecan, {}) if isinstance(fingerprint, dict) else {}
+  missing = [f"0x{address:X}/{size}" + (f"(len {msgs[address]})" if address in msgs else "")
+             for address, size in (*SPAS.items(), (LEVER, 8)) if msgs.get(address) != size]
+  return f"not_seen({','.join(missing)})@ECAN{ecan}" if missing else ""
+
+
 def kick_compatible(fingerprint, ecan: int) -> bool:
-  """Stock SPAS1/SPAS2 with their exact lengths and the independent lever message on ECAN (no multi-panda offset)."""
-  msgs = fingerprint.get(ecan, {}) if fingerprint is not None else {}
-  return (ecan in (0, 1) and all(msgs.get(address) == size for address, size in SPAS.items())
-          and msgs.get(LEVER) == 8)
+  return not kick_unavailable(fingerprint, ecan, ecan)
 
 
 @dataclass
@@ -208,8 +217,10 @@ class BlinkerKick:
     from opendbc.car.hyundai.values import HyundaiSafetyFlags
     self.configured = bool(CP is not None and any(cfg.safetyParam & HyundaiSafetyFlags.CANFD_BLINKER_KICK
                                                   for cfg in CP.safetyConfigs))
+    self.CP_flags = int(CP.flags) if CP is not None else None
     self.ecan, self.acan = ecan, acan
     self.params = params
+    self.unavailable: str | None = None   # setting on but the flag withheld at this start: why (see _withheld_reason)
     self.stock = StockMonitor(ecan)
     self.can_at = -math.inf
     self.stock_at = -math.inf
@@ -241,6 +252,7 @@ class BlinkerKick:
     self.consumed = OFF
     self.retry_after = -math.inf
     self.ended = ""
+    self.ended_test = False
     self.signal_hold = SignalHold()
     # lamp feedback
     self.lamp_prev = False
@@ -366,6 +378,7 @@ class BlinkerKick:
     print(f"CanfdBlinkerKick: end {SIDE_NAME[self.side]} ({reason}) lamp_edges={self.lamp_edges} kicks={self.kick_count}",
           f"path={self.aprk_path or '-'} spas_sent={self.spas_sent}")
     self.ended = reason
+    self.ended_test = self.testing   # a test reports its own end in test_result
     self.side = OFF
     self.testing = False
     self.test_until = 0.
@@ -388,6 +401,7 @@ class BlinkerKick:
     Returns the frames to send; `self.hold` is the ADRV_0x1ea blink hold side (OFF/LEFT/RIGHT)."""
     self.hold = OFF
     if not self.configured:
+      self._update_unavailable(now_nanos * 1e-9)
       return []
     # card's clock (monotonic, like the CAN timestamps): a stalled CAN stream then ages out its own inputs
     now = max(now_nanos * 1e-9, self.can_at)
@@ -593,6 +607,43 @@ class BlinkerKick:
     self.aprk_path = path
     self.counters = self.stock.next_counters()
 
+  def _withheld_reason(self) -> str:
+    """The fingerprint card saved for this start, checked as get_params checked it."""
+    from opendbc.car.hyundai.values import HyundaiFlags
+    flags = self.CP_flags
+    panda_ecan = 1 if (flags & HyundaiFlags.CANFD_HDA2 and not flags & HyundaiFlags.CANFD_CAMERA_SCC) else 0
+    try:
+      fingerprint = ast.literal_eval(self.params.get("FingerPrints") or "{}")
+    except Exception:
+      fingerprint = None
+    reason = kick_unavailable(fingerprint, self.ecan, panda_ecan) if isinstance(fingerprint, dict) else "no_fingerprint"
+    # everything was there: the setting was turned on after the car started
+    return reason or "restart_car"
+
+  def _update_unavailable(self, now: float):
+    """No Kick flag on this start: say why, and refuse the parked test instead of leaving it unanswered."""
+    if self.params is None or self.CP_flags is None:
+      return
+    refreshed = self.settings_at
+    self._refresh(now)
+    if self.settings_at == refreshed:
+      return
+    if self.setting and self.unavailable is None:
+      self.unavailable = self._withheld_reason()
+      print(f"CanfdBlinkerKick: unavailable on this start ({self.unavailable})")
+    if self.test_setting in (1, 2):
+      self.test_result = f"test_refused:{'unavailable' if self.setting else 'disabled'}"
+      self._reset_test_param()
+    status = f"unavailable:{self.unavailable}" if self.setting else "off"
+    if self.test_result:
+      status = f"{status} | {self.test_result}"
+    if status != self.status_written:
+      self.status_written = status
+      try:
+        self.params.put_nonblocking(STATUS_PARAM, status)
+      except Exception:
+        pass
+
   def _update_status(self, now: float, driver_valid: bool, driver_active: bool, stock_ready: bool):
     if not self.setting:
       status = "off"
@@ -610,7 +661,7 @@ class BlinkerKick:
       status = "ready"
     if self.test_result and not self.side:
       status = f"{status} | {self.test_result}"
-    if self.ended and not self.side and not self.testing:
+    if self.ended and not self.side and not self.ended_test:
       status = f"{status} | last_end={self.ended}"
     if self.panda_rejected:
       status = f"error:panda_rejected(update panda firmware) | {status}"
