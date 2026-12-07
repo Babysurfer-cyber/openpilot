@@ -546,19 +546,28 @@ def test_cancelled_hold_does_not_restart_after_a_can_health_retry():
 class Ev6Flasher:
   """2022 EV6 HDA2 body controller as logged in a parked test: while SPAS asks, the lamp flashes 0.35 s on / 0.35 s
   off; a kick into a lamp dark for a whole period lights it at once; ADRV_0x1ea BLINK_HOLD starts no flash unless
-  `hold_works` (a car or state where the hold does keep the flasher going)."""
+  `hold_works` (a car or state where the hold does keep the flasher going).
+  `latency`/`min_period`: a kick lights the lamp `latency` after its first frame and may start a flash `min_period`
+  after the last one (rlog_33: 20..46 ms; whether the car waits out a whole period is not known)."""
   ON, PERIOD = 0.35, 0.70
 
-  def __init__(self, sim, side=LEFT, hold_works=False):
+  def __init__(self, sim, side=LEFT, hold_works=False, latency=0., min_period=PERIOD):
     self.sim, self.side, self.hold_works = sim, side, hold_works
+    self.latency, self.min_period = latency, min_period
+    self.asked_at: float | None = None
     self.start: float | None = None
     self.on_edges: list[float] = []
 
   def __call__(self, t):
     s = self.sim
     asked = bool(s.sent) and self.side in directions(s.sent[-1])
+    if not asked:
+      self.asked_at = None
+    elif self.asked_at is None:
+      self.asked_at = t
+    asked = asked and t - self.asked_at >= self.latency - 1e-6
     held = self.hold_works and s.kick.hold == self.side
-    if (asked or held) and (self.start is None or t - self.start >= self.PERIOD - 1e-6):
+    if (asked or held) and (self.start is None or t - self.start >= self.min_period - 1e-6):
       self.start = t
       self.on_edges.append(t)
     on = self.start is not None and t - self.start < self.ON
@@ -603,16 +612,21 @@ def test_hold_lamp_mode_kicks_only_the_flash_the_hold_misses_then_hands_back():
   assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods()[edges + 1:]), lamp.periods()
 
 
-def test_hold_lamp_mode_kicks_every_flash_when_the_hold_lights_none():
-  # 00000d91, P at a standstill: one kick gave one flash, the hold lit none (mode 0: continuous SPAS, 0.70 s)
+@pytest.mark.parametrize("latency,min_period", [(0., Ev6Flasher.PERIOD), (0.035, 0.5), (0.046, Ev6Flasher.PERIOD)])
+def test_hold_lamp_mode_kicks_every_flash_when_the_hold_lights_none(latency, min_period):
+  # 00000d91 / rlog_33, P at a standstill: one kick gave one flash, the hold lit none (mode 0: continuous SPAS, 0.70 s).
+  # The hold gets the second flash (HOLD_WAIT, one slow period); after that every flash is kicked on the stock rhythm.
   s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
-  lamp = Ev6Flasher(s)
+  lamp = Ev6Flasher(s, latency=latency, min_period=min_period)
   s.lamp_source = lamp
   s.run(0.5)
   out = s.run(5., request=LEFT, hold_available=True)
   periods = lamp.periods()
-  assert len(lamp.on_edges) >= 6, periods
-  assert all(bk.HOLD_WAIT <= p <= bk.HOLD_WAIT + 0.05 for p in periods), periods
+  assert len(lamp.on_edges) >= 7, periods
+  assert bk.HOLD_WAIT <= periods[0] <= bk.HOLD_WAIT + latency + 0.02, periods
+  # stock rhythm: the kick leads the 0.70 s period by the measured latency (10 ms frames, one frame of feedback lag)
+  rhythm = max(min_period, bk.RHYTHM_KICK + latency)
+  assert all(bk.LAMP_PERIOD - 0.03 <= p <= rhythm + 0.025 for p in periods[1:]), periods
   assert s.kick.held_flashes == 0 and s.kick.kick_count == len(lamp.on_edges)
   assert s.kick.hold == LEFT
   assert len(spas(out)) < 60, "short kicks only, not the continuous 500"

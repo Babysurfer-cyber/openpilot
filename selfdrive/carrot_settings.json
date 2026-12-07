@@ -1781,17 +1781,17 @@
       "group": "시작",
       "name": "CanfdBlinkerKickHoldMode",
       "title": "깜빡이 제어: 유지 방식(0)",
-      "descr": "0: 요청 동안 SPAS 명령 계속 송신(기본값)\n1: 첫 점멸만 SPAS로 켜고 이후는 블링크 홀드(ADRV_0x1ea)가 유지. 홀드가 다음 점멸을 0.75초 안에 켜지 못하면 그 점멸만 SPAS로 다시 켜고 다시 홀드에 넘김\n(1은 카메라SCC 배선 + 롱컨에서만 동작, 그 외에는 0으로 동작)",
+      "descr": "0: 요청 동안 SPAS 명령 계속 송신(기본값)\n1: 첫 점멸만 SPAS로 켜고 이후는 블링크 홀드(ADRV_0x1ea)가 유지. 홀드가 다음 점멸을 0.75초 안에 켜지 못하면 그 점멸만 SPAS로 다시 켜고 다시 홀드에 넘김. 홀드가 한 번도 켜지 못한 요청은 이후 점멸을 순정 주기(0.7초)에 맞춰 SPAS로 켬\n(1은 카메라SCC 배선 + 롱컨에서만 동작, 그 외에는 0으로 동작)",
       "egroup": "START",
       "etitle": "Blinker control: hold(0)",
-      "edescr": "0: Keep sending SPAS for the whole request (default)\n1: SPAS lights the first flash only, then the blink hold (ADRV_0x1ea) keeps the lamp going; a flash the hold does not light within 0.75 s is kicked with SPAS, then the hold takes over again\n(1 needs the camera SCC harness + openpilot long, otherwise works as 0)",
+      "edescr": "0: Keep sending SPAS for the whole request (default)\n1: SPAS lights the first flash only, then the blink hold (ADRV_0x1ea) keeps the lamp going; a flash the hold does not light within 0.75 s is kicked with SPAS, then the hold takes over again; if the hold has lit none in this request, later flashes are kicked on the stock 0.7 s rhythm\n(1 needs the camera SCC harness + openpilot long, otherwise works as 0)",
       "min": 0,
       "max": 1,
       "default": 0,
       "unit": 1,
       "cgroup": "启动设置",
       "ctitle": "转向灯控制: 保持方式(0)",
-      "cdescr": "0: 请求期间持续发送SPAS(默认)\n1: 仅用SPAS点亮第一次闪烁, 之后由闪烁保持(ADRV_0x1ea)维持; 若保持未在0.75秒内点亮下一次闪烁, 则仅该次用SPAS重新点亮\n(1仅适用于摄像头SCC线束+纵向控制)"
+      "cdescr": "0: 请求期间持续发送SPAS(默认)\n1: 仅用SPAS点亮第一次闪烁, 之后由闪烁保持(ADRV_0x1ea)维持; 若保持未在0.75秒内点亮下一次闪烁, 则仅该次用SPAS重新点亮; 若本次请求中保持从未点亮, 之后按原厂0.7秒节奏用SPAS点亮\n(1仅适用于摄像头SCC线束+纵向控制)"
     },
     {
       "group": "시작",

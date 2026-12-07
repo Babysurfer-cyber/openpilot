@@ -18,7 +18,9 @@ its own SPAS1/SPAS2 stream running):
      mode 1 kicks only until the lamp is seen ON, then hands the lamp to ADRV_0x1ea LEFT/RIGHT_BLINK_HOLD. After
      every lit flash the hold gets the next one first; only if it does not light it in time (HOLD_WAIT) is that
      flash kicked, and the hold takes over again. On the 2022 EV6 HDA2 the hold kept a lever one-touch flashing
-     (driving, 40..53 km/h) but lit no flash after a kick in P at a standstill, where every flash is then kicked.
+     (driving, 40..53 km/h) but lit no flash after a kick in P at a standstill (nor, as reported, during an ATC turn
+     while driving). Once the hold has missed a flash without lighting any in this request, every further flash is
+     kicked on the stock rhythm (RHYTHM_KICK) instead of after HOLD_WAIT, so the lamp does not flash slowly.
 
 The driver always wins: a lever input (0x3C1, CRC checked), hazard, opposite lamp, or loss of fresh inputs ends the
 request at once. No vehicle-name allowlist: the exact ECAN SPAS contract (0x165/24, 0x16A/32) and the lever
@@ -85,6 +87,9 @@ RETRY_AFTER = 1.0        # after a health loss, a continuing request may start a
 LAMP_PERIOD = 0.70       # stock flasher period
 HOLD_WAIT = 0.75         # HOLD_LAMP: the hold gets this long after an ON edge to light the next flash, else kick it
                          # (a hold that works lights it by 0.71 s; a missed flash comes about 0.08 s late)
+KICK_LEAD = 0.035        # a kick lights the lamp 20..46 ms (mean 35) after its first SPAS frame (rlog_33, P, piggyback)
+RHYTHM_KICK = LAMP_PERIOD - KICK_LEAD  # HOLD_LAMP, the hold lit none of this request's flashes and missed one: kick
+                                       # each flash this long after the last ON edge (0.70 s ON-to-ON, not 0.80)
 TEST_LENGTH = 5.0        # stationary test length
 TEST_WAIT = 1.0          # a test request waits this long for its conditions before it is refused
 TEST_STOPPED_SPEED = 0.1  # m/s: a test starts only with the car stopped, in P or D
@@ -569,7 +574,9 @@ class BlinkerKick:
 
   def _want_spas(self, now: float, lamps) -> bool:
     """Whether this frame carries the direction: always in HOLD_CONTINUOUS; HOLD_LAMP kicks until an ON edge, then
-    leaves the lamp to the blink hold and kicks only a flash the hold did not light within HOLD_WAIT."""
+    leaves the lamp to the blink hold and kicks only a flash the hold did not light within HOLD_WAIT. A hold that has
+    lit none of this request's flashes and already missed one is not waited for again: each flash is then kicked on
+    the stock rhythm."""
     if not self.lamp_hold or not lamps[2]:
       self.kicking = True
       return True
@@ -577,7 +584,8 @@ class BlinkerKick:
       # an ON edge since this kick began: this flash is lit, the blink hold has the next one
       if self.lamp_confirmed and self.last_on_edge >= self.kick_at:
         self.kicking = False
-    elif not self.lamp_prev and now - self.last_on_edge >= HOLD_WAIT:
+    elif not self.lamp_prev and now - self.last_on_edge >= (RHYTHM_KICK if self.kick_count > 1 and not self.held_flashes
+                                                            else HOLD_WAIT):
       # the hold did not light the next flash: kick this one, then hand the lamp back to the hold
       self.kicking = True
       self.kick_at = now
