@@ -54,7 +54,8 @@ class Rig:
     self.state = car.CarState.new_message(canValid=True, vEgo=110 * CV.KPH_TO_MS, vEgoCluster=110 * CV.KPH_TO_MS,
                                           gearShifter='drive', vCruise=110., navLinkClass=1, navDataValid=True,
                                           leftLaneLine=WHITE_DASHED, rightLaneLine=WHITE_DASHED,
-                                          blinkerLampMonitorAvailable=True, blinkerLampFeedbackValid=True)
+                                          blinkerLampMonitorAvailable=True, blinkerLampFeedbackValid=True,
+                                          rightRearRadarValid=True)
     self.model = log.ModelDataV2.new_message()
     self.model.init('laneLines', 4)
     self.model.init('roadEdges', 2)
@@ -429,6 +430,30 @@ def test_bus_lane_seen_while_signaling_cancels_before_the_lane_change(rig):
     assert rig.helper.lane_change_state != LCS.laneChangeStarting
 
 
+def test_blue_boundary_appearing_while_still_before_crossing_cancels_overtake(rig):
+  rig.to_changing_left()
+  assert rig.helper.bsd_abort_allowed
+  rig.probability = 1.0
+  rig.state.leftLaneLine = BLUE_DASHED
+  rig.step()
+  assert rig.ovt.reason == "bus lane"
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.atc_blinker == 0
+
+
+@pytest.mark.parametrize("conflict", ["exit", "deceleration"])
+def test_new_route_or_deceleration_blocks_start_during_signal_grace(rig, conflict):
+  rig.to_signal_left()
+  if conflict == "exit":
+    rig.carrot.xTurnInfo, rig.carrot.xDistToTurn = 4, 1999
+  else:
+    rig.carrot.desiredSource, rig.carrot.desiredSpeed = "cam", 80
+  for _ in range(frames(0.6)):
+    rig.step()
+    assert rig.helper.lane_change_state != LCS.laneChangeStarting
+  assert rig.ovt.state == S.IDLE
+
+
 def test_left_front_gap(monkeypatch):
   near = Rig(monkeypatch)
   near.left_car(dist=30., kph=130.)   # faster, but closer than 1.2 s at 110 km/h (36.7 m)
@@ -461,6 +486,31 @@ def test_lamp_not_lit_within_one_second_cancels(rig):
   assert rig.run_until(S.IDLE, 1.5)
   assert rig.ovt.reason == "lamp not lit"
   assert rig.ovt.cooldown > 8.5
+
+
+@pytest.mark.parametrize("returning", [False, True])
+@pytest.mark.parametrize("feedback_valid,requested_raw,opposite_raw", [
+  (False, False, False),  # retained filtered lamp with expired raw feedback
+  (True, False, False),   # fresh raw lamp is dark
+  (True, False, True),    # opposite side is lit
+  (True, True, True),     # hazards are lit
+])
+def test_only_fresh_unambiguous_lamp_feedback_can_start(rig, returning, feedback_valid, requested_raw, opposite_raw):
+  if returning:
+    rig.to_passing()
+    assert rig.run_until(S.SIGNAL_RIGHT, 8.0)
+  else:
+    rig.to_signal_left()
+  rig.lamp_follows_request = False
+  rig.state.leftBlinker = not returning
+  rig.state.rightBlinker = returning
+  rig.state.blinkerLampFeedbackValid = feedback_valid
+  rig.state.leftBlinkerLampRaw, rig.state.rightBlinkerLampRaw = (
+    (opposite_raw, requested_raw) if returning else (requested_raw, opposite_raw)
+  )
+  rig.step()
+  assert rig.helper.lane_change_state != LCS.laneChangeStarting
+  assert not rig.ovt.lamp_confirmed
 
 
 def test_raw_lamp_feedback_counts(rig):
@@ -617,6 +667,66 @@ def test_slow_car_in_lane2_keeps_lane1(rig):
   assert rig.run_until(S.RETURN_WAIT, 15.0)
   assert not rig.run_until(S.SIGNAL_RIGHT, 3.0)
   rig.radar.init('leadsRight', 0)
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
+def test_new_slow_car_stops_return_before_lamp_confirms(rig):
+  rig.to_passing()
+  assert rig.run_until(S.SIGNAL_RIGHT, 8.0)
+  rig.right_car(dist=70., kph=80.)
+  assert rig.step() == S.RETURN_WAIT
+  assert rig.ovt.reason == "slow car in lane 2"
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.atc_blinker == 0
+
+
+@pytest.mark.parametrize("rear_unavailable", [False, True])
+def test_rear_clearance_lost_before_crossing_cancels_return(rig, rear_unavailable):
+  rig.to_passing()
+  assert rig.run_until(S.CHANGING_RIGHT, 8.0)
+  assert rig.helper.bsd_abort_allowed
+  rig.probability = 1.0
+  if rear_unavailable:
+    rig.state.rightRearRadarValid = False
+  else:
+    rig.passed_target(dist=12.)
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.atc_blinker == 0
+  assert "rear clearance lost" in rig.helper.desireLog
+  assert rig.step() == S.RETURN_WAIT
+
+
+def test_rear_clearance_loss_after_abort_window_keeps_existing_settling(rig):
+  rig.to_passing()
+  assert rig.run_until(S.CHANGING_RIGHT, 8.0)
+  rig.probability = 1.0
+  rig.model.laneLines[2].y = [0.8] * 33
+  rig.step()
+  assert not rig.helper.bsd_abort_allowed
+  rig.state.rightRearRadarValid = False
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+
+
+def test_no_return_timeout_without_reaching_lane1(rig):
+  rig.to_changing_left()
+  # The model says the maneuver settled, but lane geometry and the OEM line still describe lane 2.
+  assert rig.run_until(S.PASSING, 3.0)
+  rig.clear_passed_target()
+  assert not rig.run_until(S.SIGNAL_RIGHT, ovt_module.REAR_CONFIRM_TIMEOUT_S + 4.0)
+  assert rig.ovt.lane1_timer == 0.
+  assert not rig.ovt.rear_waived
+
+
+def test_stale_rear_radar_cannot_authorize_a_timeout_return(rig):
+  rig.to_passing()
+  rig.clear_passed_target()
+  rig.state.rightRearRadarValid = False
+  assert not rig.run_until(S.SIGNAL_RIGHT, ovt_module.REAR_CONFIRM_TIMEOUT_S + 4.0)
+  assert not rig.ovt.passed
+  assert rig.helper.atc_blinker == 0
+  rig.state.rightRearRadarValid = True
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
 
 

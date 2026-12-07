@@ -14,7 +14,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, 
 @pytest.fixture
 def inputs():
   cs = car.CarState.new_message(canValid=True, vEgo=110. / 3.6, vCruise=110., gearShifter='drive',
-                                navLinkClass=1, navDataValid=True, leftLaneLine=10, rightLaneLine=10)
+                                navLinkClass=1, navDataValid=True, leftLaneLine=10, rightLaneLine=10,
+                                rightRearRadarValid=True)
   md = log.ModelDataV2.new_message()
   md.init('laneLines', 4)
   md.init('roadEdges', 2)
@@ -155,6 +156,7 @@ def test_a_closer_car_alone_never_confirms(inputs):
 
 @pytest.mark.parametrize('state', [OvertakeState.RETURN_WAIT, OvertakeState.SIGNAL_RIGHT])
 def test_unconfirmed_rear_never_requests_a_right_return(inputs, state):
+  inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   inputs.radar.leadOne.status = False
   policy._set_state(state)
@@ -164,6 +166,7 @@ def test_unconfirmed_rear_never_requests_a_right_return(inputs, state):
 
 
 def test_return_signal_requires_rear_clearance_each_frame(inputs):
+  inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   observed_rear(inputs)
   policy._set_state(OvertakeState.RETURN_WAIT)
@@ -190,6 +193,7 @@ def test_reaching_lane1_clears_earlier_rear_evidence(inputs):
 
 
 def _passing_policy(inputs):
+  inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   inputs.radar.leadOne.status = False
   policy._set_state(OvertakeState.PASSING)
@@ -225,3 +229,19 @@ def test_the_waiver_does_not_clear_a_closer_lane2_car(inputs):
   tick(policy, inputs, 40)
   assert policy.state == OvertakeState.RETURN_WAIT and not policy.passed
   assert policy.request == policy.lamp == BLINKER_NONE
+
+
+
+def test_prior_confirmation_requires_current_radar_receipt(inputs):
+  policy = AutoOvertake()
+  observed_rear(inputs)
+  policy._track_rear(inputs.cs)
+  assert policy.rear_confirmed and policy.passed
+  inputs.cs.rightRearRadarValid = False
+  policy._track_rear(inputs.cs)
+  assert not policy.passed
+  assert policy.rear_confirmed
+  observed_rear(inputs, distance=0., lateral=0.)
+  inputs.cs.rightRearRadarValid = True
+  policy._track_rear(inputs.cs)
+  assert policy.passed

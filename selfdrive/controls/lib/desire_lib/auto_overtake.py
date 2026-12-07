@@ -236,11 +236,15 @@ class AutoOvertake:
     self.retry_holdoff = 0.0
     self._reset_target()
     self._set_state(OvertakeState.IDLE, reason)
+    self.request = self.lamp = BLINKER_NONE
+    self.start_allowed = False
 
   def _back_to_return_wait(self, reason: str):
     # A blocked return keeps the sequence: the car is in lane 1 because of an automatic overtake.
     self.retry_holdoff = COOLDOWN_S
     self._set_state(OvertakeState.RETURN_WAIT, reason)
+    self.request = self.lamp = BLINKER_NONE
+    self.start_allowed = False
 
   def _update_bsd(self, carstate):
     for side, blindspot in (("left", carstate.leftBlindspot), ("right", carstate.rightBlindspot)):
@@ -248,10 +252,10 @@ class AutoOvertake:
 
   @staticmethod
   def _lamp_on(carstate, direction: int) -> bool:
-    raw_valid = getattr(carstate, "blinkerLampFeedbackValid", False)
-    if direction == BLINKER_LEFT:
-      return bool((raw_valid and getattr(carstate, "leftBlinkerLampRaw", False)) or carstate.leftBlinker)
-    return bool((raw_valid and getattr(carstate, "rightBlinkerLampRaw", False)) or carstate.rightBlinker)
+    return bool(carstate.blinkerLampFeedbackValid and (
+      carstate.leftBlinkerLampRaw and not carstate.rightBlinkerLampRaw if direction == BLINKER_LEFT
+      else carstate.rightBlinkerLampRaw and not carstate.leftBlinkerLampRaw
+    ))
 
   @staticmethod
   def _v_cruise_kph(carstate) -> float:
@@ -334,6 +338,10 @@ class AutoOvertake:
     REAR_CONFIRM_TIMEOUT_S in lane 1 the 20 m confirmation is waived; a lane-2 car actually measured closer than
     20 m behind still blocks the return.
     """
+    if not carstate.rightRearRadarValid:
+      self.rear_distance = 0.0
+      self.passed = False
+      return
     self.rear_distance = rear_right_distance(carstate)
     if 0.0 < self.rear_distance < REAR_PASSED_M:
       self.rear_near_hold = REAR_NEAR_HOLD_S
@@ -353,9 +361,28 @@ class AutoOvertake:
         return True
     return False
 
-  def _signal(self, carstate, direction: int, lane_change_delay: float, safe: bool, fsm_state, fsm_direction):
+  def _return_lane_safe(self, carstate, radarState, atc_type: str) -> tuple[bool, str]:
+    if not self.lane.in_lane1:
+      return False, "lane 1 not confirmed"
+    if not carstate.rightRearRadarValid:
+      return False, "rear radar unavailable"
+    if not self.passed:
+      return False, "lane 2 car behind" if self.rear_near_hold > 0.0 else "not measured 20 m behind"
+    safe, reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
+    if safe and self._right_lane_has_slow_car(carstate, radarState):
+      return False, "slow car in lane 2"
+    if safe and atc_requesting_side(atc_type, "left"):
+      return False, "ATC left"
+    return safe, reason
+
+  def _signal(self, carstate, direction: int, lane_change_delay: float, safe: bool, fsm_state, fsm_direction,
+              *, trigger_ok: bool = True):
     """Common turn-signal phase. Returns (next_state_or_None, failure_reason)."""
     self.request = self.lamp = direction
+    raw_valid = carstate.blinkerLampFeedbackValid
+    opposite_lamp = carstate.rightBlinkerLampRaw if direction == BLINKER_LEFT else carstate.leftBlinkerLampRaw
+    if raw_valid and opposite_lamp:
+      return "opposite lamp"
     if self._lamp_on(carstate, direction):
       if not self.lamp_confirmed:
         self.lamp_confirmed = True
@@ -375,7 +402,7 @@ class AutoOvertake:
 
     # No fixed minimum signal time: the lane change may start once the lamp is seen lit, after the driver's
     # own LaneChangeDelay (0 by default).
-    self.start_allowed = self.lamp_confirmed and self.lamp_on_timer >= lane_change_delay
+    self.start_allowed = trigger_ok and raw_valid and self.lamp_confirmed and self.lamp_on_timer >= lane_change_delay
     if self.start_allowed:
       self.start_allowed_timer += DT_MDL
       if self.start_allowed_timer > START_WAIT_MAX_S:
@@ -489,7 +516,7 @@ class AutoOvertake:
         self.cancel(trigger_reason)
         return
       safe, safe_reason = self._side_safe(carstate, radarState, BLINKER_LEFT)
-      result = self._signal(carstate, BLINKER_LEFT, lane_change_delay, safe, fsm_state, fsm_direction)
+      result = self._signal(carstate, BLINKER_LEFT, lane_change_delay, safe, fsm_state, fsm_direction, trigger_ok=trigger_ok)
       if result is None:
         self._set_state(OvertakeState.CHANGING_LEFT, "changing left")
         self.request = self.lamp = BLINKER_LEFT
@@ -498,6 +525,9 @@ class AutoOvertake:
       return
 
     if state == OvertakeState.CHANGING_LEFT:
+      if self.bus_lane.active:
+        self.cancel("bus lane")
+        return
       if self._steering_against(carstate, BLINKER_LEFT):
         self.cancel("driver steering")
         return
@@ -515,6 +545,10 @@ class AutoOvertake:
       return
 
     if state == OvertakeState.PASSING:
+      if not self.lane.in_lane1:
+        self._reset_target()
+        self.reason = "lane 1 not confirmed"
+        return
       self.lane1_timer += DT_MDL
       if not self.rear_confirmed and self.lane1_timer >= REAR_CONFIRM_TIMEOUT_S:
         self.rear_waived = True
@@ -524,14 +558,9 @@ class AutoOvertake:
       return
 
     if state == OvertakeState.RETURN_WAIT:
-      self._track_rear(carstate)
-      safe, reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
-      if not self.passed:
-        safe, reason = False, "lane 2 car behind" if self.rear_near_hold > 0.0 else "not measured 20 m behind"
-      if safe and self._right_lane_has_slow_car(carstate, radarState):
-        safe, reason = False, "slow car in lane 2"
-      if safe and atc_requesting_side(atc_type, "left"):
-        safe, reason = False, "ATC left"
+      if self.lane.in_lane1:
+        self._track_rear(carstate)
+      safe, reason = self._return_lane_safe(carstate, radarState, atc_type)
       if safe and self.retry_holdoff > 0.0:
         safe, reason = False, "retry holdoff"
       self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
@@ -546,13 +575,12 @@ class AutoOvertake:
       if self._steering_against(carstate, BLINKER_RIGHT):
         self.cancel("driver steering")
         return
-      self._track_rear(carstate)
-      if not self.passed:
-        self._back_to_return_wait("lane 2 car behind")
+      if self.lane.in_lane1:
+        self._track_rear(carstate)
+      safe, safe_reason = self._return_lane_safe(carstate, radarState, atc_type)
+      if not safe:
+        self._back_to_return_wait(safe_reason)
         return
-      safe, safe_reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
-      if safe and atc_requesting_side(atc_type, "left"):
-        safe, safe_reason = False, "ATC left"
       result = self._signal(carstate, BLINKER_RIGHT, lane_change_delay, safe, fsm_state, fsm_direction)
       if result is None:
         self._set_state(OvertakeState.CHANGING_RIGHT, "changing right")
@@ -565,6 +593,10 @@ class AutoOvertake:
       if self._steering_against(carstate, BLINKER_RIGHT):
         self.cancel("driver steering")
         return
+      if fsm_state == LaneChangeState.laneChangeStarting:
+        # Refresh right-rear clearance for DesireHelper's existing pre-crossing abort window.
+        # The policy stays in CHANGING_RIGHT until the FSM actually aborts or finishes.
+        self._track_rear(carstate)
       result = self._changing(BLINKER_RIGHT, fsm_state)
       if result == "done":
         self.cancel("returned")

@@ -287,6 +287,7 @@ struct CarState {
   leftBlinkerLampRaw @98 :Bool;
   rightBlinkerLampRaw @99 :Bool;
   navCameraDistance @100 :Float32;  # positive only for a matching decoded 4BE camera; 0 unknown
+  rightRearRadarValid @101 :Bool;  # recent OEM display radar, including an empty observation
 
   struct Tpms {
     fl @0 :Float32;

@@ -244,6 +244,28 @@ def test_our_ecan_cluster_copy_is_not_used_as_fresh_oem_distance():
   assert "ADRV_0x1ea" not in feed.pt.vl
 
 
+@pytest.mark.parametrize("name", CORNER_MESSAGES)
+def test_right_rear_radar_validity_distinguishes_empty_from_unavailable(name):
+  feed = CanFeed(stock=False)
+  ret = feed.step()
+  assert not ret.rightRearRadarValid
+  assert (ret.rightRearLongDist, ret.rightRearLatDist) == (0.0, 0.0)
+
+  ret = feed.decoded([(name, 2, {"RR_DETECT_DISTANCE": 22.0, "RR_DETECT_LATERAL": 3.5})])
+  assert ret.rightRearRadarValid
+  assert (ret.rightRearLongDist, ret.rightRearLatDist) == pytest.approx((22.0, 3.5))
+
+  ret = feed.step([(name, 2, {})])
+  assert ret.rightRearRadarValid
+  assert (ret.rightRearLongDist, ret.rightRearLatDist) == (0.0, 0.0)
+
+  ret = feed.step(elapsed_ns=MAX_SAMPLE_AGE_NS)
+  assert ret.rightRearRadarValid
+  ret = feed.step(elapsed_ns=1)
+  assert not ret.rightRearRadarValid
+  assert (ret.rightRearLongDist, ret.rightRearLatDist) == (0.0, 0.0)
+
+
 @pytest.mark.parametrize("side", ("L", "R"))
 def test_real_can_front_rear_handoff_does_not_drop_bsd(side):
   feed = CanFeed()
