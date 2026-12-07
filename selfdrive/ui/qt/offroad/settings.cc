@@ -935,7 +935,7 @@ CarrotPanel::CarrotPanel(QWidget* parent) : QWidget(parent) {
   speedToggles->addItem(new CValueControl("AutoTurnControlSpeedTurn", tr("ATC: Turn Speed (20)"), tr("0:None, turn speed"), 0, 100, 5));
   speedToggles->addItem(new CValueControl("AutoTurnControlTurnEnd", tr("ATC: Turn CtrlDistTime (6)"), tr("dist=speed*time"), 0, 30, 1));
   speedToggles->addItem(new CValueControl("AutoTurnMapChange", tr("ATC Auto Map Change(0)"), "", 0, 1, 1));
-  speedToggles->addItem(new CValueControl("AutoOvertake", tr("ATC: Auto overtake(0)"), tr("0:off, 1:on. Works only with ATC mode 2 enabled on a highway: lane 2 -> lane 1 -> lane 2. Automatic return requires a radar track confirming the same vehicle is behind."), 0, 1, 1));
+  speedToggles->addItem(new CValueControl("AutoOvertake", tr("ATC: Auto overtake(0)"), tr("0:off, 1:on. Works only with ATC mode 2 enabled on a highway: lane 2 -> lane 1 -> lane 2. Automatic return needs the corner radar to measure a car in lane 2 at least 20 m behind. Never overtakes into a bus-only lane (blue line)."), 0, 1, 1));
 
   toggles_layout->addWidget(cruiseToggles);
   toggles_layout->addWidget(latLongToggles);

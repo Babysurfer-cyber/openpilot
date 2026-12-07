@@ -9,6 +9,10 @@ cannot be counted. Lane 2 is therefore judged as "exactly one real lane on the l
 
 Lane 1 (after the overtake) is the reverse: the ego left line is yellow / road edge / barrier, or the left road
 edge is closer than one real lane. Every value here is display/decision input only; nothing is actuated.
+
+Bus-only lane: on Korean highways the bus-only lane is lane 1 and its boundary with lane 2 is painted blue. The OEM
+camera reports the line color, so a blue ego left line means lane 1 is a bus-only lane and must not be used for an
+overtake. Navigation cannot be used instead: it only reports bus-lane enforcement points, not the lane itself.
 """
 from collections import deque
 import math
@@ -23,9 +27,11 @@ LANE_LINE_MIN_PROB = 0.5
 LANE_AVERAGE_S = 1.0
 LANE2_CONFIRM_S = 3.0
 SAMPLE_T = 1.0                  # same sampling point as lane_math.calculate_lane_width
+BUS_LANE_HOLD_S = 30.0          # a camera color can flicker; a bus-only lane section lasts many kilometers
 
 # OEM front camera lane info: color * 10 + type (-1: no lane)
 LINE_COLOR_YELLOW = 2
+LINE_COLOR_BLUE = 3             # bus-only lane boundary
 LINE_TYPE_DASHED = (0, 5)       # 0: dashed, 5: DLM inner dashed
 LINE_TYPE_BOUNDARY = (3, 8)     # 3: road edge, 8: barrier
 
@@ -40,6 +46,27 @@ def line_is_lane1_boundary(raw: int) -> bool:
   """Yellow line, road edge or barrier: the leftmost line of lane 1."""
   raw = int(raw)
   return raw >= 0 and (raw // 10 == LINE_COLOR_YELLOW or raw % 10 in LINE_TYPE_BOUNDARY)
+
+
+def line_is_blue(raw: int) -> bool:
+  """Blue line, whatever its type: the boundary of a bus-only lane."""
+  raw = int(raw)
+  return raw >= 0 and raw // 10 == LINE_COLOR_BLUE
+
+
+class BusLaneMonitor:
+  """The ego left line was blue within BUS_LANE_HOLD_S: lane 1 beside ego is a bus-only lane."""
+
+  def __init__(self):
+    self.hold = 0.0
+
+  def update(self, left_lane_line: int) -> bool:
+    self.hold = BUS_LANE_HOLD_S if line_is_blue(left_lane_line) else max(0.0, self.hold - DT_MDL)
+    return self.active
+
+  @property
+  def active(self) -> bool:
+    return self.hold > 0.0
 
 
 def _sample_y(line) -> float:

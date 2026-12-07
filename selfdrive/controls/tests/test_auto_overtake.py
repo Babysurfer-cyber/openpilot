@@ -6,7 +6,9 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.controls.lib import desire_helper
 from openpilot.selfdrive.controls.lib.desire_lib import auto_overtake as ovt_module
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
-from openpilot.selfdrive.controls.lib.desire_lib.lane_position import LanePosition, line_is_dashed, line_is_lane1_boundary
+from openpilot.selfdrive.controls.lib.desire_lib import lane_position
+from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosition, line_is_blue, line_is_dashed,
+                                                                       line_is_lane1_boundary)
 
 LCS = log.LaneChangeState
 DT = 0.05
@@ -16,6 +18,7 @@ WHITE_SOLID = 11
 YELLOW_SOLID = 21
 YELLOW_DASHED = 20
 BLUE_DASHED = 30
+BLUE_SOLID = 31
 
 LANE2_LINES = (-5.25, -1.75, 1.75, 5.25)
 LANE2_EDGES = (-6.25, 12.0)      # 1.0 m left shoulder beyond lane 1
@@ -67,9 +70,6 @@ class Rig:
     self.lamp_follows_request = True
     self.clock_ns = 1_000_000_000
     self.overtake_inputs_valid = True
-    self.rear_target_replay = False
-    self.rear_target = None
-    self.rear_target_id = 7
 
   def geometry(self, lines, edges):
     for line, y in zip(self.model.laneLines, lines, strict=True):
@@ -89,16 +89,12 @@ class Rig:
     leads = self.radar.init('leadsRight', 1)
     leads[0].status, leads[0].dRel, leads[0].dPath, leads[0].vLead = True, dist, -3.5, kph * CV.KPH_TO_MS
 
-  def passed_target(self, dist=-25., kph=85., track_id=7):
-    # Explicit fresh measured evidence from the overtaken vehicle, not integration of its last speed.
-    self.rear_target_replay = True
-    self.rear_target_id = track_id
-    self.rear_target = dict(status=True, radar=True, radarTrackId=track_id,
-                            dRel=dist, dPath=-3.5, vLead=kph * CV.KPH_TO_MS)
+  def passed_target(self, dist=22., lat=3.5):
+    # Display corner radar, rear right: a lane-2 car measured behind ego (the radar gives no track id).
+    self.state.rightRearLongDist, self.state.rightRearLatDist = dist, lat
 
   def clear_passed_target(self):
-    self.rear_target_replay = True
-    self.rear_target = None
+    self.passed_target(0., 0.)
 
   def step(self, n=1):
     for _ in range(n):
@@ -107,11 +103,6 @@ class Rig:
         self.state.rightBlinker = self.helper.atc_blinker == 2
         self.state.leftBlinkerLampRaw = self.state.leftBlinker
         self.state.rightBlinkerLampRaw = self.state.rightBlinker
-      if self.rear_target_replay:
-        right = [lead.to_dict() for lead in self.radar.leadsRight if lead.radarTrackId != self.rear_target_id]
-        if self.rear_target is not None:
-          right.append(self.rear_target)
-        self.radar.leadsRight = right
       self.clock_ns += 50_000_000
       self.model.timestampEof = self.clock_ns
       self.helper.update(self.state, self.model, self.active, self.probability, self.carrot, self.radar,
@@ -200,7 +191,12 @@ def test_line_helpers_are_color_agnostic_for_dashed():
   assert line_is_dashed(15)  # DLM inner dashed
   assert not line_is_dashed(WHITE_SOLID) and not line_is_dashed(12) and not line_is_dashed(-1)
   assert line_is_lane1_boundary(YELLOW_SOLID) and line_is_lane1_boundary(13) and line_is_lane1_boundary(18)
-  assert not line_is_lane1_boundary(WHITE_DASHED)
+  assert not line_is_lane1_boundary(WHITE_DASHED) and not line_is_lane1_boundary(BLUE_DASHED)
+
+
+def test_blue_line_helper():
+  assert line_is_blue(BLUE_DASHED) and line_is_blue(BLUE_SOLID) and line_is_blue(35)
+  assert not line_is_blue(WHITE_DASHED) and not line_is_blue(YELLOW_SOLID) and not line_is_blue(-1)
 
 
 # ───────────────────────── full sequence ─────────────────────────
@@ -227,7 +223,7 @@ def test_full_overtake_and_return(rig, capsys):
   assert rig.helper.lane_change_state == LCS.off
   assert rig.helper.atc_blinker == 0
 
-  # Fresh signed distance confirms the same vehicle is behind; minimum five seconds in lane 1 still applies.
+  # The display corner radar measures a lane-2 car 20 m+ behind; minimum five seconds in lane 1 still applies.
   rig.passed_target()
   assert rig.run_until(S.RETURN_WAIT, 15.0)
   assert rig.helper.auto_overtake_state == 3
@@ -383,12 +379,55 @@ def test_left_line_must_be_dashed(monkeypatch, line):
   assert not rig.run_until(S.SIGNAL_LEFT, 3.0)
 
 
-@pytest.mark.parametrize("line", [BLUE_DASHED, 15])
-def test_any_dashed_color_is_allowed(monkeypatch, line):
+@pytest.mark.parametrize("line", [WHITE_DASHED, 15])
+def test_white_dashed_lines_are_allowed(monkeypatch, line):
   rig = Rig(monkeypatch)
   rig.state.leftLaneLine = line
   assert rig.run_until(S.ARMED, 8.0)
   assert rig.run_until(S.SIGNAL_LEFT, 1.5)
+
+
+# ───────────────────────── bus-only lane ─────────────────────────
+
+@pytest.mark.parametrize("line", [BLUE_DASHED, BLUE_SOLID])
+def test_blue_left_line_is_a_bus_lane_and_never_arms(monkeypatch, line):
+  rig = Rig(monkeypatch)
+  rig.state.leftLaneLine = line
+  assert not rig.run_until(S.ARMED, 10.0)
+  assert rig.ovt.bus_lane.active
+  assert rig.ovt.lane.lane2_confirmed  # still lane 2: only the bus-only lane 1 is refused
+  assert rig.helper.atc_blinker == 0
+
+
+def test_bus_lane_hold_outlasts_a_flickering_blue_color(rig):
+  rig.state.leftLaneLine = BLUE_DASHED
+  rig.step()
+  rig.state.leftLaneLine = WHITE_DASHED  # the camera color flickers back to white
+  assert not rig.run_until(S.ARMED, lane_position.BUS_LANE_HOLD_S - 1.0)
+  assert rig.run_until(S.ARMED, 1.0 + ovt_module.TRIGGER_CONFIRM_S + 1.0)
+
+
+def test_bus_lane_is_followed_while_the_feature_is_off(monkeypatch):
+  rig = Rig(monkeypatch)
+  rig.state.navLinkClass = 0  # not on a highway link yet
+  rig.state.leftLaneLine = BLUE_DASHED
+  rig.step(frames(5.0))
+  rig.state.navLinkClass = 1
+  rig.state.leftLaneLine = WHITE_DASHED
+  assert not rig.run_until(S.ARMED, 10.0)
+  assert rig.ovt.bus_lane.active
+
+
+def test_bus_lane_seen_while_signaling_cancels_before_the_lane_change(rig):
+  rig.to_signal_left()
+  rig.state.leftLaneLine = BLUE_DASHED
+  assert rig.step() == S.IDLE
+  assert rig.ovt.reason == "bus lane"
+  assert rig.ovt.cooldown > 9.0
+  assert rig.helper.atc_blinker == 0
+  for _ in range(frames(3.0)):
+    rig.step()
+    assert rig.helper.lane_change_state != LCS.laneChangeStarting
 
 
 def test_left_front_gap(monkeypatch):
@@ -493,6 +532,39 @@ def test_atc_off_cancels(rig):
 
 # ───────────────────────── return ─────────────────────────
 
+def test_no_car_measured_behind_keeps_lane1(rig):
+  rig.to_passing()
+  rig.clear_passed_target()  # e.g. the overtaken car left the highway: no measured evidence, no automatic return
+  assert not rig.run_until(S.RETURN_WAIT, 20.0)
+  assert rig.ovt.state == S.PASSING
+  assert rig.helper.atc_blinker == 0
+
+
+def test_a_car_following_in_lane1_is_not_the_overtaken_car(rig):
+  rig.to_passing()
+  rig.passed_target(dist=22., lat=0.4)  # straight behind ego in its own lane
+  assert not rig.run_until(S.RETURN_WAIT, 10.0)
+  rig.passed_target(dist=22., lat=3.5)
+  assert rig.run_until(S.RETURN_WAIT, 1.0)
+
+
+def test_pass_confirmation_survives_the_display_radar_range_end(rig):
+  rig.to_passing()
+  assert rig.run_until(S.RETURN_WAIT, 15.0)
+  rig.clear_passed_target()  # the overtaken car fell back beyond the ~25 m display range
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
+def test_lane2_car_closer_than_20m_blocks_the_return(rig):
+  rig.to_passing()
+  assert rig.run_until(S.RETURN_WAIT, 15.0)
+  rig.passed_target(dist=12.)
+  assert not rig.run_until(S.SIGNAL_RIGHT, 3.0)
+  rig.clear_passed_target()  # it has to stay away for the hold time, then the one second clear check
+  assert not rig.run_until(S.SIGNAL_RIGHT, ovt_module.REAR_NEAR_HOLD_S - 0.2)
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
 def test_slow_car_in_lane2_keeps_lane1(rig):
   rig.to_passing()
   rig.right_car(dist=70., kph=80.)
@@ -540,7 +612,7 @@ def test_minimum_five_seconds_in_lane1(monkeypatch):
   rig = Rig(monkeypatch)
   rig.lead(dist=30., kph=62.)   # minimum dwell still applies after measured rear clearance
   rig.to_passing()
-  rig.passed_target(kph=62.)
+  rig.passed_target()
   passing_frames = 0
   while rig.step() == S.PASSING:
     passing_frames += 1
