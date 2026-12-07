@@ -521,28 +521,52 @@ def test_minimum_five_seconds_in_lane1(monkeypatch):
   assert rig.ovt.state == S.RETURN_WAIT
 
 
-# ───────────────────────── ATC left lane change follows the setting ─────────────────────────
+# ───────────────────────── ATC left lane change still needs torque ─────────────────────────
 
-class _AtcRig(Rig):
-  def atc_left(self):
-    self.carrot.atcType = "atc left"
-    self.step(2)
-
-
-@pytest.mark.parametrize("need_torque,expect_start", [(0, True), (1, False)])
-def test_atc_left_lane_change_follows_need_torque(monkeypatch, need_torque, expect_start):
-  rig = _AtcRig(monkeypatch, AutoOvertake=0, LaneChangeNeedTorque=need_torque)
+def _atc_left_pre(monkeypatch, need_torque):
+  rig = Rig(monkeypatch, AutoOvertake=0, LaneChangeNeedTorque=need_torque)
   rig.step(frames(5.5))  # lane-change params are first read after five seconds
-  rig.state.leftLaneLine = WHITE_DASHED
-  rig.atc_left()
+  rig.carrot.atcType = "atc left"
+  rig.step(2)
   assert rig.helper.lane_change_state == LCS.preLaneChange
   # a dashed left line appearing is the ATC start edge for an existing lane
   rig.state.leftLaneLine = WHITE_SOLID
   rig.step()
   rig.state.leftLaneLine = WHITE_DASHED
-  rig.step(3)
-  started = rig.helper.lane_change_state == LCS.laneChangeStarting
-  assert started == expect_start
+  return rig
+
+
+@pytest.mark.parametrize("need_torque", [0, 1])
+def test_atc_left_lane_change_always_needs_torque(monkeypatch, need_torque):
+  rig = _atc_left_pre(monkeypatch, need_torque)
+  rig.step(frames(2.0))
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.state.steeringPressed, rig.state.steeringTorque = True, 1.
+  rig.step(2)
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+
+
+def test_overtake_starts_without_torque_when_need_torque_is_zero(rig):
+  # LaneChangeNeedTorque 0 (default in Rig): the automatic overtake does not wait for torque
+  rig.to_changing_left()
+  assert not rig.state.steeringPressed
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+
+
+def test_return_waits_for_torque_when_need_torque_is_one(monkeypatch):
+  rig = Rig(monkeypatch, LaneChangeNeedTorque=1)
+  rig.to_signal_left()
+  rig.state.steeringPressed, rig.state.steeringTorque = True, 1.
+  assert rig.run_until(S.CHANGING_LEFT, 4.0)
+  rig.state.steeringPressed, rig.state.steeringTorque = False, 0.
+  rig.geometry(LANE1_LINES, LANE1_EDGES)
+  rig.state.leftLaneLine = YELLOW_SOLID
+  rig.lead(status=False)
+  assert rig.run_until(S.PASSING, 3.0)
+  assert rig.run_until(S.SIGNAL_RIGHT, 17.0)
+  assert not rig.run_until(S.CHANGING_RIGHT, 5.0)
+  rig.state.steeringPressed, rig.state.steeringTorque = True, -1.
+  assert rig.run_until(S.CHANGING_RIGHT, 0.5)
 
 
 def test_display_mapping():

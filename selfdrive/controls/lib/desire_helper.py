@@ -636,12 +636,12 @@ class DesireHelper:
       atc_enabled and
       self.atc_type in ("fork left", "fork right", "atc left", "atc right")
     )
-    # ATC 좌측 차선변경도 자동차선변경 설정(LaneChangeNeedTorque)을 따릅니다: 1이면 토크 필요, 0이면 자동.
+    # ATC 좌측 차선변경은 기존처럼 항상 토크가 필요합니다. 자동 추월/복귀는 별도 분기에서
+    # LaneChangeNeedTorque 설정을 따르므로 여기에 포함하지 않습니다.
     atc_lane_change_manual_only = (
       atc_enabled and
       not driver_enabled and
       not ovt_enabled and
-      self.laneChangeNeedTorque > 0 and
       self.atc_type in ("fork left", "atc left")
     )
     atc_lane_change_only = atc_lane_change_requested and not driver_enabled
