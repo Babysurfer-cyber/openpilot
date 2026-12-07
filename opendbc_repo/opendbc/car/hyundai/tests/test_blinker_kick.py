@@ -220,6 +220,9 @@ def test_no_reply_falls_back_to_piggyback():
   assert spas(out) == []
   out = s.run(0.2, request=LEFT)
   assert s.kick.aprk_path == "piggyback(no_reply)" and set(directions(out)) == {LEFT}
+  assert {f.src for f in uds(out, bk.UDS_DEFAULT)} == {s.ecan, s.acan}
+  assert s.kick.aprk_buses == ()
+  assert not uds(s.run(2., request=LEFT), bk.UDS_PRESENT), "unanswered sessions must not be kept alive"
 
 
 def test_silenced_ecu_gets_our_stream_and_tester_present():
@@ -228,7 +231,8 @@ def test_silenced_ecu_gets_our_stream_and_tester_present():
   s.step(request=LEFT)
   s.replies.append(bytes((0x02, 0x50, 0x03, 0, 0, 0, 0, 0)))
   s.step(request=LEFT)
-  s.stock_on = False  # the ECU went quiet after 28 83 01
+  s.stock_on = False  # the ECU confirms 28 03 01, then its stock stream stops
+  s.replies.append(bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)))
   out = s.run(2.5, request=LEFT)
   assert s.kick.aprk_path == "silenced"
   assert set(directions(out)) == {LEFT}
@@ -244,6 +248,7 @@ def test_silenced_ecu_coming_back_switches_to_piggyback():
   s.replies.append(bytes((0x02, 0x50, 0x03, 0, 0, 0, 0, 0)))
   s.step(request=LEFT)
   s.stock_on = False
+  s.replies.append(bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)))
   s.run(0.5, request=LEFT)
   assert s.kick.aprk_path == "silenced"
   s.stock_on = True
@@ -262,6 +267,121 @@ def test_ack_only_mode_never_piggybacks():
   assert spas(out) == [] and uds(out, bk.UDS_DEFAULT)
   assert s.kick.ended == "aprk_failed"
   assert s.run(1., request=LEFT) == [], "a failed request is not retried until the request drops"
+
+
+def _start_communication_control(s):
+  s.run(0.5)
+  s.step(request=LEFT)
+  s.replies.append(bytes((0x02, 0x50, 0x03, 0, 0, 0, 0, 0)))
+  frames = s.step(request=LEFT)
+  assert {f.src for f in uds(frames, bk.UDS_COM_DISABLE)} == {s.ecan, s.acan}
+  assert bk.UDS_COM_DISABLE == bytes((0x03, 0x28, 0x03, 0x01, 0, 0, 0, 0))
+  assert s.kick.aprk == bk.APRK_WAIT_QUIET
+
+
+def test_stock_loss_before_communication_control_returns_the_session():
+  s = Sim()
+  s.run(0.5)
+  s.step(request=LEFT)
+  s.stock_on = False
+  assert spas(s.run(0.15, request=LEFT)) == []
+  s.replies.append(bytes((0x02, 0x50, 0x03, 0, 0, 0, 0, 0)))
+  frames = s.step(request=LEFT)
+  assert not uds(frames, bk.UDS_COM_DISABLE) and not spas(frames)
+  assert {f.src for f in uds(frames, bk.UDS_DEFAULT)} == {s.ecan, s.acan}
+  assert s.kick.ended == "stock_lost" and not s.kick.side
+
+
+def test_extended_session_ack_accepts_server_timing_parameters():
+  s = Sim()
+  s.run(0.5)
+  s.step(request=LEFT)
+  s.replies.append(bytes((0x06, 0x50, 0x03, 0x00, 0x32, 0x01, 0xF4, 0x00)))
+  assert uds(s.step(request=LEFT), bk.UDS_COM_DISABLE)
+
+
+def test_late_extended_session_ack_is_not_used_for_communication_control():
+  s = Sim()
+  s.run(0.5)
+  s.step(request=LEFT)
+  s.t += 0.5  # a scheduling gap must not turn an expired session response into approval
+  s.replies.append(bytes((0x06, 0x50, 0x03, 0x00, 0x32, 0x01, 0xF4, 0x00)))
+  assert not uds(s.step(request=LEFT), bk.UDS_COM_DISABLE)
+  assert s.kick.ack_at == -float("inf")
+
+
+def test_stock_silence_without_communication_ack_never_sends_direct():
+  s = Sim()
+  _start_communication_control(s)
+  s.stock_on = False
+  frames = s.run(0.6, request=LEFT)
+  assert spas(frames) == [] and not s.kick.aprk_acked
+  assert {f.src for f in uds(frames, bk.UDS_DEFAULT)} == {s.ecan, s.acan}
+  assert s.kick.ended == "stock_lost"
+  assert not uds(frames, bk.UDS_PRESENT)
+
+
+@pytest.mark.parametrize("reply,bus", [
+  (bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)), 0),  # other ECU bus cannot authorize the ECAN stock sender
+  (bytes((0x03, 0x68, 0x03, 0, 0, 0, 0, 0)), 1),  # wrong ISO-TP length
+  (bytes((0x02, 0x68, 0x83, 0, 0, 0, 0, 0)), 1),  # wrong control type
+  (bytes((0x02, 0x68, 0x03)), 1),                   # incomplete CAN frame
+])
+def test_unrelated_or_malformed_communication_ack_cannot_authorize_direct(reply, bus):
+  s = Sim()
+  _start_communication_control(s)
+  s.kick.observe([(int(s.t * 1e9), [(APRK_RESPONSE, reply, bus)])])
+  s.stock_on = False
+  frames = s.run(0.6, request=LEFT)
+  assert spas(frames) == [] and not s.kick.aprk_acked
+  assert s.kick.com_ack_at == -float("inf")
+
+
+def test_positive_communication_ack_requires_the_stock_ecu_to_go_quiet():
+  s = Sim()
+  _start_communication_control(s)
+  s.replies.append(bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)))
+  frames = s.run(0.6, request=LEFT)
+  assert not s.kick.aprk_acked and s.kick.aprk_path == "piggyback(refused)"
+  assert uds(frames, bk.UDS_DEFAULT)
+  assert set(directions(frames)) == {LEFT}, "a still-running stock stream only permits piggyback"
+  assert not uds(s.run(1.1, request=LEFT), bk.UDS_PRESENT)
+
+
+def test_negative_communication_reply_wins_over_positive_and_silence():
+  s = Sim()
+  _start_communication_control(s)
+  s.stock_on = False
+  s.run(0.1, request=LEFT)  # silence alone has not authorized a direct stream
+  s.replies.extend([bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)),
+                    bytes((0x03, 0x7F, 0x28, 0x22, 0, 0, 0, 0))])
+  frames = s.run(0.5, request=LEFT)
+  assert spas(frames) == [] and not s.kick.aprk_acked
+  assert uds(frames, bk.UDS_DEFAULT)
+
+
+def test_late_communication_ack_cannot_revive_a_timed_out_request():
+  s = Sim()
+  _start_communication_control(s)
+  s.stock_on = False
+  s.run(0.5, request=LEFT)
+  s.replies.append(bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)))
+  assert spas(s.run(0.5, request=LEFT)) == []
+  assert not s.kick.aprk_acked
+
+
+def test_live_mode_change_returns_a_silenced_ecu_before_piggyback_only():
+  s = Sim()
+  _start_communication_control(s)
+  s.stock_on = False
+  s.replies.append(bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)))
+  s.run(0.2, request=LEFT)
+  assert s.kick.aprk_acked
+  s.params.values[bk.MODE_PARAM] = bk.MODE_PIGGYBACK
+  frames = s.run(0.6, request=LEFT)
+  assert s.kick.ended == "mode_changed" and not s.kick.side
+  assert {f.src for f in uds(frames, bk.UDS_DEFAULT)} == {s.ecan, s.acan}
+  assert spas(s.run(1., request=LEFT)) == [], "the previous request is consumed after changing modes"
 
 
 # ---------------------------------------------------------------- start conditions and driver priority
@@ -363,6 +483,62 @@ def test_signal_hold_never_starts_a_lamp():
   assert hold.update(3., LEFT, LEFT, False, 0., False) == LEFT
   assert hold.update(3.1, OFF, LEFT, False, 90., False) == LEFT
   assert hold.update(3.2, OFF, LEFT, False, 90., True) == OFF, "the driver ends it"
+
+
+@pytest.mark.parametrize("stopped,wheel", [(True, 0.), (False, 90.)])
+def test_signal_hold_cannot_seed_an_unlit_request_during_handshake(stopped, wheel):
+  s = Sim()
+  s.run(0.5)
+  s.out.steeringAngleDeg = wheel
+  s.lamp_source = lambda t: (False, False)
+  initial = s.step(request=LEFT, stopped=stopped)
+  assert uds(initial, bk.UDS_EXTENDED) and not spas(initial) and not s.kick.lamp_confirmed
+  frames = s.run(1., request=OFF, stopped=stopped)
+  assert spas(frames) == [] and not s.kick.side
+  assert s.kick.signal_hold.held is None
+  assert uds(frames, bk.UDS_DEFAULT)
+
+
+def test_signal_hold_accepts_first_real_lamp_on_the_cancel_frame():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  s.lamp_source = lambda t: (False, False)
+  s.step(request=LEFT)
+  assert not s.kick.lamp_confirmed
+  s.lamp_source = lambda t: (True, False)
+  frames = s.step(request=OFF, stopped=True)
+  assert directions(frames) == [LEFT]
+  assert s.kick.lamp_confirmed and s.kick.signal_hold.held is not None
+
+
+def test_signal_hold_keeps_confirmed_lamp_through_a_normal_dark_phase():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  # An already-lit lamp cannot start a request, so admit it before reporting ON.
+  s.lamp_source = lambda t: (False, False)
+  s.step(request=LEFT)
+  s.lamp_source = lambda t: (True, False)
+  s.step(request=LEFT)
+  assert s.kick.lamp_confirmed
+  s.lamp_source = lambda t: (False, False)
+  assert directions(s.step(request=OFF, stopped=True)) == [LEFT]
+  assert s.kick.signal_hold.held is not None
+
+
+def test_cancelled_hold_does_not_restart_after_a_can_health_retry():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  s.run(0.9, request=LEFT)
+  assert s.kick.lamp_confirmed
+  s.run(0.1, request=OFF, stopped=True)
+  assert s.kick.signal_hold.held is not None
+  s.out.canValid = False
+  s.step(request=OFF, stopped=True)
+  assert s.kick.ended == "can_invalid" and s.kick.signal_hold.held is None
+  s.out.canValid = True
+  s.lamp_source = lambda t: (False, False)
+  assert spas(s.run(2., request=OFF, stopped=True)) == []
+  assert not s.kick.side
 
 
 # ---------------------------------------------------------------- hold modes
@@ -475,7 +651,7 @@ def test_a_stalled_can_stream_ends_the_request():
   assert spas(s.run(0.5, request=LEFT))
   s.stock_on = s.lever_valid = False  # nothing arrives any more; the controller clock keeps going
   out = s.run(0.5, request=LEFT)
-  assert s.kick.ended == "lever_lost" and not s.kick.side
+  assert s.kick.ended == "stock_lost" and not s.kick.side  # stock expires before the lever's 350 ms TTL
   assert len(spas(out)) < 40
 
 
@@ -534,3 +710,27 @@ def test_parked_test_without_the_flag_is_answered(fingerprint, setting, expected
   assert params.values[bk.TEST_PARAM] == 0
   refused = "test_refused:unavailable" if setting else "test_refused:disabled"
   assert params.values[bk.STATUS_PARAM] == f"{expected} | {refused}"
+
+
+@pytest.mark.parametrize("mode", [bk.MODE_AUTO, bk.MODE_PIGGYBACK])
+def test_piggyback_stops_when_only_stock_spas_is_lost(mode):
+  s = Sim(**{bk.MODE_PARAM: mode})
+  s.run(0.5)
+  assert spas(s.run(0.6, request=LEFT))
+  s.stock_on = False
+  frames = s.run(0.5, request=LEFT)
+  assert s.kick.ended == "stock_lost" and not s.kick.side
+  assert len(spas(frames)) <= 10
+  assert s.kick.driver_valid(s.t) and s.out.canValid
+  assert not s.kick.stock.stock_fresh(s.t)
+  assert spas(s.run(1., request=LEFT)) == []
+
+
+def test_piggyback_counter_jump_alone_does_not_cancel_a_fresh_stream():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  s.run(0.1, request=LEFT)
+  s.stock_counter = (s.stock_counter + 3) % 256
+  frames = s.run(0.1, request=LEFT)
+  assert not s.kick.stock.stock_ready(s.t) and s.kick.stock.stock_fresh(s.t)
+  assert s.kick.side == LEFT and len(spas(frames)) == 10

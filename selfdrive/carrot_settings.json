@@ -1749,17 +1749,17 @@
       "group": "시작",
       "name": "CanfdBlinkerKickMode",
       "title": "깜빡이 제어: 주차ECU 처리(1)",
-      "descr": "0: 주차ECU가 통신중지(28 83 01)를 수락할 때만\n1: 자동(UDS 요청 → 거절/무응답이면 순정 프레임 뒤 피기백, 기본값)\n2: UDS 없이 피기백만",
+      "descr": "0: 주차 ECU가 통신 중지에 수락 응답을 보내고 순정 SPAS 송신을 멈출 때만\n1: 자동(UDS 요청 → 거절/무응답이면 순정 프레임 뒤 피기백, 기본값)\n2: UDS 없이 피기백만. 순정 SPAS가 끊기면 송신 중단",
       "egroup": "START",
       "etitle": "Blinker control: parking ECU(1)",
-      "edescr": "0: Only when the parking ECU accepts communication control (28 83 01)\n1: Auto (UDS first, piggyback behind the stock frames when refused/unanswered, default)\n2: Piggyback only, no UDS",
+      "edescr": "0: Only after the parking ECU acknowledges communication control and stops sending stock SPAS\n1: Auto (UDS first, piggyback behind the stock frames when refused/unanswered, default)\n2: Piggyback only, no UDS. Stop sending if stock SPAS is lost",
       "min": 0,
       "max": 2,
       "default": 1,
       "unit": 1,
       "cgroup": "启动设置",
       "ctitle": "转向灯控制: 泊车ECU处理(1)",
-      "cdescr": "0: 仅当泊车ECU接受通信控制时\n1: 自动(先UDS, 被拒绝/无响应时附加在原厂帧之后, 默认)\n2: 仅附加发送, 不使用UDS"
+      "cdescr": "0: 仅当泊车ECU确认通信控制且停止发送原厂SPAS时\n1: 自动(先UDS, 被拒绝/无响应时附加在原厂帧之后, 默认)\n2: 仅附加发送, 不使用UDS。原厂SPAS丢失后停止发送"
     },
     {
       "group": "시작",
