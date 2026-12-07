@@ -14,8 +14,9 @@ its own SPAS1/SPAS2 stream running):
      control frame. Panda holds each frame and sends it right behind the next stock frame with the stock counter + 1
      (SPAS2), so the body controller takes it as the next frame and the same id never starts twice at once.
   3. Keep the lamp on: CanfdBlinkerKickHoldMode 0 keeps sending SPAS for the whole request (reference behaviour);
-     mode 1 sends SPAS until the lamp is seen ON, then holds it with ADRV_0x1ea LEFT/RIGHT_BLINK_HOLD and kicks
-     again only if the lamp stops flashing.
+     mode 1 sends SPAS until the lamp is seen ON and sends ADRV_0x1ea LEFT/RIGHT_BLINK_HOLD. On the 2022 EV6 HDA2
+     the blink hold does not start the next flash (one kick = one 0.35 s flash), so mode 1 kicks again at the stock
+     flasher period; if the hold is seen flashing the lamp by itself, it kicks only when the lamp stalls.
 
 The driver always wins: a lever input (0x3C1, CRC checked), hazard, opposite lamp, or loss of fresh inputs ends the
 request at once. No vehicle-name allowlist: the exact ECAN SPAS contract (0x165/24, 0x16A/32) and the lever
@@ -56,7 +57,7 @@ MODE_PIGGYBACK = 2  # no UDS: piggyback behind the stock stream only
 
 # CanfdBlinkerKickHoldMode
 HOLD_CONTINUOUS = 0  # SPAS for the whole request (reference behaviour)
-HOLD_LAMP = 1        # SPAS until the lamp is seen ON, then ADRV_0x1ea blink hold; kick again if the lamp stalls
+HOLD_LAMP = 1        # SPAS until each flash is seen ON, plus ADRV_0x1ea blink hold; next kick at the flasher period
                      # (needs ADRV_0x1ea: camera-SCC harness with openpilot long; otherwise as HOLD_CONTINUOUS)
 
 KICK_PARAM = "CanfdBlinkerKick"
@@ -76,7 +77,14 @@ PRESENT_FRAMES = 100     # tester present once a second while a session is held
 REQUEST_MAX = 300.       # no request is kept longer
 REJECTED_OFFSET = 0xC0   # pandad: a frame panda's safety refused comes back on its bus + 0xC0 (CAN_REJECTED_BUS_OFFSET)
 RETRY_AFTER = 1.0        # after a health loss, a continuing request may start again this much later
-LAMP_STALL = 1.2         # HOLD_LAMP: no ON edge this long while held -> kick again
+# HOLD_LAMP flash timing, from a 2022 EV6 HDA2 parked-test log: with SPAS asking the whole time the lamp flashes
+# 0.35 s on / 0.35 s off; one short kick gives one 0.35 s flash and ADRV_0x1ea BLINK_HOLD starts no further flash.
+# Kicking only after LAMP_STALL gave a 1.25 s period there, visibly slower than the stock flasher.
+LAMP_PERIOD = 0.70       # stock flasher period with SPAS asking
+KICK_LATENCY = 0.04      # first SPAS frame -> lamp ON edge (panda waits for the next stock frame; 24..43 ms logged)
+LAMP_REKICK = LAMP_PERIOD - KICK_LATENCY   # HOLD_LAMP: next kick this long after the last ON edge
+HOLD_PROBE = 0.08        # the first next kick waits this much past the period: room for the hold to flash by itself
+LAMP_STALL = 1.2         # HOLD_LAMP with a hold seen flashing the lamp: no ON edge this long -> kick again
 TEST_LENGTH = 5.0        # parked test length
 TEST_WAIT = 1.0          # a parked test request waits this long for its conditions before it is refused
 
@@ -267,6 +275,7 @@ class BlinkerKick:
     self.kicking = True
     self.kick_at = -math.inf
     self.kick_count = 0
+    self.hold_flashes = False   # HOLD_LAMP: the blink hold started a flash without a kick in this request
     self.spas_sent = 0
     # parking ECU handshake
     self.aprk = APRK_IDLE
@@ -373,6 +382,7 @@ class BlinkerKick:
     self.kicking = True
     self.kick_at = now
     self.kick_count = 1
+    self.hold_flashes = False
     self.spas_sent = 0
     self.ended = ""
     self.aprk_path = ""
@@ -533,25 +543,38 @@ class BlinkerKick:
     left, right, valid = lamps
     lamp = bool(valid and (left if self.side == LEFT else right))
     if lamp and not self.lamp_prev:
+      if self.lamp_hold and self.lamp_confirmed and not self.kicking:
+        # a flash nobody kicked: the blink hold keeps the lamp going on this car right now
+        self.hold_flashes = True
       self.lamp_edges += 1
       self.last_on_edge = now
       self.lamp_confirmed = True
     self.lamp_prev = lamp
 
   def _want_spas(self, now: float, lamps) -> bool:
-    """Whether this frame carries the direction: always in HOLD_CONTINUOUS; HOLD_LAMP kicks until an ON edge."""
+    """Whether this frame carries the direction: always in HOLD_CONTINUOUS; HOLD_LAMP kicks until an ON edge, then
+    kicks the next flash at the stock flasher period (or, once the blink hold flashes the lamp itself, on a stall)."""
     if not self.lamp_hold or not lamps[2]:
       self.kicking = True
       return True
     if self.kicking:
-      # an ON edge since this kick began: the blink hold takes over
+      # an ON edge since this kick began: this flash is lit
       if self.lamp_confirmed and self.last_on_edge >= self.kick_at:
         self.kicking = False
-    elif not self.lamp_prev and now - self.last_on_edge >= LAMP_STALL:
-      # the lamp went dark and stayed dark: the blink hold did not keep it going, kick again
-      self.kicking = True
-      self.kick_at = now
-      self.kick_count += 1
+    elif not self.lamp_prev:
+      if self.hold_flashes:
+        due = LAMP_STALL
+      elif self.kick_count == 1:
+        due = LAMP_PERIOD + HOLD_PROBE
+      else:
+        due = LAMP_REKICK
+      if now - self.last_on_edge >= due:
+        if self.hold_flashes:
+          # the hold stopped flashing the lamp: kick every flash again
+          self.hold_flashes = False
+        self.kicking = True
+        self.kick_at = now
+        self.kick_count += 1
     return self.kicking
 
   def _uds(self, data: bytes, buses) -> list[CanData]:

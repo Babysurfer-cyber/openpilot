@@ -543,19 +543,66 @@ def test_cancelled_hold_does_not_restart_after_a_can_health_retry():
 
 # ---------------------------------------------------------------- hold modes
 
-def test_hold_lamp_mode_hands_over_to_the_blink_hold_and_rekicks_a_dark_lamp():
+class Ev6Flasher:
+  """2022 EV6 HDA2 body controller as logged in a parked test: while SPAS asks, the lamp flashes 0.35 s on / 0.35 s
+  off; a kick into a lamp dark for a whole period lights it at once; ADRV_0x1ea BLINK_HOLD starts no flash unless
+  `hold_works` (a car or state where the hold does keep the flasher going)."""
+  ON, PERIOD = 0.35, 0.70
+
+  def __init__(self, sim, side=LEFT, hold_works=False):
+    self.sim, self.side, self.hold_works = sim, side, hold_works
+    self.start: float | None = None
+    self.on_edges: list[float] = []
+
+  def __call__(self, t):
+    s = self.sim
+    asked = bool(s.sent) and self.side in directions(s.sent[-1])
+    held = self.hold_works and s.kick.hold == self.side
+    if (asked or held) and (self.start is None or t - self.start >= self.PERIOD - 1e-6):
+      self.start = t
+      self.on_edges.append(t)
+    on = self.start is not None and t - self.start < self.ON
+    return (on and self.side == LEFT, on and self.side == RIGHT)
+
+  def periods(self):
+    return [round(b - a, 3) for a, b in zip(self.on_edges, self.on_edges[1:], strict=False)]
+
+
+def test_hold_lamp_mode_flashes_at_the_stock_rate_when_the_hold_starts_no_flash():
+  # Log 00000d91: HOLD_LAMP flashed every 1.25 s (a kick 1.2 s after each ON edge), continuous SPAS every 0.70 s.
   s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+  lamp = Ev6Flasher(s)
+  s.lamp_source = lamp
   s.run(0.5)
-  out = s.run(0.9, request=LEFT, hold_available=True)  # one flash period: the lamp comes on
+  out = s.run(5., request=LEFT, hold_available=True)
+  periods = lamp.periods()
+  assert len(lamp.on_edges) >= 7, periods
+  assert periods[0] <= bk.LAMP_PERIOD + bk.HOLD_PROBE + 0.03, "one probe period for the hold, once"
+  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in periods[1:]), periods
+  assert s.kick.hold == LEFT and not s.kick.hold_flashes
+  assert len(spas(out)) < 60, "short kicks only, not the continuous 500"
   assert set(directions(out)) == {LEFT}
-  assert s.kick.lamp_confirmed and s.kick.hold == LEFT
-  out = s.run(1.5, request=LEFT, hold_available=True)
-  assert spas(out) == [], "the blink hold keeps the lamp; no SPAS while it flashes"
-  assert s.kick.hold == LEFT
-  # the hold stops working: the lamp goes dark -> kick again
-  s.lamp_source = lambda t: (False, False)
-  out = s.run(bk.LAMP_STALL + 0.1, request=LEFT, hold_available=True)
-  assert set(directions(out)) == {LEFT} and s.kick.kick_count == 2
+
+
+def test_hold_lamp_mode_leaves_a_flashing_hold_alone_and_kicks_again_when_it_stops():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+  lamp = Ev6Flasher(s, hold_works=True)
+  s.lamp_source = lamp
+  s.run(0.5)
+  out = s.run(1.0, request=LEFT, hold_available=True)
+  assert set(directions(out)) == {LEFT}
+  assert s.kick.hold == LEFT and s.kick.hold_flashes and s.kick.kick_count == 1
+  out = s.run(2.0, request=LEFT, hold_available=True)
+  assert spas(out) == [], "the blink hold flashes the lamp; no SPAS"
+  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods())
+  # the hold stops flashing the lamp: one stall kick, then a kick every stock period again
+  lamp.hold_works = False
+  edges = len(lamp.on_edges)
+  out = s.run(bk.LAMP_STALL + 2.5, request=LEFT, hold_available=True)
+  periods = lamp.periods()[edges - 1:]
+  assert periods[0] <= bk.LAMP_STALL + 0.05
+  assert len(periods) >= 4 and all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in periods[1:]), periods
+  assert not s.kick.hold_flashes and set(directions(out)) == {LEFT}
 
 
 def test_hold_lamp_mode_without_adrv_falls_back_to_continuous():
