@@ -1795,6 +1795,22 @@
     },
     {
       "group": "시작",
+      "name": "CanfdBlinkerKickSpas2Only",
+      "title": "깜빡이 제어: SPAS2만 보내기(0)",
+      "descr": "0: SPAS1과 SPAS2를 함께 송신(기본값)\n1: SPAS2만 송신하고 SPAS1은 보내지 않음. 깜빡이 명령(BLINKER_CONTROL)은 SPAS2에만 있습니다.\n시험용: EV6에서 유지 방식 0(연속 송신) 때 MDPS(0xEA byte5 0x43→0x56)와 주차ECU가 반응하는 원인이 우리가 보내는 SPAS1인지 확인합니다. P단에서 유지 방식 0 + 이 값 1로 깜빡이 제어 테스트를 해 보세요.\n테스트 결과에 spas=2only 또는 spas=1+2로 표시됩니다. 요청 도중 바꾸면 다음 요청부터 적용됩니다.",
+      "egroup": "START",
+      "etitle": "Blinker control: SPAS2 only(0)",
+      "edescr": "0: Send SPAS1 and SPAS2 (default)\n1: Send SPAS2 only, no SPAS1. The blinker command (BLINKER_CONTROL) is in SPAS2 only.\nTest: on the EV6, hold mode 0 (continuous) made the MDPS (0xEA byte5 0x43->0x56) and the parking ECU react; this checks whether our SPAS1 is the cause. Run the blinker control test in P with hold mode 0 and this set to 1.\nThe test result shows spas=2only or spas=1+2. A change during a request applies from the next request.",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "启动设置",
+      "ctitle": "转向灯控制: 仅发送SPAS2(0)",
+      "cdescr": "0: 同时发送SPAS1和SPAS2(默认)\n1: 仅发送SPAS2, 不发送SPAS1。转向灯命令(BLINKER_CONTROL)只在SPAS2中。\n测试用: 检查EV6在保持方式0(持续发送)时MDPS和泊车ECU的反应是否由SPAS1引起。\n测试结果显示 spas=2only 或 spas=1+2。"
+    },
+    {
+      "group": "시작",
       "name": "CanfdBlinkerKickTest",
       "title": "깜빡이 제어 테스트(0)",
       "descr": "1: 좌측, 2: 우측 깜빡이를 5초간 켜서 실제 점등을 확인합니다.\n조건: CanfdBlinkerKick=1 후 재부팅, 시동 ON, P단 또는 D단 정차, 크루즈 해제, 레버 중립.\nD단: 테스트 중 출발해도 5초까지 계속되고(결과에 vmax 표시), 기어 변경·크루즈 ON·레버 조작 시 바로 끝납니다.\n시동을 켠 뒤에 값을 넣으세요(시동 전 값은 stale로 거부). 실행/거부 후 자동으로 0이 됩니다. 결과: http://<기기IP>:7000/api/params_bulk?names=CanfdBlinkerKickStatus\nerror:panda_rejected 이면 판다 펌웨어가 갱신되지 않은 것입니다(재빌드/재부팅으로 판다 플래시).\nunavailable:restart_car 이면 시동을 껐다 켜고, unavailable:not_seen(...) 이면 그 메시지가 ECAN에서 보이지 않은 것입니다.",

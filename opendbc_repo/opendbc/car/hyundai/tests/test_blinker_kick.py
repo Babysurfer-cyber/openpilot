@@ -623,6 +623,69 @@ def test_per_flash_mode_keeps_kicking_without_lamp_feedback():
   assert len(spas(out)) == 200
 
 
+# ---------------------------------------------------------------- SPAS2 only (CanfdBlinkerKickSpas2Only)
+
+@pytest.mark.parametrize("spas2_only,spas1_frames", [(0, 200), (1, 0)])
+def test_spas2_only_leaves_spas1_out(spas2_only, spas1_frames):
+  # 2022 EV6 HDA2: the MDPS echoes the stock SPAS1 mode in 0xEA byte 5 and reacted to continuous SPAS1+SPAS2;
+  # 1 sends the lamp command (SPAS2) alone, so a P test can tell whether our SPAS1 is what it reacts to
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_CONTINUOUS, bk.SPAS2_ONLY_PARAM: spas2_only})
+  s.lamp_source = Ev6Flasher(s)
+  s.run(0.5)
+  out = s.run(2., request=LEFT)
+  assert len(spas(out, SPAS1)) == spas1_frames
+  assert len(spas(out)) == 200 and set(directions(out)) == {LEFT}
+
+
+def test_spas2_only_per_flash_kicks_send_no_spas1():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_PER_FLASH, bk.SPAS2_ONLY_PARAM: 1})
+  lamp = Ev6Flasher(s)
+  s.lamp_source = lamp
+  s.run(0.5)
+  out = s.run(3., request=LEFT)
+  assert spas(out, SPAS1) == [] and 0 < len(spas(out)) < 60
+  assert len(lamp.on_edges) >= 4
+
+
+def test_spas2_only_also_behind_a_silenced_ecu():
+  s = Sim(**{bk.SPAS2_ONLY_PARAM: 1})
+  s.run(0.5)
+  s.step(request=LEFT)
+  s.replies.append(bytes((0x02, 0x50, 0x03, 0, 0, 0, 0, 0)))
+  s.step(request=LEFT)
+  s.stock_on = False
+  s.replies.append(bytes((0x02, 0x68, 0x03, 0, 0, 0, 0, 0)))
+  out = s.run(1., request=LEFT)
+  assert s.kick.aprk_path == "silenced"
+  assert spas(out, SPAS1) == [] and set(directions(out)) == {LEFT}
+
+
+def test_spas2_only_is_latched_for_the_whole_request():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.SPAS2_ONLY_PARAM: 0})
+  s.lamp_source = Ev6Flasher(s)
+  s.run(0.5)
+  s.run(0.5, request=LEFT)
+  s.params.values[bk.SPAS2_ONLY_PARAM] = 1
+  out = s.run(1., request=LEFT)
+  assert len(spas(out, SPAS1)) == 100, "the running request keeps the shape it started with"
+  s.run(0.5, request=OFF)
+  s.lamp_source = Ev6Flasher(s, side=RIGHT)
+  out = s.run(1., request=RIGHT)
+  assert spas(out, SPAS1) == [] and set(directions(out)) == {RIGHT}
+
+
+@pytest.mark.parametrize("spas2_only,name", [(0, "1+2"), (1, "2only")])
+def test_parked_test_result_names_the_frames_it_sent(spas2_only, name):
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.SPAS2_ONLY_PARAM: spas2_only})
+  parked(s)
+  s.run(1.)
+  start_test(s)
+  out = s.run(bk.TEST_LENGTH, engaged=False)
+  assert len(spas(out, SPAS1)) == (0 if spas2_only else len(spas(out)))
+  status = s.params.values[bk.STATUS_PARAM]
+  assert f"hold=0 spas={name}" in status, status
+
+
 # ---------------------------------------------------------------- stationary test (P or D)
 
 def parked(s, gear=GearShifter.park):

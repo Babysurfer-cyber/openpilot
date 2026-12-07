@@ -814,6 +814,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>CANFD: Blinker control, SPAS2 only(0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>0:Send SPAS1+SPAS2, 1:Send SPAS2 only, no SPAS1 (test: does SPAS1 cause the MDPS reaction in hold 0?)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>CANFD: Blinker control TEST(0)</source>
         <translation type="unfinished"></translation>
     </message>
