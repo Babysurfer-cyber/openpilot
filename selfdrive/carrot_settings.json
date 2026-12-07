@@ -1781,17 +1781,17 @@
       "group": "시작",
       "name": "CanfdBlinkerKickHoldMode",
       "title": "깜빡이 제어: 유지 방식(0)",
-      "descr": "0: 요청 동안 SPAS 명령 계속 송신(기본값)\n1: 첫 점멸만 SPAS로 켜고 이후는 블링크 홀드(ADRV_0x1ea)가 유지. 홀드가 다음 점멸을 0.75초 안에 켜지 못하면 그 점멸만 SPAS로 다시 켜고 다시 홀드에 넘김\n(1은 카메라SCC 배선 + 롱컨에서만 동작, 그 외에는 0으로 동작)",
+      "descr": "0: 요청 동안 SPAS 명령 계속 송신(기본값)\n1: 점멸마다 SPAS를 짧게(약 0.03초) 보내 켜고, 순정 박자(0.7초)에 맞춰 다음 점멸을 켬. 연속 송신보다 SPAS가 훨씬 적음(EV6: 연속 송신 시 MDPS·주차ECU 이상 반응, 점멸별 송신은 반응 없음)",
       "egroup": "START",
       "etitle": "Blinker control: hold(0)",
-      "edescr": "0: Keep sending SPAS for the whole request (default)\n1: SPAS lights the first flash only, then the blink hold (ADRV_0x1ea) keeps the lamp going; a flash the hold does not light within 0.75 s is kicked with SPAS, then the hold takes over again\n(1 needs the camera SCC harness + openpilot long, otherwise works as 0)",
+      "edescr": "0: Keep sending SPAS for the whole request (default)\n1: A short SPAS kick (about 0.03 s) lights each flash, timed to the stock 0.7 s rhythm. Far less SPAS than 0 (EV6: continuous SPAS made the MDPS / parking ECU react, per-flash kicks did not)",
       "min": 0,
       "max": 1,
       "default": 0,
       "unit": 1,
       "cgroup": "启动设置",
       "ctitle": "转向灯控制: 保持方式(0)",
-      "cdescr": "0: 请求期间持续发送SPAS(默认)\n1: 仅用SPAS点亮第一次闪烁, 之后由闪烁保持(ADRV_0x1ea)维持; 若保持未在0.75秒内点亮下一次闪烁, 则仅该次用SPAS重新点亮\n(1仅适用于摄像头SCC线束+纵向控制)"
+      "cdescr": "0: 请求期间持续发送SPAS(默认)\n1: 每次闪烁用短暂的SPAS(约0.03秒)点亮, 按原厂0.7秒节奏。SPAS远少于0"
     },
     {
       "group": "시작",

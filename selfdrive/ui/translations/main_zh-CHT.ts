@@ -810,7 +810,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>0:Send SPAS for the whole request, 1:SPAS until the lamp is on, then ADRV blink hold (camera SCC + long only)</source>
+        <source>0:Send SPAS for the whole request, 1:Short SPAS kick for each flash on the stock 0.7s rhythm (much less SPAS)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

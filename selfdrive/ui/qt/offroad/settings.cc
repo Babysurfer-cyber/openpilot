@@ -883,7 +883,7 @@ CarrotPanel::CarrotPanel(QWidget* parent) : QWidget(parent) {
   startToggles->addItem(new CValueControl("CanfdHDA2", tr("CANFD: HDA2 mode"), tr("1:HDA2,2:HDA2+BSM"), 0, 2, 1));
   startToggles->addItem(new CValueControl("CanfdBlinkerKick", tr("CANFD: Blinker control (ATC)(0)"), tr("1: openpilot turns the turn signal on while ATC is active (SPAS2 BLINKER_CONTROL via panda). Reboot required"), 0, 1, 1));
   startToggles->addItem(new CValueControl("CanfdBlinkerKickMode", tr("CANFD: Blinker control, parking ECU(1)"), tr("0:Only behind a silenced parking ECU, 1:Auto(UDS, then piggyback behind the stock frames), 2:Piggyback only"), 0, 2, 1));
-  startToggles->addItem(new CValueControl("CanfdBlinkerKickHoldMode", tr("CANFD: Blinker control, hold(0)"), tr("0:Send SPAS for the whole request, 1:SPAS until the lamp is on, then ADRV blink hold (camera SCC + long only)"), 0, 1, 1));
+  startToggles->addItem(new CValueControl("CanfdBlinkerKickHoldMode", tr("CANFD: Blinker control, hold(0)"), tr("0:Send SPAS for the whole request, 1:Short SPAS kick for each flash on the stock 0.7s rhythm (much less SPAS)"), 0, 1, 1));
   startToggles->addItem(new CValueControl("CanfdBlinkerKickTest", tr("CANFD: Blinker control TEST(0)"), tr("1:Left, 2:Right for 5s. Stopped in P or D, car on, cruise off. Resets to 0. error:panda_rejected in CanfdBlinkerKickStatus = panda firmware not updated"), 0, 2, 1));
   startToggles->addItem(new CValueControl("EnableRadarTracks", tr("Enable Radar Track"), tr("1:Enable RadarTrack, -1,2:Disable use HKG SCC radar at all times"), -1, 3, 1));
   startToggles->addItem(new CValueControl("AutoCruiseControl", tr("Auto Cruise control"), tr("Softhold, Auto Cruise ON/OFF control"), 0, 3, 1));

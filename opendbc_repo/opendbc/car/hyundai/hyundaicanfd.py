@@ -1107,10 +1107,8 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         # lateral control must never sustain a software hold request.
         blocked_hold = getattr(CS, 'blocked_blinker_hold', 0)
         normal_hold = lane_changing if lat_active and getattr(CS, 'MD_valid', True) else 0
-        # CanfdBlinkerKick (HoldMode 1): once the SPAS2 kick lit the lamp, the cluster blink hold keeps it going
-        kick_hold = getattr(CS, 'blinker_kick_hold', 0)
-        values['LEFT_BLINK_HOLD'] = 1 if normal_hold == 3 or (normal_hold == 0 and (blocked_hold == 1 or kick_hold == 3)) else 0
-        values['RIGHT_BLINK_HOLD'] = 1 if normal_hold == 4 or (normal_hold == 0 and (blocked_hold == 2 or kick_hold == 4)) else 0
+        values['LEFT_BLINK_HOLD'] = 1 if normal_hold == 3 or (normal_hold == 0 and blocked_hold == 1) else 0
+        values['RIGHT_BLINK_HOLD'] = 1 if normal_hold == 4 or (normal_hold == 0 and blocked_hold == 2) else 0
 
         # BSD 위험 경고(HDA_MODE2=2) 역시 차선 변경 전 경고 유효 상태에서만 띄움
         bsd_warning_active = blinker_valid and (
