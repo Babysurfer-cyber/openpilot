@@ -81,11 +81,11 @@ class Sim:
   def lamps(self):
     if self.lamp_source is not None:
       return self.lamp_source(self.t)
-    lit = self.lit_side if self.t < self.lit_until or self.kick.hold == self.lit_side != OFF else OFF
+    lit = self.lit_side if self.t < self.lit_until else OFF
     phase_on = (self.t % 0.8) < 0.4
     return (lit == LEFT and phase_on, lit == RIGHT and phase_on)
 
-  def step(self, request=OFF, engaged=True, stopped=False, hold_available=False, lamp_valid=True):
+  def step(self, request=OFF, engaged=True, stopped=False, lamp_valid=True):
     frames = []
     if self.frame % 2 == 0:
       if self.stock_on:
@@ -100,8 +100,7 @@ class Sim:
     self.kick.observe([(int(self.t * 1e9), frames)])
     left, right = self.lamps()
     self.out.leftBlinker, self.out.rightBlinker = left, right
-    out = self.kick.update(int(self.t * 1e9), self.frame, self.CS, request, engaged, stopped, (left, right, lamp_valid),
-                           hold_available)
+    out = self.kick.update(int(self.t * 1e9), self.frame, self.CS, request, engaged, stopped, (left, right, lamp_valid))
     for f in out:
       if f.address == SPAS2 and f.dat[16] >> 5 in (LEFT, RIGHT):
         self.lit_side, self.lit_until = f.dat[16] >> 5, self.t + 0.5
@@ -545,14 +544,13 @@ def test_cancelled_hold_does_not_restart_after_a_can_health_retry():
 
 class Ev6Flasher:
   """2022 EV6 HDA2 body controller as logged in a parked test: while SPAS asks, the lamp flashes 0.35 s on / 0.35 s
-  off; a kick into a lamp dark for a whole period lights it at once; ADRV_0x1ea BLINK_HOLD starts no flash unless
-  `hold_works` (a car or state where the hold does keep the flasher going).
+  off; a kick into a lamp dark for a whole period lights it at once, and one kick gives one flash.
   `latency`/`min_period`: a kick lights the lamp `latency` after its first frame and may start a flash `min_period`
   after the last one (rlog_33: 20..46 ms; whether the car waits out a whole period is not known)."""
   ON, PERIOD = 0.35, 0.70
 
-  def __init__(self, sim, side=LEFT, hold_works=False, latency=0., min_period=PERIOD):
-    self.sim, self.side, self.hold_works = sim, side, hold_works
+  def __init__(self, sim, side=LEFT, latency=0., min_period=PERIOD):
+    self.sim, self.side = sim, side
     self.latency, self.min_period = latency, min_period
     self.asked_at: float | None = None
     self.start: float | None = None
@@ -566,8 +564,7 @@ class Ev6Flasher:
     elif self.asked_at is None:
       self.asked_at = t
     asked = asked and t - self.asked_at >= self.latency - 1e-6
-    held = self.hold_works and s.kick.hold == self.side
-    if (asked or held) and (self.start is None or t - self.start >= self.min_period - 1e-6):
+    if asked and (self.start is None or t - self.start >= self.min_period - 1e-6):
       self.start = t
       self.on_edges.append(t)
     on = self.start is not None and t - self.start < self.ON
@@ -577,74 +574,53 @@ class Ev6Flasher:
     return [round(b - a, 3) for a, b in zip(self.on_edges, self.on_edges[1:], strict=False)]
 
 
-def test_hold_lamp_mode_hands_over_to_a_working_hold_after_the_first_kick():
-  # 00000d92: driving, the blink hold kept a lever one-touch flashing at the stock 0.70 s
-  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
-  lamp = Ev6Flasher(s, hold_works=True)
+def test_continuous_mode_sends_every_frame():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_CONTINUOUS})
+  lamp = Ev6Flasher(s)
   s.lamp_source = lamp
   s.run(0.5)
-  out = s.run(5., request=LEFT, hold_available=True)
-  assert s.kick.kick_count == 1, "one kick lights the lamp, the hold does the rest"
-  assert len(spas(out)) < 20 and set(directions(out)) == {LEFT}
-  assert len(lamp.on_edges) >= 7 and s.kick.held_flashes == len(lamp.on_edges) - 1
-  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods()), lamp.periods()
-  assert s.kick.hold == LEFT
-
-
-def test_hold_lamp_mode_kicks_only_the_flash_the_hold_misses_then_hands_back():
-  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
-  lamp = Ev6Flasher(s, hold_works=True)
-  s.lamp_source = lamp
-  s.run(0.5)
-  s.run(2.0, request=LEFT, hold_available=True)
-  assert s.kick.kick_count == 1 and s.kick.held_flashes >= 2
-  # the hold misses one flash: that flash is kicked HOLD_WAIT after the last ON edge
-  lamp.hold_works = False
-  edges = len(lamp.on_edges)
-  s.run(bk.HOLD_WAIT + 0.1, request=LEFT, hold_available=True)
-  assert s.kick.kick_count == 2 and len(lamp.on_edges) == edges + 1
-  assert bk.HOLD_WAIT <= lamp.periods()[-1] <= bk.HOLD_WAIT + 0.05, lamp.periods()
-  # the hold works again: it has the lamp back, no more kicks
-  lamp.hold_works = True
-  held = s.kick.held_flashes
-  out = s.run(3.0, request=LEFT, hold_available=True)
-  assert spas(out) == [] and s.kick.kick_count == 2 and s.kick.held_flashes >= held + 3
-  assert all(abs(p - bk.LAMP_PERIOD) <= 0.03 for p in lamp.periods()[edges + 1:]), lamp.periods()
+  out = s.run(2., request=LEFT)
+  assert len(spas(out)) == 200 and set(directions(out)) == {LEFT}
+  assert all(abs(p - bk.LAMP_PERIOD) <= 0.015 for p in lamp.periods()), lamp.periods()
 
 
 @pytest.mark.parametrize("latency,min_period", [(0., Ev6Flasher.PERIOD), (0.035, 0.5), (0.046, Ev6Flasher.PERIOD)])
-def test_hold_lamp_mode_kicks_every_flash_when_the_hold_lights_none(latency, min_period):
-  # 00000d91 / rlog_33, P at a standstill: one kick gave one flash, the hold lit none (mode 0: continuous SPAS, 0.70 s).
-  # The hold gets the second flash (HOLD_WAIT, one slow period); after that every flash is kicked on the stock rhythm.
-  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+def test_per_flash_mode_kicks_every_flash_on_the_stock_rhythm(latency, min_period):
+  # 00000d91 / rlog_33, P at a standstill: one kick gives one flash. Every flash is kicked, timed so the lamp keeps the
+  # stock 0.70 s period from the second flash on, with short kicks only (continuous SPAS made the MDPS / APRK react).
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_PER_FLASH})
   lamp = Ev6Flasher(s, latency=latency, min_period=min_period)
   s.lamp_source = lamp
   s.run(0.5)
-  out = s.run(5., request=LEFT, hold_available=True)
+  out = s.run(5., request=LEFT)
   periods = lamp.periods()
   assert len(lamp.on_edges) >= 7, periods
-  assert bk.HOLD_WAIT <= periods[0] <= bk.HOLD_WAIT + latency + 0.02, periods
-  # stock rhythm: the kick leads the 0.70 s period by the measured latency (10 ms frames, one frame of feedback lag)
+  # the kick leads the 0.70 s period by the measured latency (10 ms frames, one frame of feedback lag)
   rhythm = max(min_period, bk.RHYTHM_KICK + latency)
-  assert all(bk.LAMP_PERIOD - 0.03 <= p <= rhythm + 0.025 for p in periods[1:]), periods
-  assert s.kick.held_flashes == 0 and s.kick.kick_count == len(lamp.on_edges)
-  assert s.kick.hold == LEFT
+  assert all(bk.LAMP_PERIOD - 0.03 <= p <= rhythm + 0.025 for p in periods), periods
+  assert s.kick.kick_count == len(lamp.on_edges)
   assert len(spas(out)) < 60, "short kicks only, not the continuous 500"
   assert set(directions(out)) == {LEFT}
 
 
-def test_hold_lamp_mode_without_adrv_falls_back_to_continuous():
-  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+def test_per_flash_mode_sends_nothing_between_kicks():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_PER_FLASH})
+  lamp = Ev6Flasher(s)
+  s.lamp_source = lamp
   s.run(0.5)
-  out = s.run(2., request=LEFT, hold_available=False)
-  assert len(spas(out)) == 200 and s.kick.hold == OFF
+  s.run(0.2, request=LEFT)
+  assert len(lamp.on_edges) == 1 and not s.kick.kicking
+  # lit, then quiet until the next flash is due
+  assert spas(s.run(bk.RHYTHM_KICK - 0.2 - 0.02, request=LEFT)) == []
+  kick = directions(s.run(0.05, request=LEFT))
+  assert kick and set(kick) == {LEFT}
 
 
-def test_hold_lamp_mode_keeps_kicking_without_lamp_feedback():
-  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_LAMP})
+def test_per_flash_mode_keeps_kicking_without_lamp_feedback():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK, bk.HOLD_PARAM: bk.HOLD_PER_FLASH})
   s.run(0.5)
-  out = s.run(2., request=LEFT, hold_available=True, lamp_valid=False)
-  assert len(spas(out)) == 200 and s.kick.hold == OFF
+  out = s.run(2., request=LEFT, lamp_valid=False)
+  assert len(spas(out)) == 200
 
 
 # ---------------------------------------------------------------- stationary test (P or D)

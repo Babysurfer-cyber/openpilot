@@ -15,12 +15,11 @@ its own SPAS1/SPAS2 stream running):
      control frame. Panda holds each frame and sends it right behind the next stock frame with the stock counter + 1
      (SPAS2), so the body controller takes it as the next frame and the same id never starts twice at once.
   3. Keep the lamp on: CanfdBlinkerKickHoldMode 0 keeps sending SPAS for the whole request (reference behaviour);
-     mode 1 kicks only until the lamp is seen ON, then hands the lamp to ADRV_0x1ea LEFT/RIGHT_BLINK_HOLD. After
-     every lit flash the hold gets the next one first; only if it does not light it in time (HOLD_WAIT) is that
-     flash kicked, and the hold takes over again. On the 2022 EV6 HDA2 the hold kept a lever one-touch flashing
-     (driving, 40..53 km/h) but lit no flash after a kick in P at a standstill (nor, as reported, during an ATC turn
-     while driving). Once the hold has missed a flash without lighting any in this request, every further flash is
-     kicked on the stock rhythm (RHYTHM_KICK) instead of after HOLD_WAIT, so the lamp does not flash slowly.
+     mode 1 kicks each flash: SPAS only until the lamp is seen ON, then nothing until the next flash is due on the
+     stock 0.70 s rhythm (RHYTHM_KICK after the ON edge). On the 2022 EV6 HDA2 continuous SPAS made the MDPS and the
+     parking ECU react about 2 s in (DTC C2247-86 stored); 20..40 ms kicks every flash never did. The ADRV_0x1ea
+     blink hold is not used: it kept a lever one-touch flashing while driving, never a SPAS-started lamp (P, and as
+     reported during an ATC turn while driving), as in carrot-wip's parked SPAS + hold trials.
 
 The driver always wins: a lever input (0x3C1, CRC checked), hazard, opposite lamp, or loss of fresh inputs ends the
 request at once. No vehicle-name allowlist: the exact ECAN SPAS contract (0x165/24, 0x16A/32) and the lever
@@ -61,8 +60,8 @@ MODE_PIGGYBACK = 2  # no UDS: piggyback behind the stock stream only
 
 # CanfdBlinkerKickHoldMode
 HOLD_CONTINUOUS = 0  # SPAS for the whole request (reference behaviour)
-HOLD_LAMP = 1        # a kick lights the lamp, then the ADRV_0x1ea blink hold keeps it; kick only a flash the hold missed
-                     # (needs ADRV_0x1ea: camera-SCC harness with openpilot long; otherwise as HOLD_CONTINUOUS)
+HOLD_PER_FLASH = 1   # kick each flash on the stock rhythm, SPAS only until the lamp is seen ON
+                     # (needs lamp feedback: without it every frame carries the direction, as HOLD_CONTINUOUS)
 
 KICK_PARAM = "CanfdBlinkerKick"
 MODE_PARAM = "CanfdBlinkerKickMode"
@@ -81,15 +80,11 @@ PRESENT_FRAMES = 100     # tester present once a second while a session is held
 REQUEST_MAX = 300.       # no request is kept longer
 REJECTED_OFFSET = 0xC0   # pandad: a frame panda's safety refused comes back on its bus + 0xC0 (CAN_REJECTED_BUS_OFFSET)
 RETRY_AFTER = 1.0        # after a health loss, a continuing request may start again this much later
-# HOLD_LAMP flash timing, from 2022 EV6 HDA2 logs: the flasher runs 0.35 s on / 0.35 s off; the blink hold kept a
-# lever one-touch flashing at 0.688..0.712 s ON-to-ON (00000d92, driving); a kick lights the lamp 24..43 ms after
-# its first SPAS frame. In P at a standstill one kick gave one flash and the hold started no further flash (00000d91).
+# HOLD_PER_FLASH timing, from 2022 EV6 HDA2 logs: the stock flasher runs 0.35 s on / 0.35 s off (0.688..0.712 s
+# ON-to-ON, 00000d92); one kick gives one flash (00000d91, rlog_33).
 LAMP_PERIOD = 0.70       # stock flasher period
-HOLD_WAIT = 0.75         # HOLD_LAMP: the hold gets this long after an ON edge to light the next flash, else kick it
-                         # (a hold that works lights it by 0.71 s; a missed flash comes about 0.08 s late)
 KICK_LEAD = 0.035        # a kick lights the lamp 20..46 ms (mean 35) after its first SPAS frame (rlog_33, P, piggyback)
-RHYTHM_KICK = LAMP_PERIOD - KICK_LEAD  # HOLD_LAMP, the hold lit none of this request's flashes and missed one: kick
-                                       # each flash this long after the last ON edge (0.70 s ON-to-ON, not 0.80)
+RHYTHM_KICK = LAMP_PERIOD - KICK_LEAD  # HOLD_PER_FLASH: kick the next flash this long after the last ON edge
 TEST_LENGTH = 5.0        # stationary test length
 TEST_WAIT = 1.0          # a test request waits this long for its conditions before it is refused
 TEST_STOPPED_SPEED = 0.1  # m/s: a test starts only with the car stopped, in P or D
@@ -257,7 +252,7 @@ class BlinkerKick:
     self.mode = MODE_AUTO
     self.session_mode = MODE_AUTO
     self.hold_mode = HOLD_CONTINUOUS
-    self.lamp_hold = False   # HOLD_LAMP selected and ADRV_0x1ea available on this car
+    self.per_flash = False   # HOLD_PER_FLASH selected
     self.test_setting = 0
     self.test_seen = False   # the first read of the test setting: a value left from before startup is never run
     self.test_armed = False
@@ -283,7 +278,6 @@ class BlinkerKick:
     self.kicking = True
     self.kick_at = -math.inf
     self.kick_count = 0
-    self.held_flashes = 0       # HOLD_LAMP: flashes the blink hold lit by itself (no kick) in this request
     self.spas_sent = 0
     # parking ECU handshake
     self.aprk = APRK_IDLE
@@ -294,7 +288,6 @@ class BlinkerKick:
     self.aprk_path = ""
     self.counters = [0, 0]
     # outputs
-    self.hold = OFF
     self.status = ""
     self.status_written = None
     self.test_result = ""
@@ -363,7 +356,7 @@ class BlinkerKick:
       self.setting = False
     if self.mode not in (MODE_ACK_ONLY, MODE_AUTO, MODE_PIGGYBACK):
       self.mode = MODE_AUTO
-    if self.hold_mode not in (HOLD_CONTINUOUS, HOLD_LAMP):
+    if self.hold_mode not in (HOLD_CONTINUOUS, HOLD_PER_FLASH):
       self.hold_mode = HOLD_CONTINUOUS
 
   # ---------------------------------------------------------------- state
@@ -390,7 +383,6 @@ class BlinkerKick:
     self.kicking = True
     self.kick_at = now
     self.kick_count = 1
-    self.held_flashes = 0
     self.spas_sent = 0
     self.ended = ""
     self.aprk_path = ""
@@ -406,13 +398,11 @@ class BlinkerKick:
       outcome = "done" if reason == "test_done" else f"stopped:{reason}"
       reply = f" reply={self.last_reply}" if self.last_reply else ""
       vmax = f" vmax={self.test_vmax * 3.6:.0f}km/h" if self.test_vmax >= 0.5 else ""
-      held = f" held={self.held_flashes}" if self.lamp_hold else ""
       self.test_result = " ".join((f"test_{outcome}:{SIDE_NAME[self.side]}", f"gear={self.test_gear}", f"lamp={lamp}",
                                    f"flashes={self.lamp_edges}", f"kicks={self.kick_count}",
-                                   f"path={self.aprk_path or '-'}")) + held + vmax + reply
+                                   f"path={self.aprk_path or '-'}")) + vmax + reply
       self._reset_test_param()
     print(f"CanfdBlinkerKick: end {SIDE_NAME[self.side]} ({reason}) lamp_edges={self.lamp_edges} kicks={self.kick_count}",
-          f"held={self.held_flashes}",
           f"path={self.aprk_path or '-'} spas_sent={self.spas_sent}")
     self.ended = reason
     self.ended_test = self.testing   # a test reports its own end in test_result
@@ -432,20 +422,17 @@ class BlinkerKick:
 
   # ---------------------------------------------------------------- update
   def update(self, now_nanos: int, frame: int, CS, request: int, engaged: bool, stopped: bool,
-             lamps: tuple[bool, bool, bool], hold_available: bool = False) -> list[CanData]:
+             lamps: tuple[bool, bool, bool]) -> list[CanData]:
     """`request`: OFF/LEFT/RIGHT from the ATC policy. `engaged`: openpilot may signal for itself now.
     `stopped`: engaged and slow enough to be waiting. `lamps`: raw (left, right, valid) lamp feedback.
-    `hold_available`: this car sends ADRV_0x1ea (camera-SCC harness, openpilot long), so HOLD_LAMP can work;
-    without it HOLD_LAMP falls back to HOLD_CONTINUOUS.
-    Returns the frames to send; `self.hold` is the ADRV_0x1ea blink hold side (OFF/LEFT/RIGHT)."""
-    self.hold = OFF
+    Returns the frames to send."""
     if not self.configured:
       self._update_unavailable(now_nanos * 1e-9)
       return []
     # card's clock (monotonic, like the CAN timestamps): a stalled CAN stream then ages out its own inputs
     now = max(now_nanos * 1e-9, self.can_at)
     self._refresh(now)
-    self.lamp_hold = self.hold_mode == HOLD_LAMP and hold_available
+    self.per_flash = self.hold_mode == HOLD_PER_FLASH
     out = CS.out
     lever = int(getattr(out, "blinkerLever", 0) or 0)
     left_on, right_on = bool(out.leftBlinker), bool(out.rightBlinker)
@@ -552,8 +539,6 @@ class BlinkerKick:
 
     self._update_lamp(now, lamps)
     frames = self._aprk_blinkers(now, frame, lamps)
-    if self.side and self.lamp_hold and self.lamp_confirmed:
-      self.hold = self.side
     self._update_status(now, driver_valid, driver_active, stock_ready)
     return frames
 
@@ -564,29 +549,23 @@ class BlinkerKick:
     left, right, valid = lamps
     lamp = bool(valid and (left if self.side == LEFT else right))
     if lamp and not self.lamp_prev:
-      if self.lamp_hold and self.lamp_confirmed and not self.kicking:
-        # a flash nobody kicked: the blink hold keeps the lamp going on this car right now
-        self.held_flashes += 1
       self.lamp_edges += 1
       self.last_on_edge = now
       self.lamp_confirmed = True
     self.lamp_prev = lamp
 
   def _want_spas(self, now: float, lamps) -> bool:
-    """Whether this frame carries the direction: always in HOLD_CONTINUOUS; HOLD_LAMP kicks until an ON edge, then
-    leaves the lamp to the blink hold and kicks only a flash the hold did not light within HOLD_WAIT. A hold that has
-    lit none of this request's flashes and already missed one is not waited for again: each flash is then kicked on
-    the stock rhythm."""
-    if not self.lamp_hold or not lamps[2]:
+    """Whether this frame carries the direction: always in HOLD_CONTINUOUS; HOLD_PER_FLASH kicks until an ON edge,
+    then stays quiet until the next flash is due on the stock rhythm (RHYTHM_KICK after that ON edge)."""
+    if not self.per_flash or not lamps[2]:
       self.kicking = True
       return True
     if self.kicking:
-      # an ON edge since this kick began: this flash is lit, the blink hold has the next one
+      # an ON edge since this kick began: this flash is lit, the flasher finishes it by itself
       if self.lamp_confirmed and self.last_on_edge >= self.kick_at:
         self.kicking = False
-    elif not self.lamp_prev and now - self.last_on_edge >= (RHYTHM_KICK if self.kick_count > 1 and not self.held_flashes
-                                                            else HOLD_WAIT):
-      # the hold did not light the next flash: kick this one, then hand the lamp back to the hold
+    elif not self.lamp_prev and now - self.last_on_edge >= RHYTHM_KICK:
+      # the next flash is due: kick it
       self.kicking = True
       self.kick_at = now
       self.kick_count += 1

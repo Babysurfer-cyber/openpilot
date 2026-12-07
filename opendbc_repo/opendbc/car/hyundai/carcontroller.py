@@ -212,7 +212,6 @@ class CarController(CarControllerBase):
 
   def _update_blinker_kick(self, CC, CS, now_nanos):
     """ATC turn-signal request (modelV2.meta.atcBlinker: 1 left, 2 right) -> SPAS1/SPAS2 (+ APRK UDS) frames."""
-    CS.blinker_kick_hold = blinker_kick.OFF
     if self.blinker_kick is None:
       return []
     if not self.blinker_kick.configured:
@@ -223,13 +222,8 @@ class CarController(CarControllerBase):
     engaged = bool(CC.enabled or CC.latActive)
     stopped = engaged and CS.out.vEgo < blinker_kick.HOLD_STOP_SPEED
     left_lamp, right_lamp, lamp_valid, _ = read_blinker_feedback(CS, now_nanos)
-    # ADRV_0x1ea (and its LEFT/RIGHT_BLINK_HOLD) is only sent by create_ccnc_messages on camera-SCC + openpilot long
-    hold_available = bool(self.CP.flags & HyundaiFlags.CAMERA_SCC and self.CP.openpilotLongitudinalControl
-                          and getattr(CS, 'adrv_0x1ea', None) is not None)
-    frames = self.blinker_kick.update(now_nanos, self.frame, CS, request, engaged, stopped,
-                                      (left_lamp, right_lamp, lamp_valid), hold_available)
-    CS.blinker_kick_hold = self.blinker_kick.hold
-    return frames
+    return self.blinker_kick.update(now_nanos, self.frame, CS, request, engaged, stopped,
+                                    (left_lamp, right_lamp, lamp_valid))
 
   def update(self, CC, CS, now_nanos):
     
