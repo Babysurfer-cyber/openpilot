@@ -10,7 +10,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.blindspot import CornerBsdSupplement
 from opendbc.car.hyundai.blindspot_inputs import (
-  CORNER_MESSAGES, STOCK_BSD_MESSAGE, BlindspotInputState, corner_radar_blocked, read_corner_samples,
+  CORNER_MESSAGES, MAX_SAMPLE_AGE_NS, STOCK_BSD_MESSAGE, BlindspotInputState, corner_radar_blocked, read_corner_samples,
   read_stock_blindspots, register_seen_messages,
 )
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams, CAMERA_SCC_CAR, HyundaiExtFlags
@@ -28,6 +28,9 @@ PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125 * CV.KPH_TO_MS
 CAMERA_SCC_STEERING_START_MAX_AGE_NS = 100_000_000
+LANE_LINE_INFO_MESSAGES = ("CAM_0x2a4", "CAM_0x362")
+# Same staleness bound as the BSD inputs (blindspot_inputs.MAX_SAMPLE_AGE_NS).
+LANE_LINE_INFO_MAX_AGE_NS = MAX_SAMPLE_AGE_NS
 
 # ▼▼▼ [추가] 방지턱 전용 상수 ▼▼▼
 VEHICLE_NAVI_MAX_EVENT_DISTANCE = 2500.0
@@ -189,6 +192,7 @@ class CarState(CarStateBase):
     self.cp_bsm = None
     self.corner_bsd = CornerBsdSupplement()
     self.bsd_inputs = BlindspotInputState()
+    self.bsd_reference_ns = 0
     self.bsd_data_monitor_available = CP.carFingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
     self.time_zone = "UTC"
     
@@ -892,6 +896,8 @@ class CarState(CarStateBase):
       right_lane_info = right_lane_color * 10 + right_lane_type
       ret.leftLaneLine = left_lane_info
       ret.rightLaneLine = right_lane_info
+      # The parser keeps the last values of a stopped message: only a fresh one may report the line type.
+      ret.laneLineInfoValid = self._lane_line_info_fresh(lane_info, (cp_alt, cp_cam))
 
     # Manual Speed Limit Assist is a feature that replaces non-adaptive cruise control on EV CAN FD platforms.
     # It limits the vehicle speed, overridable by pressing the accelerator past a certain point.
@@ -1005,6 +1011,17 @@ class CarState(CarStateBase):
     self.paddle_button_prev = paddle_button
     return ret
 
+  def _lane_line_info_fresh(self, lane_info, parsers):
+    parsers = [parser for parser in parsers if parser is not None]
+    # The BSD reference clock keeps running while the buses are quiet.
+    now_ns = max(getattr(self, "bsd_reference_ns", 0), *(parser._last_update_nanos for parser in parsers))
+    for parser in parsers:
+      for name in LANE_LINE_INFO_MESSAGES:
+        if dict.get(parser.vl, name) is lane_info:
+          stamp = max(parser.ts_nanos.get(name, {}).values(), default=0)
+          return stamp > 0 and 0 <= now_ns - stamp <= LANE_LINE_INFO_MAX_AGE_NS
+    return False
+
   def _update_canfd_blindspots(self, ret, cp, cp_cam):
     # BSD discovery stays live after monitor_fingerprint's startup window.
     # Read factory distance messages before our ECAN cluster forwarding.
@@ -1017,6 +1034,7 @@ class CarState(CarStateBase):
         setattr(self, attr, cp_cam.vl[name])
 
     now_ns = self.bsd_inputs.reference_time(max(cp._last_update_nanos, cp_cam._last_update_nanos))
+    self.bsd_reference_ns = now_ns  # lane type/color ages on the same clock
     source_timestamps = self.bsd_inputs.source_timestamps
     samples = read_corner_samples(cp_cam, now_ns, source_timestamps)
     # Keep a fresh empty observation distinguishable from a missing or stale stream.

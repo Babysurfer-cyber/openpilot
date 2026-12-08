@@ -7,11 +7,13 @@ from cereal import car, custom, log
 from openpilot.common.constants import CV
 from openpilot.selfdrive.controls.lib import desire_helper
 from openpilot.selfdrive.controls.lib.desire_lib import auto_overtake as ovt_module
+from openpilot.selfdrive.controls.lib.desire_lib.constants import LANE_CHANGE_TIME_MAX
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
 from openpilot.selfdrive.controls.lib.desire_lib import lane_position
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosition, line_is_blue, line_is_dashed,
                                                                        line_is_lane1_boundary)
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
+from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMISSION_CONFIRM_FRAMES
 
 LCS = log.LaneChangeState
 DT = 0.05
@@ -58,7 +60,7 @@ class Rig:
                                           gearShifter='drive', vCruise=110., navLinkClass=1, navDataValid=True,
                                           leftLaneLine=WHITE_DASHED, rightLaneLine=WHITE_DASHED,
                                           blinkerLampMonitorAvailable=True, blinkerLampFeedbackValid=True,
-                                          rightRearRadarValid=True)
+                                          rightRearRadarValid=True, laneLineInfoValid=True)
     self.model = log.ModelDataV2.new_message()
     self.model.init('laneLines', 4)
     self.model.init('roadEdges', 2)
@@ -1059,6 +1061,16 @@ def _atc_right_pre(monkeypatch):
   return rig
 
 
+def _atc_right_starts_after_the_admission(rig):
+  # Right ATC across a white dashed line without torque starts only after the dashed-line admission has been
+  # clear for ADMISSION_CONFIRM_FRAMES (atc_admission.py), not on the trigger frame.
+  for _ in range(ADMISSION_CONFIRM_FRAMES - 1):
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+
+
 @pytest.mark.parametrize("missing_field", ("rightBsdStockValid", "rightBsdCornerValid"))
 def test_atc_waits_for_target_side_data_and_retries_the_same_request(monkeypatch, missing_field):
   rig = _atc_right_pre(monkeypatch)
@@ -1068,8 +1080,7 @@ def test_atc_waits_for_target_side_data_and_retries_the_same_request(monkeypatch
   assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.helper.desireLog == "ATC: right BSD data unavailable"
   setattr(rig.state, missing_field, True)
-  rig.step()
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  _atc_right_starts_after_the_admission(rig)
   assert rig.helper.lane_change_atc_request
 
 
@@ -1094,8 +1105,7 @@ def test_atc_does_not_start_from_cached_car_state(monkeypatch):
   assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.helper.desireLog == "ATC: right BSD data unavailable"
   rig.bsd_car_state_fresh = True
-  rig.step()
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  _atc_right_starts_after_the_admission(rig)
 
 
 def test_atc_bsd_data_recovery_does_not_override_a_solid_line(monkeypatch):
@@ -1113,8 +1123,8 @@ def test_atc_bsd_data_recovery_does_not_override_a_solid_line(monkeypatch):
 def test_atc_target_bsd_data_loss_uses_existing_crossing_window(monkeypatch, early, cause):
   rig = _atc_right_pre(monkeypatch)
   rig.probability = 1.0
-  rig.step()
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting and rig.helper.lane_change_atc_request
+  _atc_right_starts_after_the_admission(rig)
+  assert rig.helper.lane_change_atc_request
   if not early:
     rig.model.laneLines[2].y = [0.8] * 33
     rig.step()
@@ -1154,3 +1164,159 @@ def test_driver_one_touch_still_starts_when_bsd_data_are_unavailable(monkeypatch
   rig.step(3)
   assert rig.helper.lane_change_state == LCS.laneChangeStarting
   assert rig.helper.lane_change_driver_request and not rig.helper.lane_change_atc_request
+
+
+# ───────────────────────── execution limit vs. EV6 flash window ─────────────────────────
+# The FSM's execution limit is the shared LANE_CHANGE_TIME_MAX (10 s). The removed 3.5 s
+# value (0.7 s lamp period x 5 flashes) must not end an overtake or return that is still
+# progressing, and a timeout must not restart the same request.
+OLD_FLASH_WINDOW_S = 0.7 * 5
+
+
+def _hold_change(rig, seconds):
+  """The model keeps changing lanes until the FSM execution timer reaches `seconds`."""
+  rig.probability = 0.5
+  while rig.helper.lane_change_timer < seconds - 1e-9:
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.laneChangeStarting, f"ended after {rig.helper.lane_change_timer:.2f} s"
+
+
+def _run_into_timeout(rig):
+  """Hold the model until the FSM times out; return the execution time it had reached."""
+  rig.probability = 0.5
+  while True:
+    before = rig.helper.lane_change_timer
+    rig.step()
+    if rig.helper.lane_change_state != LCS.laneChangeStarting:
+      return before
+
+
+@pytest.mark.parametrize("hold_s", (3.45, 3.55, 5.0, 8.8))
+def test_overtake_change_longer_than_old_flash_window_reaches_lane1(rig, hold_s):
+  rig.to_changing_left()
+  _hold_change(rig, hold_s)
+  assert rig.ovt.state == S.CHANGING_LEFT
+  assert rig.helper.atc_blinker == 1
+  rig.probability = 0.
+  rig.geometry(LANE1_LINES, LANE1_EDGES)
+  rig.state.leftLaneLine = YELLOW_SOLID
+  rig.lead(status=False)
+  assert rig.run_until(S.PASSING, 3.0)
+  assert rig.ovt.reason == "passing"
+  assert rig.helper.lane_change_state == LCS.off
+
+
+@pytest.mark.parametrize("hold_s", (3.45, 3.55, 5.0, 8.8))
+def test_return_change_longer_than_old_flash_window_reaches_lane2(rig, hold_s):
+  rig.to_passing()
+  assert rig.run_until(S.CHANGING_RIGHT, 15.0)
+  _hold_change(rig, hold_s)
+  assert rig.ovt.state == S.CHANGING_RIGHT
+  assert rig.helper.atc_blinker == 2
+  rig.probability = 0.
+  rig.geometry(LANE2_LINES, LANE2_EDGES)
+  rig.state.leftLaneLine = WHITE_DASHED
+  assert rig.run_until(S.IDLE, 3.0)
+  assert rig.ovt.reason == "returned"
+
+
+def test_overtake_change_past_ten_seconds_aborts_once_without_restart(rig):
+  rig.to_changing_left()
+  limit = LANE_CHANGE_TIME_MAX
+  reached = _run_into_timeout(rig)
+  assert limit < reached <= limit + DT + 1e-6
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.step() == S.IDLE
+  assert rig.ovt.reason == "lane change aborted"
+  assert rig.ovt.cooldown > 9.0
+  for _ in range(frames(9.0)):
+    assert rig.step() == S.IDLE
+    assert rig.helper.lane_change_state == LCS.off
+    assert rig.helper.atc_blinker == 0
+
+
+def test_return_change_past_ten_seconds_waits_for_a_new_return(rig):
+  rig.to_passing()
+  assert rig.run_until(S.CHANGING_RIGHT, 15.0)
+  limit = LANE_CHANGE_TIME_MAX
+  reached = _run_into_timeout(rig)
+  assert limit < reached <= limit + DT + 1e-6
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.step() == S.RETURN_WAIT
+  assert rig.ovt.reason == "return aborted"
+  assert rig.ovt.retry_holdoff > 9.0
+  # The existing retry holdoff applies: no new return request (lamp/FSM) meanwhile.
+  for _ in range(frames(9.0)):
+    assert rig.step() == S.RETURN_WAIT
+    assert rig.helper.lane_change_state == LCS.off
+    assert rig.helper.atc_blinker == 0
+
+
+def test_overtake_bsd_before_crossing_still_aborts_after_old_flash_window(rig):
+  rig.to_changing_left()
+  _hold_change(rig, 4.0)
+  rig.state.leftBlindspot = True
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.off
+  assert rig.helper.desireLog == "OVT BSD: lane change canceled before crossing"
+  assert rig.step() == S.IDLE
+  assert rig.ovt.reason == "lane change aborted"
+
+
+@pytest.mark.parametrize("returning", (False, True))
+def test_driver_steering_against_a_long_change_still_cancels(rig, returning):
+  if returning:
+    rig.to_passing()
+    assert rig.run_until(S.CHANGING_RIGHT, 15.0)
+  else:
+    rig.to_changing_left()
+  _hold_change(rig, 4.0)
+  rig.state.steeringPressed, rig.state.steeringTorque = True, (1. if returning else -1.)
+  rig.step()
+  assert rig.ovt.state == S.IDLE and rig.ovt.reason == "driver steering"
+  assert rig.helper.lane_change_state == LCS.off
+  rig.state.steeringPressed, rig.state.steeringTorque = False, 0.
+  for _ in range(frames(3.0)):
+    assert rig.step() == S.IDLE
+    assert rig.helper.lane_change_state == LCS.off
+
+
+def test_overtake_torque_wait_is_not_execution_time(monkeypatch):
+  rig = Rig(monkeypatch, LaneChangeNeedTorque=1)
+  rig.to_signal_left()
+  assert not rig.run_until(S.CHANGING_LEFT, 9.0)
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  assert rig.helper.lane_change_timer == 0.
+  rig.state.steeringPressed, rig.state.steeringTorque = True, 1.
+  assert rig.run_until(S.CHANGING_LEFT, 0.5)
+  rig.state.steeringPressed, rig.state.steeringTorque = False, 0.
+  _hold_change(rig, 5.0)
+  rig.probability = 0.
+  rig.geometry(LANE1_LINES, LANE1_EDGES)
+  rig.state.leftLaneLine = YELLOW_SOLID
+  rig.lead(status=False)
+  assert rig.run_until(S.PASSING, 3.0)
+
+
+def test_fast_overtake_and_return_are_independent_of_the_execution_limit(monkeypatch):
+  traces = []
+  for limit in (OLD_FLASH_WINDOW_S, 10.0):
+    monkeypatch.setattr(desire_helper, 'LANE_CHANGE_TIME_MAX', limit)
+    rig = Rig(monkeypatch)
+    trace, longest = [], [0.]
+    update = rig.helper.update
+
+    def traced(*args, rig=rig, trace=trace, longest=longest, update=update, **kwargs):
+      update(*args, **kwargs)
+      longest[0] = max(longest[0], rig.helper.lane_change_timer)
+      trace.append((int(rig.ovt.state), int(rig.helper.lane_change_state), rig.helper.atc_blinker,
+                    int(rig.helper.desire), rig.ovt.reason, rig.helper.desireLog))
+    rig.helper.update = traced
+    rig.to_passing()
+    assert rig.run_until(S.CHANGING_RIGHT, 15.0)
+    rig.geometry(LANE2_LINES, LANE2_EDGES)
+    rig.state.leftLaneLine = WHITE_DASHED
+    assert rig.run_until(S.IDLE, 3.0)
+    assert longest[0] < OLD_FLASH_WINDOW_S
+    traces.append(trace)
+  assert traces[0] == traces[1]

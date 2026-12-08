@@ -13,6 +13,13 @@ BLINKER_LEFT = 1
 BLINKER_RIGHT = 2
 BLINKER_BOTH = 3
 
+# modelV2.meta.laneChangeWaitReason: why a pending (preLaneChange) request is not allowed to start.
+# selfdrived shows the alert from this, so the HUD never invites a start that the start gate refuses.
+LANE_CHANGE_WAIT_NONE = 0
+LANE_CHANGE_WAIT_BSD = 1        # BSD detected or in its hold, and torque cannot override it
+LANE_CHANGE_WAIT_BSD_DATA = 2   # the blind-spot sensors of that side cannot report a clear lane
+LANE_CHANGE_WAIT_LAMP = 3       # ATC: LaneChangeDelay or the physical turn-signal confirmation is still pending
+
 DESIRES = {
   LaneChangeDirection.none: {
     LaneChangeState.off: log.Desire.none,

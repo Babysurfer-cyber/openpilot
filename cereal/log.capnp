@@ -1190,6 +1190,7 @@ struct ModelDataV2 {
     laneChangeBlocked @20 :UInt8;  # 0: none, 1: BSD, 2: lane line
     atcBlinker @21 :UInt8;  # 0: none, 1: left, 2: right (ATC turn-signal request, CanfdBlinkerKick)
     autoOvertakeState @22 :UInt8;  # 0: none, 1: overtake waiting, 2: overtaking, 3: return waiting (HUD only)
+    laneChangeWaitReason @23 :UInt8;  # preLaneChange only. 0: none, 1: BSD holds the start, 2: BSD data unavailable, 3: ATC turn signal not confirmed yet
 
     # deprecated
     brakeDisengageProbDEPRECATED @2 :Float32;

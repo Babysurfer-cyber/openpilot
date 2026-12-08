@@ -293,6 +293,7 @@ struct CarState {
   rightBsdStockValid @104 :Bool;
   leftBsdCornerValid @105 :Bool;  # healthy front and rear OEM display-radar observations for this side
   rightBsdCornerValid @106 :Bool;
+  laneLineInfoValid @107 :Bool;  # left/rightLaneLine come from a fresh OEM lane type/color observation
 
   struct Tpms {
     fl @0 :Float32;

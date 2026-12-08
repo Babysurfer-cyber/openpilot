@@ -10,6 +10,10 @@ from .lane_math import calculate_lane_width
 from .hysteresis import ExistCounter
 
 
+# A side radar object must stay away this long before the side counts as free again.
+SIDE_OBJECT_RELEASE_S = 0.3
+
+
 def car_state_receipt_fresh(sm, now: float) -> bool:
   """Check the CarState transport independently of its per-sensor health."""
   received = sm.recv_time["carState"]
@@ -142,7 +146,7 @@ class SideState:
     else:
       self.object_detected_count = min(-1, self.object_detected_count - 1)
 
-    self.side_object_detected = self.object_detected_count > int(-0.3 / DT_MDL)
+    self.side_object_detected = self.object_detected_count > int(-SIDE_OBJECT_RELEASE_S / DT_MDL)
 
     # Hold BSD detection for a short period after it is observed.
     self.bsd_detected_now = bool(blindspot)

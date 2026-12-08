@@ -11,11 +11,9 @@ FW_VERSIONS = {
   CAR.HYUNDAI_AZERA_7TH_GEN: {
     (Ecu.fwdRadar, 0x7d0, None): [
       b'\xf1\x00GN7_ RDR -----      1.00 1.03 99110-N1000         ',
-      b'\xf1\x8b #\x11\x15',
     ],
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00GN7 MFC  AT KOR LHD 1.00 1.03 99211-N1000 230322',
-      b'\xf1\x8b #\x11\x16',
     ],
   },
   CAR.HYUNDAI_AZERA_6TH_GEN: {
@@ -1301,28 +1299,7 @@ FW_VERSIONS = {
       b'\xf1\x00MV  MFC  AT EUR LHD 1.00 1.02 99211-DO000 230616',
     ],
   },
-  CAR.KIA_EV3: {  # (SV1)
-    (Ecu.fwdRadar, 0x7d0, None): [
-    ],
-    (Ecu.fwdCamera, 0x7c4, None): [
-    ],
-  },
-  CAR.KIA_PV5: {  # (SW1)  ??
-    (Ecu.fwdRadar, 0x7d0, None): [
-    ],
-    (Ecu.fwdCamera, 0x7c4, None): [
-    ],
-  },
-  CAR.HYUNDAI_SANTAFE_MX5: {  # (MX5)
-    (Ecu.fwdRadar, 0x7d0, None): [
-    ],
-    (Ecu.fwdCamera, 0x7c4, None): [
-    ],
-  },
-  CAR.HYUNDAI_SANTAFE_MX5_HEV: {  # (MX5)
-    (Ecu.fwdRadar, 0x7d0, None): [
-    ],
-    (Ecu.fwdCamera, 0x7c4, None): [
-    ],
-  },
+  # KIA_EV3 (SV1), KIA_PV5 (SW1), HYUNDAI_SANTAFE_MX5 and HYUNDAI_SANTAFE_MX5_HEV have no FW versions yet:
+  # they are selected manually (CarSelected3). An empty FW list can never match, so add them here with
+  # their first real FW versions.
 }
