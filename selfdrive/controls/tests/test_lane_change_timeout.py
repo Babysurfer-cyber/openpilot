@@ -74,7 +74,7 @@ class Rig:
   # ── inputs ──
   @property
   def toward(self):
-    """Model y shift (m) per metre the car moves toward the selected side."""
+    """Model y shift (m) per meter the car moves toward the selected side."""
     return 1. if self.side == 'left' else -1.
 
   def shift(self, value):
@@ -344,7 +344,7 @@ def test_one_touch_flash_window_is_independent_of_the_execution_limit(monkeypatc
         assert rig.helper.desireLog == "One-touch lamp ended before lane change"
       ended = next(n for n, (state, *_rest, done) in enumerate(rig.trace) if done)
       assert ended * DT_MDL < one_touch_lamp_guard.MAX_SESSION_S
-  # Identical frame-by-frame behaviour whatever the execution limit is.
+  # Identical frame-by-frame behavior whatever the execution limit is.
   assert traces[0] == traces[1] == traces[2]
 
 
@@ -381,7 +381,7 @@ def test_bsd_before_crossing_still_cancels_after_the_old_window(monkeypatch, sid
   rig.hold_until(4.0)
   rig.blindspot()
   assert rig.step() == LCS.off
-  assert rig.helper.desireLog == "BSD: lane change cancelled before crossing"
+  assert rig.helper.desireLog == "BSD: lane change cancelled before crossing"  # codespell:ignore cancelled
   assert rig.helper.desire == log.Desire.none
   for _ in range(frames(3.)):
     assert rig.step() == LCS.off
