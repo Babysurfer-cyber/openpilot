@@ -10,7 +10,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
   LANE_CHANGE_SPEED_MIN, LANE_CHANGE_TIME_MAX,
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
-  LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA, LANE_CHANGE_WAIT_LAMP,
+  LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA, LANE_CHANGE_WAIT_LAMP, LANE_CHANGE_WAIT_NOT_READY,
   DESIRES, TURN_DESIRES
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
@@ -162,6 +162,7 @@ class DesireHelper:
     self.lane_change_available_right = False
     self.lane_change_blocked = 0  # 0: none, 1: BSD, 2: lane line
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
+    self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
 
     # ▼▼▼ [추가] 레버 원터치 판단용 변수 ▼▼▼
     self.prev_left_stalk_count = 0
@@ -505,8 +506,12 @@ class DesireHelper:
   def _update_lane_change_wait_reason(self, carstate, ovt_enabled, bsd_car_state_fresh):
     # Observes the final FSM state for the HUD only; the start gates above are unchanged.
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE
-    if (self.lane_change_state != LaneChangeState.preLaneChange
-        or self.lane_change_direction not in (LaneChangeDirection.left, LaneChangeDirection.right)):
+    if self.lane_change_state != LaneChangeState.preLaneChange:
+      return
+    if self.lane_change_direction not in (LaneChangeDirection.left, LaneChangeDirection.right):
+      # The frame that entered preLaneChange: the start gate has not run and no direction is set yet,
+      # so torque cannot start anything (selfdrived used to show "Steer Right" for this frame).
+      self.lane_change_wait_reason = LANE_CHANGE_WAIT_NOT_READY
       return
     left = self.lane_change_direction == LaneChangeDirection.left
     side = self.left if left else self.right
@@ -521,6 +526,10 @@ class DesireHelper:
     elif self.atc_lamp_gate and not (self.lane_change_delay == 0
                                      and self.atc_lamp_confirm.ready(carstate, self.laneChangeDelay)):
       self.lane_change_wait_reason = LANE_CHANGE_WAIT_LAMP
+    elif not self.torque_start_ready:
+      # Any other start condition still refuses torque (LaneChangeDelay, no target lane, side object,
+      # one-touch lamp guard, overtake not ready): no "Steer ... to Start" invitation.
+      self.lane_change_wait_reason = LANE_CHANGE_WAIT_NOT_READY
 
   # ─────────────────────────────────────────────
   # main update
@@ -528,6 +537,7 @@ class DesireHelper:
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
              overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True, carrot_man_fresh=True):
     self.lane_change_blocked = 0
+    self.torque_start_ready = False
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
     self.frame += 1
@@ -879,6 +889,7 @@ class DesireHelper:
                            and not self.auto_overtake.bsd_active(blinker_state))
               if ovt_ready and (self.laneChangeNeedTorque <= 0 or torque_applied):
                 self.lane_change_state = LaneChangeState.laneChangeStarting
+              self.torque_start_ready = ovt_ready
             else:
               # 차선변경 시작 조건:
               solid_line_blocked = (self.laneLineCheck >= 2) and (not side.lane_change_available_geom) and \
@@ -898,28 +909,31 @@ class DesireHelper:
                 or not self.one_touch_triggered
                 or self.one_touch_lamp_guard.start_allowed
               )
-              if start_gate and physical_lamp_ready:
+              # 시작 판단을 조향 입력에 대한 함수로 둡니다. 실제 판단은 현재 토크로, HUD(torque_start_ready)는
+              # "지금 토크를 주면 시작되는가"를 같은 함수로 확인합니다.
+              def gate_starts(torque):
+                if not (start_gate and physical_lamp_ready):
+                  return False
                 if solid_line_blocked:
-                  if atc_line_release or (torque_applied and not (bsd_active and block_lanechange_bsd)):
-                    self.lane_change_state = LaneChangeState.laneChangeStarting
-                elif bsd_active:
-                  if torque_applied and (not block_lanechange_bsd):
-                    self.lane_change_state = LaneChangeState.laneChangeStarting
-                elif self.laneChangeNeedTorque > 0 or self.next_lane_change:
-                  if torque_applied:
-                    self.lane_change_state = LaneChangeState.laneChangeStarting
-                elif driver_enabled:
+                  return atc_line_release or (torque and not (bsd_active and block_lanechange_bsd))
+                if bsd_active:
+                  return torque and not block_lanechange_bsd
+                if self.laneChangeNeedTorque > 0 or self.next_lane_change:
+                  return torque
+                if driver_enabled:
                   # driver blinker면 바로 시작(원본 유지)
                   # 단, object/bzd 막힘은 side.lane_change_available에서 걸림
-                  if side.lane_change_available or atc_line_release:
-                    self.lane_change_state = LaneChangeState.laneChangeStarting
-                else:
-                  if torque_applied or ((not atc_lane_change_manual_only) and (
-                    auto_lane_change_trigger or side.lane_line_info_edge_detect or block_released_auto
-                  )):
-                    # 여기서는 시작 직전 안전성 체크
-                    if side.lane_change_available or atc_line_release:
-                      self.lane_change_state = LaneChangeState.laneChangeStarting
+                  return side.lane_change_available or atc_line_release
+                if torque or ((not atc_lane_change_manual_only) and (
+                  auto_lane_change_trigger or side.lane_line_info_edge_detect or block_released_auto
+                )):
+                  # 여기서는 시작 직전 안전성 체크
+                  return side.lane_change_available or atc_line_release
+                return False
+
+              if gate_starts(torque_applied):
+                self.lane_change_state = LaneChangeState.laneChangeStarting
+              self.torque_start_ready = gate_starts(True)
 
               if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_owns_request
                   and not side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
@@ -959,6 +973,11 @@ class DesireHelper:
                     and (not atc_right_auto or atc_right_admission_ready)
                     and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
                 self.lane_change_state = LaneChangeState.laneChangeStarting
+              # HUD: the armed request restarts with torque under the same conditions (torque also ends the
+              # dashed-line admission wait, which applies only without torque).
+              if (self.atc_lamp_armed and atc_lamp_ready and side.lane_change_available and not bsd_active
+                  and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
+                self.torque_start_ready = True
 
         elif self.lane_change_state == LaneChangeState.laneChangeStarting:
           self.lane_change_ll_prob = max(self.lane_change_ll_prob - 2 * DT_MDL, 0.0)
