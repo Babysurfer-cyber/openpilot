@@ -19,6 +19,7 @@ from openpilot.selfdrive.car.car_specific import CarSpecificEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.lane_change_alert import pre_lane_change_event
+from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 from openpilot.selfdrive.controls.lib.latcontrol import MIN_LATERAL_CONTROL_SPEED
@@ -131,6 +132,7 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     self.atc_type_last = ""
+    self.atc_announcer = AtcLaneChangeAnnouncer()
     self.radar_only_warning = RadarOnlyWarning(front_radar_distance_delay_s(self.CP))
 
 
@@ -262,12 +264,17 @@ class SelfdriveD:
       device_pose = Pose.from_live_pose(self.sm['livePose'])
       self.calibrated_pose = self.pose_calibrator.build_calibrated_pose(device_pose)
 
+    # ATC 차선변경 안내음: 안내 단계 전환(fork prepare -> fork)이 아니라 ATC 차선변경이 실제로 시작될 때 한 번 재생합니다.
+    carrot_ok = self.sm.alive['carrotMan'] and self.sm.valid['carrotMan']
+    if self.atc_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
+                                 self.sm['modelV2'].meta, carrot_ok, self.sm['carrotMan'].atcType):
+      self.events.add(EventName.audioLaneChange)
+
     if self.sm.alive['carrotMan']:
       atc_type = self.sm['carrotMan'].atcType
       if atc_type != self.atc_type_last:
         if "prepare" not in atc_type and "prepare" in self.atc_type_last: # fork left/right prepare -> fork left/right
-          if "fork" in atc_type:
-            self.events.add(EventName.audioLaneChange)
+          pass  # 차선변경 안내음은 실제 시작 시점으로 옮겼습니다(위, atc_announce.py).
         elif "prepare" in atc_type:
           pass
         elif "turn" in atc_type and "turn" not in self.atc_type_last:   # fork left/right -> turn left/right
