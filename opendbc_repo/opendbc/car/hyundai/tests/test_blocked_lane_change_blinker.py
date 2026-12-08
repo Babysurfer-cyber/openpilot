@@ -8,6 +8,7 @@ from cereal import log
 from opendbc.can import CANPacker, CANParser
 from opendbc.car import structs
 from opendbc.car.hyundai import carcontroller, carstate, hyundaicanfd
+from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBlinker
 from opendbc.car.hyundai.values import HyundaiFlags
 
@@ -369,7 +370,8 @@ def native_feed(monkeypatch):
 
   monkeypatch.setattr(hyundaicanfd, "Params", MemoryParams)
   for name, value in (("_lane_line_check", 0), ("_blinker_timer", 0),
-                      ("_lever_max_level", 0), ("_lane_changed_this_session", False)):
+                      ("_lever_max_level", 0), ("_lane_changed_this_session", False),
+                      ("_blink_hold", LaneChangeBlinkHold())):
     monkeypatch.setattr(hyundaicanfd.create_ccnc_messages, name, value, raising=False)
   clock = NS(now=123_000.)
   monkeypatch.setattr(carcontroller.time, "monotonic", lambda: clock.now)
@@ -421,6 +423,32 @@ def test_fsm_handoff_does_not_require_model_desire_state_above_point_nine(native
   assert feed.step(False, dt=.10) == expected
   feed.model.meta.laneChangeState = "off"
   assert feed.step(True, dt=.10) == (0, 0)
+
+
+@pytest.mark.parametrize("side", (1, 2))
+def test_fsm_hold_ends_when_the_model_desire_falls_below_point_nine(native_feed, side):
+  """Drive 00000da7: the FSM hold ran until the model had centered the car (5-6 s), past the crossing."""
+  feed = native_feed(side, "BLINKERS")
+  expected = (1, 0) if side == 1 else (0, 1)
+  desire = 3 if side == 1 else 4
+
+  def step(on, dt=.10, **kwargs):
+    feed.model.timestampEof = int(round((feed.now + dt) * 1e9))  # model time follows the feed clock
+    return feed.step(on, dt=dt, **kwargs)
+
+  step(True, lever=1, dt=.01)
+  step(True)
+  assert step(False) == expected
+  assert step(True, state="laneChangeStarting", desire=desire, blocked=0) == expected
+  for n in range(20):  # 2 s with the model sure of the lane change
+    assert step(n % 7 < 4) == expected
+  feed.model.meta.desireState[desire] = .85  # the car is crossing into the new lane
+  assert step(True) == (0, 0)
+  assert step(False) == (0, 0)
+  feed.model.meta.laneChangeState = "laneChangeFinishing"
+  feed.model.meta.desireState[desire] = 0.
+  for n in range(10):
+    assert step(n % 7 < 4) == (0, 0)
 
 
 @pytest.mark.parametrize("side", (1, 2))
