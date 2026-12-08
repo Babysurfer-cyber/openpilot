@@ -220,16 +220,27 @@ def test_07_gas_pedal_during_dwell_keeps_driver_priority(camera):
   assert camera.run() == RELEASED
 
 
-def test_07_gas_tap_during_camera_is_a_driver_speed_change(camera):
+def test_07_gas_tap_during_camera_keeps_existing_resync_result(camera):
   camera.hda(ego=65.)
   assert camera.run(FRAMES - 1) == START
   camera.state.gasPressed = True
   camera.run(10)
   camera.state.gasPressed = False
   tapped = camera.run()
-  assert tapped > START  # existing gas tap speed-up, never undone by the camera
-  assert camera.run(5 * FRAMES) <= tapped
-  assert len(camera.log.releases) <= 1
+  # The existing gas tap (< 0.4 s) speed-up is not a mode-5 manual speed
+  # choice, before or after this change. 8549f22 applied the camera offset
+  # to it on clearance (120 -> 95); the release applies the same offset once
+  # the dwell restarts after the pedal, and clearance adds nothing.
+  assert tapped == START + 10
+  assert not camera.helper.auto_camera_override
+  # The frame that applied the tap is the first dwell frame after the pedal.
+  assert camera.run(FRAMES - 2) == tapped
+  assert camera.run() == 95.
+  assert camera.helper.auto_camera_prepass_done
+  assert camera.run(5 * FRAMES) == 95.
+  camera.clear(LIMIT)
+  assert camera.run(3 * FRAMES) == 95.
+  assert len(camera.log.releases) == 1
 
 
 def test_08_section_camera_keeps_existing_section_logic(camera):
