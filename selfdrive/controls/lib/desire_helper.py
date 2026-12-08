@@ -215,6 +215,10 @@ class DesireHelper:
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
 
+    # 설정은 시작 즉시 읽습니다. 주기 읽기(100프레임)만 있으면 modeld 시작/재시작 후 5초 동안
+    # LaneChangeBsd/LaneChangeNeedTorque/LaneChangeDelay/LaneLineCheck가 기본값 0으로 동작합니다.
+    self._update_params_periodic()
+
   def _param_bool(self, key):
     get_bool = getattr(self.params, "get_bool", None)
     return bool(get_bool(key)) if get_bool is not None else self.params.get_int(key) > 0
