@@ -24,6 +24,14 @@ ATC_ITEM_MAX_TRAVEL_M = 1000.0
 ATC_ROUTE_DIST_MAX_M = 1_000_000.0
 
 
+# carrotMan.atcType values that make an ATC request; the lane change ones end at their guidance point.
+ATC_LANE_CHANGE_TYPES = ("fork left", "fork right", "atc left", "atc right")
+ATC_REQUEST_TYPES = ("turn left", "turn right") + ATC_LANE_CHANGE_TYPES
+
+# carrotMan.atcHoldReason (selfdrive/carrot/atc_guidance.py)
+ATC_HOLD_NONE = 0
+
+
 @dataclass(frozen=True)
 class AtcItem:
   turn_info: int
@@ -46,6 +54,36 @@ def atc_item(carrot_man, odometer: float) -> AtcItem:
     dist = math.nan
   usable = math.isfinite(dist) and -ATC_ITEM_PASSED_M <= dist <= ATC_ROUTE_DIST_MAX_M
   return AtcItem(turn_info, odometer + dist if usable else None)
+
+
+def atc_guidance_block(carrot_man, fresh: bool) -> str:
+  """Why carrotMan's ATC guidance must not start a new ATC request: "" when it may.
+
+  carrot_serv keeps the guidance (HUD, deceleration) until 50 m past the point; a lane change toward a fork is
+  only valid before it. A carrotMan that stopped arriving is not current guidance (SubMaster keeps the last one),
+  and a distance carrot_serv could not count down on a known odometer is not a position.
+  """
+  atc_type = str(getattr(carrot_man, "atcType", ""))
+  if atc_type not in ATC_REQUEST_TYPES:
+    return ""
+  if not fresh:
+    return "navigation data not current"
+  try:
+    hold = int(getattr(carrot_man, "atcHoldReason", ATC_HOLD_NONE))
+  except (TypeError, ValueError, OverflowError):
+    hold = -1
+  if hold != ATC_HOLD_NONE:
+    return "guidance distance not verified"
+  # The point belongs to a guidance item (xTurnInfo > 0, as atc_item()); carrot_serv publishes no ATC type without one.
+  item = atc_item(carrot_man, 0.0)
+  if atc_type in ATC_LANE_CHANGE_TYPES and item.turn_info > 0:
+    try:
+      dist = float(getattr(carrot_man, "xDistToTurn", math.nan))
+    except (TypeError, ValueError, OverflowError):
+      dist = math.nan
+    if not (math.isfinite(dist) and dist > 0.0):
+      return "guidance point passed"
+  return ""
 
 
 def same_item(a: AtcItem, b: AtcItem) -> bool:

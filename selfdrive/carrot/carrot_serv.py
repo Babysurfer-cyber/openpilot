@@ -22,6 +22,8 @@ from opendbc.car.common.conversions import Conversions as CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.carrot.carrot_navi_control import CarrotNaviControl, get_carrot_navi_control
+from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
+                                                     GuidanceOdometer)
 
 nav_type_mapping = {
   12: ("turn", "left", 1),
@@ -165,6 +167,12 @@ class CarrotServ:
     self.phone_gps_frame = 0
 
     self.totalDistance = 0
+    # selfdriveState.distanceTraveled checked for resets and jumps (atc_guidance.py)
+    self.guidance_odometer = GuidanceOdometer()
+    # False from an odometer reset/jump until the source sends the item's distance again
+    self.atc_distance_verified = True
+    self.atc_distance_known = True  # this frame's travel was counted
+    self.atc_window = AtcActivationWindow()
     self.xSpdLimit = 0
     self.xSpdDist = 0
     self.xSpdType = -1
@@ -433,6 +441,7 @@ class CarrotServ:
 
     if self.nTBTDist > 0 and self.xTurnInfo > 0:
       self.xDistToTurn = self.nTBTDist
+      self.atc_distance_verified = True  # a distance from the navigation source, not counted down
     if self.nTBTDistNext > 0 and self.xTurnInfoNext > 0:
       self.xDistToTurnNext = self.nTBTDistNext + self.nTBTDist
 
@@ -789,7 +798,12 @@ class CarrotServ:
     atc_dist = mapping["dist"]
     atc_start_dist = mapping["start"]
 
-    if x_dist_to_turn > atc_start_dist:
+    if check_steer:
+      # Once open, the same item's window does not close for a speed limit change or a distance correction.
+      window_open = self.atc_window.update(x_turn_info, x_dist_to_turn, atc_start_dist, self.guidance_odometer.total)
+    else:
+      window_open = x_dist_to_turn <= atc_start_dist
+    if not window_open:
       atc_type += " prepare"
       if check_steer:
         self.atc_activate_count = min(0, self.atc_activate_count - 1)
@@ -812,16 +826,16 @@ class CarrotServ:
         self.carrotArg = "ROAD";
 
     if check_steer:
-      if 0 <= x_dist_to_turn < atc_start_dist and atc_type in ["fork left", "fork right"]:
-        if not self.atc_paused:
-          steering_pressed = sm["carState"].steeringPressed
-          steering_torque = sm["carState"].steeringTorque
-          if steering_pressed and steering_torque < 0 and atc_type in ["fork left", "atc left"]:
-            self.atc_paused = True
-          elif steering_pressed and steering_torque > 0 and atc_type in ["fork right", "atc right"]:
-            self.atc_paused = True
-      else:
-        self.atc_paused = False
+      # The driver's cancel belongs to the guidance item: it ends with the item (passed, replaced, cleared), not when
+      # the window or the distance moves.
+      if window_open and x_dist_to_turn >= 0 and atc_type in ["fork left", "fork right"] and not self.atc_window.paused:
+        steering_pressed = sm["carState"].steeringPressed
+        steering_torque = sm["carState"].steeringTorque
+        if steering_pressed and steering_torque < 0 and atc_type in ["fork left", "atc left"]:
+          self.atc_window.paused = True
+        elif steering_pressed and steering_torque > 0 and atc_type in ["fork right", "atc right"]:
+          self.atc_window.paused = True
+      self.atc_paused = self.atc_window.paused
 
       if self.atc_paused:
         atc_type += " canceled"
@@ -933,6 +947,7 @@ class CarrotServ:
     self.szTBTMainText = self.szTBTMainTextNext = self.szNearDirName = self.szFarDirName = ""
     self.atcType = "none"
     self.atc_paused = False
+    self.atc_window.reset()
     self.atc_activate_count = 0
     self.nGoPosDist = self.nGoPosTime = 0
     self.last_update_gps_time_navi = 0
@@ -1009,6 +1024,7 @@ class CarrotServ:
     if not current_changed and not next_changed:
       return
     old_current_dist, old_next_dist = self.xDistToTurn, self.xDistToTurnNext
+    old_distance_verified = self.atc_distance_verified
     if current_changed:
       self.carrot_navi_current_sequence = current_key
       self.nTBTDist = current.distance_m if current.present else 0
@@ -1024,6 +1040,7 @@ class CarrotServ:
     self._update_tbt()
     if not current_changed:
       self.xDistToTurn = old_current_dist
+      self.atc_distance_verified = old_distance_verified
     elif not current.present or self.xTurnInfo <= 0:
       self.xDistToTurn = 0
     if not next_changed:
@@ -1085,14 +1102,17 @@ class CarrotServ:
 
     self.debugText = ""
     self.update_params()
+    odometer_available = bool(sm.alive['carState'] and sm.alive['selfdriveState'])
+    # Before the navigation update: a distance the source sends in this frame verifies the item again.
+    delta_dist, self.atc_distance_known = self.guidance_odometer.update(
+      sm['selfdriveState'].distanceTraveled if odometer_available else None, time.monotonic(), odometer_available)
+    if odometer_available and not self.atc_distance_known:
+      self.atc_distance_verified = False  # reset or jump: the travel since the last sample is unknown
     self._update_carrot_navi(sm)
-    if sm.alive['carState'] and sm.alive['selfdriveState']:
+    if odometer_available:
       CS = sm['carState']
       v_ego = CS.vEgo
       v_ego_kph = v_ego * 3.6
-      distanceTraveled = sm['selfdriveState'].distanceTraveled
-      delta_dist = distanceTraveled - self.totalDistance
-      self.totalDistance = distanceTraveled
       if CS.speedLimit >= 0 and self.active_carrot <= 1 and not self.carrot_navi_active:
         self.nRoadLimitSpeed = CS.speedLimit
     else:
@@ -1532,6 +1552,9 @@ class CarrotServ:
     msg.carrotMan.atcGuideStartDistanceM = self.atc_guide_start_distance(self.nRoadLimitSpeed)
     msg.carrotMan.xTurnCountDown = int(left_tbt_sec)
     msg.carrotMan.atcType = self.atcType
+    # New ATC requests need a guidance distance that is counted on a known odometer (atc_guidance.py).
+    distance_ok = self.atc_distance_verified and self.atc_distance_known
+    msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED
     msg.carrotMan.vTurnSpeed = int(vturn_speed)
     msg.carrotMan.szPosRoadName = self.szPosRoadName + self.debugText
     msg.carrotMan.szTBTMainText = self.szTBTMainText

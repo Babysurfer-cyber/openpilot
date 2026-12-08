@@ -562,7 +562,9 @@ def main(demo=False):
       DH.update(sm['carState'], modelv2_send.modelV2, sm['carControl'].latActive, lane_change_prob, sm['carrotMan'], sm['radarState'],
                 overtake_inputs_valid=_auto_overtake_inputs_valid(sm, now, car_state_fresh),
                 bsd_car_state_fresh=car_state_fresh,
-                radar_state_fresh=_receipt_fresh(sm, now, "radarState", 10 * DT_MDL))
+                radar_state_fresh=_receipt_fresh(sm, now, "radarState", 10 * DT_MDL),
+                # carrotMan is on-demand: SubMaster keeps the last guidance after carrot_serv stops publishing.
+                carrot_man_fresh=_receipt_fresh(sm, now, "carrotMan", 10 * DT_MDL))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked

@@ -17,7 +17,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, si
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
-from openpilot.selfdrive.controls.lib.desire_lib.atc_request import NO_ITEM, CanceledAtcRequest, atc_item
+from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
+                                                                    atc_item, same_item)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   AtcRightAdmission, admission_applies, right_admission_clear)
@@ -177,6 +178,8 @@ class DesireHelper:
     self.odometer = 0.0
     self.atc_item_now = NO_ITEM
     self.atc_canceled = CanceledAtcRequest()
+    # 신규 ATC 요청은 현재 수신 중이고 거리가 검증된, 지점 이전의 안내로만 시작합니다(atc_request.atc_guidance_block).
+    self.atc_guidance_block = ""
     # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
     self.atc_right_admission = AtcRightAdmission()
     # ATC 차선변경은 실제 램프 점등 확인과 LaneChangeDelay 후에만 시작합니다(atc_lamp.py).
@@ -372,8 +375,7 @@ class DesireHelper:
       enabled = False
     return st, changed, enabled
 
-  def _update_atc_blinker(self, carrotMan, driver_blinker_state):
-    atc_type = carrotMan.atcType
+  def _update_atc_blinker(self, carrotMan, driver_blinker_state, atc_type, item_changed=False):
     atc_blinker_state = BLINKER_NONE
 
     # 유지 카운트는 DesireHelper에서 관리
@@ -410,8 +412,8 @@ class DesireHelper:
       atc_blinker_state = BLINKER_NONE
       atc_desire_enabled = False
 
-    # 타입 변경 1프레임 무시
-    if self.atc_type != atc_type:
+    # 타입 변경 1프레임 무시. 같은 타입이라도 다른 안내 지점이면 이전 대기 요청을 끝내고 새 요청으로 시작합니다.
+    if self.atc_type != atc_type or item_changed:
       atc_desire_enabled = False
     self.atc_type = atc_type
 
@@ -520,7 +522,7 @@ class DesireHelper:
   # main update
   # ─────────────────────────────────────────────
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
-             overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True):
+             overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True, carrot_man_fresh=True):
     self.lane_change_blocked = 0
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
@@ -528,7 +530,24 @@ class DesireHelper:
     self._update_params_periodic()
     if math.isfinite(carstate.vEgo) and carstate.vEgo > 0.:
       self.odometer += carstate.vEgo * DT_MDL
-    self.atc_item_now = atc_item(carrotMan, self.odometer)
+    # Guidance that stopped arriving or whose distance is not verified identifies no item: it neither ends nor
+    # matches a canceled request (atc_request.py).
+    self.atc_guidance_block = atc_guidance_block(carrotMan, carrot_man_fresh)
+    atc_item_prev = self.atc_item_now
+    atc_guidance_known = carrot_man_fresh and self.atc_guidance_block in ("", "guidance point passed")
+    self.atc_item_now = atc_item(carrotMan, self.odometer) if atc_guidance_known else NO_ITEM
+    atc_item_changed = (atc_item_prev.turn_info > 0 and self.atc_item_now.turn_info > 0
+                        and not same_item(atc_item_prev, self.atc_item_now))
+    # An ATC lane change in progress finishes under the guidance it started with (no forced return, no lamp change);
+    # a new ATC request needs current guidance before its point.
+    atc_executing = self.lane_change_state == LaneChangeState.laneChangeStarting and self.lane_change_atc_request
+    if atc_executing:
+      atc_type_now = self.atc_type
+    elif self.atc_guidance_block:
+      atc_type_now = "none"
+      self.desireLog = f"ATC: {self.atc_guidance_block}"
+    else:
+      atc_type_now = carrotMan.atcType
     self._make_model_turn_speed(modeldata)
 
     # ▼▼▼ [수정] 깜빡이 레버 물리 상태(Debounce) 추적 로직 ▼▼▼
@@ -603,7 +622,7 @@ class DesireHelper:
 
     new_atc_command = (carrotMan.carrotCmd == "LANECHANGE"
                        and carrotMan.carrotCmdIndex != self.carrot_cmd_index_last)
-    new_atc_maneuver = (carrotMan.atcType != self.atc_type and carrotMan.atcType in
+    new_atc_maneuver = (atc_type_now != self.atc_type and atc_type_now in
                         ("turn left", "turn right", "fork left", "fork right", "atc left", "atc right"))
     if new_atc_command or new_atc_maneuver:
       self.bsd_cancelled = False
@@ -655,7 +674,8 @@ class DesireHelper:
     if self._one_touch_held(carstate) and driver_st == BLINKER_NONE:
       driver_st = self.stalk_direction
       driver_enabled = self.laneChangeNeedTorque >= 0
-    atc_st, atc_enabled = self._update_atc_blinker(carrotMan, driver_st)
+    atc_st, atc_enabled = self._update_atc_blinker(carrotMan, driver_st, atc_type_now,
+                                                   item_changed=atc_item_changed and not atc_executing)
     # A type change ("fork right" <-> "... prepare", "atc right" -> "turn right") is not a new maneuver:
     # the guidance item whose ATC change was canceled stays canceled (no lamp, no request).
     if self.atc_canceled.update(self.atc_item_now, self.odometer) and self.carrot_lane_change_count == 0:
