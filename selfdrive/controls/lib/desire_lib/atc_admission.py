@@ -18,6 +18,8 @@ Unchanged:
 - Torque toward the change keeps the existing driver-confirmed start.
 - Left ATC (always torque), one-touch, overtake and the LANECHANGE command are not affected.
 - Lines without a known type (raw 0 or 20, cars without OEM lane data) keep their existing admission.
+
+Every torque-free ATC start also waits for the solid-line hold (atc_line_hold.py).
 """
 import math
 

@@ -14,6 +14,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosit
                                                                        line_is_lane1_boundary)
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMISSION_CONFIRM_FRAMES
+from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_FRAMES
 
 LCS = log.LaneChangeState
 DT = 0.05
@@ -1061,10 +1062,13 @@ def _atc_right_pre(monkeypatch):
   return rig
 
 
-def _atc_right_starts_after_the_admission(rig):
+def _atc_right_starts_after_the_admission(rig, dashed_frames_before=0):
   # Right ATC across a white dashed line without torque starts only after the dashed-line admission has been
-  # clear for ADMISSION_CONFIRM_FRAMES (atc_admission.py), not on the trigger frame.
-  for _ in range(ADMISSION_CONFIRM_FRAMES - 1):
+  # clear for ADMISSION_CONFIRM_FRAMES (atc_admission.py), not on the trigger frame, and only once no solid reading
+  # has been seen on that side for ATC_SOLID_HOLD_FRAMES (atc_line_hold.py). _atc_right_pre's solid reading is the
+  # frame before the dashed edge; dashed_frames_before: dashed frames the test already stepped since then.
+  start = max(ADMISSION_CONFIRM_FRAMES, ATC_SOLID_HOLD_FRAMES - dashed_frames_before)
+  for _ in range(start - 1):
     rig.step()
     assert rig.helper.lane_change_state == LCS.preLaneChange
   rig.step()
@@ -1080,7 +1084,7 @@ def test_atc_waits_for_target_side_data_and_retries_the_same_request(monkeypatch
   assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.helper.desireLog == "ATC: right BSD data unavailable"
   setattr(rig.state, missing_field, True)
-  _atc_right_starts_after_the_admission(rig)
+  _atc_right_starts_after_the_admission(rig, dashed_frames_before=10)
   assert rig.helper.lane_change_atc_request
 
 
@@ -1105,7 +1109,7 @@ def test_atc_does_not_start_from_cached_car_state(monkeypatch):
   assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.helper.desireLog == "ATC: right BSD data unavailable"
   rig.bsd_car_state_fresh = True
-  _atc_right_starts_after_the_admission(rig)
+  _atc_right_starts_after_the_admission(rig, dashed_frames_before=10)
 
 
 def test_atc_bsd_data_recovery_does_not_override_a_solid_line(monkeypatch):

@@ -10,6 +10,7 @@ import pytest
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   ADMISSION_CONFIRM_FRAMES, ADMITTED_DASHED_LINES, FRONT_GAP_MIN_M, FRONT_PREDICT_S, AtcRightAdmission,
   admission_applies, right_front_clear)
+from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_FRAMES
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.tests import test_lane_change_timeout as base
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, frames
@@ -89,10 +90,12 @@ def test_dashed_with_yellow_or_unknown_color_dlm_never_starts_without_torque(rig
 
 
 @pytest.mark.parametrize('line', (YELLOW_DASHED, 0))
-def test_lines_outside_the_admission_keep_the_existing_edge_start(rig, line):
+def test_lines_outside_the_admission_start_when_the_solid_line_hold_ends(rig, line):
+  # Not armed by the admission: the edge starts the change as soon as the solid-line hold that every torque-free
+  # ATC start waits for has ended (atc_line_hold.py; before it, on the edge frame itself).
   rig.atc()
   dashed(rig, line)
-  assert rig.frames_to_start(.1) == 1
+  assert rig.frames_to_start() == ATC_SOLID_HOLD_FRAMES
 
 
 def test_torque_toward_the_change_keeps_the_immediate_driver_confirmed_start(rig):
