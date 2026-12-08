@@ -16,6 +16,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, si
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
+from openpilot.selfdrive.controls.lib.desire_lib.atc_request import NO_ITEM, CanceledAtcRequest, atc_item
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -167,6 +168,10 @@ class DesireHelper:
 
     # BSD로 취소한 입력은 새로운 레버 조작/ATC 요청 전까지 다시 사용하지 않습니다.
     self.bsd_cancelled = False
+    # 취소된 ATC 차선변경은 같은 안내 지점에 대해 다시 시작하지 않습니다(atc_request.py).
+    self.odometer = 0.0
+    self.atc_item_now = NO_ITEM
+    self.atc_canceled = CanceledAtcRequest()
     self.bsd_stalk_cancelled = False
     self.bsd_abort_allowed = False
     self.bsd_abort_direction = LaneChangeDirection.none
@@ -211,6 +216,7 @@ class DesireHelper:
     preserve = (preserve_new_stalk and carstate is not None and self.lane_change_stalk_counts is not None
                 and current_counts != self.lane_change_stalk_counts)
     saved_level, saved_timer = self.stalk_max_level, self.stalk_press_timer
+    self._record_canceled_atc(reason)
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
     self.turn_direction = TurnDirection.none
@@ -237,6 +243,12 @@ class DesireHelper:
       self.one_touch_completed = self.bsd_stalk_cancelled = False
       self.stalk_max_level, self.stalk_press_timer = saved_level, saved_timer
       self.one_touch_triggered = bool(saved_level == 1 and (carstate.blinkerLever == 0 or saved_timer >= 0.3))
+
+  def _record_canceled_atc(self, reason):
+    # Only a change that ATC itself started. A driver or overtake request keeps its own policy.
+    if self.lane_change_atc_request and self.lane_change_state in (LaneChangeState.laneChangeStarting,
+                                                                  LaneChangeState.laneChangeFinishing):
+      self.atc_canceled.record(self.atc_item_now, self.lane_change_direction, self.odometer, reason)
 
   def _abort_overtake_lane_change(self, reason):
     # 자동 추월이 시작한 차선변경만 끝냅니다. 운전자/ATC 요청 상태(bsd_cancelled 등)는 건드리지 않아
@@ -483,6 +495,9 @@ class DesireHelper:
     previous_lane_change_state = self.lane_change_state
     self.frame += 1
     self._update_params_periodic()
+    if math.isfinite(carstate.vEgo) and carstate.vEgo > 0.:
+      self.odometer += carstate.vEgo * DT_MDL
+    self.atc_item_now = atc_item(carrotMan, self.odometer)
     self._make_model_turn_speed(modeldata)
 
     # ▼▼▼ [수정] 깜빡이 레버 물리 상태(Debounce) 추적 로직 ▼▼▼
@@ -505,6 +520,8 @@ class DesireHelper:
       self.manual_crossed = False
       self.prev_left_stalk_count = carstate.leftBlinkerStalkCount
       self.prev_right_stalk_count = carstate.rightBlinkerStalkCount
+      self.atc_canceled.driver_asked(LaneChangeDirection.left if self.stalk_direction == BLINKER_LEFT else
+                                      LaneChangeDirection.right if self.stalk_direction == BLINKER_RIGHT else None)
       self.stalk_press_timer = 0.0
       self.stalk_max_level = 0
       
@@ -560,6 +577,8 @@ class DesireHelper:
     if new_atc_command or new_atc_maneuver:
       self.bsd_cancelled = False
       self.atc_bsd_wait_direction = BLINKER_NONE
+    if new_atc_command:
+      self.atc_canceled.reset()  # an explicit new ATC command is a new request
     # 새로운 ATC 요청이 와도 취소된 물리 레버 입력은 새 레버 조작 전까지 소비 상태입니다.
     if self.bsd_stalk_cancelled or self.one_touch_completed:
       self.one_touch_triggered = False
@@ -601,6 +620,10 @@ class DesireHelper:
       driver_st = self.stalk_direction
       driver_enabled = self.laneChangeNeedTorque >= 0
     atc_st, atc_enabled = self._update_atc_blinker(carrotMan, driver_st)
+    # A type change ("fork right" <-> "... prepare", "atc right" -> "turn right") is not a new maneuver:
+    # the guidance item whose ATC change was canceled stays canceled (no lamp, no request).
+    if self.atc_canceled.update(self.atc_item_now, self.odometer) and self.carrot_lane_change_count == 0:
+      atc_st, atc_enabled = BLINKER_NONE, False
 
     # blinker_ignore만으로는 운전자 원터치 입력을 차단할 수 없습니다.
     if (self.bsd_stalk_cancelled or self.one_touch_completed) and carstate.blinkerLever != 2:
@@ -969,6 +992,7 @@ class DesireHelper:
       (carstate.steeringTorque > 0 and (blinker_state == BLINKER_RIGHT or executing_direction == LaneChangeDirection.right))
     )
     if steering_pressed_cancel and self.lane_change_state != LaneChangeState.off:
+      self._record_canceled_atc("Driver steering canceled the ATC lane change")
       self.lane_change_direction = LaneChangeDirection.none
       self.lane_change_state = LaneChangeState.off
       self.blinker_ignore = True
