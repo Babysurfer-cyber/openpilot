@@ -4,6 +4,7 @@ import numpy as np
 
 from cereal import car, log
 from openpilot.common.conversions import Conversions as CV
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.can_cruise_recovery import CanErrorCruiseRecovery
 from openpilot.selfdrive.carrot.route_congestion_cruise import RouteCongestionCruiseCap
 from opendbc.car.hyundai.values import HyundaiFlags
@@ -33,6 +34,20 @@ CRUISE_INTERVAL_SIGN = {
   ButtonType.accelCruise: +1,
   ButtonType.decelCruise: -1,
 }
+
+# Mode 5 holds its set speed during a 4A3 camera announcement (MapSource 2).
+# The hold is released once per camera after the car has stayed at or below
+# the live HDA final camera target this long (card runs at 100 Hz).
+AUTO_CAMERA_RELEASE_FRAMES = 30  # 0.3 s
+# Why the camera hold is still in place. Logged when the reason changes.
+AUTO_CAMERA_HOLD_TARGET = "HDA target not reached"
+AUTO_CAMERA_HOLD_HDA = "HDA camera control inactive"
+AUTO_CAMERA_HOLD_4A3 = "4A3 camera data invalid"
+AUTO_CAMERA_HOLD_DRIVER = "driver override"
+AUTO_CAMERA_HOLD_CARROT = "Carrot Cruise restore pending"
+AUTO_CAMERA_HOLD_SECTION = "section camera or unknown section state"
+AUTO_CAMERA_HOLD_DONE = "already done for this camera"
+AUTO_CAMERA_HOLD_LONG = "longitudinal control inactive"
 
 
 class VCruiseHelper:
@@ -973,6 +988,8 @@ class VCruiseCarrot:
     self.auto_camera_seen = False
     self.auto_camera_section_seen = False
     self.auto_camera_prepass_done = False
+    self.auto_camera_release_frames = 0
+    self.auto_camera_hold_reason = None
     self.auto_engage_timer = 0
     self.memorized_nav_limit = 0
     self.nav_limit_timer = 0
@@ -982,38 +999,57 @@ class VCruiseCarrot:
     return float(value) if math.isfinite(value) and 30 <= value <= 160 else 0.0
 
   def _hda_camera_decel_complete(self, CS, CC, raw_limit):
-    """Only advance a downward setpoint event with matching live HDA evidence."""
+    """Has the live HDA camera deceleration reached its final target for this 4A3 camera?
+
+    Returns (complete, hold_reason, final_target_kph); hold_reason is None when complete.
+
+    Evidence is the HDA control itself, never the camera distance: the fresh
+    carrotMan HDA source (xSpdType 1) publishes desiredSpeed == int(limit * factor)
+    only in its final plateau (CarrotServ.calculate_current_speed), which also
+    rules out a lead car or curve target. 4BE and the distances stay inputs of
+    HDA's own deceleration; on EV6 they are often missing or stale before the
+    camera, so they must not decide here.
+    """
+    if not self.CP.openpilotLongitudinalControl or not CC.longActive:
+      return False, AUTO_CAMERA_HOLD_LONG, 0.0
+    if not (math.isfinite(raw_limit) and 30 <= raw_limit <= 160):
+      return False, AUTO_CAMERA_HOLD_4A3, 0.0
     snapshot = self._hda_camera_snapshot
-    if (snapshot is None or not self.CP.openpilotLongitudinalControl or not CC.longActive
-        or not getattr(CS, "speedLimitDataValid", False)):
-      return False
+    if snapshot is None:
+      return False, AUTO_CAMERA_HOLD_HDA, 0.0
 
-    hda_limit, hda_distance, hda_desired = snapshot
-    distance = getattr(CS, "navCameraDistance", 0.0)
-    mixed_distance = getattr(CS, "speedLimitDistance", 0.0)
+    hda_limit, _hda_distance, hda_desired = snapshot
     factor = self.autoNaviSpeedSafetyFactor
-    end_time = self.autoNaviSpeedCtrlEnd
     ego_kph = CS.vEgo * CV.MS_TO_KPH
-    if not all(math.isfinite(v) for v in (raw_limit, hda_limit, hda_distance, hda_desired,
-                                          distance, mixed_distance, factor, end_time, ego_kph)):
-      return False
-    # 4A3 provides the limit, but not a verified camera distance. Do not
-    # mistake a synthetic 4BE fallback distance for confirmed HDA completion.
-    if (not 0.8 <= factor <= 1.2 or not 3 <= end_time <= 20
-        or not 30 <= raw_limit <= 160 or CS.speedLimit != raw_limit or hda_limit != raw_limit
-        or not (distance > 0 and mixed_distance > 0 and hda_distance > 0)
-        or abs(mixed_distance - distance) > 1.0
-        or abs(hda_distance - distance) > 10.0):
-      return False
+    if not all(math.isfinite(v) for v in (hda_limit, hda_desired, factor, ego_kph)):
+      return False, AUTO_CAMERA_HOLD_HDA, 0.0
+    # HDA must decelerate at least down to this camera's own target. An HDA
+    # limit above the 4A3 camera limit is not this camera's deceleration.
+    if not 0.8 <= factor <= 1.2 or not 30 <= hda_limit <= raw_limit:
+      return False, AUTO_CAMERA_HOLD_HDA, 0.0
 
-    safe_kph = raw_limit * factor
-    safe_distance = safe_kph / CV.MS_TO_KPH * end_time
-    # Same plateau as CarrotServ.calculate_current_speed; its published
-    # desiredSpeed is integer kph. Both the live HDA cap and ego speed
-    # must reach the configured target, not merely enter the camera zone.
-    return (max(distance, mixed_distance, hda_distance) <= safe_distance
-            and hda_desired == int(safe_kph)
-            and 0 < ego_kph <= safe_kph + 1e-3)
+    final_kph = hda_limit * factor
+    if hda_desired != int(final_kph) or not 0 < ego_kph <= final_kph + 1e-3:
+      return False, AUTO_CAMERA_HOLD_TARGET, final_kph
+    return True, None, final_kph
+
+  def _auto_camera_log(self, text, **fields):
+    # The HUD line can be replaced later in the same cycle; cloudlog keeps it in the rlog.
+    self._add_log(text)
+    cloudlog.event("auto_camera_hold", text=text, **fields)
+
+  def _update_auto_camera_hold_reason(self, reason, CS, raw_limit, final_kph, v_cruise_kph):
+    """Log a hold reason only when it changes, never every frame."""
+    if reason is None or reason == getattr(self, "auto_camera_hold_reason", None):
+      return
+    self.auto_camera_hold_reason = reason
+    ego_kph = CS.vEgo * CV.MS_TO_KPH
+    detail = f"4A3 {raw_limit:g}, HDA target {final_kph:.1f}, ego {ego_kph:.1f}, set {float(v_cruise_kph):g} km/h"
+    self._auto_camera_log(
+      f"Auto camera hold: {reason} ({detail})",
+      reason=reason, map_source=int(CS.mapSource), limit_4a3=float(raw_limit),
+      hda_target_kph=float(final_kph), ego_kph=float(ego_kph), v_cruise_kph=float(v_cruise_kph),
+      released=False, done=bool(getattr(self, "auto_camera_prepass_done", False)))
 
   def _route_clear_target(self, CS):
     """Fresh posted limit + saved mode-5 offset, only when return is safe.
@@ -1215,6 +1251,12 @@ class VCruiseCarrot:
       if not getattr(CS, 'navDataValid', False):
         self.nav_limit_timer = 0
         self.memorized_nav_limit = 0
+      # Lost or stale 4A3 never releases the hold and never clears a camera
+      # already done; the release dwell restarts once fresh data returns.
+      self.auto_camera_release_frames = 0
+      if getattr(self, "auto_camera_seen", False):
+        self._update_auto_camera_hold_reason(AUTO_CAMERA_HOLD_4A3, CS, getattr(CS, 'navSpeedLimit', 0.0),
+                                             0.0, v_cruise_kph)
       return min(v_cruise_kph, self.auto_sync_speed) if self.auto_sync_speed is not None else v_cruise_kph
 
     map_source = CS.mapSource
@@ -1229,8 +1271,12 @@ class VCruiseCarrot:
       # A 4A3 camera announcement is not evidence that the camera was passed.
       # Remember only fresh announcements, not a stale or lost CAN message.
       if not getattr(self, "auto_camera_seen", False):
-        self._add_log("Auto 4A3 camera announcement: waiting for HDA completion or clear")
+        self._auto_camera_log("Auto 4A3 camera announcement: waiting for HDA completion or clear",
+                              map_source=int(map_source), limit_4a3=float(CS.navSpeedLimit),
+                              v_cruise_kph=float(v_cruise_kph), released=False, done=False)
         self.auto_camera_prepass_done = False
+        self.auto_camera_release_frames = 0
+        self.auto_camera_hold_reason = None
       self.auto_camera_seen = True
       if section_active:
         self.auto_camera_section_seen = True
@@ -1269,19 +1315,38 @@ class VCruiseCarrot:
       self.auto_baseline_pending = True
       self.auto_can_resume = False
 
-    # Advance only after the live HDA cap and actual speed reach the
-    # configured final camera speed. Keep ordinary HDA/camera hold active;
-    # this one setpoint calculation never authorizes an acceleration.
-    prepass = (self.camera_pending and map_source == 2
-               and not self.auto_camera_prepass_done
-               and not getattr(self, "auto_camera_section_seen", False)
-               and getattr(CS, "navSectionValid", False) and not section_active
-               and observed_pure_limit > 0
-               and self._hda_camera_decel_complete(CS, CC, observed_pure_limit)
-               and not manual_speed_change and not CS.gasPressed
-               and not self.carrot_cruise_active
-               and self._carrot_restore_deferred_target is None
-               and automatic_carrot_restore_target is None)
+    # Release the camera hold once per 4A3 camera, before the camera: the
+    # live HDA camera deceleration is at its final target and the car has
+    # stayed at or below it for AUTO_CAMERA_RELEASE_FRAMES. Neither passing
+    # the camera nor its distance is required. HDA keeps limiting the speed
+    # afterwards and this one setpoint calculation never accelerates.
+    prepass = False
+    final_kph = 0.0
+    if map_source == 2:
+      complete = False
+      if self.auto_camera_prepass_done:
+        hold_reason = AUTO_CAMERA_HOLD_DONE
+      elif (getattr(self, "auto_camera_section_seen", False) or section_active
+            or not getattr(CS, "navSectionValid", False)):
+        # Without a confirmed "no section" a camera is never treated as fixed.
+        hold_reason = AUTO_CAMERA_HOLD_SECTION
+      elif not self.camera_pending or manual_speed_change or CS.gasPressed:
+        hold_reason = AUTO_CAMERA_HOLD_DRIVER
+      elif (self.carrot_cruise_active or self._carrot_restore_deferred_target is not None
+            or automatic_carrot_restore_target is not None):
+        hold_reason = AUTO_CAMERA_HOLD_CARROT
+      elif observed_pure_limit <= 0:
+        hold_reason = AUTO_CAMERA_HOLD_4A3
+      else:
+        complete, hold_reason, final_kph = self._hda_camera_decel_complete(CS, CC, observed_pure_limit)
+      if complete:
+        self.auto_camera_release_frames = getattr(self, "auto_camera_release_frames", 0) + 1
+        prepass = self.auto_camera_release_frames >= AUTO_CAMERA_RELEASE_FRAMES
+      else:
+        self.auto_camera_release_frames = 0
+      self._update_auto_camera_hold_reason(hold_reason, CS, observed_pure_limit, final_kph, v_cruise_kph)
+    else:
+      self.auto_camera_release_frames = 0
     if prepass:
       target_raw_limit = observed_pure_limit
 
@@ -1292,6 +1357,7 @@ class VCruiseCarrot:
         self.auto_camera_prepass_done = False
         self.auto_camera_seen = False
         self.auto_camera_section_seen = False
+        self.auto_camera_hold_reason = None
         if observed_pure_limit <= 0:
           self.memorized_nav_limit = 0
           self.nav_limit_timer = 0
@@ -1313,6 +1379,7 @@ class VCruiseCarrot:
       if observed_pure_limit > 0 or not use_pure or manual_speed_change:
         self.auto_camera_seen = False
         self.auto_camera_section_seen = False
+        self.auto_camera_hold_reason = None
 
     if self.auto_baseline_pending and target_raw_limit > 0:
       self.auto_prev_limit = target_raw_limit
@@ -1341,13 +1408,23 @@ class VCruiseCarrot:
       if prepass:
         target = min(target, v_cruise_kph)
         self.auto_camera_prepass_done = True
-        self._add_log(f"Auto 4A3 HDA complete: {CS.navCameraDistance:.1f} m, {target_raw_limit:g} km/h")
+        # Done is logged by the release line below, not again next cycle.
+        self.auto_camera_hold_reason = AUTO_CAMERA_HOLD_DONE
       self.auto_prev_limit = target_raw_limit
       self.auto_mode_needs_sync = False
       self.auto_sync_speed = None
       if target != v_cruise_kph:
         self._add_log(f"Auto speed: {target_raw_limit:g} -> {target:g} km/h")
         self._auto_mode_prompt(f"오토 속도 변경: {int(target_raw_limit)}km/h 🔔")
+      if prepass:
+        ego_kph = CS.vEgo * CV.MS_TO_KPH
+        detail = f"4A3 {target_raw_limit:g}, HDA target {final_kph:.1f}, ego {ego_kph:.1f}"
+        self._auto_camera_log(
+          f"Auto camera hold released: map {map_source}, {detail}, set {float(v_cruise_kph):g} -> {float(target):g} km/h, done",
+          map_source=int(map_source), limit_4a3=float(target_raw_limit), hda_target_kph=float(final_kph),
+          ego_kph=float(ego_kph), ego_cluster_kph=float(getattr(CS, "vEgoCluster", 0.0) * CV.MS_TO_KPH),
+          v_cruise_before_kph=float(v_cruise_kph), v_cruise_after_kph=float(target),
+          released=True, done=True)
       return target
     return v_cruise_kph
 
