@@ -19,6 +19,8 @@ LANE_CHANGE_WAIT_NONE = 0
 LANE_CHANGE_WAIT_BSD = 1        # BSD detected or in its hold, and torque cannot override it
 LANE_CHANGE_WAIT_BSD_DATA = 2   # the blind-spot sensors of that side cannot report a clear lane
 LANE_CHANGE_WAIT_LAMP = 3       # ATC: LaneChangeDelay or the physical turn-signal confirmation is still pending
+LANE_CHANGE_WAIT_NOT_READY = 4  # another start condition is not met (LaneChangeDelay, target lane, side object,
+                                # one-touch lamp guard, overtake readiness): torque toward the change would not start it
 
 DESIRES = {
   LaneChangeDirection.none: {
