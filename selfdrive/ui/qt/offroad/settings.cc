@@ -686,7 +686,7 @@ CarrotPanel::CarrotPanel(QWidget* parent) : QWidget(parent) {
   cruiseToggles->addItem(new CValueControl("TrafficLightDetectMode", tr("TrafficLight DetectMode"), tr("0:None, 1:Stopping only, 2: Stop & Go"), 0, 2, 1));
   cruiseToggles->addItem(new CValueControl("SignalAssistMode", tr("신호보조 모드 (시험)"),
     tr("0: 끔. 1: 신호 인식 표시·알림과 정차 중 적색 출발 제한. 2: 1의 기능에 완만한 감속 준비 추가. "
-       "3: 2의 기능에 당근내비 신호 우선 인식 추가. 경로안내 및 안심주행 모두 사용하며, 경로안내 없이 수신한 신호는 인식용으로만 참고하고 내비 단독 정지·감속 명령은 만들지 않습니다. "
+       "3: 2의 기능에 당근내비 신호 우선 인식 추가. 경로안내 및 안심주행 모두 사용하며, 안심주행 중 수신한 신호도 경로안내와 똑같이 처리합니다. "
        "왼쪽 레버 완전 체결 시 좌회전 신호를 선택하며, 직진 신호만 있으면 적색으로 참고합니다. 좌회전 전 진행 중일 때는 유효한 좌회전 녹색·정지선 위치 일치·다른 정지조건 없음이 확인되면 직진 녹색과 같은 기존 감속 해제 경로를 사용합니다. 정차 중 내비 녹색만으로 출발시키지 않습니다. "
        "2·3번은 두 앞차 모두 50m 밖에 있거나 앞차가 없을 때 약 -0.5m/s²까지 보조하며, 완전 정지를 보장하지 않습니다. "
        "1~3번 모두 기존 카메라 기반 정차 제한 및 운전자·앞차 보호 조건을 유지합니다. "

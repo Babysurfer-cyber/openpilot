@@ -129,9 +129,11 @@ def test_menu_default_and_registration():
   assert 'distance <= 50' not in ui  # Missing or >50 m must display as NAV eligible.
   assert '거리미상' in ui
   navi_source = (REPO/'selfdrive/carrot/navi_signal_assist.py').read_text()
-  assert "mode == 3 and status_meta is not None" in navi_source
-  assert "_get(status, 'mode') == 'safe_driving'" in navi_source
-  assert 'reference_only = mode == 4 or safe_driving or (mode == 3 and not enabled)' in navi_source
+  # Safe driving (안심주행) takes exactly the route-guidance path in modes 3 and 4.
+  assert "(mode == 'guidance' and active is True) or (mode == 'safe_driving' and active is False)" in navi_source
+  assert 'or not _live_navigation(status)):' in navi_source
+  assert 'reference_only = mode == 4 or (mode == 3 and not enabled)' in navi_source
+  assert 'safe_driving = (' not in navi_source
   carrot_source = (REPO/'selfdrive/carrot/carrot_functions.py').read_text()
   assert 'nav_reference_only = bool(' in carrot_source
   assert 'if assist_mode in (3, 4):' in carrot_source

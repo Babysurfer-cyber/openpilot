@@ -9,7 +9,8 @@ from openpilot.selfdrive.carrot import signal_mode as policy
 from openpilot.selfdrive.carrot.navi_signal_assist import NaviSignalAssist
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare, PrepareAccel
-from openpilot.selfdrive.carrot.tests.test_navi_signal_assist import packet, candidate
+from openpilot.selfdrive.carrot.tests.test_navi_signal_assist import (packet, candidate, with_status,
+  ROUTE_GUIDANCE, SAFE_DRIVING)
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import observation as start_observation
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation as prepare_observation
 from tools.signal_analysis.replay_signal_assist import planner_class, REPO
@@ -492,43 +493,48 @@ def test_mode_four_navigation_priority_has_no_distance_gate(monkeypatch, distanc
   assert not planner.prepare_control_active and not planner.start_decision.hold
 
 
-@pytest.mark.parametrize('nav,preferred,control_state', [
-  ('RED', 'red', 'off'), ('YELLOW', 'red', 'off'), ('GREEN', 'green', 'green'),
-])
-def test_mode_three_safe_driving_navigation_is_final_recognition_without_nav_owned_stop(
-    monkeypatch, nav, preferred, control_state):
-  planner, sm, _, ns = setup(monkeypatch, mode=3, speed=15., distance=30.)
+def planner_trace(monkeypatch, status, nav, *, mode=3, detect=None, speed=15., distance=160.):
+  planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=speed, distance=distance)
   enum = ns['TrafficState']
+  if detect is not None:
+    planner.trafficLightDetectMode = detect
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
+  trace = []
   for frame in range(25):
     now = 10. + frame * .05
-    navi = packet(now, nav)
-    navi.navigationStatus.mode = 'safe_driving'
-    navi.navigationStatus.guidanceActive = False
-    update(planner, sm, now, nav_packet=navi)
+    update(planner, sm, now, nav_packet=with_status(packet(now, nav), status))
+    trace.append((planner.navi_signal_decision, planner._navi_signal_assist.reference_only,
+                  planner.mode4_signal_vote, planner.trafficState.name, planner.xState.name,
+                  planner.prepare_decision, planner.prepare_control_active, planner._navi_prepare_active,
+                  planner._navi_stop_owned, planner.start_decision, planner.stop_dist))
+  return planner, trace
+
+
+@pytest.mark.parametrize('status', SAFE_DRIVING)
+@pytest.mark.parametrize('nav', ['RED', 'YELLOW', 'GREEN'])
+@pytest.mark.parametrize('mode', [3, 4])
+def test_safe_driving_planner_behaves_exactly_like_route_guidance(monkeypatch, status, nav, mode):
+  _, guided = planner_trace(monkeypatch, ROUTE_GUIDANCE, nav, mode=mode)
+  planner, safe = planner_trace(monkeypatch, status, nav, mode=mode)
+  assert safe == guided
   assert planner.navi_signal_decision.available and planner.navi_signal_decision.confirmed
-  assert planner._navi_signal_assist.reference_only
-  assert planner.mode4_signal_vote.eligible and planner.mode4_signal_vote.preferred == preferred
-  assert planner.trafficState == getattr(enum, control_state)
-  assert not planner.navi_signal_decision.hold and not planner.navi_signal_decision.warn
-  assert not planner._navi_stop_owned and not planner._navi_prepare_active
+  if mode == 3:
+    # Navigation-owned preparation exactly as during route guidance.
+    assert not planner._navi_signal_assist.reference_only
+    assert planner._navi_prepare_active == (nav != 'GREEN')
+  else:
+    assert planner._navi_signal_assist.reference_only and not planner._navi_prepare_active
 
 
-def test_mode_three_safe_driving_recognition_survives_disabled_traffic_control(monkeypatch):
-  planner, sm, _, ns = setup(monkeypatch, mode=3, speed=15., distance=30.)
-  enum = ns['TrafficState']
-  planner.trafficLightDetectMode = 0
-  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.green)
-  for frame in range(25):
-    now = 10. + frame * .05
-    navi = packet(now, 'RED')
-    navi.navigationStatus.mode = 'safe_driving'
-    navi.navigationStatus.guidanceActive = False
-    update(planner, sm, now, nav_packet=navi)
+@pytest.mark.parametrize('status', SAFE_DRIVING)
+def test_mode_three_safe_driving_recognition_survives_disabled_traffic_control(monkeypatch, status):
+  _, guided = planner_trace(monkeypatch, ROUTE_GUIDANCE, 'RED', detect=0, distance=30.)
+  planner, safe = planner_trace(monkeypatch, status, 'RED', detect=0, distance=30.)
+  assert safe == guided
   assert planner.navi_signal_decision.confirmed
-  assert planner._navi_signal_assist.reference_only
+  assert planner._navi_signal_assist.reference_only  # Traffic control is off, as in route guidance.
   assert planner.mode4_signal_vote.eligible and planner.mode4_signal_vote.preferred == 'red'
-  assert planner.trafficState == enum.off  # Control remains disabled.
+  assert planner.trafficState.name == 'off'  # Control remains disabled.
 
 
 def test_mode_four_without_valid_distance_vetoes_unverified_comma_green(monkeypatch):

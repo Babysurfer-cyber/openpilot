@@ -31,6 +31,19 @@ def _uint(value):
   return value if type(value) is int and 0 <= value < 2**64 else None
 
 
+def _live_navigation(status):
+  """Route guidance or SafeGuiding (안심주행); never simulation or off-route.
+
+  SafeGuiding is handled exactly like route guidance. The custom CarrotNM APK
+  reports it as mode='guidance', guidanceActive=True with routePresent=False;
+  an APK that reports mode='safe_driving', guidanceActive=False is accepted too.
+  """
+  if _get(status, 'offRoute') is not False:
+    return False
+  mode, active = _get(status, 'mode'), _get(status, 'guidanceActive')
+  return (mode == 'guidance' and active is True) or (mode == 'safe_driving' and active is False)
+
+
 def _meta(meta):
   if _get(meta, 'present') is not True:
     return None
@@ -163,15 +176,15 @@ class NaviSignalAssist:
     if not 0 <= now - receipt <= MAX_SOURCE_AGE:
       return None, 'source_stale'
     if require_guidance:
-      # Mode 3 retains strict active-guidance gates for any vehicle intervention.
+      # Mode 3 retains strict live-navigation gates for any vehicle intervention:
+      # fresh route guidance or SafeGuiding, never simulation, off-route or stale.
       status = _get(navi, 'navigationStatus')
       status_meta = _meta(_get(status, 'meta'))
       if (status_meta is None or not 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
-          or _get(status, 'mode') != 'guidance' or _get(status, 'guidanceActive') is not True
-          or _get(status, 'offRoute') is not False):
+          or not _live_navigation(status)):
         return None, 'not_live_guidance'
-    # Mode 4 also accepts fresh references without active guidance (including
-    # safety driving). Any model correction is separately gated by the caller.
+    # Mode 4 accepts fresh references the same way in route guidance and safe
+    # driving. Any model correction is separately gated by the caller.
     vehicle = _get(navi, 'vehicle')
     if _get(_get(vehicle, 'meta'), 'present') is True and _get(vehicle, 'virtualGps') is not False:
       return None, 'virtual_gps'
@@ -241,24 +254,15 @@ class NaviSignalAssist:
       self.cooldown = -math.inf
     if finite_now and not math.isfinite(self.mode_since):
       self.mode_since = now
-    # Mode 3 also consumes real NAV signals during explicitly reported safe
-    # driving. Without active route guidance it is recognition-only, just like
-    # mode 4: do not create navigation-owned holds, warnings or releases.
-    # Stale/missing/off-route guidance status must not silently grant this path.
-    status = _get(navi, 'navigationStatus')
-    status_meta = _meta(_get(status, 'meta'))
-    safe_driving = (
-      mode == 3 and status_meta is not None and finite_now
-      and 0 <= now - status_meta[2] / 1e9 <= MAX_SOURCE_AGE
-      and _get(status, 'mode') == 'safe_driving'
-      and _get(status, 'guidanceActive') is False
-      and _get(status, 'offRoute') is not True)
+    # Route guidance and safe driving (안심주행) take the same path in both
+    # modes: mode 3 keeps its navigation hold/prepare actions in safe driving
+    # too, and mode 4 is recognition-only in both.
     # Mode 3 remains recognition-only when cruise/control is not enabled;
     # it must never acquire NAV-owned stop authority from an inactive system.
-    reference_only = mode == 4 or safe_driving or (mode == 3 and not enabled)
+    reference_only = mode == 4 or (mode == 3 and not enabled)
     if reference_only != self.reference_only:
       # Never inherit a previously guided red hold or confirmed observation
-      # when changing to/from safe-driving reference-only recognition.
+      # when changing to/from reference-only recognition.
       self.reset()
       self.reference_only = reference_only
       self.mode_since = now if finite_now else math.inf
