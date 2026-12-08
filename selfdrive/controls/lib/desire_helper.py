@@ -8,7 +8,7 @@ from openpilot.common.params import Params
 
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
-  LANE_CHANGE_SPEED_MIN,
+  LANE_CHANGE_SPEED_MIN, LANE_CHANGE_TIME_MAX,
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
   DESIRES, TURN_DESIRES
 )
@@ -25,9 +25,6 @@ BSD_ABORT_MAX_DISTANCE = 2.4
 BSD_ABORT_MIN_LINE_PROB = 0.5
 BSD_ABORT_MAX_DISTANCE_STEP = 0.35
 BSD_ABORT_MAX_FRAME_GAP_NS = 150_000_000
-
-# 업로드한 EV6 로그의 램프 점멸 주기 약 0.7초 × 5회에 해당하는 시간입니다.
-LANE_CHANGE_TIME_MAX = 0.7 * 5
 
 
 class ManualBoundaryCrossing:
