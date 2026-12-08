@@ -5,6 +5,7 @@ import pytest
 from opendbc.car import gen_empty_fingerprint
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
+from opendbc.car.hyundai import interface
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
@@ -42,31 +43,48 @@ NO_DATES_PLATFORMS = {
 
 CANFD_EXPECTED_ECUS = {Ecu.fwdCamera, Ecu.fwdRadar}
 
+# CAN FD cars that keep a static HYBRID flag in this fork (as in carrot-wip). Every other CAN FD
+# hybrid must be detected from the fingerprint (0x105 on E-CAN, see interface.py).
+CANFD_STATIC_HYBRID_CAR = {CAR.HYUNDAI_KONA_HEV_2ND_GEN}
+
+
+class InterfaceParams:
+  """Deterministic stand-in for the openpilot Params the Hyundai interface reads."""
+  def __init__(self, **values):
+    self.values = values
+
+  def get_int(self, key, *args, **kwargs):
+    return int(self.values.get(key, 0))
+
 
 class TestHyundaiFingerprint:
-  def test_feature_detection(self):
-    # LKA steering
-    for lka_steering in (True, False):
-      fingerprint = gen_empty_fingerprint()
-      if lka_steering:
-        cam_can = CanBus(None, fingerprint).CAM
-        fingerprint[cam_can] = [0x50, 0x110]  # LKA steering messages
-      CP = CarInterface.get_params(CAR.KIA_EV6, fingerprint, [], False, False)
-      assert bool(CP.flags & HyundaiFlags.CANFD_LKA_STEERING) == lka_steering
+  def test_feature_detection(self, monkeypatch):
+    # LKA steering (HDA2): this fork takes it from the CanfdHDA2 setting instead of detecting
+    # the LKA steering messages (0x50, 0x110) in the fingerprint.
+    for setting in (0, 1):
+      monkeypatch.setattr(interface, 'Params', lambda setting=setting: InterfaceParams(CanfdHDA2=setting))
+      for lka_messages in (True, False):
+        fingerprint = gen_empty_fingerprint()
+        if lka_messages:
+          cam_can = CanBus(None, fingerprint).CAM
+          fingerprint[cam_can] = {0x50: 16, 0x110: 32}  # LKA steering messages
+        CP = CarInterface.get_params(CAR.KIA_EV6, fingerprint, [], False, False, False)
+        assert bool(CP.flags & HyundaiFlags.CANFD_HDA2) == bool(setting)
 
-    # radar available
+    # radar available (radar tracks and camera SCC settings off)
+    monkeypatch.setattr(interface, 'Params', InterfaceParams)
     for radar in (True, False):
       fingerprint = gen_empty_fingerprint()
       if radar:
         fingerprint[1][RADAR_START_ADDR] = 8
-      CP = CarInterface.get_params(CAR.HYUNDAI_SONATA, fingerprint, [], False, False)
+      CP = CarInterface.get_params(CAR.HYUNDAI_SONATA, fingerprint, [], False, False, False)
       assert CP.radarUnavailable != radar
 
   def test_alternate_limits(self):
     # Alternate lateral control limits, for high torque cars, verify Panda safety mode flag is set
     fingerprint = gen_empty_fingerprint()
     for car_model in CAR:
-      CP = CarInterface.get_params(car_model, fingerprint, [], False, False)
+      CP = CarInterface.get_params(car_model, fingerprint, [], False, False, False)
       assert bool(CP.flags & HyundaiFlags.ALT_LIMITS) == bool(CP.safetyConfigs[-1].safetyParam & HyundaiSafetyFlags.ALT_LIMITS)
 
   def test_can_features(self):
@@ -74,18 +92,24 @@ class TestHyundaiFingerprint:
     assert set.union(*CAN_GEARS.values()) & (HYBRID_CAR | EV_CAR) == set()
 
     # Test CAN FD car not in CAN feature lists
-    can_specific_feature_list = set.union(*CAN_GEARS.values(), *CHECKSUM.values(), LEGACY_SAFETY_MODE_CAR, UNSUPPORTED_LONGITUDINAL_CAR, CAMERA_SCC_CAR)
+    can_specific_feature_lists = [*CAN_GEARS.values(), *CHECKSUM.values(), LEGACY_SAFETY_MODE_CAR, UNSUPPORTED_LONGITUDINAL_CAR]
+    # In this fork CAMERA_SCC is the CAN FD camera SCC bit (CAMERA_SCC = CANFD_CAMERA_SCC), so a CAN FD car
+    # with camera SCC (e.g. Sonata 2024) is not using a CAN feature. Check it again if the flags are split.
+    if HyundaiFlags.CAMERA_SCC != HyundaiFlags.CANFD_CAMERA_SCC:
+      can_specific_feature_lists.append(CAMERA_SCC_CAR)
+    can_specific_feature_list = set.union(*can_specific_feature_lists)
     for car_model in CANFD_CAR:
       assert car_model not in can_specific_feature_list, "CAN FD car unexpectedly found in a CAN feature list"
 
   def test_hybrid_ev_sets(self):
     assert HYBRID_CAR & EV_CAR == set(), "Shared cars between hybrid and EV"
-    assert CANFD_CAR & HYBRID_CAR == set(), "Hard coding CAN FD cars as hybrid is no longer supported"
+    assert CANFD_CAR & HYBRID_CAR == CANFD_STATIC_HYBRID_CAR, "Hard coding CAN FD cars as hybrid is no longer supported"
 
   def test_canfd_ecu_whitelist(self):
     # Asserts only expected Ecus can exist in database for CAN-FD cars
     for car_model in CANFD_CAR:
-      ecus = {fw[0] for fw in FW_VERSIONS[car_model].keys()}
+      # Cars without FW versions (selected manually in this fork) have no ECUs to check.
+      ecus = {fw[0] for fw in FW_VERSIONS.get(car_model, {}).keys()}
       ecus_not_in_whitelist = ecus - CANFD_EXPECTED_ECUS
       ecu_strings = ", ".join([f"Ecu.{ecu}" for ecu in ecus_not_in_whitelist])
       assert len(ecus_not_in_whitelist) == 0, \
@@ -227,6 +251,8 @@ class TestHyundaiFingerprint:
     }
     excluded_platforms |= CANFD_CAR - EV_CAR - CANFD_FUZZY_WHITELIST  # shared platform codes
     excluded_platforms |= NO_DATES_PLATFORMS  # date codes are required to match
+    # Platforms without FW versions (selected manually in this fork) are never fuzzy fingerprinted.
+    excluded_platforms &= set(FW_VERSIONS)
 
     platforms_with_shared_codes = set()
     for platform, fw_by_addr in FW_VERSIONS.items():
