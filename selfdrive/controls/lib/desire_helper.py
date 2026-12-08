@@ -10,6 +10,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
   LANE_CHANGE_SPEED_MIN, LANE_CHANGE_TIME_MAX,
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
+  LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA,
   DESIRES, TURN_DESIRES
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
@@ -156,6 +157,7 @@ class DesireHelper:
     self.lane_change_available_left = False
     self.lane_change_available_right = False
     self.lane_change_blocked = 0  # 0: none, 1: BSD, 2: lane line
+    self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
 
     # ▼▼▼ [추가] 레버 원터치 판단용 변수 ▼▼▼
     self.prev_left_stalk_count = 0
@@ -484,6 +486,23 @@ class DesireHelper:
                       else side.lane_line_info_raw >= 20)
       if line_blocked and not (self.laneLineCheck >= 2 and torque_applied):
         self.lane_change_blocked = 2
+
+  def _update_lane_change_wait_reason(self, carstate, ovt_enabled, bsd_car_state_fresh):
+    # Observes the final FSM state for the HUD only; the start gates above are unchanged.
+    self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE
+    if (self.lane_change_state != LaneChangeState.preLaneChange
+        or self.lane_change_direction not in (LaneChangeDirection.left, LaneChangeDirection.right)):
+      return
+    left = self.lane_change_direction == LaneChangeDirection.left
+    side = self.left if left else self.right
+    # Same rule as the start gate: with LaneChangeBsd=1 torque never starts during BSD or its hold,
+    # and an overtake always waits for its own BSD hold.
+    bsd_holds = ((self.laneChangeBsd == 1 and side.bsd_hold_counter > 0)
+                 or (ovt_enabled and self.auto_overtake.bsd_active(BLINKER_LEFT if left else BLINKER_RIGHT)))
+    if bsd_holds:
+      self.lane_change_wait_reason = LANE_CHANGE_WAIT_BSD
+    elif not side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh):
+      self.lane_change_wait_reason = LANE_CHANGE_WAIT_BSD_DATA
 
   # ─────────────────────────────────────────────
   # main update
@@ -1049,6 +1068,7 @@ class DesireHelper:
         self.desire = log.Desire.none
 
     self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
+    self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
 
     # CanfdBlinkerKick: the turn signal ATC wants lit (modelV2.meta.atcBlinker). Only ATC's own request: never while
     # the driver's lever request leads, after a BSD/stalk cancel, or once a manual crossing consumed it. The car side
