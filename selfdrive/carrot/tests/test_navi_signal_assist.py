@@ -405,38 +405,75 @@ def test_mode_four_is_fresh_navigation_reference_only_even_without_guidance(stat
     assert not helper.hold
 
 
-@pytest.mark.parametrize('state,color', [('RED', 'red'), ('YELLOW', 'yellow'), ('GREEN', 'green')])
-def test_mode_three_safe_driving_uses_navigation_for_recognition_without_route_stop_actions(state, color):
+ROUTE_GUIDANCE = dict(mode='guidance', guidanceActive=True, offRoute=False, routePresent=True)
+SAFE_DRIVING = [
+  # What the custom CarrotNM APK reports during SafeGuiding (안심주행): only routePresent differs.
+  pytest.param(dict(mode='guidance', guidanceActive=True, offRoute=False, routePresent=False), id='apk_safe_guiding'),
+  # An APK that reports safe driving explicitly.
+  pytest.param(dict(mode='safe_driving', guidanceActive=False, offRoute=False, routePresent=False),
+               id='explicit_safe_driving'),
+]
+# Standstill red (hold + departure warning), green release, then a moving red.
+SIGNAL_SEQUENCE = [
+  (10.0, 'RED', 0.), (10.3, 'RED', 0.), (10.4, 'RED', 0.),
+  (10.5, 'GREEN', 0.), (11.3, 'GREEN', 0.),
+  (12.0, 'RED', 10.), (12.3, 'RED', 10.),
+]
+
+
+def with_status(navi, status):
+  for name, value in status.items():
+    setattr(navi.navigationStatus, name, value)
+  return navi
+
+
+def run_sequence(status, **changes):
   helper = NaviSignalAssist()
-  for now in (10., 10.8):
-    navi = packet(now, state)
-    navi.navigationStatus.mode = 'safe_driving'
-    navi.navigationStatus.guidanceActive = False
-    result = step(helper, now, navi, mode=3, enabled=False, speed=0.)
-  assert result.available and result.confirmed and result.color == color
-  assert result.reason == 'navigation_reference_only'
-  assert result.direction_verified
-  assert not result.hold and not result.warn and not result.released
-  assert not helper.hold
-  vote = mode4_weighted_signal('red' if color == 'green' else 'green', result)
-  assert vote.eligible and vote.preferred == ('green' if color == 'green' else 'red')
+  return [step(helper, now, with_status(packet(now, state), status), **dict(dict(speed=speed), **changes))
+          for now, state, speed in SIGNAL_SEQUENCE]
 
 
-def test_mode_three_safe_driving_never_inherits_navigation_red_hold_from_guidance():
-  helper, guidance = red_hold()
-  assert guidance.confirmed and guidance.hold and helper.hold
-  for now in (10.4, 11.2):
-    navi = packet(now, 'RED')
-    navi.navigationStatus.mode = 'safe_driving'
-    navi.navigationStatus.guidanceActive = False
-    safe = step(helper, now, navi, mode=3, enabled=False)
-    assert safe.available and not safe.hold and not safe.warn and not safe.released
-    assert not helper.hold
-  assert safe.confirmed  # Recognition recovers, no route-owned red latch.
-  entered = step(helper, 11.3, packet(11.3, 'RED'), mode=3)
-  assert entered.available and not entered.confirmed and not entered.hold
-  guided = step(helper, 11.6, packet(11.6, 'RED'), mode=3)
-  assert guided.confirmed and guided.hold  # Route-only auxiliary feature restored.
+@pytest.mark.parametrize('status', SAFE_DRIVING)
+@pytest.mark.parametrize('mode,enabled', [(3, True), (3, False), (4, True), (4, False)])
+def test_safe_driving_signal_decisions_are_identical_to_route_guidance(status, mode, enabled):
+  guided = run_sequence(ROUTE_GUIDANCE, mode=mode, enabled=enabled)
+  safe = run_sequence(status, mode=mode, enabled=enabled)
+  assert safe == guided
+  assert safe[1].confirmed and safe[1].color == 'red'
+  assert safe[4].confirmed and safe[4].color == 'green'
+  assert safe[-1].confirmed and safe[-1].color == 'red'
+  if mode == 3 and enabled:
+    # The route-guidance stop actions now apply in safe driving too.
+    assert safe[1].hold and safe[1].warn and safe[4].released
+  else:
+    assert not any(d.hold or d.warn or d.released for d in safe)
+    assert all(d.reason in ('navigation_reference_only', 'repeated_or_stale_source') or not d.available for d in safe)
+
+
+@pytest.mark.parametrize('status', SAFE_DRIVING)
+def test_mode_three_red_hold_continues_when_route_guidance_becomes_safe_driving(status):
+  helper = NaviSignalAssist()
+  for now in (10., 10.3):
+    guided = step(helper, now, with_status(packet(now, 'RED'), ROUTE_GUIDANCE))
+  assert guided.confirmed and guided.hold and helper.hold
+  for now in (10.4, 10.6):
+    safe = step(helper, now, with_status(packet(now, 'RED'), status))
+    assert safe.available and safe.confirmed and safe.hold and helper.hold
+  for now in (10.7, 11.5):
+    safe = step(helper, now, with_status(packet(now, 'GREEN'), status))
+  assert safe.confirmed and safe.color == 'green' and safe.released and not helper.hold
+
+
+@pytest.mark.parametrize('status', [
+  dict(mode='guidance', guidanceActive=True, offRoute=True),
+  dict(mode='safe_driving', guidanceActive=False, offRoute=True),
+  dict(mode='simulation', guidanceActive=True, offRoute=False),
+  dict(mode='safe_driving', guidanceActive=True, offRoute=False),
+  dict(mode='guidance', guidanceActive=False, offRoute=False),
+])
+def test_mode_three_rejects_off_route_simulated_or_inconsistent_navigation_status(status):
+  result = step(NaviSignalAssist(), 10., with_status(packet(10., 'RED'), status), mode=3)
+  assert not result.available and result.reason == 'not_live_guidance'
 
 
 def test_mode_three_inactive_cruise_reads_navigation_but_never_holds_or_releases():
@@ -449,10 +486,9 @@ def test_mode_three_inactive_cruise_reads_navigation_but_never_holds_or_releases
   assert mode4_weighted_signal('green', result).eligible
 
 
-def test_mode_three_safe_driving_requires_fresh_explicit_navigation_status():
-  navi = packet(10., 'GREEN')
-  navi.navigationStatus.mode = 'safe_driving'
-  navi.navigationStatus.guidanceActive = False
+@pytest.mark.parametrize('status', SAFE_DRIVING)
+def test_mode_three_safe_driving_requires_fresh_explicit_navigation_status(status):
+  navi = with_status(packet(10., 'GREEN'), status)
   navi.navigationStatus.meta.receivedMonoTimeNanos = int(8. * 1e9)
   result = step(NaviSignalAssist(), 10., navi, mode=3)
   assert not result.available and result.reason == 'not_live_guidance'
