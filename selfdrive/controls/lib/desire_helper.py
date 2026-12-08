@@ -10,7 +10,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LaneChangeState, LaneChangeDirection, TurnDirection,
   LANE_CHANGE_SPEED_MIN, LANE_CHANGE_TIME_MAX,
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
-  LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA,
+  LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA, LANE_CHANGE_WAIT_LAMP,
   DESIRES, TURN_DESIRES
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
@@ -18,6 +18,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import clas
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import NO_ITEM, CanceledAtcRequest, atc_item
+from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   AtcRightAdmission, admission_applies, right_admission_clear)
 
@@ -178,6 +179,10 @@ class DesireHelper:
     self.atc_canceled = CanceledAtcRequest()
     # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
     self.atc_right_admission = AtcRightAdmission()
+    # ATC 차선변경은 실제 램프 점등 확인과 LaneChangeDelay 후에만 시작합니다(atc_lamp.py).
+    self.atc_lamp_confirm = AtcLampConfirm()
+    self.atc_lamp_armed = False
+    self.atc_lamp_gate = False
     self.bsd_stalk_cancelled = False
     self.bsd_abort_allowed = False
     self.bsd_abort_direction = LaneChangeDirection.none
@@ -507,6 +512,9 @@ class DesireHelper:
       self.lane_change_wait_reason = LANE_CHANGE_WAIT_BSD
     elif not side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh):
       self.lane_change_wait_reason = LANE_CHANGE_WAIT_BSD_DATA
+    elif self.atc_lamp_gate and not (self.lane_change_delay == 0
+                                     and self.atc_lamp_confirm.ready(carstate, self.laneChangeDelay)):
+      self.lane_change_wait_reason = LANE_CHANGE_WAIT_LAMP
 
   # ─────────────────────────────────────────────
   # main update
@@ -705,6 +713,9 @@ class DesireHelper:
     )
     atc_lane_change_only = atc_lane_change_requested and not driver_enabled
     atc_owns_request = atc_enabled and not driver_enabled and not ovt_enabled
+    # The LANECHANGE command is a 0.2 s pulse: it keeps its existing immediate start (not lamp-gated).
+    atc_lamp_gate = self.atc_lamp_gate = atc_owns_request and self.carrot_lane_change_count == 0
+    self.atc_lamp_confirm.update(carstate, blinker_state if atc_lamp_gate else BLINKER_NONE)
     if not atc_owns_request or blinker_state != self.atc_bsd_wait_direction:
       self.atc_bsd_wait_direction = BLINKER_NONE
     # Do not treat a blocked->available retry as permission to cross solid/unknown lines.
@@ -907,6 +918,24 @@ class DesireHelper:
                     and self.laneChangeNeedTorque <= 0 and not self.next_lane_change):
                 self.lane_change_state = LaneChangeState.laneChangeStarting
 
+              # 모든 ATC 시작 경로: LaneChangeDelay가 지나고, 램프 피드백이 있는 차량은 요청한 램프가 실제로 켜진 뒤에만
+              # 시작합니다. 1프레임 트리거는 무장만 하고, 준비되면 시작 조건을 다시 모두 확인합니다.
+              atc_lamp_ready = self.lane_change_delay == 0 and self.atc_lamp_confirm.ready(carstate, self.laneChangeDelay)
+              if not atc_lamp_gate:
+                self.atc_lamp_armed = False
+              elif self.lane_change_state == LaneChangeState.laneChangeStarting and not atc_lamp_ready:
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.atc_lamp_armed = True
+                self.desireLog = f"ATC: waiting for the {side.name} turn signal"
+              elif (self.atc_lamp_armed and atc_lamp_ready
+                    and self.lane_change_state == LaneChangeState.preLaneChange
+                    and side.lane_change_available and not bsd_active
+                    and (torque_applied or not (atc_lane_change_manual_only or self.laneChangeNeedTorque > 0
+                                                or self.next_lane_change))
+                    and (not atc_right_auto or atc_right_admission_ready)
+                    and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
+                self.lane_change_state = LaneChangeState.laneChangeStarting
+
         elif self.lane_change_state == LaneChangeState.laneChangeStarting:
           self.lane_change_ll_prob = max(self.lane_change_ll_prob - 2 * DT_MDL, 0.0)
           direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
@@ -1013,6 +1042,7 @@ class DesireHelper:
     if self.lane_change_state != LaneChangeState.preLaneChange:
       self.atc_bsd_wait_direction = BLINKER_NONE
       self.atc_right_admission.armed = False
+      self.atc_lamp_armed = False
 
     # timer
     if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):

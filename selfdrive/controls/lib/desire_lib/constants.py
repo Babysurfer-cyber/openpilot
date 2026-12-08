@@ -18,6 +18,7 @@ BLINKER_BOTH = 3
 LANE_CHANGE_WAIT_NONE = 0
 LANE_CHANGE_WAIT_BSD = 1        # BSD detected or in its hold, and torque cannot override it
 LANE_CHANGE_WAIT_BSD_DATA = 2   # the blind-spot sensors of that side cannot report a clear lane
+LANE_CHANGE_WAIT_LAMP = 3       # ATC: LaneChangeDelay or the physical turn-signal confirmation is still pending
 
 DESIRES = {
   LaneChangeDirection.none: {

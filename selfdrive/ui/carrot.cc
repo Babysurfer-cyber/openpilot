@@ -1802,7 +1802,7 @@ public:
         bool right_blindspot = car_state.getRightBlindspot();
         
         // laneChangeWaitReason follows the start gate: 1 = BSD or its hold blocks the start (torque cannot override),
-        // 2 = the blind-spot sensors of that side cannot report a clear lane.
+        // 2 = the blind-spot sensors of that side cannot report a clear lane, 3 = ATC turn signal not confirmed yet.
         const int wait_reason = meta.getLaneChangeWaitReason();
         bool left_unsafe = left_blindspot || (laneChangeDirection == cereal::LaneChangeDirection::LEFT && wait_reason == 1);
         bool right_unsafe = right_blindspot || (laneChangeDirection == cereal::LaneChangeDirection::RIGHT && wait_reason == 1);
@@ -1832,9 +1832,9 @@ public:
             is_pre_lc = false;
             is_in_lc = false;
         }
-        // Without BSD data the target lane is never shown as clear: no steer prompt (blinker icon only).
+        // Without BSD data or a confirmed ATC turn signal, no steer prompt (blinker icon only).
         bool selected_unsafe = (laneChangeDirection == cereal::LaneChangeDirection::LEFT) ? left_unsafe : right_unsafe;
-        if (is_pre_lc && wait_reason == 2 && !selected_unsafe) {
+        if (is_pre_lc && wait_reason >= 2 && !selected_unsafe) {
             is_pre_lc = false;
         }
         // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
