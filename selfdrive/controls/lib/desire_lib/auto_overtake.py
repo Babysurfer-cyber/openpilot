@@ -43,6 +43,8 @@ LEFT_LANE_FASTER_KPH = 20.0
 LEFT_LANE_SCAN_M = 150.0
 ROUTE_MANEUVER_BLOCK_M = 2000.0
 ROUTE_MANEUVER_PASSED_M = -200.0
+# carrotMan.xDistToTurn beyond this is not a usable route distance (corrupt or uninitialized value).
+ROUTE_DIST_PLAUSIBLE_M = 1_000_000.0
 TRIGGER_CONFIRM_S = 3.0
 TRIGGER_LOST_S = 0.5
 
@@ -75,6 +77,20 @@ COOLDOWN_S = 10.0
 ATC_IDLE_TYPES = ("", "none")
 V_CRUISE_MIN_KPH = 30.0
 V_CRUISE_MAX_KPH = 200.0
+
+
+class AtcPhase(IntEnum):
+  """carrotMan.atcType (carrot_serv.update_auto_turn) split into what ATC is doing.
+
+  NONE      no route maneuver ("", "none", "none prepare")
+  PREPARE   "<maneuver> prepare": the maneuver is still beyond the ATC start distance (160-350 m); ATC is not acting
+  ACTIVE    "<maneuver>": ATC acts inside the start distance (turn/fork/atc left/right, straight)
+  CANCELED  "<maneuver> canceled": the driver paused the acting ATC maneuver
+  """
+  NONE = 0
+  PREPARE = 1
+  ACTIVE = 2
+  CANCELED = 3
 
 
 class OvertakeState(IntEnum):
@@ -141,13 +157,31 @@ def rear_right_distance(carstate) -> float:
   return 0.0
 
 
-def atc_requesting(atc_type: str) -> bool:
-  return atc_type.strip().lower() not in ATC_IDLE_TYPES
+def atc_phase(atc_type: str) -> AtcPhase:
+  atc_type = str(atc_type).strip().lower()
+  phase, base = AtcPhase.ACTIVE, atc_type
+  for suffix, suffix_phase in ((" canceled", AtcPhase.CANCELED), (" prepare", AtcPhase.PREPARE)):
+    if atc_type.endswith(suffix):
+      phase, base = suffix_phase, atc_type[:-len(suffix)].strip()
+      break
+  return AtcPhase.NONE if base in ATC_IDLE_TYPES else phase
 
 
-def atc_requesting_side(atc_type: str, side: str) -> bool:
-  atc_type = atc_type.strip().lower()
-  return atc_type not in ATC_IDLE_TYPES and "canceled" not in atc_type and side in atc_type
+def atc_acting(atc_type: str) -> bool:
+  """ATC acts on a maneuver (or the driver paused it): an overtake yields. A distant "prepare" is not acting."""
+  return atc_phase(atc_type) in (AtcPhase.ACTIVE, AtcPhase.CANCELED)
+
+
+def route_maneuver_distance(carrotMan) -> tuple[bool, float]:
+  """(a route maneuver is announced, its distance in m or nan when the distance is unusable)."""
+  try:
+    turn_info = int(getattr(carrotMan, "xTurnInfo", -1))
+  except (TypeError, ValueError, OverflowError):
+    return True, math.nan
+  if turn_info <= 0:
+    return False, math.nan
+  dist = _finite(getattr(carrotMan, "xDistToTurn", math.nan))
+  return True, dist if abs(dist) <= ROUTE_DIST_PLAUSIBLE_M else math.nan
 
 
 class AutoOvertake:
@@ -294,10 +328,26 @@ class AutoOvertake:
 
   @staticmethod
   def _route_blocks(carrotMan) -> bool:
-    turn_info = int(getattr(carrotMan, "xTurnInfo", -1))
-    dist = _finite(getattr(carrotMan, "xDistToTurn", math.nan))
-    upcoming = turn_info > 0 and math.isfinite(dist) and ROUTE_MANEUVER_PASSED_M < dist < ROUTE_MANEUVER_BLOCK_M
-    return upcoming or atc_requesting(str(getattr(carrotMan, "atcType", "")))
+    """The 2 km route guard. ATC acting (or paused by the driver) always blocks; a "prepare" only through the guard."""
+    atc_type = str(getattr(carrotMan, "atcType", ""))
+    phase = atc_phase(atc_type)
+    if phase in (AtcPhase.ACTIVE, AtcPhase.CANCELED):
+      return True
+    announced, dist = route_maneuver_distance(carrotMan)
+    if announced and not math.isfinite(dist):
+      return True  # a maneuver whose distance is lost or corrupt cannot be shown to be far away
+    if phase == AtcPhase.PREPARE and not (announced and dist >= ROUTE_MANEUVER_BLOCK_M):
+      # A prepare is far only if its maneuver is measured beyond the guard; otherwise the guard (or missing data) blocks.
+      return True
+    return announced and ROUTE_MANEUVER_PASSED_M < dist < ROUTE_MANEUVER_BLOCK_M
+
+  def _atc_holds_side(self, carrotMan, side: str) -> bool:
+    """ATC acts toward side, or prepares a maneuver toward side that the 2 km route guard already covers."""
+    atc_type = str(getattr(carrotMan, "atcType", "")).strip().lower()
+    phase = atc_phase(atc_type)
+    if side not in atc_type or phase in (AtcPhase.NONE, AtcPhase.CANCELED):
+      return False
+    return phase == AtcPhase.ACTIVE or self._route_blocks(carrotMan)
 
   def _trigger(self, carstate, radarState, carrotMan, fsm_state) -> tuple[bool, str]:
     if self.cooldown > 0.0:
@@ -364,7 +414,7 @@ class AutoOvertake:
         return True
     return False
 
-  def _return_lane_safe(self, carstate, radarState, atc_type: str) -> tuple[bool, str]:
+  def _return_lane_safe(self, carstate, radarState, carrotMan) -> tuple[bool, str]:
     if not self.lane.in_lane1:
       return False, "lane 1 not confirmed"
     if not carstate.rightRearRadarValid:
@@ -374,7 +424,7 @@ class AutoOvertake:
     safe, reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
     if safe and self._right_lane_has_slow_car(carstate, radarState):
       return False, "slow car in lane 2"
-    if safe and atc_requesting_side(atc_type, "left"):
+    if safe and self._atc_holds_side(carrotMan, "left"):
       return False, "ATC left"
     return safe, reason
 
@@ -507,7 +557,7 @@ class AutoOvertake:
       if self._steering_against(carstate, BLINKER_LEFT):
         self.cancel("driver steering")
         return
-      if atc_requesting(atc_type):
+      if atc_acting(atc_type) or (atc_phase(atc_type) == AtcPhase.PREPARE and self._route_blocks(carrotMan)):
         self.cancel("ATC has priority")
         return
       if self.bus_lane.active:
@@ -543,7 +593,7 @@ class AutoOvertake:
       return
 
     # ── in lane 1 ──
-    if atc_requesting_side(atc_type, "right"):
+    if self._atc_holds_side(carrotMan, "right"):
       self.cancel("ATC exit has priority")
       return
 
@@ -563,7 +613,7 @@ class AutoOvertake:
     if state == OvertakeState.RETURN_WAIT:
       if self.lane.in_lane1:
         self._track_rear(carstate)
-      safe, reason = self._return_lane_safe(carstate, radarState, atc_type)
+      safe, reason = self._return_lane_safe(carstate, radarState, carrotMan)
       if safe and self.retry_holdoff > 0.0:
         safe, reason = False, "retry holdoff"
       self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
@@ -580,7 +630,7 @@ class AutoOvertake:
         return
       if self.lane.in_lane1:
         self._track_rear(carstate)
-      safe, safe_reason = self._return_lane_safe(carstate, radarState, atc_type)
+      safe, safe_reason = self._return_lane_safe(carstate, radarState, carrotMan)
       if not safe:
         self._back_to_return_wait(safe_reason)
         return
