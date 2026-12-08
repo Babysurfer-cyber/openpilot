@@ -18,6 +18,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import clas
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import NO_ITEM, CanceledAtcRequest, atc_item
+from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
+  AtcRightAdmission, admission_applies, right_admission_clear)
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -174,6 +176,8 @@ class DesireHelper:
     self.odometer = 0.0
     self.atc_item_now = NO_ITEM
     self.atc_canceled = CanceledAtcRequest()
+    # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
+    self.atc_right_admission = AtcRightAdmission()
     self.bsd_stalk_cancelled = False
     self.bsd_abort_allowed = False
     self.bsd_abort_direction = LaneChangeDirection.none
@@ -508,7 +512,7 @@ class DesireHelper:
   # main update
   # ─────────────────────────────────────────────
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
-             overtake_inputs_valid=False, bsd_car_state_fresh=True):
+             overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True):
     self.lane_change_blocked = 0
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
@@ -611,6 +615,11 @@ class DesireHelper:
 
     # per-side compute (좌/우 모두)
     self._process_sides(carstate, modeldata, radarState)
+    # Evaluated every frame so that the confirmation needs an unbroken run of clear frames.
+    atc_right_admission_ready = self.atc_right_admission.update(
+      right_admission_clear(carstate, self.right, radarState, car_state_fresh=bsd_car_state_fresh,
+                            radar_state_fresh=radar_state_fresh),
+      int(getattr(modeldata, "timestampEof", 0)))
 
     # desire state from model
     self._check_desire_state(modeldata, carstate, self.maneuver_type)
@@ -883,6 +892,21 @@ class DesireHelper:
                 self.atc_bsd_wait_direction = blinker_state
                 self.desireLog = f"ATC: {side.name} BSD data unavailable"
 
+              # 우측 ATC가 알려진 점선을 토크 없이 넘는 경우: 기존 1프레임 트리거는 요청을 무장만 하고,
+              # 전체 조건이 ADMISSION_CONFIRM_S 동안 끊김 없이 유지되어야 시작합니다(atc_admission.py).
+              # 준비 조건에 BSD 데이터 유효성이 포함되므로 무장 후 시작도 위의 데이터 확인을 우회하지 않습니다.
+              atc_right_auto = (atc_owns_request and blinker_state == BLINKER_RIGHT and not torque_applied
+                                and self.atc_type in ("fork right", "atc right") and admission_applies(side))
+              if not atc_right_auto:
+                self.atc_right_admission.armed = False
+              elif self.lane_change_state == LaneChangeState.laneChangeStarting and not atc_right_admission_ready:
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.atc_right_admission.armed = True
+                self.desireLog = "ATC right: confirming the dashed-line admission"
+              elif (self.atc_right_admission.armed and atc_right_admission_ready
+                    and self.laneChangeNeedTorque <= 0 and not self.next_lane_change):
+                self.lane_change_state = LaneChangeState.laneChangeStarting
+
         elif self.lane_change_state == LaneChangeState.laneChangeStarting:
           self.lane_change_ll_prob = max(self.lane_change_ll_prob - 2 * DT_MDL, 0.0)
           direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
@@ -988,6 +1012,7 @@ class DesireHelper:
     
     if self.lane_change_state != LaneChangeState.preLaneChange:
       self.atc_bsd_wait_direction = BLINKER_NONE
+      self.atc_right_admission.armed = False
 
     # timer
     if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):

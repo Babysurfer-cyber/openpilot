@@ -13,6 +13,7 @@ from openpilot.selfdrive.controls.lib.desire_lib import lane_position
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosition, line_is_blue, line_is_dashed,
                                                                        line_is_lane1_boundary)
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
+from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMISSION_CONFIRM_FRAMES
 
 LCS = log.LaneChangeState
 DT = 0.05
@@ -59,7 +60,7 @@ class Rig:
                                           gearShifter='drive', vCruise=110., navLinkClass=1, navDataValid=True,
                                           leftLaneLine=WHITE_DASHED, rightLaneLine=WHITE_DASHED,
                                           blinkerLampMonitorAvailable=True, blinkerLampFeedbackValid=True,
-                                          rightRearRadarValid=True)
+                                          rightRearRadarValid=True, laneLineInfoValid=True)
     self.model = log.ModelDataV2.new_message()
     self.model.init('laneLines', 4)
     self.model.init('roadEdges', 2)
@@ -1060,6 +1061,16 @@ def _atc_right_pre(monkeypatch):
   return rig
 
 
+def _atc_right_starts_after_the_admission(rig):
+  # Right ATC across a white dashed line without torque starts only after the dashed-line admission has been
+  # clear for ADMISSION_CONFIRM_FRAMES (atc_admission.py), not on the trigger frame.
+  for _ in range(ADMISSION_CONFIRM_FRAMES - 1):
+    rig.step()
+    assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+
+
 @pytest.mark.parametrize("missing_field", ("rightBsdStockValid", "rightBsdCornerValid"))
 def test_atc_waits_for_target_side_data_and_retries_the_same_request(monkeypatch, missing_field):
   rig = _atc_right_pre(monkeypatch)
@@ -1069,8 +1080,7 @@ def test_atc_waits_for_target_side_data_and_retries_the_same_request(monkeypatch
   assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.helper.desireLog == "ATC: right BSD data unavailable"
   setattr(rig.state, missing_field, True)
-  rig.step()
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  _atc_right_starts_after_the_admission(rig)
   assert rig.helper.lane_change_atc_request
 
 
@@ -1095,8 +1105,7 @@ def test_atc_does_not_start_from_cached_car_state(monkeypatch):
   assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.helper.desireLog == "ATC: right BSD data unavailable"
   rig.bsd_car_state_fresh = True
-  rig.step()
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  _atc_right_starts_after_the_admission(rig)
 
 
 def test_atc_bsd_data_recovery_does_not_override_a_solid_line(monkeypatch):
@@ -1114,8 +1123,8 @@ def test_atc_bsd_data_recovery_does_not_override_a_solid_line(monkeypatch):
 def test_atc_target_bsd_data_loss_uses_existing_crossing_window(monkeypatch, early, cause):
   rig = _atc_right_pre(monkeypatch)
   rig.probability = 1.0
-  rig.step()
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting and rig.helper.lane_change_atc_request
+  _atc_right_starts_after_the_admission(rig)
+  assert rig.helper.lane_change_atc_request
   if not early:
     rig.model.laneLines[2].y = [0.8] * 33
     rig.step()

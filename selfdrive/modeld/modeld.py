@@ -354,6 +354,10 @@ class ModelState:
     return combined_outputs_dict
 
 
+def _receipt_fresh(sm, now: float, service: str, max_age: float) -> bool:
+  return sm.all_valid([service]) and 0.0 < sm.recv_time[service] <= now < sm.recv_time[service] + max_age
+
+
 def _auto_overtake_inputs_valid(sm, now: float, car_state_fresh: bool) -> bool:
   # Check receipt times after inference as well. CarrotMan publishes at 20 Hz,
   # but is declared on-demand, so SubMaster does not age out its last route.
@@ -557,7 +561,8 @@ def main(demo=False):
       car_state_fresh = car_state_receipt_fresh(sm, now)
       DH.update(sm['carState'], modelv2_send.modelV2, sm['carControl'].latActive, lane_change_prob, sm['carrotMan'], sm['radarState'],
                 overtake_inputs_valid=_auto_overtake_inputs_valid(sm, now, car_state_fresh),
-                bsd_car_state_fresh=car_state_fresh)
+                bsd_car_state_fresh=car_state_fresh,
+                radar_state_fresh=_receipt_fresh(sm, now, "radarState", 10 * DT_MDL))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked
