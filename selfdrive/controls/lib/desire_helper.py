@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, Ca
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   AtcRightAdmission, admission_applies, right_admission_clear)
+from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_S, AtcSolidLineHold
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -187,6 +188,8 @@ class DesireHelper:
     self.atc_lamp_confirm = AtcLampConfirm()
     self.atc_lamp_armed = False
     self.atc_lamp_gate = False
+    # 토크 없는 ATC 차선변경은 그쪽에 실선이 보인 뒤 ATC_SOLID_HOLD_S가 지나야 시작합니다(atc_line_hold.py).
+    self.atc_line_hold = AtcSolidLineHold()
     self.bsd_stalk_cancelled = False
     self.bsd_abort_allowed = False
     self.bsd_abort_direction = LaneChangeDirection.none
@@ -656,6 +659,8 @@ class DesireHelper:
 
     # per-side compute (좌/우 모두)
     self._process_sides(carstate, modeldata, radarState)
+    # 상태와 무관하게 매 프레임 갱신합니다: ATC 요청 이전의 실선 관측도 유지 시간에 포함됩니다.
+    self.atc_line_hold.update_lines(carstate.leftLaneLine, carstate.rightLaneLine)
     # Evaluated every frame so that the confirmation needs an unbroken run of clear frames.
     atc_right_admission_ready = self.atc_right_admission.update(
       right_admission_clear(carstate, self.right, radarState, car_state_fresh=bsd_car_state_fresh,
@@ -759,6 +764,12 @@ class DesireHelper:
       side is not None and
       side.lane_line_info_mod not in (0, 5)
     )
+    # 실선 유지가 적용되는 요청: 내비게이션이 소유한 ATC 차선변경(LANECHANGE 명령 펄스는 제외).
+    # 이 경우에도 운전자 토크가 있으면 유지와 무관하게 기존대로 시작합니다.
+    atc_line_hold_scope = atc_lane_change_only and not ovt_enabled and self.carrot_lane_change_count == 0
+    # 유지 중 거부된 시작은 유지가 끝나는 프레임에 한 번만 일반 시작 조건으로 다시 판단합니다.
+    atc_line_hold_release = self.atc_line_hold.release(
+      blinker_state, atc_line_hold_scope and self.lane_change_state == LaneChangeState.preLaneChange)
 
     # auto lane change trigger (기존 로직 유지하되 side 기반)
     auto_lane_change_trigger = False
@@ -899,7 +910,8 @@ class DesireHelper:
               bsd_retry = self.atc_bsd_wait_direction == blinker_state and side.lane_change_available
               block_released_auto = (block_released or bsd_retry) and not atc_lane_change_retry_line_blocked
               start_gate = (side.lane_change_available_geom and self.lane_change_delay == 0) or \
-                           side.lane_line_info_edge_detect or solid_line_blocked or block_released_auto or atc_line_release
+                           side.lane_line_info_edge_detect or solid_line_blocked or block_released_auto or \
+                           atc_line_release or atc_line_hold_release
 
               # After the third physical OFF edge, do not launch a delayed
               # one-touch lane change until a *fourth actual ON* is observed.
@@ -926,6 +938,7 @@ class DesireHelper:
                   return side.lane_change_available or atc_line_release
                 if torque or ((not atc_lane_change_manual_only) and (
                   auto_lane_change_trigger or side.lane_line_info_edge_detect or block_released_auto
+                  or atc_line_hold_release
                 )):
                   # 여기서는 시작 직전 안전성 체크
                   return side.lane_change_available or atc_line_release
@@ -978,6 +991,15 @@ class DesireHelper:
               if (self.atc_lamp_armed and atc_lamp_ready and side.lane_change_available and not bsd_active
                   and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
                 self.torque_start_ready = True
+
+              # 모든 시작 경로 뒤의 마지막 확인: 토크 없는 ATC 차선변경은 그쪽에 실선(어떤 색이든)이 보인 뒤
+              # ATC_SOLID_HOLD_S 동안 시작하지 않습니다. 실선 사이 한 프레임의 점선 오인식으로 시작하지 않도록
+              # 거부된 시작은 무장만 하고, 유지가 끝나면 위의 시작 조건을 다시 모두 확인합니다(atc_line_hold.py).
+              if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_line_hold_scope
+                  and not torque_applied and self.atc_line_hold.held(blinker_state)):
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.atc_line_hold.arm(blinker_state)
+                self.desireLog = f"ATC: {side.name} solid line within {ATC_SOLID_HOLD_S:.0f}s"
 
         elif self.lane_change_state == LaneChangeState.laneChangeStarting:
           self.lane_change_ll_prob = max(self.lane_change_ll_prob - 2 * DT_MDL, 0.0)
@@ -1086,6 +1108,7 @@ class DesireHelper:
       self.atc_bsd_wait_direction = BLINKER_NONE
       self.atc_right_admission.armed = False
       self.atc_lamp_armed = False
+      self.atc_line_hold.armed = BLINKER_NONE
 
     # timer
     if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):
