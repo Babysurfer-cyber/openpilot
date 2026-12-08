@@ -954,9 +954,13 @@ class DesireHelper:
     self.prev_desire_enabled = desire_enabled
 
     # 반대 방향 토크로 cancel (기존 유지)
+    # 실행 중(Starting/Finishing)에는 깜빡이 입력이 먼저 끝나도(ATC 명령 0.2초 펄스 종료, 원터치 램프 소등)
+    # 진행 중인 차선변경 방향을 기준으로 반대 토크 취소를 계속 받습니다.
+    executing_direction = self.lane_change_direction if self.lane_change_state in (
+      LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing) else LaneChangeDirection.none
     steering_pressed_cancel = carstate.steeringPressed and (
-      (carstate.steeringTorque < 0 and blinker_state == BLINKER_LEFT) or
-      (carstate.steeringTorque > 0 and blinker_state == BLINKER_RIGHT)
+      (carstate.steeringTorque < 0 and (blinker_state == BLINKER_LEFT or executing_direction == LaneChangeDirection.left)) or
+      (carstate.steeringTorque > 0 and (blinker_state == BLINKER_RIGHT or executing_direction == LaneChangeDirection.right))
     )
     if steering_pressed_cancel and self.lane_change_state != LaneChangeState.off:
       self.lane_change_direction = LaneChangeDirection.none

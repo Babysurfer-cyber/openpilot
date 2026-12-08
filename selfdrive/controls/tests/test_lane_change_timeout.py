@@ -429,6 +429,51 @@ def test_driver_opposite_torque_still_cancels_after_the_old_window(monkeypatch, 
     assert rig.step() == LCS.off
 
 
+@pytest.mark.parametrize('phase', ('starting', 'finishing'))
+@pytest.mark.parametrize('kind', ('atc_command', 'one_touch_lamp_off'))
+def test_driver_opposite_torque_cancels_after_the_request_input_ended(monkeypatch, side, kind, phase):
+  """The ATC command (0.2 s pulse) or the one-touch lamp can end while the change is still executing.
+
+  The cancel then follows the executing lane change direction instead of the (now NONE) blinker input.
+  """
+  rig = start(Rig(side, monkeypatch), 'atc_command' if kind == 'atc_command' else 'one_touch')
+  if kind == 'one_touch_lamp_off':
+    rig.hold_until(1.0)
+    rig.lamps(False)
+  rig.hold_until(4.0)
+  if phase == 'finishing':
+    rig.probability = 0.
+    assert rig.step() == LCS.laneChangeFinishing
+  # No blinker input is left: the ATC pulse is over / the driver lamp is off.
+  assert rig.helper.carrot_lane_change_count == 0
+  assert rig.helper.driver_blinker_state == 0
+  assert rig.helper.desire in LANE_CHANGE_DESIRES
+  rig.torque(-1)
+  assert rig.step() == LCS.off
+  assert rig.helper.desire == log.Desire.none
+  assert rig.helper.lane_change_direction == log.LaneChangeDirection.none
+  rig.torque(0)
+  for _ in range(frames(3.)):
+    assert rig.step() == LCS.off
+    assert rig.helper.desire == log.Desire.none
+
+
+@pytest.mark.parametrize('kind', ('atc_command', 'one_touch_lamp_off'))
+def test_torque_toward_the_change_after_the_request_input_ended_does_not_cancel(monkeypatch, side, kind):
+  rig = start(Rig(side, monkeypatch), 'atc_command' if kind == 'atc_command' else 'one_touch')
+  if kind == 'one_touch_lamp_off':
+    rig.hold_until(1.0)
+    rig.lamps(False)
+  rig.hold_until(4.0)
+  rig.torque(1)
+  for _ in range(frames(1.)):
+    assert rig.step() == LCS.laneChangeStarting
+    assert rig.helper.desire in LANE_CHANGE_DESIRES
+  rig.torque(0)
+  rig.complete()
+  assert rig.helper.lane_change_state == LCS.off
+
+
 @pytest.mark.parametrize('kind', ('one_touch', 'atc_type'))
 def test_bsd_wait_longer_than_ten_seconds_is_not_execution_time(monkeypatch, side, kind):
   rig = Rig(side, monkeypatch)
