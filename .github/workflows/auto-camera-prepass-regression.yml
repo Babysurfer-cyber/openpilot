@@ -8,7 +8,11 @@ on:
       - selfdrive/car/cruise.py
       - selfdrive/car/tests/test_auto_mode_camera.py
       - selfdrive/car/tests/test_auto_camera_prepass_standalone.py
+      - selfdrive/car/tests/test_auto_camera_hold_release.py
+      - selfdrive/car/tests/test_auto_camera_hold_replay.py
       - selfdrive/car/tests/test_laneless_atc_standalone.py
+      - selfdrive/carrot/tests/test_auto_mode_tollgate_removed.py
+      - selfdrive/debug/auto_camera_hold_replay.py
       - opendbc_repo/opendbc/car/car.capnp
       - opendbc_repo/opendbc/car/hyundai/carstate.py
       - opendbc_repo/opendbc/car/hyundai/tests/test_navi_freshness.py
@@ -29,6 +33,8 @@ jobs:
         run: |
           test -L cereal/car.capnp
           test "$(readlink cereal/car.capnp)" = "../opendbc_repo/opendbc/car/car.capnp"
-          python3 -m py_compile selfdrive/car/cruise.py selfdrive/car/tests/test_auto_mode_camera.py selfdrive/car/tests/test_auto_camera_prepass_standalone.py opendbc_repo/opendbc/car/hyundai/carstate.py opendbc_repo/opendbc/car/hyundai/tests/test_navi_freshness.py
+          python3 -m py_compile selfdrive/car/cruise.py selfdrive/car/tests/test_auto_mode_camera.py selfdrive/car/tests/test_auto_camera_prepass_standalone.py selfdrive/car/tests/test_auto_camera_hold_release.py selfdrive/car/tests/test_auto_camera_hold_replay.py selfdrive/carrot/tests/test_auto_mode_tollgate_removed.py selfdrive/debug/auto_camera_hold_replay.py opendbc_repo/opendbc/car/hyundai/carstate.py opendbc_repo/opendbc/car/hyundai/tests/test_navi_freshness.py
       - name: Execute isolated production-method regressions
-        run: python3 selfdrive/car/tests/test_auto_camera_prepass_standalone.py -v
+        run: |
+          python3 selfdrive/car/tests/test_auto_camera_prepass_standalone.py -v
+          python3 selfdrive/carrot/tests/test_auto_mode_tollgate_removed.py -v
