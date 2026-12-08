@@ -599,6 +599,132 @@ def test_held_lever_consecutive_changes_are_not_cut_at_the_old_window(monkeypatc
       assert rig.helper.lane_change_state == LCS.laneChangeStarting
       assert repeat_pending and not rig.helper.held_repeat_pending
   assert crossings == 2
-  assert rig.max_timer > OLD_FLASH_WINDOW_S
+  # The held sequence executed for longer than the old window without being cut.
+  assert sum(state in EXECUTING for state, *_ in rig.trace) * DT_MDL > OLD_FLASH_WINDOW_S
   assert rig.helper.lane_change_state == LCS.off
   assert rig.helper.desireLog == "Lane change completed"
+
+
+def _held_start(rig):
+  rig.press()
+  for _ in range(frames(1.)):
+    if rig.step() == LCS.laneChangeStarting:
+      break
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  rig.max_timer = 0.
+
+
+def _held_lane(rig, offset, execution_s, next_lane_open=True):
+  """The model changes one lane for execution_s with the lever held; return (offset, execution timer).
+
+  next_lane_open=False: no further lane is visible beyond the target lane yet.
+  """
+  rig.probability = .9
+  rig.outer_lane_open = next_lane_open
+  for _ in range(frames(execution_s)):
+    offset = min(offset + .1, 2.4)
+    rig.shift(rig.toward * offset)
+    assert rig.step() == LCS.laneChangeStarting
+    assert not rig.helper.held_repeat_pending
+    assert rig.helper.desire in LANE_CHANGE_DESIRES
+  assert rig.helper.held_crossed
+  return offset - 3.6, rig.helper.lane_change_timer  # the crossed line is now the line behind the car
+
+
+def _held_next_lane(rig, offset, wait_s):
+  """The model reports the lane done and the next lane appears after wait_s; return (offset, max wait timer)."""
+  rig.probability = 0.
+  waited, wait_timer = 0, 0.
+  while rig.helper.held_repeat_pending or waited == 0:
+    if waited == frames(wait_s) + 1:
+      rig.outer_lane_open = True
+    assert waited <= frames(wait_s) + frames(1.), "the next held lane did not start"
+    offset = min(offset + .1, 0.)
+    rig.shift(rig.toward * offset)
+    assert rig.step() == LCS.laneChangeStarting
+    if rig.helper.held_repeat_pending:
+      assert rig.helper.desire == log.Desire.none
+      wait_timer = max(wait_timer, rig.helper.lane_change_timer)
+    waited += 1
+  # The next lane starts with its own execution timer.
+  assert rig.helper.lane_change_timer == pytest.approx(DT_MDL)
+  return offset, wait_timer
+
+
+@pytest.mark.parametrize('wait_s', (0., 4.0, 9.5))
+def test_held_lever_each_lane_gets_its_own_execution_limit(monkeypatch, side, wait_s):
+  """One cumulative timer cut the fourth 2.35 s held lane at 9.45 s; every lane is a new change."""
+  rig = Rig(side, monkeypatch)
+  _held_start(rig)
+  lanes, offset, executions, waits = 5, 0., [], []
+  for lane in range(lanes):
+    offset, execution = _held_lane(rig, offset, 4.0, next_lane_open=wait_s == 0 or lane == lanes - 1)
+    executions.append(execution)
+    if lane < lanes - 1:
+      offset, wait = _held_next_lane(rig, offset, wait_s)
+      waits.append(wait)
+  rig.release()  # stop after the last lane
+  rig.complete()
+  assert all(OLD_FLASH_WINDOW_S < t < constants.LANE_CHANGE_TIME_MAX for t in executions)
+  assert sum(executions) > 2 * constants.LANE_CHANGE_TIME_MAX
+  # The wait for the next lane is counted on its own, not added to an execution.
+  assert all(wait_s <= w < wait_s + 1. for w in waits)
+  assert rig.max_timer < constants.LANE_CHANGE_TIME_MAX
+  assert not any("timeout" in log_ for _, _, log_, _ in rig.trace)
+  assert rig.helper.desireLog == "Lane change completed"
+  assert rig.helper.lane_change_state == LCS.off
+
+
+def test_held_lever_lane_that_never_completes_still_times_out_at_ten_seconds(monkeypatch, side):
+  rig = Rig(side, monkeypatch)
+  _held_start(rig)
+  offset, _ = _held_lane(rig, 0., 4.0)
+  _held_next_lane(rig, offset, 0.)
+  # The second lane never completes (model keeps changing, lever still held).
+  rig.probability = .5
+  limit = constants.LANE_CHANGE_TIME_MAX
+  while True:
+    state = rig.step()
+    if rig.timer_before > limit:
+      assert state == LCS.off
+      break
+    assert state == LCS.laneChangeStarting, f"ended early after {rig.timer_before:.2f} s"
+    assert not rig.helper.held_repeat_pending
+  assert limit < rig.timer_before <= limit + DT_MDL + 1e-6
+  assert rig.helper.desireLog == "Lane change timeout"
+  assert rig.helper.desire == log.Desire.none
+  assert rig.helper.one_touch_completed
+  # The lever is still held and the lamp is on: no restart without a new stalk input.
+  for _ in range(frames(5.)):
+    assert rig.step() == LCS.off
+    assert rig.helper.desire == log.Desire.none
+
+
+def test_held_lever_wait_for_the_next_lane_is_bounded(monkeypatch, side):
+  rig = Rig(side, monkeypatch)
+  _held_start(rig)
+  offset, _ = _held_lane(rig, 0., 4.0, next_lane_open=False)
+  # Lane done, but no next lane appears while the lever stays held.
+  rig.probability = 0.
+  limit = constants.LANE_CHANGE_TIME_MAX
+  waited = 0
+  while True:
+    offset = min(offset + .1, 0.)
+    rig.shift(rig.toward * offset)
+    state = rig.step()
+    if state != LCS.laneChangeStarting:
+      break
+    assert rig.helper.held_repeat_pending
+    assert rig.helper.desire == log.Desire.none  # no lane-change desire while waiting
+    waited += 1
+  assert state == LCS.off
+  assert limit < rig.timer_before <= limit + DT_MDL + 1e-6
+  assert waited * DT_MDL == pytest.approx(limit, abs=2 * DT_MDL)
+  assert rig.helper.desireLog == "Held lane change wait timeout"
+  assert rig.helper.one_touch_completed and not rig.helper.held_repeat_pending
+  # The next lane appears later with the lever still held: no restart without a new stalk input.
+  rig.outer_lane_open = True
+  rig.shift(0.)
+  for _ in range(frames(5.)):
+    assert rig.step() == LCS.off
+    assert rig.helper.desire == log.Desire.none

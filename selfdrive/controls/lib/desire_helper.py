@@ -697,7 +697,9 @@ class DesireHelper:
       self.turn_direction = TurnDirection.none
       self.maneuver_type = "none"
       if self.lane_change_timer > LANE_CHANGE_TIME_MAX and (self.one_touch_triggered or self.lane_change_driver_request):
-        self._consume_lane_change_request(carrotMan, "Lane change timeout")
+        # 누른 채 연속 변경의 차로 사이 대기도 같은 한도로 끝내되, 실행 시간 초과와 구분해 기록합니다.
+        self._consume_lane_change_request(
+          carrotMan, "Held lane change wait timeout" if self.held_repeat_pending else "Lane change timeout")
         desire_enabled = False
 
     elif self.desire_disable_count > 0:
@@ -912,6 +914,8 @@ class DesireHelper:
                 desire_enabled = False
               elif self._held_next_lane_ready(carstate, modeldata):
                 self.held_repeat_pending = False
+                # 다음 차로는 새 차선변경이므로 실행 시간 한도를 차로마다 새로 적용합니다.
+                self.lane_change_timer = 0.0
                 self.lane_change_ll_prob = 1.0
                 self.held_crossed = self.held_model_seen = False
                 self.held_crossing.begin(modeldata, direction)
@@ -921,6 +925,8 @@ class DesireHelper:
                 # 모델은 rising edge만 받으므로 실제 1회 완료 후 None 한 프레임으로 다음 요청을 준비합니다.
                 if self.held_crossed and self.held_model_seen:
                   self.held_repeat_pending = True
+                  # 1회 실행은 끝났습니다. 다음 차로를 기다리는 시간은 실행 시간에 더하지 않고 따로 셉니다.
+                  self.lane_change_timer = 0.0
               else:
                 self.lane_change_state = LaneChangeState.laneChangeFinishing
 
