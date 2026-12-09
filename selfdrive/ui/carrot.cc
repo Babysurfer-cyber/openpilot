@@ -1470,7 +1470,8 @@ protected:
     // next city turn and its distance. Draw the existing arrow and distance;
     // no ETA, remaining distance or route bar was received, so none is drawn.
     // The stock-navigation turn box stays at vehicle_navi_hud::BOX_Y (below the SafeGuiding route
-    // bar) whether or not the bar is drawn, and centers its arrow and distance as one group.
+    // bar) whether or not the bar is drawn. The arrow is centered in its icon slot for either
+    // direction (as the CarrotNavi HUD corrects its icons); the distance text keeps its place.
     int drawVehicleNaviTurn(const UIState* s) {
         if (s->fb_w < 1200) return -1;
         SubMaster& sm = *(s->sm);
@@ -1483,9 +1484,10 @@ protected:
                                   .endsWith(" canceled", Qt::CaseInsensitive);
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
-        constexpr float text_size = 50.0f;
         NVGcolor stroke_color = COLOR_WHITE;
         ui_fill_rect(s->vg, {x, y, w, h}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
+        ui_draw_image(s, {vehicle_navi_hud::icon_x(turn), y + (h - sz) / 2, sz, sz},
+                      turn == 1 ? "ic_turn_l" : "ic_turn_r", canceled ? 0.35f : 1.0f);
         char str[64];
         if (s->scene.is_metric) {
             if (dist < 1000) snprintf(str, sizeof(str), "%d m", dist);
@@ -1494,16 +1496,8 @@ protected:
             if (dist < 1609) snprintf(str, sizeof(str), "%d ft", (int)(dist * 3.28084));
             else snprintf(str, sizeof(str), "%.1f mi", dist / 1609.344f);
         }
-        // Measure the distance text with the font it is drawn in, then center arrow + text.
         nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        nvgFontFace(s->vg, BOLD);
-        nvgFontSize(s->vg, text_size);
-        float bounds[4] = {};
-        nvgTextBounds(s->vg, 0.0f, 0.0f, str, nullptr, bounds);
-        const auto group = vehicle_navi_hud::layout(turn, bounds[2] - bounds[0]);
-        ui_draw_image(s, {(int)std::lround(group.icon_x), y + (h - sz) / 2, sz, sz},
-                      turn == 1 ? "ic_turn_l" : "ic_turn_r", canceled ? 0.35f : 1.0f);
-        ui_draw_text(s, group.text_x - bounds[0], y + h / 2, str, text_size, COLOR_WHITE, BOLD);
+        ui_draw_text(s, vehicle_navi_hud::TEXT_X, y + h / 2, str, 50, COLOR_WHITE, BOLD);
         nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
         return 0;
     }
