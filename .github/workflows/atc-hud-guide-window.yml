@@ -13,6 +13,10 @@ on:
       - 'selfdrive/ui/atc_mode_background.h'
       - 'selfdrive/ui/tests/test_atc_icon_visibility.cc'
       - 'selfdrive/ui/tests/test_atc_mode_background.cc'
+      - 'selfdrive/ui/vehicle_navi_hud.h'
+      - 'selfdrive/ui/tests/test_vehicle_navi_hud.cc'
+      - 'selfdrive/assets/images/turn_l.png'
+      - 'selfdrive/assets/images/turn_r.png'
   workflow_dispatch:
 
 permissions:
@@ -38,6 +42,12 @@ jobs:
             selfdrive/ui/tests/test_atc_mode_background.cc \
             -o /tmp/test_atc_mode_background
           /tmp/test_atc_mode_background
+      - name: Compile and test stock-navigation ATC HUD placement
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I . \
+            selfdrive/ui/tests/test_vehicle_navi_hud.cc \
+            -o /tmp/test_vehicle_navi_hud
+          /tmp/test_vehicle_navi_hud
       - name: Check Python syntax
         run: |
           python3 -m py_compile \
