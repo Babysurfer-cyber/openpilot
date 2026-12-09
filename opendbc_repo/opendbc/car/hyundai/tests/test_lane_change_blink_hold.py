@@ -85,6 +85,15 @@ def test_each_lane_change_gets_its_own_hold(run):
   assert set(run.step(STARTING, 0., 1.0)) == {run.side}
 
 
+def test_a_next_one_touch_lane_from_starting_gets_a_fresh_hold(run):
+  # desire_helper ends a change at a same-direction tap after the crossing and starts the next lane from
+  # preLaneChange, without laneChangeFinishing: the frame in preLaneChange ends the released hold.
+  run.step(STARTING, 1.0, 2.0)
+  assert set(run.step(STARTING, 0.8, 0.3)) == {0}
+  assert run.step(PRE, 0.8) == [0]
+  assert set(run.step(STARTING, 0.8, 1.0)) == {run.side}
+
+
 def test_a_repeated_model_message_does_not_advance_time():
   hold = LaneChangeBlinkHold()
   md = model(1.0, STARTING, RIGHT, right=0.)

@@ -178,7 +178,9 @@ jobs:
                         selfdrive/controls/tests/test_auto_overtake.py \
                         selfdrive/controls/tests/test_auto_overtake_policy_safety.py \
                         selfdrive/controls/tests/test_pre_lane_change_blocked.py \
-                        selfdrive/controls/tests/test_one_touch_lamp_guard.py"
+                        selfdrive/controls/tests/test_one_touch_lamp_guard.py \
+                        selfdrive/controls/tests/test_lane_crossing.py \
+                        selfdrive/controls/tests/test_one_touch_next_lane.py"
     - name: Run CAN-FD blinker kick and safety regressions
       run: |
         ${{ env.RUN }} "pytest -n 0 -q opendbc_repo/opendbc/car/hyundai/tests/test_blinker_kick.py \
