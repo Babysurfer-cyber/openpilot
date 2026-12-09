@@ -388,6 +388,42 @@ def test_camera_deceleration_is_not_canceled_or_delayed_by_a_stock_turn(monkeypa
   assert speeds[1][0] == 'CAM'
 
 
+def test_section_control_is_kept_with_a_stock_turn(monkeypatch):
+  outputs = []
+  for route_drive in (False, True):
+    drive = make_drive(monkeypatch)
+    drive.params.bools = {'VehicleNaviRouteDrive': route_drive}
+    drive.cs.vEgo = drive.cs.vEgoCluster = 90. / 3.6
+    stock_turn(drive.cs, distance=400.)
+    message = safe_guiding_message()
+    message.speed.sectionPresent = message.speed.sectionActive = True
+    message.speed.sectionSpeedLimitKph = 70
+    message.speed.sectionRemainingDistanceM = 1500
+    result = drive.update(message=message)
+    assert result.vehicleNaviAtcActive is route_drive
+    outputs.append((result.xSpdType, result.xSpdLimit, result.xSpdDist, result.desiredSource))
+  assert outputs[0] == outputs[1]
+  assert outputs[1][:2] == (4, 70)
+
+
+def test_lane_count_and_mpp_diagnostics_never_change_control(monkeypatch):
+  outputs = []
+  for lanes in (False, True):
+    drive = make_drive(monkeypatch)
+    stock_turn(drive.cs, distance=120.)
+    if lanes:
+      cs = drive.cs
+      cs.vehicleNaviMapLaneCount, cs.vehicleNaviMapLaneCountValid = 1, True
+      cs.vehicleNaviSegmentLaneCount, cs.vehicleNaviSegmentFow, cs.vehicleNaviSegmentLaneValid = 4, 2, True
+      cs.vehicleNaviMppTurnInfo, cs.vehicleNaviMppDistance, cs.vehicleNaviMppValid = 2, 60., True
+    run = []
+    for _ in range(5):
+      r = drive.update(dt=0.1, move=1.5)
+      run.append((r.xTurnInfo, r.xDistToTurn, r.atcType, r.desiredSource, round(r.desiredSpeed, 4), r.activeCarrot))
+    outputs.append(run)
+  assert outputs[0] == outputs[1]
+
+
 def test_settings_menu_exposes_stock_navigation_atc_with_off_defaults():
   settings = json.loads((REPO / 'selfdrive/carrot_settings.json').read_text(encoding='utf-8'))
   groups = []
