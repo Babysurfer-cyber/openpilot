@@ -49,6 +49,7 @@ class VehicleNaviParams(MemoryParams):
 def safe_guiding_message(*, sequence=1, sdi=False):
   """CarrotNavi connected without a route or guidance item (SafeGuiding / camera only)."""
   message = navigation_message(sdi=sdi)
+  message.navigationStatus.routePresent = False  # no destination route, as the APK reports SafeGuiding
   message.guidanceCurrent.meta.present = False
   message.route.meta.present = False
   message.speed.meta.sequence = sequence
@@ -241,11 +242,14 @@ def test_carrot_navi_guidance_takes_over_with_its_own_values(vnavi):
   assert result.xDistToTurn == 175  # CarrotNavi's 180 m less this frame's 5 m, as without a stock route
 
 
-def test_route_only_takeover_drops_the_stale_stock_item(vnavi):
+def test_destination_guidance_without_a_tbt_item_drops_the_stale_stock_item(vnavi):
+  # A route item alone (SafeGuiding) is not a takeover; CarrotNavi destination guidance is,
+  # even before its first TBT item arrives.
   stock_turn(vnavi.cs, info=1, distance=300.)
   vnavi.update(message=safe_guiding_message())
   route_only = safe_guiding_message()
   route_only.route.meta = metadata(sequence=2)
+  route_only.navigationStatus.routePresent = True
   result = vnavi.update(move=5., message=route_only)
   assert vnavi.serv.vehicle_navi_blocker == 'carrot_navi'
   assert result.vehicleNaviAtcActive is False

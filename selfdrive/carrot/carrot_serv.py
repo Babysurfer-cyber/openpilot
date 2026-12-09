@@ -21,7 +21,10 @@ from openpilot.selfdrive.navd.helpers import Coordinate
 from opendbc.car.common.conversions import Conversions as CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
-from openpilot.selfdrive.carrot.carrot_navi_control import CarrotNaviControl, get_carrot_navi_control
+from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DISCONNECTED, CARROT_NAVI_MODE_GUIDANCE,
+                                                             CARROT_NAVI_MODE_REROUTING, CARROT_NAVI_MODE_SAFE,
+                                                             CarrotNaviControl, get_carrot_navi_control)
+from openpilot.selfdrive.carrot.route_congestion_cruise import traffic_snapshot_reason
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
                                                      GuidanceOdometer)
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
@@ -31,6 +34,12 @@ from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_tu
 VEHICLE_NAVI_TURN_SOURCE_ADASIS = 2
 VEHICLE_NAVI_PASSED_HOLD_M = 35.0  # a published turn may continue to -35 m, never start behind the car
 VEHICLE_NAVI_SAME_ITEM_TOLERANCE_M = 1.0
+# CarrotNavi destination guidance keeps turn ownership this long after it was last confirmed, through a
+# reroute, a TBT or status gap or a short disconnect: the stock route never steps into a CarrotNavi route.
+# Explicit SafeGuiding (its route marker or mode='safe_driving') ends the hold at once.
+CARROT_NAVI_DESTINATION_HOLD_S = 10.0
+# The ownership log re-reads CarrotNavi congestion at most this often (it parses up to 128 sections).
+NAVI_OWNER_TRAFFIC_PERIOD_S = 0.5
 
 nav_type_mapping = {
   12: ("turn", "left", 1),
@@ -200,6 +209,13 @@ class CarrotServ:
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None  # (xTurnInfo, xDistToTurn) as last written by the stock navigation
     self.vehicle_navi_blocker = None
+    # CarrotNavi driving mode with the destination hold applied; the raw mode is this frame's sample.
+    self.carrot_navi_mode = CARROT_NAVI_MODE_DISCONNECTED
+    self.carrot_navi_mode_raw = CARROT_NAVI_MODE_DISCONNECTED
+    self.carrot_navi_destination_time = None  # monotonic time destination guidance was last confirmed
+    self.navi_owner_log_key = None
+    self.navi_owner_log = None  # callable(dict); state changes only (see _log_navi_owner)
+    self.navi_owner_traffic = None  # (time, valid, reason, safe_bar, age_s), see NAVI_OWNER_TRAFFIC_PERIOD_S
 
     self.navType, self.navModifier = "invalid", ""
     self.navTypeNext, self.navModifierNext = "invalid", ""
@@ -1032,18 +1048,40 @@ class CarrotServ:
     return bool(self.carrot_navi_active or self.active_kisa_count > 0
                 or (self.active_count > 0 and self.active_sdi_count > 0))
 
+  def _update_carrot_navi_mode(self, navi, now):
+    """Explicit CarrotNavi driving mode, holding destination guidance through short gaps.
+
+    Destination guidance (and its reroute) owns turns; a TBT, route or status gap, a reroute
+    reported without a route, or a short disconnect keeps that ownership for
+    CARROT_NAVI_DESTINATION_HOLD_S after the last confirmed guidance, so the stock route never
+    steps in. SafeGuiding is never destination guidance: its explicit marker ends the hold.
+    """
+    raw = CARROT_NAVI_MODE_DISCONNECTED if navi is None else navi.mode
+    self.carrot_navi_mode_raw = raw
+    if raw in (CARROT_NAVI_MODE_GUIDANCE, CARROT_NAVI_MODE_REROUTING):
+      self.carrot_navi_destination_time = now
+      self.carrot_navi_mode = raw
+      return
+    explicit_safe = navi is not None and raw == CARROT_NAVI_MODE_SAFE and navi.safe_guidance_ahead and not navi.route_present
+    held = self.carrot_navi_destination_time
+    if held is not None and not explicit_safe and 0.0 <= now - held <= CARROT_NAVI_DESTINATION_HOLD_S:
+      self.carrot_navi_mode = CARROT_NAVI_MODE_REROUTING
+      return
+    self.carrot_navi_destination_time = None
+    self.carrot_navi_mode = raw
+
   def _vehicle_navi_blocker(self, sm):
     """The navigation that owns turn guidance instead of the stock route, or None.
 
-    CarrotNavi owns it while it has a route or a current/next guidance item.
-    CarrotNavi connected without one (SafeGuiding, cameras, congestion) leaves
-    turns to the car's selected route; its camera/congestion data stay as they
-    are. Legacy JSON, Waze (kisa) and navInstruction own guidance while active.
+    CarrotNavi owns it during destination guidance and its reroute (held through short gaps),
+    whether or not a TBT item is present right now. CarrotNavi connected without a destination
+    (SafeGuiding, cameras, speed limits, congestion, signals) or with an unknown status leaves
+    turns to the car's selected route; its camera/congestion data stay as they are. Legacy JSON,
+    Waze (kisa) and navInstruction own guidance while active.
     """
+    if self.carrot_navi_mode in (CARROT_NAVI_MODE_GUIDANCE, CARROT_NAVI_MODE_REROUTING):
+      return "carrot_navi"
     if self.carrot_navi_active:
-      navi = self.carrot_navi_control
-      if navi is None or navi.route.present or navi.current.present or navi.next.present:
-        return "carrot_navi"
       return None
     if self.active_count > 0:
       return "legacy"
@@ -1091,6 +1129,73 @@ class CarrotServ:
         self.szTBTMainText = ""
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None
+
+  def _navi_owner_state(self, sm, CS, now):
+    """Which navigation owns ATC turns and whether CarrotNavi congestion is usable (for the log)."""
+    cached = self.navi_owner_traffic
+    if cached is None or not 0.0 <= now - cached[0] < NAVI_OWNER_TRAFFIC_PERIOD_S:
+      try:
+        snapshot, reason = traffic_snapshot_reason(sm, now)
+      except Exception:
+        snapshot, reason = None, "error"
+      cached = self.navi_owner_traffic = (now, snapshot is not None, reason, snapshot is not None and snapshot.safe_ahead,
+                                          round(snapshot.received_age_s, 2) if snapshot is not None else None)
+    _, traffic_valid, traffic_reason, safe_bar, traffic_age = cached
+    try:
+      vnavi_info = int(CS.vehicleNaviTurnInfo) if CS is not None else -1
+      vnavi_source = int(CS.vehicleNaviTurnSource) if CS is not None else 0
+      vnavi_dist = float(CS.vehicleNaviTurnDistance) if CS is not None else 0.
+    except (AttributeError, TypeError, ValueError):
+      vnavi_info, vnavi_source, vnavi_dist = -1, 0, 0.
+    blocker = self.vehicle_navi_blocker
+    if blocker is not None:
+      vnavi_block = blocker
+    elif not self.vehicleNaviRouteDrive:
+      vnavi_block = "route_drive_off"
+    elif not self.autoTurnControlEnabled:
+      vnavi_block = "atc_off"
+    else:
+      vnavi_block = ""
+    key = {
+      "carrot_mode": self.carrot_navi_mode,
+      "carrot_mode_raw": self.carrot_navi_mode_raw,
+      "atc_source": blocker if blocker is not None else ("vehicle_navi" if self.vehicleNaviRouteDrive else "none"),
+      "vnavi_block": vnavi_block,
+      "vnavi_route": vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS and vnavi_info in (1, 2),
+      "vnavi_turn": vnavi_info if vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS else -1,
+      "vnavi_atc": bool(self.vehicle_navi_tbt_active),
+      "traffic_valid": traffic_valid,
+      "traffic_reason": traffic_reason,
+      "safe_bar": safe_bar,
+    }
+    detail = {
+      "vnavi_dist_m": round(vnavi_dist) if key["vnavi_route"] and math.isfinite(vnavi_dist) else None,
+      "traffic_age_s": traffic_age,
+      "x_turn": int(self.xTurnInfo),
+      "x_dist_m": round(self.xDistToTurn) if math.isfinite(self.xDistToTurn) else None,
+    }
+    return key, detail
+
+  def _log_navi_owner(self, sm, CS, now):
+    """Log ATC ownership and congestion validity on state changes only (never per frame)."""
+    try:
+      key, detail = self._navi_owner_state(sm, CS, now)
+    except Exception:
+      return
+    previous = self.navi_owner_log_key
+    if key == previous:
+      return
+    self.navi_owner_log_key = key
+    changed = sorted(name for name in key if previous is None or previous[name] != key[name])
+    event = {**key, **detail, "changed": ",".join(changed)}
+    try:
+      if self.navi_owner_log is not None:
+        self.navi_owner_log(event)
+      else:
+        from openpilot.common.swaglog import cloudlog
+        cloudlog.event("navi_atc_owner", **event)
+    except Exception:
+      self.navi_owner_log = lambda _event: None  # a diagnostic must never interrupt navigation
 
   def _clear_carrot_navi_control(self):
     self.active_count = self.active_sdi_count = self.active_kisa_count = 0
@@ -1179,11 +1284,17 @@ class CarrotServ:
     self.szPosRoadName = vehicle.road_name
     self.last_update_gps_time_navi = self.last_calculate_gps_time = received
 
+  @staticmethod
+  def _carrot_navi_route_key(navi: CarrotNaviControl):
+    return navi.route.sequence, navi.route.present, navi.mode == CARROT_NAVI_MODE_GUIDANCE
+
   def _apply_carrot_navi_route(self, navi: CarrotNaviControl):
     route = navi.route
-    self.carrot_navi_route_sequence = (route.sequence, route.present)
-    self.nGoPosDist = route.remaining_distance_m if route.present else 0
-    self.nGoPosTime = route.remaining_time_sec if route.present else 0
+    self.carrot_navi_route_sequence = self._carrot_navi_route_key(navi)
+    # A SafeGuiding horizon is not a destination: no remaining distance or arrival time.
+    destination = route.present and navi.mode == CARROT_NAVI_MODE_GUIDANCE
+    self.nGoPosDist = route.remaining_distance_m if destination else 0
+    self.nGoPosTime = route.remaining_time_sec if destination else 0
 
   def _apply_carrot_navi_guidance(self, navi: CarrotNaviControl, force=False):
     current, next_guidance = navi.current, navi.next
@@ -1227,6 +1338,7 @@ class CarrotServ:
     data = sm['carrotNavi'] if navi is not None else None
     was_active = self.carrot_navi_active
     self.carrot_navi_active = navi is not None
+    self._update_carrot_navi_mode(navi, now)
     if navi is None:
       if was_active:
         self._clear_carrot_navi_control()
@@ -1257,7 +1369,7 @@ class CarrotServ:
       self.carrot_navi_speed_sequence = speed_key
       self._apply_carrot_navi_speed(navi)
     self._apply_carrot_navi_vehicle(navi)
-    if new_session or (navi.route.sequence, navi.route.present) != self.carrot_navi_route_sequence:
+    if new_session or self._carrot_navi_route_key(navi) != self.carrot_navi_route_sequence:
       self._apply_carrot_navi_route(navi)
     self._apply_carrot_navi_guidance(navi, force=new_session or off_route_changed)
     if self.carrot_navi_has_control:
@@ -1328,6 +1440,7 @@ class CarrotServ:
     if self.active_carrot <= 1 or self.active_kisa_count > 0:
       self.update_nav_instruction(sm)
     self._apply_vehicle_navi_tbt(sm, CS, delta_dist)
+    self._log_navi_owner(sm, CS, time.monotonic())
 
     if self.xSpdType < 0 or (self.xSpdType not in [100,101] and self.xSpdDist <= 0) or (self.xSpdType in [100,101] and self.xSpdDist < -250):
       self.xSpdType = -1

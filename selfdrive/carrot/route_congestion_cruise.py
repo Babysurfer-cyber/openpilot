@@ -175,6 +175,11 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
   return _snapshot_reason(sm, now_s)[0]
 
 
+def traffic_snapshot_reason(sm: Any, now_s: float | None = None) -> tuple[RouteTrafficSnapshot | None, str]:
+  """Read-only: the traffic snapshot this policy would use now, or None and why (diagnostics)."""
+  return _snapshot_reason(sm, now_s)
+
+
 def _code_at(snapshot: RouteTrafficSnapshot | None, position_m: float) -> int | None:
   """Status of the section covering a position: 0 gray (unknown), None outside every section."""
   if snapshot is None:

@@ -50,7 +50,8 @@ class Route:
     received = int(self.now * 1e9)
     return custom.CarrotNaviState.new_message(
       schemaVersion=1, connected=True, sessionId=self.session,
-      navigationStatus={'meta': metadata(1, received_ns=received), 'guidanceActive': True, 'offRoute': self.off_route},
+      navigationStatus={'meta': metadata(1, received_ns=received), 'mode': 'guidance', 'guidanceActive': True,
+                        'routePresent': True, 'offRoute': self.off_route},
       speed={'meta': metadata(self.speed_seq, received_ns=received), 'roadLimitValid': True,
              'roadLimitKph': self.limit},
       guidanceCurrent={'meta': metadata(self.guidance_seq, present=self.guidance_present, received_ns=received),

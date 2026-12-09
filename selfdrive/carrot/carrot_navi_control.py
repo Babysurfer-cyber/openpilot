@@ -15,6 +15,16 @@ CARROT_NAVI_ITEM_TIMEOUT = 3.0
 # OEM navigation provides speed-bump control; ignore only the app's SDI type 22.
 CARROT_NAVI_SPEED_BUMP_SDI_TYPE = 22
 
+# CarrotNavi driving modes (navigationStatus + route), independent of which items arrive.
+# The custom APK reports SafeGuiding (안심주행) as mode='guidance', guidanceActive=True with
+# routePresent=False and an explicit route.safeGuidanceAhead marker; destination guidance has
+# routePresent=True. Being connected, or receiving a route item, is not destination guidance.
+CARROT_NAVI_MODE_GUIDANCE = "guidance"          # destination route guidance
+CARROT_NAVI_MODE_REROUTING = "rerouting"        # destination route, off route / recomputing
+CARROT_NAVI_MODE_SAFE = "safe_driving"          # connected without a destination route
+CARROT_NAVI_MODE_UNKNOWN = "unknown"            # connected, navigation status missing or stale
+CARROT_NAVI_MODE_DISCONNECTED = "disconnected"  # no live CarrotNavi session
+
 
 @dataclass(frozen=True)
 class NaviGuidanceControl:
@@ -97,6 +107,9 @@ class CarrotNaviControl:
   off_route: bool = False
   guidance_active: bool = False
   road_category: int | None = None
+  mode: str = CARROT_NAVI_MODE_UNKNOWN
+  route_present: bool = False
+  safe_guidance_ahead: bool = False
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:
@@ -230,6 +243,17 @@ def _traffic(data: Any, now_s: float | None = None) -> NaviTrafficControl:
   )
 
 
+def classify_carrot_navi_mode(status_present: bool, guidance_active: bool, off_route: bool,
+                              route_present: bool, safe_guidance_ahead: bool, mode_text: str = "") -> str:
+  """The CarrotNavi driving mode from one navigationStatus/route sample (no history)."""
+  if not status_present:
+    return CARROT_NAVI_MODE_UNKNOWN
+  destination = guidance_active and route_present and mode_text != CARROT_NAVI_MODE_SAFE and not safe_guidance_ahead
+  if destination:
+    return CARROT_NAVI_MODE_REROUTING if off_route else CARROT_NAVI_MODE_GUIDANCE
+  return CARROT_NAVI_MODE_SAFE
+
+
 def parse_carrot_navi_control(data: Any, now_s: float | None = None) -> CarrotNaviControl | None:
   if _int(data, "schemaVersion") != 1 or not bool(_get(data, "connected", False)):
     return None
@@ -240,7 +264,15 @@ def parse_carrot_navi_control(data: Any, now_s: float | None = None) -> CarrotNa
   status_present, _ = _meta(status, now_s)
   off_route = status_present and _get(status, "offRoute", False) is True
   guidance_active = status_present and _get(status, "guidanceActive", False) is True
+  route_present = status_present and _get(status, "routePresent", False) is True
+  route_item = _get(data, "route")
+  safe_guidance_ahead = _meta(route_item, now_s)[0] and _get(route_item, "safeGuidanceAhead", False) is True
+  mode = classify_carrot_navi_mode(status_present, guidance_active, off_route, route_present,
+                                   safe_guidance_ahead, _text(status, "mode"))
+  # The route item (geometry for the route source) keeps its existing gate. Turn guidance
+  # (and with it ATC) belongs only to destination guidance, never to SafeGuiding.
   guidance_allowed = guidance_active and not off_route
+  destination_guidance = mode == CARROT_NAVI_MODE_GUIDANCE
 
   speed_item = _get(data, "speed")
   speed_present, speed_sequence = _meta(speed_item, now_s)
@@ -307,13 +339,16 @@ def parse_carrot_navi_control(data: Any, now_s: float | None = None) -> CarrotNa
     session_id=_text(data, "sessionId"),
     vehicle=_vehicle(data, now_s),
     speed=speed,
-    current=_guidance(_get(data, "guidanceCurrent"), guidance_allowed, now_s),
-    next=_guidance(_get(data, "guidanceNext"), guidance_allowed, now_s),
+    current=_guidance(_get(data, "guidanceCurrent"), destination_guidance, now_s),
+    next=_guidance(_get(data, "guidanceNext"), destination_guidance, now_s),
     route=_route(data, guidance_allowed, now_s),
     traffic=_traffic(data, now_s),
     off_route=off_route,
     guidance_active=guidance_active,
     road_category=road_category,
+    mode=mode,
+    route_present=route_present,
+    safe_guidance_ahead=safe_guidance_ahead,
   )
 
 

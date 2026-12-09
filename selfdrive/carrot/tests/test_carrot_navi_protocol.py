@@ -573,3 +573,97 @@ def test_safe_preview_websocket_and_native_cereal_drive_one_shot_cap(trusted_tar
       await control.close()
 
   asyncio.run(scenario())
+
+
+# ───────────── route/status diagnostics: why SafeGuiding congestion disappears ─────────────
+
+SAFE_STATUS = {"mode": "guidance", "guidance_active": True, "off_route": False, "route_present": False}
+
+
+def safe_route(progress=100, sections=True):
+  value = {"safe_guidance_ahead": True, "source": "naver_safe_guidance_ahead",
+           "traffic_source": "naver_traffic_status", "total_distance_m": 1000,
+           "remain_distance_m": 1000 - progress, "moved_distance_m": progress}
+  if sections:
+    value["traffic_sections"] = [{"start_distance_m": 0, "length_m": 1000, "congestion": "bad"}]
+  return value
+
+
+def recording(receiver):
+  events = []
+  receiver.item_log = lambda event, fields: events.append((event, dict(fields)))
+  return events
+
+
+def test_route_and_status_diagnostics_are_logged_on_state_changes_only():
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      events = recording(receiver)
+      control, manifest = await negotiate(client)
+      status_ws = await open_item(client, manifest, "navigation_status")
+      route_ws = await open_item(client, manifest, "route")
+      speed_ws = await open_item(client, manifest, "speed")
+      await send_item(receiver, status_ws, update(manifest, "navigation_status", SAFE_STATUS))
+      for sequence in range(1, 21):  # 20 identical-state route updates: one event
+        await send_item(receiver, route_ws, update(manifest, "route", safe_route(100 + sequence), sequence=sequence))
+      await send_item(receiver, speed_ws, update(manifest, "speed", {"road_limit_kph": 80}))  # not a logged item
+      await send_item(receiver, route_ws, update(manifest, "route", safe_route(130, sections=False), sequence=21))
+      items = [fields for event, fields in events if event == "carrot_navi_item"]
+      assert [(f["name"], f["cause"]) for f in items] == [
+        ("navigation_status", "update"), ("route", "update"), ("route", "update")]
+      assert items[0]["mode"] == "guidance" and items[0]["route_present"] is False
+      assert items[1]["safe_guidance_ahead"] and items[1]["traffic_sections"] and items[1]["sequence"] == 1
+      assert items[2]["safe_guidance_ahead"] and not items[2]["traffic_sections"] and items[2]["gap_s"] is not None
+      # No coordinates or road names: only presence, marker, source tag and section presence.
+      assert all(set(f) <= {"name", "cause", "present", "sequence", "reason", "gap_s", "safe_guidance_ahead", "source",
+                            "traffic_sections", "mode", "guidance_active", "off_route", "route_present"} for f in items)
+      await control.close()
+      await until(lambda: not receiver.cereal_snapshot()["connected"])
+      causes = [(f["name"], f["cause"], f["present"]) for e, f in events if e == "carrot_navi_item"][3:]
+      assert sorted(causes) == [("navigation_status", "control_disconnected", False), ("route", "control_disconnected", False)]
+  asyncio.run(scenario())
+
+
+def test_rejected_route_stream_and_expiry_reproduce_safe_congestion_loss_while_connected(monkeypatch):
+  """A route stream the receiver closes (here a repeated sequence) is not reopened by itself: the last
+  route expires after 3 s, SafeGuiding congestion disappears while the control session stays connected,
+  and both steps are logged. The receiver never extends the old route."""
+  clock = SimpleNamespace(ns=10_000_000_000)
+  monkeypatch.setattr(protocol.time, "monotonic_ns", lambda: clock.ns)
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      events = recording(receiver)
+      control, manifest = await negotiate(client)
+      sockets = {}
+      for name, value in (("vehicle", {"lat": 37., "lon": 127., "virtual_gps": False}),
+                          ("navigation_status", SAFE_STATUS)):
+        sockets[name] = await open_item(client, manifest, name)
+        await send_item(receiver, sockets[name], update(manifest, name, value))
+      route_ws = await open_item(client, manifest, "route")
+      await send_item(receiver, route_ws, update(manifest, "route", safe_route(100), sequence=5))
+      raw, _ = typed_control(receiver, publish_ns=clock.ns)
+      assert raw["route"]["safeGuidanceAhead"] and raw["route"]["trafficPresent"] and raw["route"]["trafficSections"]
+
+      await route_ws.send_json(update(manifest, "route", safe_route(110), sequence=5))
+      await rejected(route_ws)
+      assert ("carrot_navi_stream_error", {"name": "route", "error": "stale v2 sequence"}) in events
+
+      clock.ns += 2_900_000_000  # still the last valid route
+      raw, _ = typed_control(receiver, publish_ns=clock.ns)
+      assert raw["route"]["trafficPresent"]
+      # The app keeps sending its status and position: only the route stream is gone.
+      for sequence, (name, value) in enumerate((("vehicle", {"lat": 37., "lon": 127., "virtual_gps": False}),
+                                                ("navigation_status", SAFE_STATUS)), start=2):
+        await send_item(receiver, sockets[name], update(manifest, name, value, sequence=sequence))
+      clock.ns += 200_000_000  # 3.1 s after the last accepted route
+      raw, parsed = typed_control(receiver, publish_ns=clock.ns)
+      assert raw["connected"] and parsed is not None and parsed.guidance_active
+      assert raw["navigationStatus"]["guidanceActive"] and not raw["navigationStatus"]["routePresent"]
+      assert not raw["route"]["safeGuidanceAhead"] and not raw["route"]["trafficPresent"]
+      assert raw["route"]["trafficSections"] == []
+      expired = [f for e, f in events if e == "carrot_navi_item" and f["cause"] == "expired"]
+      assert len(expired) == 1 and expired[0]["name"] == "route" and not expired[0]["present"]
+      assert expired[0]["reason"] == "expired" and expired[0]["gap_s"] == 3.1 and expired[0]["sequence"] == 5
+      await control.close()
+  asyncio.run(scenario())
