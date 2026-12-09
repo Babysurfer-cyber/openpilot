@@ -181,6 +181,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AutoTurnControlEnabled", {PERSISTENT, BOOL, "1"}},
     {"AutoTurnControlSpeedTurn", {PERSISTENT, INT, "20"}},
     {"AutoTurnControlTurnEnd", {PERSISTENT, INT, "6"}},
+    // ATC freeway turn/fork target: 0 existing (default), 1 fixed AutoTurnControlHighwaySpeed, 2 adaptive.
+    {"AutoTurnControlHighwayMode", {PERSISTENT, INT, "0"}},
+    {"AutoTurnControlHighwaySpeed", {PERSISTENT, INT, "0"}},
     {"AutoTurnMapChange", {PERSISTENT, INT, "0"}},
     // Auto overtake (lane 2 -> lane 1 -> lane 2): 0 off, 1 on. Runs only with ATC mode 2 enabled on a highway link.
     {"AutoOvertake", {PERSISTENT, INT, "0"}},
