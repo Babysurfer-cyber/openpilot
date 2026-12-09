@@ -12,6 +12,12 @@ from types import SimpleNamespace
 
 
 REPO = Path(__file__).resolve().parents[3]
+# update_params reads the optional stock-navigation keys through the two helpers.
+CARROT_SERV_PARAMS_METHODS = {"update_params", "_get_bool_param", "_get_int_param"}
+
+
+class UnknownKeyName(Exception):
+  """Stands in for openpilot.common.params.UnknownKeyName (native build not needed)."""
 
 
 class ButtonType(IntEnum):
@@ -59,14 +65,15 @@ def load_real_methods(path, class_name, names):
   assert {node.name for node in methods} == set(names), (class_name, names)
   test_cls = ast.ClassDef(name="ProductionMethods", bases=[], keywords=[], body=methods, decorator_list=[])
   module = ast.fix_missing_locations(ast.Module(body=[test_cls], type_ignores=[]))
-  namespace = {"math": math, "ButtonType": ButtonType, "CV": SimpleNamespace(MPH_TO_KPH=1.60934)}
+  namespace = {"math": math, "ButtonType": ButtonType, "CV": SimpleNamespace(MPH_TO_KPH=1.60934),
+               "UnknownKeyName": UnknownKeyName}
   exec(compile(module, str(path), "exec"), namespace)
   return namespace["ProductionMethods"]
 
 
 class LanelessAtcStandalone(unittest.TestCase):
   def test_effective_atc_off_matches_menu_zero_and_restores_saved_mode(self):
-    impl = load_real_methods("selfdrive/carrot/carrot_serv.py", "CarrotServ", {"update_params"})
+    impl = load_real_methods("selfdrive/carrot/carrot_serv.py", "CarrotServ", CARROT_SERV_PARAMS_METHODS)
     for mode in range(4):
       for enabled in (False, True):
         with self.subTest(configured=mode, enabled=enabled):
@@ -148,7 +155,7 @@ class LanelessAtcStandalone(unittest.TestCase):
 
   def test_atc_switch_repeatedly_persists_across_restart(self):
     impl = load_real_methods("selfdrive/car/cruise.py", "VCruiseCarrot", {"_toggle_atc_enabled"})
-    svc_impl = load_real_methods("selfdrive/carrot/carrot_serv.py", "CarrotServ", {"update_params"})
+    svc_impl = load_real_methods("selfdrive/carrot/carrot_serv.py", "CarrotServ", CARROT_SERV_PARAMS_METHODS)
     for mode in range(4):
       for initially_enabled in (False, True):
         with self.subTest(mode=mode, initially_enabled=initially_enabled):

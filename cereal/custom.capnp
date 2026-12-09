@@ -49,6 +49,9 @@ struct CarrotMan @0x81c2f05a394cf4af {
 	# Why ATC must not start a new lane change or turn for the published guidance item, 0 = none.
 	# 1: the distance to the guidance point is not verified (odometer reset or jump, or no odometer this frame).
 	atcHoldReason @33 : UInt8;
+	# The current xTurnInfo/xDistToTurn come from the car's stock-navigation selected route
+	# (ADASIS), not from an external navigation app. Distinguishes vNAVI ATC in logs and HUD.
+	vehicleNaviAtcActive @34 : Bool;
 }
 
 struct CarrotNaviState @0xaedffd8f31e7b55d {

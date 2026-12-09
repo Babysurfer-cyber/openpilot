@@ -1,0 +1,402 @@
+"""Stock-navigation (vNAVI) selected-route turns feed the existing ATC path.
+
+CarState.vehicleNaviTurn* comes from opendbc's NaviTurn (selected-route ADASIS
+stubs on the EV6). These tests cover only what carrot_serv does with it: the
+route-drive switch, the priority against external navigation, the distance
+handling, the separate ATC settings and the optional Params keys.
+"""
+
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from cereal import car, log
+from openpilot.selfdrive.carrot import carrot_serv
+from openpilot.selfdrive.carrot.atc_guidance import ATC_HOLD_NONE
+from openpilot.selfdrive.carrot.tests.test_carrot_navi_atc import (MemoryParams, NavigationSubMaster, metadata,
+                                                                   native_message, navigation_message)
+
+REPO = Path(__file__).resolve().parents[3]
+VEHICLE_NAVI_KEYS = {
+  'VehicleNaviRouteDrive': ('BOOL', '0'),
+  'VehicleNaviAtcSeparateSettings': ('BOOL', '0'),
+  'VehicleNaviAtcMode': ('INT', '0'),
+  'VehicleNaviAtcTurnSpeed': ('INT', '20'),
+  'VehicleNaviAtcTurnEnd': ('INT', '6'),
+  'VehicleNaviAtcMapChange': ('INT', '0'),
+}
+
+
+class VehicleNaviParams(MemoryParams):
+  ints = {}
+  bools = {}
+  unknown = set()
+
+  def get_int(self, key):
+    if key in self.unknown:
+      raise carrot_serv.UnknownKeyName(key)
+    return self.ints.get(key, super().get_int(key))
+
+  def get_bool(self, key):
+    if key in self.unknown:
+      raise carrot_serv.UnknownKeyName(key)
+    return self.bools.get(key, super().get_bool(key))
+
+
+def safe_guiding_message(*, sequence=1, sdi=False):
+  """CarrotNavi connected without a route or guidance item (SafeGuiding / camera only)."""
+  message = navigation_message(sdi=sdi)
+  message.guidanceCurrent.meta.present = False
+  message.route.meta.present = False
+  message.speed.meta.sequence = sequence
+  return message
+
+
+def stock_turn(car_state, info=1, distance=300., source=2):
+  car_state.vehicleNaviTurnInfo = info
+  car_state.vehicleNaviTurnDistance = distance
+  car_state.vehicleNaviTurnSource = source
+
+
+def make_drive(monkeypatch):
+  VehicleNaviParams.ints = {}
+  VehicleNaviParams.bools = {'VehicleNaviRouteDrive': True}
+  VehicleNaviParams.unknown = set()
+  monkeypatch.setattr(carrot_serv, 'Params', VehicleNaviParams)
+  monkeypatch.setattr(carrot_serv.messaging, 'new_message', native_message, raising=False)
+  clock = SimpleNamespace(now=100.)
+  monkeypatch.setattr(carrot_serv.time, 'monotonic', lambda: clock.now)
+  serv = carrot_serv.CarrotServ()
+  sm = NavigationSubMaster()
+  sm.seen['carrotNavi'] = False  # no external navigation unless a test connects one
+  publications = {}
+  publisher = SimpleNamespace(send=lambda name, message: publications.__setitem__(name, message))
+
+  class Drive:
+    params = VehicleNaviParams
+
+    def __init__(self):
+      self.serv, self.sm, self.clock, self.publications = serv, sm, clock, publications
+      self.odometer = 0.
+      self.cs = sm.data['carState']
+
+    def carrot_navi(self, message):
+      sm.seen['carrotNavi'] = True
+      sm.data['carrotNavi'] = message
+
+    def update(self, *, dt=0.05, move=0., message=None):
+      clock.now += dt
+      self.odometer += move
+      if message is not None:
+        self.carrot_navi(message)
+      sm.recv_time['carrotNavi'] = clock.now
+      sm.data['selfdriveState'].distanceTraveled = self.odometer
+      serv.update_navi('127.0.0.1', sm, publisher, 250., (), (), 300., 'gpsLocationExternal')
+      return publications['carrotMan'].carrotMan
+
+  return Drive()
+
+
+@pytest.fixture
+def vnavi(monkeypatch):
+  return make_drive(monkeypatch)
+
+
+def test_route_drive_off_by_default_ignores_the_stock_turn(vnavi):
+  vnavi.params.bools = {}
+  stock_turn(vnavi.cs)
+  result = vnavi.update()
+  assert vnavi.serv.vehicleNaviRouteDrive is False
+  assert result.xTurnInfo == -1
+  assert result.atcType == 'none'
+  assert result.vehicleNaviAtcActive is False
+  assert result.desiredSpeed >= 200
+
+
+def test_stock_turn_reaches_the_existing_atc(vnavi):
+  stock_turn(vnavi.cs, info=2, distance=60.)
+  result = vnavi.update()
+  assert result.vehicleNaviAtcActive is True
+  assert result.xTurnInfo == 2
+  assert result.xDistToTurn == 60
+  assert result.atcType in ('turn right', 'atc right')
+  assert result.atcHoldReason == ATC_HOLD_NONE
+  assert result.desiredSource == 'atc'
+  assert result.desiredSpeed < 54
+  # Guidance owned by the car's route has no text, ETA or remaining distance of its own.
+  assert result.szTBTMainText == ''
+  assert vnavi.serv.xTurnInfoNext == -1
+
+
+def test_distance_is_replaced_from_car_state_and_not_counted_down_twice(vnavi):
+  stock_turn(vnavi.cs, distance=300.)
+  vnavi.update()
+  for expected in (290., 280., 270.):
+    stock_turn(vnavi.cs, distance=expected)
+    result = vnavi.update(move=10.)
+    assert result.xDistToTurn == pytest.approx(expected, abs=1)
+    assert vnavi.serv.xDistToTurn == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('distance', (0., -5., float('nan'), float('inf')))
+def test_new_item_never_starts_at_or_behind_the_car(vnavi, distance):
+  stock_turn(vnavi.cs, distance=distance)
+  result = vnavi.update()
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1
+
+
+def test_published_item_continues_past_the_point_until_minus_35_m(vnavi):
+  stock_turn(vnavi.cs, distance=5.)
+  vnavi.update()
+  for distance in (-5., -20., -34.):
+    stock_turn(vnavi.cs, distance=distance)
+    result = vnavi.update(move=10.)
+    assert result.vehicleNaviAtcActive is True
+    assert vnavi.serv.xDistToTurn == pytest.approx(distance)
+  stock_turn(vnavi.cs, distance=-35.)
+  result = vnavi.update(move=1.)
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1
+  # The same point is not taken up again while the car state still reports it.
+  stock_turn(vnavi.cs, distance=-30.)
+  assert vnavi.update().xTurnInfo == -1
+
+
+def test_next_point_ahead_replaces_a_passed_item(vnavi):
+  stock_turn(vnavi.cs, distance=5.)
+  vnavi.update()
+  stock_turn(vnavi.cs, distance=-10.)
+  vnavi.update(move=15.)
+  # A larger distance is a new item; like any new item it must lie ahead of the car.
+  stock_turn(vnavi.cs, distance=150.)
+  result = vnavi.update()
+  assert result.vehicleNaviAtcActive is True
+  assert vnavi.serv.xDistToTurn == 150.
+
+
+@pytest.mark.parametrize('cancel', ('source', 'info', 'setting'))
+def test_cancel_reroute_or_setting_off_releases_the_item_at_once(vnavi, cancel):
+  stock_turn(vnavi.cs, distance=40.)
+  assert vnavi.update().atcType in ('turn left', 'atc left')
+  if cancel == 'source':
+    stock_turn(vnavi.cs, info=0, distance=0., source=0)
+  elif cancel == 'info':
+    stock_turn(vnavi.cs, info=5, distance=40.)
+  else:
+    vnavi.params.bools = {}
+  result = vnavi.update(move=1.)
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1
+  assert result.atcType == 'none'
+  assert result.desiredSpeed >= 200
+
+
+def test_mpp_candidates_never_drive_atc(vnavi):
+  vnavi.cs.vehicleNaviMppTurnInfo = 1
+  vnavi.cs.vehicleNaviMppDistance = 80.
+  vnavi.cs.vehicleNaviMppAngle = -90.
+  vnavi.cs.vehicleNaviMppValid = True
+  vnavi.cs.vehicleNaviRouteState = 0
+  result = vnavi.update()
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1
+  assert result.atcType == 'none'
+
+
+def test_carrot_navi_route_owns_turn_guidance(vnavi):
+  stock_turn(vnavi.cs, info=1, distance=300.)
+  result = vnavi.update(message=navigation_message(turn_type=13, distance=150))
+  assert vnavi.serv.vehicle_navi_blocker == 'carrot_navi'
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == 2
+  assert result.xDistToTurn == 150
+
+
+def test_carrot_navi_without_route_leaves_turns_to_the_stock_route(vnavi):
+  stock_turn(vnavi.cs, info=1, distance=300.)
+  vnavi.cs.vEgo = vnavi.cs.vEgoCluster = 100. / 3.6
+  result = vnavi.update(message=safe_guiding_message(sdi=True))
+  assert vnavi.serv.carrot_navi_active
+  assert vnavi.serv.vehicle_navi_blocker is None
+  assert result.vehicleNaviAtcActive is True
+  assert result.xTurnInfo == 1
+  # CarrotNavi's camera stays exactly as it is.
+  assert result.xSpdType == 1
+  assert result.xSpdLimit == 60
+  assert result.xSpdDist == 100
+
+
+def test_carrot_navi_guidance_takes_over_with_its_own_values(vnavi):
+  stock_turn(vnavi.cs, info=1, distance=300.)
+  vnavi.update(message=safe_guiding_message())
+  takeover = navigation_message(turn_type=12, distance=180)
+  takeover.guidanceCurrent.meta.sequence = 2
+  result = vnavi.update(move=5., message=takeover)
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == 1
+  assert result.xDistToTurn == 175  # CarrotNavi's 180 m less this frame's 5 m, as without a stock route
+
+
+def test_route_only_takeover_drops_the_stale_stock_item(vnavi):
+  stock_turn(vnavi.cs, info=1, distance=300.)
+  vnavi.update(message=safe_guiding_message())
+  route_only = safe_guiding_message()
+  route_only.route.meta = metadata(sequence=2)
+  result = vnavi.update(move=5., message=route_only)
+  assert vnavi.serv.vehicle_navi_blocker == 'carrot_navi'
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1
+
+
+@pytest.mark.parametrize('source', ('legacy', 'kisa'))
+def test_legacy_or_kisa_navigation_blocks_the_stock_route(vnavi, source):
+  stock_turn(vnavi.cs)
+  if source == 'legacy':
+    vnavi.serv.active_count = 80
+  else:
+    vnavi.serv.active_kisa_count = 100
+  result = vnavi.update()
+  assert vnavi.serv.vehicle_navi_blocker == source
+  assert result.vehicleNaviAtcActive is False
+
+
+def test_nav_instruction_blocks_the_stock_route_and_keeps_its_values(vnavi):
+  stock_turn(vnavi.cs, info=1, distance=300.)
+  vnavi.sm.alive['navInstruction'] = vnavi.sm.valid['navInstruction'] = True
+  instruction = vnavi.sm.data['navInstruction']
+  instruction.maneuverDistance = 120.
+  instruction.maneuverType = 'turn'
+  instruction.maneuverModifier = 'right'
+  result = vnavi.update()
+  assert vnavi.serv.vehicle_navi_blocker == 'nav_instruction'
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == 2
+  assert result.xDistToTurn == 120
+
+
+def test_without_separate_settings_the_common_atc_settings_apply(vnavi):
+  stock_turn(vnavi.cs, distance=40.)
+  result = vnavi.update()
+  assert vnavi.serv.vehicleNaviAtcSeparateSettings is False
+  assert result.atcType in ('turn left', 'atc left')
+  assert vnavi.serv.atcSpeed == 30  # AutoTurnControlSpeedTurn
+
+
+@pytest.mark.parametrize(('mode', 'atc_type', 'speed_control'), (
+  (0, False, False),
+  (1, True, False),
+  (2, True, True),
+  (3, False, True),
+))
+def test_separate_settings_use_the_stock_navigation_mode(vnavi, mode, atc_type, speed_control):
+  vnavi.params.bools = {'VehicleNaviRouteDrive': True, 'VehicleNaviAtcSeparateSettings': True}
+  vnavi.params.ints = {'VehicleNaviAtcMode': mode, 'VehicleNaviAtcTurnSpeed': 15}
+  stock_turn(vnavi.cs, distance=40.)
+  result = vnavi.update()
+  assert result.vehicleNaviAtcActive is True
+  assert (result.atcType != 'none') is atc_type
+  assert (result.desiredSource == 'atc') is speed_control
+  if speed_control:
+    assert vnavi.serv.atcSpeed == 15
+
+
+def test_separate_settings_do_not_apply_to_external_navigation(vnavi):
+  vnavi.params.bools = {'VehicleNaviRouteDrive': True, 'VehicleNaviAtcSeparateSettings': True}
+  vnavi.params.ints = {'VehicleNaviAtcMode': 0}
+  result = vnavi.update(message=navigation_message(turn_type=12, distance=20))
+  assert result.vehicleNaviAtcActive is False
+  assert result.atcType == 'turn left'  # the common AutoTurnControl (2)
+
+
+def test_lfa_atc_toggle_off_also_stops_stock_navigation_atc(vnavi):
+  vnavi.params.bools = {'VehicleNaviRouteDrive': True, 'VehicleNaviAtcSeparateSettings': True,
+                        'AutoTurnControlEnabled': False}
+  vnavi.params.ints = {'VehicleNaviAtcMode': 2}
+  stock_turn(vnavi.cs, distance=40.)
+  result = vnavi.update()
+  assert result.atcType == 'none'
+  assert result.desiredSpeed >= 200
+
+
+def test_unregistered_optional_keys_fall_back_to_defaults(vnavi):
+  vnavi.params.unknown = set(VEHICLE_NAVI_KEYS)
+  stock_turn(vnavi.cs)
+  result = vnavi.update()
+  serv = vnavi.serv
+  assert (serv.vehicleNaviRouteDrive, serv.vehicleNaviAtcSeparateSettings, serv.vehicleNaviAtcMode,
+          serv.vehicleNaviAtcTurnSpeed, serv.vehicleNaviAtcTurnEnd, serv.vehicleNaviAtcMapChange) == (False, False, 0, 20, 6, 0)
+  assert result.vehicleNaviAtcActive is False
+
+
+def test_other_params_errors_are_not_hidden(vnavi, monkeypatch):
+  original = vnavi.serv.params.get_int
+
+  def broken(key):
+    if key == 'VehicleNaviAtcMode':
+      raise RuntimeError('params read failed')
+    return original(key)
+
+  monkeypatch.setattr(vnavi.serv.params, 'get_int', broken)
+  with pytest.raises(RuntimeError):
+    vnavi.update()
+
+
+@pytest.mark.parametrize(('key', 'value', 'expected'), (
+  ('VehicleNaviAtcMode', 9, 3), ('VehicleNaviAtcMode', -1, 0),
+  ('VehicleNaviAtcTurnSpeed', 500, 100), ('VehicleNaviAtcTurnEnd', 99, 30),
+))
+def test_stock_navigation_settings_are_clamped(vnavi, key, value, expected):
+  vnavi.params.ints = {key: value}
+  vnavi.update()
+  attribute = {'VehicleNaviAtcMode': 'vehicleNaviAtcMode', 'VehicleNaviAtcTurnSpeed': 'vehicleNaviAtcTurnSpeed',
+               'VehicleNaviAtcTurnEnd': 'vehicleNaviAtcTurnEnd'}[key]
+  assert getattr(vnavi.serv, attribute) == expected
+
+
+def _manual_turn_run(vnavi, route_drive):
+  vnavi.params.bools = {'VehicleNaviRouteDrive': route_drive}
+  vnavi.cs.blinkerLever = 2
+  vnavi.cs.leftBlinker = True
+  results = [vnavi.update(dt=0.5, move=7.) for _ in range(6)]
+  return [(r.desiredSource, round(r.desiredSpeed, 3)) for r in results]
+
+
+def test_manual_turn_deceleration_is_unchanged(monkeypatch):
+  runs = []
+  for route_drive in (False, True):
+    fixture = make_drive(monkeypatch)
+    runs.append(_manual_turn_run(fixture, route_drive))
+  assert runs[0] == runs[1]
+  assert runs[1][-1][0] == 'turn'
+
+
+def test_camera_deceleration_is_not_canceled_or_delayed_by_a_stock_turn(monkeypatch):
+  speeds = []
+  for route_drive in (False, True):
+    drive = make_drive(monkeypatch)
+    drive.params.bools = {'VehicleNaviRouteDrive': route_drive}
+    drive.cs.vEgo = drive.cs.vEgoCluster = 100. / 3.6
+    stock_turn(drive.cs, distance=1500.)
+    result = drive.update(message=safe_guiding_message(sdi=True))
+    assert (result.xSpdType, result.xSpdLimit, result.xSpdDist) == (1, 60, 100)
+    speeds.append((result.desiredSource, result.desiredSpeed))
+  assert speeds[0] == speeds[1]
+  assert speeds[1][0] == 'CAM'
+
+
+def test_params_keys_register_the_optional_keys_with_off_defaults():
+  source = (REPO / 'common/params_keys.h').read_text(encoding='utf-8')
+  for key, (kind, default) in VEHICLE_NAVI_KEYS.items():
+    assert re.search(rf'\{{"{key}", \{{PERSISTENT, {kind}, "{default}"\}}\}}', source), key
+
+
+def test_car_state_reports_the_stock_navigation_source():
+  cs = car.CarState.new_message()
+  assert cs.vehicleNaviTurnSource == 0
+  assert cs.vehicleNaviTurnInfo == 0
+  message = log.Event.new_message()
+  message.init('carrotMan')
+  assert message.carrotMan.vehicleNaviAtcActive is False

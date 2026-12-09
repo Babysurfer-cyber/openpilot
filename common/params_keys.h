@@ -357,6 +357,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ShareData", {PERSISTENT, INT, "0"}},
 
     {"VehicleNaviCanControl", {PERSISTENT, BOOL, "0"}},
+    {"VehicleNaviRouteDrive", {PERSISTENT, BOOL, "0"}},
+    {"VehicleNaviAtcSeparateSettings", {PERSISTENT, BOOL, "0"}},
+    {"VehicleNaviAtcMode", {PERSISTENT, INT, "0"}},
+    {"VehicleNaviAtcTurnSpeed", {PERSISTENT, INT, "20"}},
+    {"VehicleNaviAtcTurnEnd", {PERSISTENT, INT, "6"}},
+    {"VehicleNaviAtcMapChange", {PERSISTENT, INT, "0"}},
 
     // Model Selector
     {"DrivingModelName", {PERSISTENT, STRING}},  // 현재 사용 중인 모델 이름
