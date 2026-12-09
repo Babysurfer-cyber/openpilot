@@ -1,7 +1,6 @@
 import fcntl
 import json
 import math
-import os
 import socket
 import struct
 import subprocess
@@ -17,7 +16,6 @@ from aiohttp import web
 import asyncio
 
 from ftplib import FTP
-from cereal import log
 import urllib.request
 import urllib.error
 import ssl
@@ -46,8 +44,6 @@ try:
   SHAPELY_AVAILABLE = True
 except ImportError:
   SHAPELY_AVAILABLE = False
-
-NetworkType = log.DeviceState.NetworkType
 
 ################ CarrotNavi
 ## 국가법령정보센터: 도로설계기준
@@ -380,7 +376,6 @@ class CarrotMan:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     frame = 0
-    self.save_toggle_values()
 
     rk = Ratekeeper(20, print_delay_threshold=None)
 
@@ -746,7 +741,7 @@ class CarrotMan:
       print(f"TMUX creation error: {e}")
       return
 
-  def send_tmux(self, ftp_password, tmux_why, send_settings=False):
+  def send_tmux(self, ftp_password, tmux_why):
 
     ftp_server = "shind0.synology.me"
     ftp_port = 8021
@@ -783,15 +778,6 @@ class CarrotMan:
     except Exception as e:
       print(f"ftp sending error...: {e}")
 
-    if send_settings:
-      self.save_toggle_values()
-      try:
-        #with open("/data/backup_params.json", "rb") as file:
-        with open("/data/toggle_values.json", "rb") as file:
-          ftp.storbinary(f'STOR toggles-{current_time}.json', file)
-      except Exception as e:
-        print(f"ftp params sending error...: {e}")
-
     ftp.quit()
 
   def carrot_panda_debug(self):
@@ -807,17 +793,6 @@ class CarrotMan:
       else:
         time.sleep(1)
 
-  def save_toggle_values(self):
-    try:
-      import openpilot.selfdrive.frogpilot.fleetmanager.helpers as fleet
-
-      toggle_values = fleet.get_all_toggle_values()
-      file_path = os.path.join('/data', 'toggle_values.json')
-      with open(file_path, 'w') as file:
-        json.dump(toggle_values, file, indent=2)
-    except Exception as e:
-      print(f"save_toggle_values error: {e}")
-
   def carrot_cmd_zmq(self):
 
     context = zmq.Context()
@@ -830,7 +805,6 @@ class CarrotMan:
 
     socket, poller = setup_socket()
     isOnroadCount = 0
-    is_tmux_sent = False
 
     print("#########carrot_cmd_zmq: thread started...")
     while True:
@@ -846,24 +820,8 @@ class CarrotMan:
 
         if json_obj is None:
           isOnroadCount = isOnroadCount + 1 if self.params.get_bool("IsOnroad") else 0
-          if isOnroadCount == 0:
-            is_tmux_sent = False
           if isOnroadCount == 1:
             self.show_panda_debug = True
-
-          network_type = self.sm['deviceState'].networkType # if not force_wifi else NetworkType.wifi
-          networkConnected = False if network_type == NetworkType.none else True
-
-          if isOnroadCount == 500:
-            self.make_tmux_data()
-          if isOnroadCount > 500 and not is_tmux_sent and networkConnected:
-            self.send_tmux("Ekdrmsvkdlffjt7710", "onroad", send_settings = True)
-            is_tmux_sent = True
-          carrot_exception = self.params.get("CarrotException")
-          if carrot_exception in ["exception", "log", "tmux_send"] and networkConnected:
-            self.params.put_bool("CarrotException", "")
-            self.make_tmux_data()
-            self.send_tmux("Ekdrmsvkdlffjt7710", carrot_exception)
         elif 'echo_cmd' in json_obj:
           try:
             result = subprocess.run(json_obj['echo_cmd'], shell=True, capture_output=True, text=False)
