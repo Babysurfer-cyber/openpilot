@@ -37,6 +37,9 @@ VEHICLE_NAVI_MAX_EVENT_DISTANCE = 2500.0
 VEHICLE_NAVI_PASSED_EVENT_DISTANCE = 30.0
 VEHICLE_NAVI_MAX_EVENTS = 32
 VEHICLE_NAVI_POSITION_TIMEOUT_NS = 1_000_000_000
+# EV6 legacy ADASIS (8-byte POSITION, SEGMENT, STUB). The 32-byte CAM_0x2a3
+# is never read as turn-by-turn, and other messages keep their parsing.
+VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BF")
 # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: ButtonType.decelCruise,
@@ -1065,15 +1068,22 @@ class CarState(CarStateBase):
     # Navigation is optional and may start after fingerprint capture ends.
     # Register 4A3 up front so its cached dictionary also receives late data.
     msgs = [("HDA_INFO_4A3", math.nan), ("NEW_MSG_4B9", math.nan),
-            ("NEW_MSG_4BE", math.nan), ("NEW_MSG_4B4", math.nan)]
+            ("NEW_MSG_4BE", math.nan), ("NEW_MSG_4B4", math.nan),
+            ("NEW_MSG_4BF", math.nan)]
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
     if not (CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS):
       # TODO: this can be removed once we add dynamic support to vl_all
       msgs += [
         ("CRUISE_BUTTONS", 50)
       ]
+    pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, CanBus(CP).ECAN)
+    # Legacy 8-byte ADASIS frames only: a frame of another length must not enter
+    # vl/vl_all and be decoded as a route, position or turn stub. Optional
+    # (NaN-frequency) messages never affect canValid.
+    for name in VEHICLE_NAVI_SIZE_CHECKED_MESSAGES:
+      pt_parser.message_states[pt_parser.dbc.name_to_msg[name].address].enforce_size = True
     return {
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, CanBus(CP).ECAN),
+      Bus.pt: pt_parser,
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).CAM),
       Bus.alt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).ACAN),
     }

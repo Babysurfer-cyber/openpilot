@@ -944,6 +944,7 @@ BO_ 1204 NEW_MSG_4B4: 8 XXX
  SG_ POS_OFFSET : 0|13@1+ (1,0) [0|8191] "m" XXX
  SG_ POS_CYCLIC_COUNTER : 19|2@1+ (1,0) [0|3] "" XXX
  SG_ POS_RANGE_AVG_SPEED : 21|9@1+ (1,0) [0|511] "km/h" XXX
+ SG_ MAP_LANE_COUNT : 50|4@1+ (1,0) [0|15] "" XXX
 
 BO_ 1209 NEW_MSG_4B9: 8 XXX
  SG_ BYTE_1 : 7|8@0+ (1,0) [0|255] "" XXX
@@ -954,6 +955,8 @@ BO_ 1209 NEW_MSG_4B9: 8 XXX
  SG_ BYTE_6 : 47|8@0+ (1,0) [0|255] "" XXX
  SG_ BYTE_7 : 55|8@0+ (1,0) [0|255] "" XXX
  SG_ BYTE_8 : 63|8@0+ (1,0) [0|255] "" XXX
+ SG_ SEGMENT_FOW : 32|4@1+ (1,0) [0|15] "" XXX
+ SG_ SEGMENT_LANE_COUNT : 36|4@1+ (1,0) [0|15] "" XXX
 
 BO_ 1210 NEW_MSG_4BA: 8 XXX
  SG_ PROSHORT_OFFSET : 0|13@1+ (1,0) [0|8191] "m" XXX
@@ -972,6 +975,16 @@ BO_ 1214 NEW_MSG_4BE: 8 XXX
  SG_ PROLONG_UPDATE : 47|1@1+ (1,0) [0|1] "" XXX
  SG_ PROLONG_PATH_INDEX : 48|6@1+ (1,0) [0|63] "" XXX
  SG_ PROLONG_PROFILE_TYPE : 54|5@1+ (1,0) [0|31] "" XXX
+
+BO_ 1215 NEW_MSG_4BF: 8 XXX
+ SG_ STUB_OFFSET : 0|13@1+ (1,0) [0|8191] "m" XXX
+ SG_ STUB_PATH_INDEX : 13|6@1+ (1,0) [0|63] "" XXX
+ SG_ STUB_CYCLIC_COUNTER : 19|2@1+ (1,0) [0|3] "" XXX
+ SG_ STUB_SUB_PATH_FLAGS : 21|3@1+ (1,0) [0|7] "" XXX
+ SG_ STUB_BRANCH_TYPE : 24|8@1+ (1,0) [0|255] "" XXX
+ SG_ STUB_ROAD_ATTR : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ STUB_TURN_ANGLE : 40|8@1- (1.40625,0) [-180|178.59375] "deg" XXX
+ SG_ STUB_LANE_FOW : 48|8@1+ (1,0) [0|255] "" XXX
 
 BO_ 1240 CLUSTER_INFO: 8 XXX
  SG_ DISTANCE_UNIT : 0|1@1+ (1,0) [0|1] "" XXX
@@ -1012,6 +1025,9 @@ CM_ SG_ 961 COUNTER_ALT "only increments on change";
 CM_ SG_ 1041 COUNTER_ALT "only increments on change";
 CM_ SG_ 1043 COUNTER_ALT "only increments on change";
 CM_ SG_ 1043 USE_ALT_LAMP "likely 1 on cars that use alt lamp signals";
+CM_ SG_ 1204 MAP_LANE_COUNT "Raw map road lane count, not ego lane index; zero/unknown codes are not valid lane-change evidence.";
+CM_ SG_ 1209 SEGMENT_LANE_COUNT "Raw segment lane count; may describe a future road. Reject reset, padding and unknown data before use.";
+CM_ SG_ 1215 STUB_ROAD_ATTR "Bit 3 set: stub on the selected destination route. Clear: most-probable-path (MPP) horizon only.";
 VAL_ 53 GEAR 0 "P" 5 "D" 6 "N" 7 "R";
 VAL_ 64 GEAR 0 "P" 5 "D" 6 "N" 7 "R" 4 "T";
 VAL_ 69 GEAR 0 "P" 5 "D" 6 "N" 7 "R";
