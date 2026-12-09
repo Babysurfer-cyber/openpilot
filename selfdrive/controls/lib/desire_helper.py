@@ -23,6 +23,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   AtcRightAdmission, admission_applies, right_admission_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_S, AtcSolidLineHold
+from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -205,6 +206,8 @@ class DesireHelper:
     self.held_crossed = False
     self.held_model_seen = False
     self.held_repeat_pending = False
+    # 원터치 차선변경 중 같은 방향으로 다시 원터치하면, 차선을 넘은 뒤 바로 다음 차로를 시작합니다(lane_crossing.py).
+    self.lane_crossing = LaneChangeCrossing()
     self.lane_change_driver_request = False
     self.lane_change_stalk_counts = None
     # FSM이 실제로 시작한 출처는 추월 정책 중단/초기화와 무관하게 해당 변경이 끝날 때까지 유지합니다.
@@ -265,6 +268,29 @@ class DesireHelper:
       self.one_touch_completed = self.bsd_stalk_cancelled = False
       self.stalk_max_level, self.stalk_press_timer = saved_level, saved_timer
       self.one_touch_triggered = bool(saved_level == 1 and (carstate.blinkerLever == 0 or saved_timer >= 0.3))
+
+  def _one_touch_next_lane(self, carstate):
+    """A new one-touch tap toward the executing driver lane change, made after it started and already released."""
+    if not self.lane_change_driver_request or self.lane_change_stalk_counts is None:
+      return False
+    direction = BLINKER_LEFT if self.lane_change_direction == LaneChangeDirection.left else \
+                BLINKER_RIGHT if self.lane_change_direction == LaneChangeDirection.right else BLINKER_NONE
+    return bool(direction != BLINKER_NONE and self.stalk_direction == direction
+                and (self.prev_left_stalk_count, self.prev_right_stalk_count) != self.lane_change_stalk_counts
+                and self.one_touch_triggered and not self.one_touch_completed and not self.bsd_stalk_cancelled
+                and self.stalk_max_level == 1 and carstate.blinkerLever == 0)
+
+  def _begin_next_one_touch_lane(self, side):
+    # 현재 차선변경을 끝내고, off에서 새로 원터치한 것과 같은 preLaneChange로 갑니다. 다음 차로의 BSD, 측방 물체,
+    # 차선/도로 경계, 토크, LaneChangeDelay, 램프 확인은 그곳의 시작 조건이 모두 다시 확인합니다.
+    # preLaneChange의 desire는 none이므로 다음 시작이 모델에 새 rising edge가 됩니다.
+    self.lane_change_state = LaneChangeState.preLaneChange
+    self.lane_change_ll_prob = 1.0
+    self.lane_change_delay = self.laneChangeDelay
+    self.auto_lane_change_enable = bool(side is not None and side.lane_exist_count.counter <= 0
+                                        and not side.lane_change_available_geom)
+    self.next_lane_change = False
+    self.desireLog = "One-touch: next lane after crossing"
 
   def _record_canceled_atc(self, reason):
     # Only a change that ATC itself started. A driver or overtake request keeps its own policy.
@@ -1008,6 +1034,9 @@ class DesireHelper:
                                  and self.stalk_direction == (BLINKER_LEFT if direction == "left" else BLINKER_RIGHT))
           self.held_crossed = self.held_crossing.update(modeldata, direction) or self.held_crossed
           self.held_model_seen = self.held_model_seen or lane_change_prob > 0.5
+          lane_crossed = self.lane_crossing.update(modeldata, direction) or self.held_crossed
+          # 램프가 실제로 켜진(driver_enabled) 뒤에만 넘깁니다. 준비 단계는 램프가 꺼져 있으면 요청을 지웁니다.
+          next_one_touch = driver_enabled and self._one_touch_next_lane(carstate)
 
           # 차선을 넘기 전 BSD 감지 시 차선변경 자동 취소 및 원래 차선 복귀
           # 여기서는 차선변경 요청만 해제하며, 반대 방향의 강제 복귀 조향은 만들지 않습니다.
@@ -1079,7 +1108,12 @@ class DesireHelper:
                 self.lane_change_ll_prob = 1.0
                 self.held_crossed = self.held_model_seen = False
                 self.held_crossing.begin(modeldata, direction)
+                self.lane_crossing.begin(direction)
                 self.lane_change_stalk_counts = (self.prev_left_stalk_count, self.prev_right_stalk_count)
+            elif next_one_touch and lane_crossed:
+              # 차선을 넘은 뒤의 같은 방향 원터치: 모델의 완료(확률 < 0.02)와 Finishing을 기다리지 않고 다음 차로로 갑니다.
+              # 넘기 전에 누른 원터치는 램프가 유지되는 동안 기다렸다가 넘은 프레임에 같은 방식으로 처리합니다.
+              self._begin_next_one_touch_lane(side)
             elif lane_change_prob < 0.02 and self.lane_change_ll_prob < 0.01:
               if held_same_direction:
                 # 모델은 rising edge만 받으므로 실제 1회 완료 후 None 한 프레임으로 다음 요청을 준비합니다.
@@ -1089,6 +1123,11 @@ class DesireHelper:
                   self.lane_change_timer = 0.0
               else:
                 self.lane_change_state = LaneChangeState.laneChangeFinishing
+
+        elif (self.lane_change_state == LaneChangeState.laneChangeFinishing and driver_enabled
+              and self._one_touch_next_lane(carstate)):
+          # 모델이 이미 완료를 알린 뒤이므로 차선 재인식(약 1초)을 기다리지 않습니다.
+          self._begin_next_one_touch_lane(side)
 
         elif self.lane_change_state == LaneChangeState.laneChangeFinishing:
           self.lane_change_ll_prob = min(self.lane_change_ll_prob + DT_MDL, 1.0)
@@ -1150,6 +1189,7 @@ class DesireHelper:
         self._update_bsd_abort_window(modeldata, new_start=True)
         direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
         self.held_crossing.begin(modeldata, direction)
+        self.lane_crossing.begin(direction)
         self.held_crossed = self.held_model_seen = self.held_repeat_pending = False
         self.lane_change_driver_request = driver_enabled and self.one_touch_triggered
         self.lane_change_overtake_request = ovt_enabled
@@ -1161,6 +1201,7 @@ class DesireHelper:
       self.bsd_abort_distance = None
       self.bsd_abort_timestamp = 0
       self.held_crossing.reset()
+      self.lane_crossing.reset()
       self.held_crossed = self.held_model_seen = self.held_repeat_pending = False
       if self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange):
         self.lane_change_driver_request = False

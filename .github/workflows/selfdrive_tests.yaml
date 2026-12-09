@@ -178,10 +178,14 @@ jobs:
                         selfdrive/controls/tests/test_auto_overtake.py \
                         selfdrive/controls/tests/test_auto_overtake_policy_safety.py \
                         selfdrive/controls/tests/test_pre_lane_change_blocked.py \
-                        selfdrive/controls/tests/test_one_touch_lamp_guard.py"
+                        selfdrive/controls/tests/test_one_touch_lamp_guard.py \
+                        selfdrive/controls/tests/test_lane_crossing.py \
+                        selfdrive/controls/tests/test_one_touch_next_lane.py"
     - name: Run CAN-FD blinker kick and safety regressions
       run: |
         ${{ env.RUN }} "pytest -n 0 -q opendbc_repo/opendbc/car/hyundai/tests/test_blinker_kick.py \
+                        opendbc_repo/opendbc/car/hyundai/tests/test_lane_change_blink_hold.py \
+                        opendbc_repo/opendbc/car/hyundai/tests/test_blocked_lane_change_blinker.py \
                         opendbc_repo/opendbc/safety/tests/test_hyundai_canfd_blinker_kick.py"
     - name: Run focused navigation integration tests
       run: ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_route_congestion_cruise.py selfdrive/carrot/tests/test_carrot_navi_protocol.py"

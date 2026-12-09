@@ -91,11 +91,33 @@ def test_automatic_exit_restores_previous_setpoint_when_navigation_missing():
 
 
 def test_active_camera_hold_is_not_bypassed_by_automatic_restore():
+  # Coast 60 under a 4A3 80 camera: held at the camera limit, not the old 100 and not the lower coast speed.
   helper, (CS, CC) = make_helper(), make_inputs(mapSource=2)
   result = run_auto(helper, CS, CC)
-  assert result == pytest.approx(60.0)
+  assert result == pytest.approx(80.0)
   assert helper.camera_pending is True
-  assert helper.auto_sync_speed == 60
+  assert helper.auto_sync_speed == 80
+  assert helper._carrot_restore_deferred_target == pytest.approx(100.0)
+
+
+def test_camera_hold_keeps_a_coast_speed_above_the_camera_limit():
+  helper, (CS, CC) = make_helper(), make_inputs(mapSource=2)
+  assert run_auto(helper, CS, CC, coast=90) == pytest.approx(90.0)
+  assert helper.auto_sync_speed == 90
+
+
+def test_camera_hold_never_rises_above_the_auto_mode_target():
+  helper, (CS, CC) = make_helper(), make_inputs(mapSource=2)
+  assert run_auto(helper, CS, CC, backed_up=70, coast=40) == pytest.approx(70.0)
+  assert helper.auto_sync_speed == 70
+  assert helper._carrot_restore_deferred_target == pytest.approx(70.0)
+
+
+@pytest.mark.parametrize('limit', (0, 20, float('nan')))
+def test_camera_hold_keeps_the_coast_speed_without_a_known_4a3_limit(limit):
+  helper, (CS, CC) = make_helper(), make_inputs(mapSource=2, navSpeedLimit=limit)
+  assert run_auto(helper, CS, CC, coast=40) == pytest.approx(40.0)
+  assert helper.auto_sync_speed == 40
 
 
 def test_active_section_control_does_not_force_old_setpoint():
@@ -174,7 +196,7 @@ def test_auto_mode_speed_limit_increase_is_remembered_during_coast():
   assert run_auto(helper, CS, CC, backed_up=100, coast=60) == pytest.approx(110)
 
 
-def test_camera_pending_during_coast_still_holds_lower_restore_speed():
+def test_camera_pending_during_coast_holds_the_camera_limit_not_the_old_setpoint():
   helper, (CS, CC) = make_helper(), make_inputs(mapSource=2)
   helper._v_cruise_kph_at_brake = 100
   helper._carrot_cruise_saved_op_speed = 100
@@ -184,7 +206,8 @@ def test_camera_pending_during_coast_still_holds_lower_restore_speed():
   assert helper._carrot_auto_shadow_target == pytest.approx(100)
 
   helper.carrot_cruise_active = False
-  assert run_auto(helper, CS, CC, backed_up=100, coast=60) == pytest.approx(60)
+  # The 4A3 80 camera limit, not the old 100 and not the lower coast speed 60.
+  assert run_auto(helper, CS, CC, backed_up=100, coast=60) == pytest.approx(80)
 
 
 def test_tollgate_transition_does_not_change_the_independent_shadow_target():
@@ -406,36 +429,37 @@ def camera_coast():
 
 def test_camera_coast_restores_saved_auto_reference_on_verified_clear():
   helper, CS, CC = camera_coast()
-  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(40.)
+  # Coast 40 under the 4A3 80 camera: held at the camera limit until the camera clears.
+  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(80.)
   assert not helper.carrot_cruise_active
   assert helper._carrot_restore_deferred_target == pytest.approx(100.)
-  assert helper.auto_sync_speed == pytest.approx(40.)
+  assert helper.auto_sync_speed == pytest.approx(80.)
 
-  helper.v_cruise_kph = 40.
+  helper.v_cruise_kph = 80.
   helper.desiredSource = ""
   CS.mapSource = 0
-  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(90.)
+  assert helper._update_cruise_buttons(CS, CC, 80.) == pytest.approx(90.)
   assert helper._carrot_restore_deferred_target is None
   assert helper.auto_source_high is True
 
 
 def test_camera_coast_does_not_release_on_missing_or_zero_4a3_data():
   helper, CS, CC = camera_coast()
-  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(40.)
-  helper.v_cruise_kph = 40.
+  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(80.)
+  helper.v_cruise_kph = 80.
   helper.desiredSource = ""
   CS.navDataValid = False
   CS.mapSource = 0
-  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(40.)
+  assert helper._update_cruise_buttons(CS, CC, 80.) == pytest.approx(80.)
   assert helper._carrot_restore_deferred_target == pytest.approx(100.)
 
   CS.navDataValid = True
   CS.navSpeedLimit = 0
-  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(40.)
+  assert helper._update_cruise_buttons(CS, CC, 80.) == pytest.approx(80.)
   assert helper._carrot_restore_deferred_target == pytest.approx(100.)
 
   CS.navSpeedLimit = 80
-  assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(90.)
+  assert helper._update_cruise_buttons(CS, CC, 80.) == pytest.approx(90.)
   assert helper._carrot_restore_deferred_target is None
 
 @pytest.mark.parametrize(("ego_mps", "fresh_radar", "distance_m"), (

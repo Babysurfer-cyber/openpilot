@@ -1167,6 +1167,16 @@ class VCruiseCarrot:
         # the independent auto-mode target so it can recover after clearance.
         if math.isfinite(v_cruise_kph) and v_cruise_kph > 0:
           self._carrot_restore_deferred_target = v_cruise_kph
+        # The hold keeps the set speed at the camera's 4A3 limit, never below it: the coast may have ended far
+        # under the camera limit (a turn, a queue), and that speed is no camera target. Drive 00000da7: an LFA
+        # coast from 70 slowed to 14 km/h in traffic 360 m before a 4A3 60 camera; the gas exit 13 s later held
+        # the set speed at 14 km/h for 25 s until the driver canceled. Never above the auto-mode target, and an
+        # unknown 4A3 limit keeps the coast speed as before.
+        camera_limit = (self._auto_road_limit(getattr(CS, "navSpeedLimit", 0))
+                        if nav_valid and camera_active else 0.0)
+        if (restore_speed is not None and camera_limit > restore_speed
+            and math.isfinite(v_cruise_kph) and v_cruise_kph > 0):
+          restore_speed = max(restore_speed, min(camera_limit, v_cruise_kph))
       if ((nav_valid and not (camera_active or section_active or toll_active))
           or (not nav_valid and not self.camera_pending)):
         restore_speed = None

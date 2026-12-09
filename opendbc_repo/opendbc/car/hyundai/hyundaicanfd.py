@@ -4,6 +4,7 @@ import numpy as np
 from opendbc.car import CanBusBase
 from opendbc.car.crc import CRC16_XMODEM
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from openpilot.common.params import Params
 from opendbc.car.common.conversions import Conversions as CV
 from cereal import log
@@ -880,6 +881,11 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
     create_ccnc_messages._lane_line_check = Params().get_int("LaneLineCheck")
   lane_line_check = create_ccnc_messages._lane_line_check
   desire, lane_changing = _get_desire_and_lane_changing(md)
+  # The ADRV blink hold has its own end (lane_change_blink_hold.py): it follows the model's >0.9 lane change desire,
+  # with the FSM only bridging the start. lane_changing above still marks the whole lane change for the warnings.
+  if not hasattr(create_ccnc_messages, '_blink_hold'):
+    create_ccnc_messages._blink_hold = LaneChangeBlinkHold()
+  blink_hold_changing = create_ccnc_messages._blink_hold.update(md)
 
   if CP.flags & HyundaiFlags.CAMERA_SCC.value:
     # 💡 [추가] 순정 MAIN 활성화 발동 조건 체크 (GitHub 변경점 반영)
@@ -1106,7 +1112,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         # hold with no probability threshold gap. Stale model and disengaged
         # lateral control must never sustain a software hold request.
         blocked_hold = getattr(CS, 'blocked_blinker_hold', 0)
-        normal_hold = lane_changing if lat_active and getattr(CS, 'MD_valid', True) else 0
+        normal_hold = blink_hold_changing if lat_active and getattr(CS, 'MD_valid', True) else 0
         values['LEFT_BLINK_HOLD'] = 1 if normal_hold == 3 or (normal_hold == 0 and blocked_hold == 1) else 0
         values['RIGHT_BLINK_HOLD'] = 1 if normal_hold == 4 or (normal_hold == 0 and blocked_hold == 2) else 0
 
