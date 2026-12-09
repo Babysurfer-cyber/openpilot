@@ -1248,9 +1248,11 @@ private:
     bool route_atc_guidance_present = false;
     bool route_atc_maneuver = false;
     int route_atc_distance_m = 0;
-    struct CongestionSegment { int start_m; int length_m; int code; };
+    // Metres along the bar's route; fractional only for the SafeGuiding preview.
+    struct CongestionSegment { double start_m; double length_m; int code; };
     std::vector<CongestionSegment> route_traffic_segments;
     bool route_traffic_valid = false;
+    route_progress::SafeFlow safe_flow;
 
     QString szSdiDescr = "";
     QString atc_type;
@@ -1381,14 +1383,27 @@ protected:
                 route_traffic_segments.clear();
                 return;
             }
-            route_traffic_segments.push_back({start_m, length_m, code});
+            route_traffic_segments.push_back({static_cast<double>(start_m), static_cast<double>(length_m), code});
             previous_end = start_m + length_m;
         }
         route_traffic_valid = true;
     }
 
+    // Solid white vertical line: the ATC route marker, also used for the fixed
+    // SafeGuiding distance lines. Its upper end aligns with the inverted
+    // position triangle (y - 25) and it crosses the full traffic bar.
+    static void drawRouteMarkerLine(const UIState* s, int x, int y, int width, int height, float fraction) {
+        const int line_x = x + static_cast<int>(std::lround(width * fraction));
+        nvgBeginPath(s->vg);
+        nvgMoveTo(s->vg, line_x, y - 25);
+        nvgLineTo(s->vg, line_x, y + height + 2);
+        nvgStrokeColor(s->vg, COLOR_WHITE);
+        nvgStrokeWidth(s->vg, 3);
+        nvgStroke(s->vg);
+    }
+
     // Existing HUD bar dimensions and white position marker are unchanged.
-    void drawRouteProgress(const UIState* s, int x, int y, int width) {
+    void drawRouteProgress(const UIState* s, int x, int y, int width, bool safe_preview_marks = false) {
         nvgSave(s->vg);
         constexpr int height = 20;
         ui_fill_rect(s->vg, {x, y, width, height}, COLOR_GREY_ALPHA(130), 8);
@@ -1428,14 +1443,13 @@ protected:
             const auto atc = route_progress::atc_marker(
                 route_state, route_atc_guidance_present, has_atc_maneuver,
                 route_atc_distance_m);
-            if (atc.visible) {
-                const int atc_x = x + static_cast<int>(std::lround(width * atc.fraction));
-                nvgBeginPath(s->vg);
-                nvgMoveTo(s->vg, atc_x, y - 25);
-                nvgLineTo(s->vg, atc_x, y + height + 2);
-                nvgStrokeColor(s->vg, COLOR_WHITE);
-                nvgStrokeWidth(s->vg, 3);
-                nvgStroke(s->vg);
+            if (atc.visible) drawRouteMarkerLine(s, x, y, width, height, atc.fraction);
+            // SafeGuiding: the bar is a fixed 1 km from the car, so the Auto
+            // Mode trigger distances (100 m, 200 m) are fixed lines on it.
+            if (safe_preview_marks) {
+                for (const int mark_m : route_progress::SAFE_PREVIEW_MARKS_M) {
+                    drawRouteMarkerLine(s, x, y, width, height, float(mark_m) / route_state.total_m);
+                }
             }
 
             // The original white inverted triangle remains on top and legible.
@@ -1632,20 +1646,31 @@ public:
                     !fresh(vehicle.getMeta()) || vehicle.getVirtualGps()) return -1;
                 updateRouteProgress(sm);
                 if (s->fb_w < 1200 || !route_traffic_valid || route_state.remaining_m <= 0) return -1;
-                // Display at most the next 1000 m; never rescale the complete
-                // route into the preview or alter the control-side traffic data.
-                const auto preview = route_progress::safe_preview(route_state);
+                // Display the next 1000 m on a fixed scale; never rescale the
+                // complete route into the preview or alter the control-side
+                // traffic data. Between records the bar flows with vEgo.
+                const double v_ego = sm.alive("carState") ? sm["carState"].getCarState().getVEgo() : 0.0;
+                const double origin_m = route_progress::safe_flow_update(
+                    safe_flow, route_state, double(route.getMeta().getReceivedMonoTimeNanos()) / 1e9, now_s, v_ego);
+                const auto preview = route_progress::safe_preview(route_state, origin_m);
                 if (!preview.visible) return -1;
                 for (auto &segment : route_traffic_segments) {
-                    const auto clipped = route_progress::clip_safe_segment(route_state, segment.start_m, segment.length_m);
+                    const auto clipped = route_progress::clip_safe_segment(origin_m, segment.start_m, segment.length_m);
                     segment.start_m = clipped.start_m;
                     segment.length_m = clipped.length_m;
                 }
                 route_state = preview;
                 constexpr int x = 20, y = 24, width = 640, margin = 37;
+                constexpr int bar_x = x + margin, bar_y = y + 43, bar_width = width - 2 * margin;
                 NVGcolor stroke_color = COLOR_WHITE;
                 ui_fill_rect(s->vg, {x, y, width, 80}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
-                drawRouteProgress(s, x + margin, y + 43, width - 2 * margin);
+                drawRouteProgress(s, bar_x, bar_y, bar_width, true);
+                // Small scale label just above the right end of the bar.
+                nvgSave(s->vg);
+                nvgTextAlign(s->vg, NVG_ALIGN_RIGHT | NVG_ALIGN_BASELINE);
+                ui_draw_text(s, bar_x + bar_width, bar_y - 11, s->scene.is_metric ? "1km" : "0.6mi",
+                             22, COLOR_WHITE, BOLD, 2.0f);
+                nvgRestore(s->vg);
                 return 0;
             }
         }
