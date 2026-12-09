@@ -1,5 +1,6 @@
 from cereal import log
 import math
+import time
 import traceback
 from openpilot.common.conversions import Conversions as CV
 from openpilot.common.realtime import DT_MDL
@@ -23,6 +24,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   AtcRightAdmission, admission_applies, right_admission_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_S, AtcSolidLineHold
+from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
+                                                                     effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 
 
@@ -185,6 +188,15 @@ class DesireHelper:
     self.atc_guidance_block = ""
     # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
     self.atc_right_admission = AtcRightAdmission()
+    # 고속도로 분기 전 사전 차로 이동(atc_pre_lane.py, AtcPreLaneChange, 기본 꺼짐).
+    self.atcPreLaneChange = False
+    self.atc_pre_lane_signal = AtcPreLaneSignal()
+    self.atc_pre_lane_direction = BLINKER_NONE
+    self.atc_pre_lane_move = False
+    # 차로마다 대기 상태에서 새로 세는 우측 연속 확인. 사전 이동 취소는 그 안내 지점의 사전 이동만 끝냅니다.
+    self.atc_pre_lane_admission = AtcRightAdmission()
+    self.atc_pre_lane_canceled = CanceledAtcRequest(ATC_PRE_LANE_CANCEL_TRAVEL_M)
+    self.lane_change_pre_lane = False
     # ATC 차선변경은 실제 램프 점등 확인과 LaneChangeDelay 후에만 시작합니다(atc_lamp.py).
     self.atc_lamp_confirm = AtcLampConfirm()
     self.atc_lamp_armed = False
@@ -296,7 +308,12 @@ class DesireHelper:
     # Only a change that ATC itself started. A driver or overtake request keeps its own policy.
     if self.lane_change_atc_request and self.lane_change_state in (LaneChangeState.laneChangeStarting,
                                                                   LaneChangeState.laneChangeFinishing):
-      self.atc_canceled.record(self.atc_item_now, self.lane_change_direction, self.odometer, reason)
+      # A pre-lane move before the ATC window ends only the pre-lane moves for this item (atc_pre_lane.py).
+      record = self.atc_pre_lane_canceled if self.lane_change_pre_lane else self.atc_canceled
+      record.record(self.atc_item_now, self.lane_change_direction, self.odometer, reason)
+    elif self.atc_pre_lane_move and self.lane_change_state == LaneChangeState.preLaneChange:
+      # A pre-lane signal canceled while waiting (driver torque, BSD) is not shown again for this item either.
+      self.atc_pre_lane_canceled.record(self.atc_item_now, self.lane_change_direction, self.odometer, reason)
 
   def _abort_overtake_lane_change(self, reason):
     # 자동 추월이 시작한 차선변경만 끝냅니다. 운전자/ATC 요청 상태(bsd_cancelled 등)는 건드리지 않아
@@ -372,6 +389,7 @@ class DesireHelper:
       self.autoOvertake = self.params.get_int("AutoOvertake")
       self.autoTurnControl = self.params.get_int("AutoTurnControl")
       self.autoTurnControlEnabled = self._param_bool("AutoTurnControlEnabled")
+      self.atcPreLaneChange = self._param_bool("AtcPreLaneChange")
 
   def _make_model_turn_speed(self, modeldata):
     if self.modelTurnSpeedFactor > 0:
@@ -688,10 +706,28 @@ class DesireHelper:
     # 상태와 무관하게 매 프레임 갱신합니다: ATC 요청 이전의 실선 관측도 유지 시간에 포함됩니다.
     self.atc_line_hold.update_lines(carstate.leftLaneLine, carstate.rightLaneLine)
     # Evaluated every frame so that the confirmation needs an unbroken run of clear frames.
-    atc_right_admission_ready = self.atc_right_admission.update(
-      right_admission_clear(carstate, self.right, radarState, car_state_fresh=bsd_car_state_fresh,
-                            radar_state_fresh=radar_state_fresh),
-      int(getattr(modeldata, "timestampEof", 0)))
+    right_clear_now = right_admission_clear(carstate, self.right, radarState, car_state_fresh=bsd_car_state_fresh,
+                                            radar_state_fresh=radar_state_fresh)
+    atc_right_admission_ready = self.atc_right_admission.update(right_clear_now, int(getattr(modeldata, "timestampEof", 0)))
+
+    # 고속도로 분기 2km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
+    # 취소된 ATC 지점(atc_canceled)이나 사전 이동이 취소된 지점에서는 다시 요청하지 않습니다.
+    pre_lane_canceled = self.atc_pre_lane_canceled.update(self.atc_item_now, self.odometer)
+    atc_item_canceled = (self.atc_canceled.item is not None and self.atc_item_now.turn_info > 0
+                         and same_item(self.atc_canceled.item, self.atc_item_now))
+    pre_lane_candidate = BLINKER_NONE
+    if not (atc_executing or self.atc_guidance_block or pre_lane_canceled or atc_item_canceled):
+      pre_lane_candidate = pre_lane_direction(
+        enabled=self.atcPreLaneChange, lateral_active=lateral_active, carrot_man=carrotMan,
+        carrot_man_fresh=carrot_man_fresh, carstate=carstate, left_side=self.left, right_side=self.right,
+        line_hold=self.atc_line_hold, now_ns=time.monotonic_ns())
+    self.atc_pre_lane_direction = self.atc_pre_lane_signal.update(pre_lane_candidate, DT_MDL)
+    if self.atc_pre_lane_direction != BLINKER_NONE:
+      atc_type_now = effective_atc_type(atc_type_now)
+      if atc_type_now != self.atc_type:
+        # The same rule as a newly announced maneuver (new_atc_maneuver).
+        self.bsd_cancelled = False
+        self.atc_bsd_wait_direction = BLINKER_NONE
 
     # desire state from model
     self._check_desire_state(modeldata, carstate, self.maneuver_type)
@@ -741,6 +777,15 @@ class DesireHelper:
 
     desire_enabled = driver_enabled or atc_enabled
     blinker_state = driver_st if driver_enabled else atc_st
+
+    # 사전 차로 이동이 요청을 소유하는 경우. 우측은 대기 상태에서 새로 센 연속 확인으로만 토크 없이 시작합니다.
+    self.atc_pre_lane_move = bool(self.atc_pre_lane_direction != BLINKER_NONE and atc_enabled and not driver_enabled
+                                  and not ovt_enabled and self.carrot_lane_change_count == 0
+                                  and atc_st == self.atc_pre_lane_direction)
+    pre_lane_right = self.atc_pre_lane_move and atc_st == BLINKER_RIGHT
+    pre_lane_right_ready = self.atc_pre_lane_admission.update(
+      right_clear_now and pre_lane_right and self.lane_change_state == LaneChangeState.preLaneChange,
+      int(getattr(modeldata, "timestampEof", 0)))
 
     # 선택된 side (FSM은 이 side만 참고)
     side = self._get_selected_side(blinker_state) if blinker_state in (BLINKER_LEFT, BLINKER_RIGHT) else None
@@ -949,6 +994,9 @@ class DesireHelper:
               )
               # 시작 판단을 조향 입력에 대한 함수로 둡니다. 실제 판단은 현재 토크로, HUD(torque_start_ready)는
               # "지금 토크를 주면 시작되는가"를 같은 함수로 확인합니다.
+              pre_lane_right_start = (pre_lane_right and blinker_state == BLINKER_RIGHT and pre_lane_right_ready
+                                      and admission_applies(side))
+
               def gate_starts(torque):
                 if not (start_gate and physical_lamp_ready):
                   return False
@@ -964,7 +1012,7 @@ class DesireHelper:
                   return side.lane_change_available or atc_line_release
                 if torque or ((not atc_lane_change_manual_only) and (
                   auto_lane_change_trigger or side.lane_line_info_edge_detect or block_released_auto
-                  or atc_line_hold_release
+                  or atc_line_hold_release or pre_lane_right_start
                 )):
                   # 여기서는 시작 직전 안전성 체크
                   return side.lane_change_available or atc_line_release
@@ -1017,6 +1065,12 @@ class DesireHelper:
               if (self.atc_lamp_armed and atc_lamp_ready and side.lane_change_available and not bsd_active
                   and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
                 self.torque_start_ready = True
+
+              # 사전 차로 이동의 우측 토크 없는 시작은 어느 경로든 알려진 점선과 새 연속 확인이 있어야 합니다.
+              if (self.lane_change_state == LaneChangeState.laneChangeStarting and pre_lane_right
+                  and not torque_applied and not pre_lane_right_start):
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.desireLog = "ATC pre-lane: confirming the right dashed-line admission"
 
               # 모든 시작 경로 뒤의 마지막 확인: 토크 없는 ATC 차선변경은 그쪽에 실선(어떤 색이든)이 보인 뒤
               # ATC_SOLID_HOLD_S 동안 시작하지 않습니다. 실선 사이 한 프레임의 점선 오인식으로 시작하지 않도록
@@ -1194,6 +1248,7 @@ class DesireHelper:
         self.lane_change_driver_request = driver_enabled and self.one_touch_triggered
         self.lane_change_overtake_request = ovt_enabled
         self.lane_change_atc_request = atc_owns_request
+        self.lane_change_pre_lane = self.atc_pre_lane_move
         self.lane_change_stalk_counts = (self.prev_left_stalk_count, self.prev_right_stalk_count)
     else:
       self.bsd_abort_allowed = False
@@ -1207,6 +1262,7 @@ class DesireHelper:
         self.lane_change_driver_request = False
         self.lane_change_overtake_request = False
         self.lane_change_atc_request = False
+        self.lane_change_pre_lane = False
         self.lane_change_stalk_counts = None
 
     # final desire

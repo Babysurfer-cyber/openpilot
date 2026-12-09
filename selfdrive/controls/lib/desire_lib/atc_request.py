@@ -95,7 +95,9 @@ def same_item(a: AtcItem, b: AtcItem) -> bool:
 
 
 class CanceledAtcRequest:
-  def __init__(self):
+  def __init__(self, max_travel_m: float = ATC_ITEM_MAX_TRAVEL_M):
+    # A record also ends after this much travel; a pre-lane record (atc_pre_lane.py) covers its 2 km range.
+    self.max_travel_m = max_travel_m
     self.reset()
 
   def reset(self):
@@ -117,7 +119,7 @@ class CanceledAtcRequest:
       return False
     passed = self.item.anchor is not None and odometer > self.item.anchor + ATC_ITEM_PASSED_M
     different = item_now.turn_info > 0 and not same_item(item_now, self.item)
-    if passed or different or odometer - self.odometer > ATC_ITEM_MAX_TRAVEL_M:
+    if passed or different or odometer - self.odometer > self.max_travel_m:
       self.reset()
       return False
     # Missing guidance (turn_info <= 0) neither expires the record nor has anything to suppress.

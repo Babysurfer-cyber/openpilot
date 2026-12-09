@@ -867,6 +867,22 @@
     },
     {
       "group": "조향일반",
+      "name": "AtcPreLaneChange",
+      "title": "ATC: 고속도로 분기 전 사전 차로 이동(0)",
+      "descr": "실험 기능, 기본 꺼짐. 고속도로(내비 도로종류 확인)에서 분기·출구 2km 이내, 분기 방향 차선이 알려진 점선일 때 1차로씩 미리 이동을 요청합니다. 우측은 점선과 BSD·측방·전방 간격이 연속으로 확인된 뒤에만 토크 없이 시작하고, 좌측은 기존처럼 운전자 토크가 필요합니다. 끝 차로(도로 경계)·실선·데이터 없음에서는 요청하지 않으며, 취소하면 그 안내 지점에서는 다시 요청하지 않습니다. 시뮬레이션·폐쇄 시험장 검증 전에는 실제 도로에서 켜지 마세요.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Freeway pre-lane move before a fork(0)",
+      "edescr": "Experimental, off by default. On a confirmed freeway, within 2 km of a fork or exit, requests one lane at a time toward the fork side while the line on that side is a known dashed line. Right: starts without torque only after the dashed line and the BSD, side and front gap checks hold continuously; left: driver torque as before. No request toward the last lane (road edge), a solid line or missing data; a canceled move is not requested again for that guidance point. Do not enable on public roads before simulation and closed-course validation.",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 高速分岔前提前变道(0)",
+      "cdescr": "实验功能，默认关闭。在已确认的高速公路上，距分岔/出口2km以内且分岔方向车道线为已知虚线时，每次提前变一条车道。右侧仅在虚线及BSD、侧方、前方间距持续确认后无需扭矩开始；左侧仍需驾驶员扭矩。最外侧车道(路缘)、实线或无数据时不请求，取消后该引导点不再请求。在完成仿真和封闭场地验证前请勿在实际道路开启。"
+    },
+    {
+      "group": "조향일반",
       "name": "AutoTurnMapChange",
       "title": "ATC Helper 맵전환(0)",
       "descr": "ATC 작동시 자동맵전환",
