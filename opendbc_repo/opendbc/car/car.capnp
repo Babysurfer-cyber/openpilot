@@ -295,6 +295,28 @@ struct CarState {
   rightBsdCornerValid @106 :Bool;
   laneLineInfoValid @107 :Bool;  # left/rightLaneLine come from a fresh OEM lane type/color observation
 
+  # Stock navigation (EV6 legacy ADASIS 0x4B4/0x4B9/0x4BF). Turn hints exist only
+  # for an active selected destination route; everything else is diagnostics.
+  vehicleNaviTurnInfo @108 :Int8;  # 0 none, 1 left, 2 right (Carrot xTurnInfo)
+  vehicleNaviTurnDistance @109 :Float32;  # odometer-anchored, m; a published turn holds to -35 m
+  vehicleNaviTurnSource @110 :UInt8;  # 0 none, 1 explicit TBT (not received on EV6), 2 ADASIS selected route
+  vehicleNaviRouteState @111 :UInt8;  # last non-padding 0x4B9: 0 MPP, 1 selected route, 2 reset/recalc, 3 invalid, 4 unknown
+  vehicleNaviRouteActive @112 :Bool;  # selected route held and the position stream live
+  vehicleNaviRoutePathIndex @113 :UInt8;  # selected-route path index (0 none)
+  # Most-probable-path (no destination) diagnostics: never ATC, blinker, lane change or speed input.
+  vehicleNaviMppTurnInfo @114 :Int8;  # 0 none/small angle, 1 left, 2 right
+  vehicleNaviMppDistance @115 :Float32;
+  vehicleNaviMppAngle @116 :Float32;  # raw STUB_TURN_ANGLE, deg
+  vehicleNaviMppPathIndex @117 :UInt8;
+  vehicleNaviMppAge @118 :Float32;  # s since the stub was received, -1 none
+  vehicleNaviMppValid @119 :Bool;
+  # Raw map lane counts: road totals, not the ego lane. Read-only.
+  vehicleNaviMapLaneCount @120 :UInt8;  # 0x4B4 MAP_LANE_COUNT
+  vehicleNaviMapLaneCountValid @121 :Bool;
+  vehicleNaviSegmentLaneCount @122 :UInt8;  # 0x4B9 SEGMENT_LANE_COUNT, may describe a road ahead
+  vehicleNaviSegmentFow @123 :UInt8;  # 0x4B9 SEGMENT_FOW
+  vehicleNaviSegmentLaneValid @124 :Bool;
+
   struct Tpms {
     fl @0 :Float32;
     fr @1 :Float32;

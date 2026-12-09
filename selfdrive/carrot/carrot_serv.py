@@ -14,7 +14,7 @@ from ftplib import FTP
 from cereal import log
 import cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
-from openpilot.common.params import Params
+from openpilot.common.params import Params, UnknownKeyName
 from openpilot.common.filter_simple import MyMovingAverage
 from openpilot.system.hardware import PC, TICI
 from openpilot.selfdrive.navd.helpers import Coordinate
@@ -26,6 +26,11 @@ from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIE
                                                      GuidanceOdometer)
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
+
+# Stock navigation (vNAVI): the car's ADASIS selected route (CarState.vehicleNaviTurn*).
+VEHICLE_NAVI_TURN_SOURCE_ADASIS = 2
+VEHICLE_NAVI_PASSED_HOLD_M = 35.0  # a published turn may continue to -35 m, never start behind the car
+VEHICLE_NAVI_SAME_ITEM_TOLERANCE_M = 1.0
 
 nav_type_mapping = {
   12: ("turn", "left", 1),
@@ -184,6 +189,18 @@ class CarrotServ:
     self.xTurnInfoNext = -1
     self.xDistToTurnNext = 0
 
+    # Stock-navigation ATC input: off unless enabled and no external navigation owns guidance.
+    self.vehicleNaviRouteDrive = False
+    self.vehicleNaviAtcSeparateSettings = False
+    self.vehicleNaviAtcMode = 0
+    self.vehicleNaviAtcTurnSpeed = 20
+    self.vehicleNaviAtcTurnEnd = 6
+    self.vehicleNaviAtcMapChange = 0
+    self.autoTurnControlEnabled = False
+    self.vehicle_navi_tbt_active = False
+    self.vehicle_navi_written = None  # (xTurnInfo, xDistToTurn) as last written by the stock navigation
+    self.vehicle_navi_blocker = None
+
     self.navType, self.navModifier = "invalid", ""
     self.navTypeNext, self.navModifierNext = "invalid", ""
 
@@ -261,13 +278,21 @@ class CarrotServ:
     self.autoTurnMapChange = self.params.get_int("AutoTurnMapChange")
     configured_atc_mode = self.params.get_int("AutoTurnControl")
     # OFF has precisely the mode-0 behavior without losing the saved setting.
-    self.autoTurnControl = configured_atc_mode if self.params.get_bool("AutoTurnControlEnabled") else 0
+    self.autoTurnControlEnabled = self.params.get_bool("AutoTurnControlEnabled")
+    self.autoTurnControl = configured_atc_mode if self.autoTurnControlEnabled else 0
     self.autoTurnControlTurnEnd = self.params.get_int("AutoTurnControlTurnEnd")
     # 0 existing targets (default), 1 fixed freeway speed, 2 adaptive (carrot-wip); atc_speed_policy.py
     self.atcHighwayMode = min(2, max(0, self.params.get_int("AutoTurnControlHighwayMode")))
     self.atcHighwaySpeed = min(120, max(0, self.params.get_int("AutoTurnControlHighwaySpeed")))
     # Junction angle / ramp curves from the route path (atc_route_geometry.py); off until verified on the vehicle.
     self.atcRouteGeometrySpeed = self.params.get_bool("AtcRouteGeometrySpeed")
+    # Stock-navigation ATC (optional keys, default off).
+    self.vehicleNaviRouteDrive = self._get_bool_param("VehicleNaviRouteDrive", False)
+    self.vehicleNaviAtcSeparateSettings = self._get_bool_param("VehicleNaviAtcSeparateSettings", False)
+    self.vehicleNaviAtcMode = min(3, max(0, self._get_int_param("VehicleNaviAtcMode", 0)))
+    self.vehicleNaviAtcTurnSpeed = min(100, max(0, self._get_int_param("VehicleNaviAtcTurnSpeed", 20)))
+    self.vehicleNaviAtcTurnEnd = min(30, max(0, self._get_int_param("VehicleNaviAtcTurnEnd", 6)))
+    self.vehicleNaviAtcMapChange = self._get_int_param("VehicleNaviAtcMapChange", 0)
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
@@ -290,6 +315,34 @@ class CarrotServ:
     else:
       self.lang = "en"
 
+
+  def _get_int_param(self, key, default):
+    # Only an unregistered key (an older Params registry) falls back to the
+    # default; any other error is a real fault and is not hidden here.
+    try:
+      return int(self.params.get_int(key))
+    except UnknownKeyName:
+      return default
+
+  def _get_bool_param(self, key, default):
+    try:
+      return bool(self.params.get_bool(key))
+    except UnknownKeyName:
+      return default
+
+  def _use_vehicle_navi_atc_settings(self):
+    return self.vehicle_navi_tbt_active and self.vehicleNaviAtcSeparateSettings
+
+  def _atc_mode(self):
+    # The LFA long-press toggle (AutoTurnControlEnabled) also turns stock-navigation ATC off.
+    if self._use_vehicle_navi_atc_settings():
+      return self.vehicleNaviAtcMode if self.autoTurnControlEnabled else 0
+    return self.autoTurnControl
+
+  def _atc_turn_settings(self):
+    if self._use_vehicle_navi_atc_settings():
+      return self.vehicleNaviAtcTurnSpeed, self.vehicleNaviAtcTurnEnd, self.vehicleNaviAtcMapChange
+    return self.autoTurnControlSpeedTurn, self.autoTurnControlTurnEnd, self.autoTurnMapChange
 
   def _update_cmd(self):
     if self.carrotCmdIndex != self.carrotCmdIndex_last:
@@ -801,7 +854,7 @@ class CarrotServ:
 
   def update_auto_turn(self, v_ego_kph, sm, x_turn_info, x_dist_to_turn, check_steer=False, *, highway=False,
                        controlled_access=False):
-    turn_speed = self.autoTurnControlSpeedTurn
+    turn_speed, turn_end, map_change = self._atc_turn_settings()
     fork_speed = self.nRoadLimitSpeed
     # ATC turns and forks (1-4) may take the freeway policy; straight (5), tollgate (6) and stops keep theirs.
     maneuver_turn_speed, maneuver_fork_speed = turn_speed, fork_speed
@@ -823,10 +876,10 @@ class CarrotServ:
           # Broken path data never breaks the ATC target: the existing targets stand for this item.
           self.atc_route_geometry.reset()
     stop_speed = 1
-    turn_dist_for_speed = self.autoTurnControlTurnEnd * turn_speed / 3.6 # 5
-    fork_dist_for_speed = self.autoTurnControlTurnEnd * fork_speed / 3.6 # 5
-    maneuver_turn_dist = self.autoTurnControlTurnEnd * maneuver_turn_speed / 3.6
-    maneuver_fork_dist = self.autoTurnControlTurnEnd * maneuver_fork_speed / 3.6
+    turn_dist_for_speed = turn_end * turn_speed / 3.6 # 5
+    fork_dist_for_speed = turn_end * fork_speed / 3.6 # 5
+    maneuver_turn_dist = turn_end * maneuver_turn_speed / 3.6
+    maneuver_fork_dist = turn_end * maneuver_fork_speed / 3.6
     stop_dist_for_speed = 5
     start_fork_dist = self.atc_guide_start_distance(self.nRoadLimitSpeed)
     start_turn_dist = np.interp(self.nTBTNextRoadWidth, [5, 10], [43, 60])
@@ -865,7 +918,7 @@ class CarrotServ:
       if atc_type in ["turn left", "turn right"] and x_dist_to_turn > start_turn_dist:
         atc_type = "atc left" if atc_type == "turn left" else "atc right"
 
-    if self.autoTurnMapChange > 0 and check_steer:
+    if map_change > 0 and check_steer:
       #print(f"x_dist_to_turn: {x_dist_to_turn}, atc_start_dist: {atc_start_dist}")
       #print(f"atc_activate_count: {self.atc_activate_count}")
       if self.atc_activate_count == 2:
@@ -978,6 +1031,66 @@ class CarrotServ:
   def _external_navigation_connected(self):
     return bool(self.carrot_navi_active or self.active_kisa_count > 0
                 or (self.active_count > 0 and self.active_sdi_count > 0))
+
+  def _vehicle_navi_blocker(self, sm):
+    """The navigation that owns turn guidance instead of the stock route, or None.
+
+    CarrotNavi owns it while it has a route or a current/next guidance item.
+    CarrotNavi connected without one (SafeGuiding, cameras, congestion) leaves
+    turns to the car's selected route; its camera/congestion data stay as they
+    are. Legacy JSON, Waze (kisa) and navInstruction own guidance while active.
+    """
+    if self.carrot_navi_active:
+      navi = self.carrot_navi_control
+      if navi is None or navi.route.present or navi.current.present or navi.next.present:
+        return "carrot_navi"
+      return None
+    if self.active_count > 0:
+      return "legacy"
+    if self.active_kisa_count > 0:
+      return "kisa"
+    if sm.alive['navInstruction'] and sm.valid['navInstruction']:
+      return "nav_instruction"
+    return None
+
+  def _apply_vehicle_navi_tbt(self, sm, CS, delta_dist):
+    """Feed a selected-route city turn into the existing xTurnInfo/xDistToTurn.
+
+    The distance is replaced from carState every frame (never counted down
+    twice here). A new item starts only ahead of the car; a published one may
+    continue to -35 m. Nothing here steers or blinks: DesireHelper keeps every
+    existing ATC condition. MPP candidates are never read.
+    """
+    self.vehicle_navi_blocker = self._vehicle_navi_blocker(sm)
+    turn = None
+    if (self.vehicleNaviRouteDrive and self.vehicle_navi_blocker is None and CS is not None and
+        int(CS.vehicleNaviTurnSource) == VEHICLE_NAVI_TURN_SOURCE_ADASIS and int(CS.vehicleNaviTurnInfo) in (1, 2)):
+      info, dist = int(CS.vehicleNaviTurnInfo), float(CS.vehicleNaviTurnDistance)
+      written = self.vehicle_navi_written
+      same_item = (self.vehicle_navi_tbt_active and written is not None and info == written[0]
+                   and dist <= written[1] + VEHICLE_NAVI_SAME_ITEM_TOLERANCE_M)
+      if math.isfinite(dist) and (dist > 0 or (same_item and dist > -VEHICLE_NAVI_PASSED_HOLD_M)):
+        turn = (info, dist)
+
+    if turn is not None:
+      self.xTurnInfo, self.xDistToTurn = turn
+      # Never pair a stock-route item with another source's next maneuver.
+      self.xTurnInfoNext, self.xDistToTurnNext = -1, 0
+      self.szTBTMainText = ""
+      self.atc_distance_verified = True  # a fresh distance from its source this frame
+      self.vehicle_navi_tbt_active = True
+      self.vehicle_navi_written = turn
+      return
+    if self.vehicle_navi_tbt_active:
+      # Cancel, reroute, expiry, setting off or another source: release the item now.
+      # Clear only what the stock route wrote; another source's fresh guidance stays.
+      written = self.vehicle_navi_written
+      if (written is not None and self.xTurnInfo == written[0]
+          and abs(self.xDistToTurn - (written[1] - delta_dist)) < 0.01):
+        self.xTurnInfo, self.xDistToTurn = -1, 0
+        self.szTBTMainText = ""
+    self.vehicle_navi_tbt_active = False
+    self.vehicle_navi_written = None
 
   def _clear_carrot_navi_control(self):
     self.active_count = self.active_sdi_count = self.active_kisa_count = 0
@@ -1214,6 +1327,7 @@ class CarrotServ:
       self.nGoPosDist = 0
     if self.active_carrot <= 1 or self.active_kisa_count > 0:
       self.update_nav_instruction(sm)
+    self._apply_vehicle_navi_tbt(sm, CS, delta_dist)
 
     if self.xSpdType < 0 or (self.xSpdType not in [100,101] and self.xSpdDist <= 0) or (self.xSpdType in [100,101] and self.xSpdDist < -250):
       self.xSpdType = -1
@@ -1385,10 +1499,11 @@ class CarrotServ:
         final_xSpdLimit = target_bump_speed
         final_xSpdDist = fake_bump_dist  
     
-    if self.autoTurnControl not in [2, 3]:
+    atc_mode = self._atc_mode()
+    if atc_mode not in [2, 3]:
       atc_desired = atc_desired_next = 250
 
-    if self.autoTurnControl not in [1,2]:
+    if atc_mode not in [1,2]:
       self.atcType = "none"
 
     # =========================================================
@@ -1622,6 +1737,7 @@ class CarrotServ:
     msg.carrotMan.atcGuideStartDistanceM = self.atc_guide_start_distance(self.nRoadLimitSpeed)
     msg.carrotMan.xTurnCountDown = int(left_tbt_sec)
     msg.carrotMan.atcType = self.atcType
+    msg.carrotMan.vehicleNaviAtcActive = bool(self.vehicle_navi_tbt_active)
     # New ATC requests need a guidance distance that is counted on a known odometer (atc_guidance.py).
     distance_ok = self.atc_distance_verified and self.atc_distance_known
     msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED
