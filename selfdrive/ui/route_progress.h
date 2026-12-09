@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 // Display-only route progress. Optional per-section congestion from the
@@ -40,27 +41,78 @@ inline Snapshot calculate(bool connected, bool status_present,
 }
 
 // Display-only SafeGuiding horizon. Keep the full route data for control.
+// The bar is always a fixed 1 km scale starting at the car; road beyond the
+// received preview stays neutral gray, so the "1km" label is always true.
 constexpr int SAFE_PREVIEW_MAX_M = 1000;
+// Fixed white lines at the Auto Mode trigger distances of
+// selfdrive/carrot/route_congestion_cruise.py (slow 100 m, jam 200 m).
+constexpr int SAFE_PREVIEW_MARKS_M[] = {100, 200};
 
-inline Snapshot safe_preview(const Snapshot &route) {
-  if (!route.visible || route.remaining_m <= 0) return {};
-  const int ahead = std::min(route.remaining_m, SAFE_PREVIEW_MAX_M);
-  return {true, ahead, 0, ahead, 0.0f};
+// origin_m is the displayed car position in the received road's own meters.
+inline Snapshot safe_preview(const Snapshot &route, double origin_m) {
+  if (!route.visible || !std::isfinite(origin_m) || origin_m < 0.0 ||
+      origin_m >= route.total_m) {
+    return {};
+  }
+  const double road_ahead_m = std::min<double>(route.total_m - origin_m, SAFE_PREVIEW_MAX_M);
+  const int ahead = static_cast<int>(std::floor(road_ahead_m));
+  if (ahead <= 0) return {};
+  return {true, SAFE_PREVIEW_MAX_M, 0, ahead, 0.0f};
 }
 
 struct PreviewSegment {
-  int start_m = 0;
-  int length_m = 0;
+  double start_m = 0.0;
+  double length_m = 0.0;
 };
 
-inline PreviewSegment clip_safe_segment(const Snapshot &route, int start_m, int length_m) {
-  const auto preview = safe_preview(route);
-  if (!preview.visible || start_m < 0 || length_m <= 0) return {};
-  const int64_t origin = route.traveled_m;
-  const int64_t left = std::max<int64_t>(start_m, origin);
-  const int64_t right = std::min<int64_t>(int64_t(start_m) + length_m, origin + preview.total_m);
+inline PreviewSegment clip_safe_segment(double origin_m, double start_m, double length_m) {
+  if (!std::isfinite(origin_m) || !std::isfinite(start_m) || !std::isfinite(length_m) ||
+      origin_m < 0.0 || start_m < 0.0 || length_m <= 0.0) {
+    return {};
+  }
+  const double left = std::max(start_m, origin_m);
+  const double right = std::min(start_m + length_m, origin_m + SAFE_PREVIEW_MAX_M);
   if (right <= left) return {};
-  return {static_cast<int>(left - origin), static_cast<int>(right - left)};
+  return {left - origin_m, right - left};
+}
+
+// Display-only motion of the SafeGuiding bar between CarrotNM records, which
+// only arrive with each navigation position update. Between records the car
+// position advances by vEgo at the UI frame rate; each record then corrects it
+// gently. Nothing here feeds control.
+constexpr double SAFE_FLOW_MAX_EXTRAPOLATION_S = 2.0;  // stop guessing when records pause
+constexpr double SAFE_FLOW_SNAP_M = 30.0;              // a larger correction jumps at once
+constexpr double SAFE_FLOW_TAU_S = 0.3;                // smoothing of small corrections
+constexpr double SAFE_FLOW_MAX_GAP_S = 1.0;            // bar hidden this long: start afresh
+constexpr double SAFE_FLOW_MAX_SPEED_MS = 70.0;
+
+struct SafeFlow {
+  bool valid = false;
+  int total_m = 0;  // identifies the received road; a new road restarts the motion
+  double origin_m = 0.0;
+  double last_s = 0.0;
+};
+
+// route is the validated snapshot of the latest record (traveled_m = moved).
+inline double safe_flow_update(SafeFlow &flow, const Snapshot &route,
+                               double received_s, double now_s, double v_ego) {
+  const double speed = std::isfinite(v_ego) ? std::clamp(v_ego, 0.0, SAFE_FLOW_MAX_SPEED_MS) : 0.0;
+  const double age = now_s - received_s;
+  const double ahead_s = std::isfinite(age) ? std::clamp(age, 0.0, SAFE_FLOW_MAX_EXTRAPOLATION_S) : 0.0;
+  const double target = std::min<double>(route.total_m, route.traveled_m + speed * ahead_s);
+  const double dt = now_s - flow.last_s;
+  if (!flow.valid || flow.total_m != route.total_m || !std::isfinite(dt) || dt < 0.0 ||
+      dt > SAFE_FLOW_MAX_GAP_S || std::fabs(target - flow.origin_m) > SAFE_FLOW_SNAP_M) {
+    flow = {true, route.total_m, target, now_s};
+    return target;
+  }
+  // Move with the car, then pull toward the latest record. On the same road
+  // the bar never steps backwards; it simply waits for the record to catch up.
+  double next = std::min<double>(route.total_m, flow.origin_m + speed * dt);
+  next += (target - next) * (1.0 - std::exp(-dt / SAFE_FLOW_TAU_S));
+  flow.origin_m = std::max(flow.origin_m, next);
+  flow.last_s = now_s;
+  return flow.origin_m;
 }
 
 // Match the navigational maneuvers handled by CarrotServ's TBT mapping,
