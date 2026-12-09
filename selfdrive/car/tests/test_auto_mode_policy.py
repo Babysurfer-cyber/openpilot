@@ -695,6 +695,207 @@ def test_safe_guidance_restores_trusted_targets_through_full_update(auto_drive, 
   assert helper.log.startswith('Auto traffic clear:')
 
 
+class _SafeHorizon:
+  """SafeGuiding output for a vehicle on a synthetic straight road (no recorded positions).
+
+  About 1 Hz route updates over a 2 km horizon whose origin can jump forward
+  (a rebase), as the navigation app publishes them.
+  """
+  def __init__(self, drive, traffic, *, position=300., session='safe-guidance-congestion'):
+    self.drive, self.traffic, self.position, self.origin, self.sequence = drive, traffic, position, 0., 0
+    meta = {'present': True, 'sequence': 0, 'receivedMonoTimeNanos': 900_000_000}
+    self.nav = custom.CarrotNaviState.new_message(
+      schemaVersion=1, sessionId=session, connected=True,
+      navigationStatus={'meta': meta, 'mode': 'guidance', 'guidanceActive': True,
+                        'offRoute': False, 'routePresent': False},
+      vehicle={'meta': meta, 'virtualGps': False, 'latitude': 10., 'longitude': 20.},
+      route={'meta': meta, 'totalDistanceM': 2000, 'remainingDistanceM': 2000, 'movedDistanceM': 0,
+             'safeGuidanceAhead': True, 'trafficPresent': True},
+    )
+    drive.sm.data['carrotNavi'] = self.nav
+    drive.sm.seen = {'carrotNavi': True}
+    drive.sm.alive['carrotNavi'] = drive.sm.valid['carrotNavi'] = True
+    self.now = 1.
+    self.publish()
+
+  def publish(self):
+    self.sequence += 10
+    progress = round(self.position - self.origin)
+    route = self.nav.route
+    route.remainingDistanceM = 2000 - progress
+    route.movedDistanceM = progress
+    sections = []
+    for start, length, code in self.traffic:
+      a, b = max(0, round(start - self.origin)), min(2000, round(start + length - self.origin))
+      if b > a:
+        sections.append((a, b - a, code))
+    items = route.init('trafficSections', len(sections))
+    for item, (start, length, code) in zip(items, sections, strict=True):
+      item.startDistanceM, item.lengthM, item.congestionCode = start, length, code
+    for meta in (route.meta, self.nav.navigationStatus.meta, self.nav.vehicle.meta):
+      meta.sequence = self.sequence
+      meta.receivedMonoTimeNanos = round((self.now - .01) * 1e9)
+    self.nav.vehicle.latitude = 10. + self.position / 111_195.
+
+  def rebase(self):
+    self.origin = self.position - 20.
+
+  def run(self, seconds):
+    """Cruise updates every 0.5 s, a route update every second."""
+    for tick in range(int(seconds * 2)):
+      self.now = round(self.now + .5, 2)
+      self.position += float(self.drive.state.vEgo) * .5
+      if tick % 2:
+        self.publish()
+      step(self.drive, self.now)
+    return float(self.drive.helper.v_cruise_kph)
+
+
+def _traffic_logs(helper, monkeypatch):
+  logs = []
+  original = helper._add_log
+
+  def add_log(text):
+    if text.startswith('Auto traffic'):
+      logs.append(text)
+    original(text)
+
+  monkeypatch.setattr(helper, '_add_log', add_log)
+  return logs
+
+
+def _route_congestion_drive(auto_drive, monkeypatch, traffic, position=300.):
+  drive = auto_drive
+  helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
+  drive.state.vEgo = drive.state.vEgoCluster = 20.
+  chimes = []
+  monkeypatch.setattr(helper, '_auto_mode_chime', lambda: chimes.append(True))
+  return drive, helper, chimes, _traffic_logs(helper, monkeypatch), _SafeHorizon(drive, traffic, position=position)
+
+
+def test_safe_guidance_route_congestion_current_change_across_rebases(auto_drive, monkeypatch):
+  """The road around the vehicle turns to jam right after a horizon rebase."""
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 1)])
+  assert road.run(3) == 110.
+  road.rebase()
+  road.traffic = [(0, 9000, 3)]
+  assert road.run(2) == 70.
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+  assert len(chimes) == 1
+  for _ in range(3):  # verified rebases inside the same jam: no repeat
+    road.rebase()
+    assert road.run(6) == 70.
+  assert not helper.route_congestion_cap.safe_coordinate_uncertain
+  road.traffic = [(0, 9000, 1)]
+  assert road.run(3) == 110.
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h', 'Auto traffic clear: 70 -> 110 km/h']
+  assert len(chimes) == 2
+  assert road.run(5) == 110.
+  assert len(chimes) == 2
+
+
+def test_safe_guidance_route_congestion_late_jam_and_manual_raise(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 1)], position=700.)
+  assert road.run(5) == 110.  # 800 m: the jam at 920 m is not reported yet
+  road.traffic = [(0, 920, 1), (920, 600, 3), (1520, 8000, 1)]
+  assert road.run(2) == 70.  # first seen 100 m before it
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+  assert tap(drive, road.now + .1) > 70.  # the driver raises it inside the same jam
+  raised = float(helper.v_cruise_kph)
+  assert road.run(10) == raised
+  assert len(logs) == 1
+
+
+def test_safe_guidance_route_congestion_unverified_rebase_never_restores(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch,
+                                                            [(0, 500, 1), (500, 600, 3), (1100, 8000, 1)])
+  assert road.run(5) == 70.
+  drive.sm.valid['carrotNavi'] = False  # navigation data lost while the horizon is rebased
+  road.rebase()
+  assert road.run(5) == 70.
+  drive.sm.valid['carrotNavi'] = True
+  assert road.run(5) == 70.
+  assert helper.route_congestion_cap.safe_coordinate_uncertain
+  assert road.run(40) == 70.  # past the jam on a good road: its position was never re-verified
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+  assert not helper.route_congestion_cap.safe_coordinate_uncertain
+
+
+@pytest.mark.parametrize('hold', ('camera', 'section'))
+def test_safe_guidance_route_congestion_restore_waits_for_camera_and_section(auto_drive, monkeypatch, hold):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  assert road.run(2) == 70.
+  if hold == 'camera':
+    drive.state.mapSource = 2
+  else:
+    drive.state.navSectionValid = drive.state.navSectionActive = True
+  road.traffic = [(0, 9000, 1)]
+  road.run(5)
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']  # no good-road restore over the enforcement
+  drive.state.mapSource = 0
+  drive.state.navSectionValid = drive.state.navSectionActive = False
+  road.run(3)
+  assert logs[-1].startswith('Auto traffic clear:')
+  assert len(logs) == 2
+
+
+def test_safe_guidance_route_congestion_restore_waits_for_carrot_cruise(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  assert road.run(2) == 70.
+  helper.carrot_cruise_active = True
+  assert helper._route_clear_target(drive.state) is None
+  helper.carrot_cruise_active = False
+  assert helper._route_clear_target(drive.state) == 110.
+
+
+def test_route_congestion_works_with_atc_off(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 1)])
+  helper._atc_toggle_enabled = False
+  assert road.run(2) == 110.
+  road.traffic = [(0, 9000, 2)]
+  assert road.run(2) == 90.
+  assert logs == ['Auto traffic slow: 110 -> 90 km/h']
+
+
+def test_destination_route_congestion_current_section_change_through_full_update(auto_drive, monkeypatch):
+  drive = auto_drive
+  helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
+  chimes = []
+  monkeypatch.setattr(helper, '_auto_mode_chime', lambda: chimes.append(True))
+  logs = _traffic_logs(helper, monkeypatch)
+  nav = custom.CarrotNaviState.new_message(
+    schemaVersion=1, sessionId='destination-current-change', connected=True,
+    navigationStatus={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 990_000_000},
+                      'guidanceActive': True, 'offRoute': False, 'routePresent': True},
+    route={'meta': {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 990_000_000},
+           'totalDistanceM': 20_000, 'remainingDistanceM': 12_000, 'trafficPresent': True,
+           'trafficSections': [{'startDistanceM': 0, 'lengthM': 20_000, 'congestionCode': 1}]},
+  )
+  drive.sm.data['carrotNavi'] = nav
+  drive.sm.seen = {'carrotNavi': True}
+  drive.sm.alive['carrotNavi'] = drive.sm.valid['carrotNavi'] = True
+
+  def frame(seq, progress, now, code=None):
+    if code is not None:
+      nav.route.trafficSections[0].congestionCode = code
+    nav.route.remainingDistanceM = 20_000 - progress
+    for meta in (nav.route.meta, nav.navigationStatus.meta):
+      meta.sequence = seq
+      meta.receivedMonoTimeNanos = round((now - .01) * 1e9)
+    return step(drive, now)
+
+  assert frame(1, 8000, 1.0) == 110.
+  assert frame(2, 8020, 1.5, code=2) == 110.  # good -> slow around the vehicle, unconfirmed
+  assert frame(3, 8040, 2.0) == 90.
+  assert frame(4, 8060, 2.5, code=3) == 90.
+  assert frame(5, 8080, 3.0) == 70.
+  assert frame(6, 8100, 3.5, code=1) == 70.
+  assert frame(7, 8120, 4.0) == 110.
+  assert logs == ['Auto traffic slow: 110 -> 90 km/h', 'Auto traffic jam: 90 -> 70 km/h',
+                  'Auto traffic clear: 70 -> 110 km/h']
+  assert len(chimes) == 3
+
+
 def _capture_mode5_alerts(helper, monkeypatch):
   """Spy on the existing prompt/chime pathways without filesystem side effects."""
   alerts = []

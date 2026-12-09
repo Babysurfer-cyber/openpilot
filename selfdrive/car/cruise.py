@@ -252,7 +252,9 @@ class VCruiseCarrot:
     self.AutoSpeedUptoRoadSpeedLimit = 0.0
 
     self.current_driving_mode = self.params.get_int("MyDrivingMode")
-    self.route_congestion_cap = RouteCongestionCruiseCap()
+    # Traffic decisions and holds are logged on state changes only, never per frame.
+    self.route_congestion_cap = RouteCongestionCruiseCap(
+      debug_log=lambda fields: cloudlog.event("route_congestion", **fields))
     self._auto_mode_manual_speed_change = False
     self._auto_mode_notification_sent = False
     self._auto_mode_automatic_target_change = False

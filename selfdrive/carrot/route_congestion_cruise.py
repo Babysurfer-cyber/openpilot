@@ -1,15 +1,31 @@
 """One-shot mode-5 set-speed actions at Naver route traffic transitions.
 
 Traffic is a road-flow preview, not an obstacle sensor. A confirmed slow/jam
-section may lower the cruise setpoint once. Entering a confirmed slow section
-from jam may restore the posted-limit-plus-offset target capped at 90 km/h;
-a confirmed clear section may restore the normal target once.
-Guided routes and continuity-verified safety guidance use the same policy.
-Camera, tollgate, lead and actuator safety paths remain authoritative.
+section may lower the cruise setpoint once: slow within 100 m, jam within
+200 m, or with the vehicle already inside it. The distance is a range, not an
+edge: a section first received closer than its distance (late traffic data),
+or a status change of the section around the vehicle, is evaluated the same
+way. Entering a confirmed slow section from jam -- or the vehicle's own jam
+section updating to slow -- may restore the posted-limit-plus-offset target
+capped at 90 km/h; a confirmed clear section around the vehicle (entered, or
+updated to good) may restore the normal target once. Gray (unknown) traffic
+is never good traffic.
+
+Guided routes and SafeGuiding use the same policy. SafeGuiding publishes a
+moving ~2 km horizon whose coordinates rebase every few hundred meters. A
+rebase carries the processed zones into the new coordinates only when the
+relation is verified with trusted data: uninterrupted navigation data, the
+vehicle's own odometry, a GPS displacement that agrees with it, and no road
+name change. Without that, zones that may be the same keep their one-shot
+state at their estimated position -- no repeated reduction and no
+restoration -- until the vehicle has passed them. A rebase with nothing to
+carry starts a fresh coordinate system. Camera, tollgate, lead and actuator
+safety paths remain authoritative.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 import math
 import time
 from typing import Any
@@ -26,6 +42,15 @@ TRAFFIC_CAPS = {
   2: (SLOW_TRIGGER_DISTANCE_M, SLOW_MAX_SET_SPEED_KPH),
   3: (JAM_TRIGGER_DISTANCE_M, JAM_MAX_SET_SPEED_KPH),
 }
+
+# SafeGuiding coordinate continuity. Odometry is the integrated vehicle speed.
+ODOMETRY_MAX_STEP_S = 1.5           # a longer step between updates leaves the odometry unverified
+SAFE_SAME_FRAME_TOLERANCE_M = 30.   # same horizon after a data gap or a position correction
+SAFE_SAME_FRAME_MAX_GAP_S = 60.
+SAFE_REBASE_GPS_TOLERANCE_M = 40.   # GPS displacement vs odometry across a verified rebase
+UNANCHORED_MARGIN_M = 100.          # position uncertainty of a zone carried without verification
+
+DebugLog = Callable[[dict], None]
 
 
 @dataclass(frozen=True)
@@ -55,6 +80,10 @@ class RouteTrafficSnapshot:
   sequence: int
   sections: tuple[TrafficSection, ...]
   safe_ahead: bool = False
+  received_age_s: float = 0.0
+  vehicle_lat: float | None = None
+  vehicle_lon: float | None = None
+  road_name: str = ""
 
   def key(self, section: TrafficSection) -> tuple[str, int, int, int, int]:
     return self.session_id, self.total_m, section.start_m, section.length_m, section.code
@@ -70,42 +99,61 @@ def _fresh(meta: Any, now_s: float) -> bool:
   return 0 <= age <= ITEM_TIMEOUT_S
 
 
-def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | None:
+def _vehicle_position(vehicle: Any) -> tuple[float | None, float | None]:
+  lat, lon = getattr(vehicle, "latitude", None), getattr(vehicle, "longitude", None)
+  if (type(lat) is not float or type(lon) is not float or not math.isfinite(lat) or not math.isfinite(lon)
+      or not -90 <= lat <= 90 or not -180 <= lon <= 180 or (lat == 0. and lon == 0.)):
+    return None, None
+  return lat, lon
+
+
+def _snapshot_reason(sm: Any, now_s: float | None = None) -> tuple[RouteTrafficSnapshot | None, str]:
+  """The validated traffic snapshot, or None and why it is unusable."""
   if now_s is None:
     now_s = time.monotonic()
   try:
     service = "carrotNavi"
     if not (sm.seen[service] and sm.alive[service] and sm.valid[service]):
-      return None
+      return None, "no_service"
     if not 0 <= now_s - sm.recv_time[service] <= SERVICE_TIMEOUT_S:
-      return None
+      return None, "service_stale"
     nav = sm[service]
     if not (nav.connected and nav.sessionId):
-      return None
+      return None, "disconnected"
     status, route = nav.navigationStatus, nav.route
     safe_ahead = getattr(route, "safeGuidanceAhead", False) is True
-    if not (_fresh(status.meta, now_s) and status.guidanceActive and not status.offRoute
-            and (status.routePresent or safe_ahead) and _fresh(route.meta, now_s) and route.trafficPresent):
-      return None
+    if not _fresh(status.meta, now_s) or not status.guidanceActive:
+      return None, "no_guidance"
+    if status.offRoute:
+      return None, "off_route"
+    if not (status.routePresent or safe_ahead):
+      return None, "no_route"
+    if not _fresh(route.meta, now_s) or not route.trafficPresent:
+      return None, "no_traffic"
+    lat = lon = None
+    road_name = ""
     if safe_ahead:
       vehicle = nav.vehicle
-      if (status.mode != "guidance" or not _fresh(vehicle.meta, now_s)
-          or vehicle.virtualGps is not False):
-        return None
+      if status.mode != "guidance" or not _fresh(vehicle.meta, now_s):
+        return None, "no_vehicle"
+      if vehicle.virtualGps is not False:
+        return None, "virtual_gps"
+      lat, lon = _vehicle_position(vehicle)
+      road_name = str(getattr(vehicle, "roadName", "") or "")
     total, remaining = route.totalDistanceM, route.remainingDistanceM
     if (type(total) is not int or type(remaining) is not int
         or not 0 < total <= 2_000_000 or not 0 <= remaining <= total):
-      return None
+      return None, "bad_distance"
     raw_sections = route.trafficSections
     if not 1 <= len(raw_sections) <= MAX_SECTIONS:
-      return None
+      return None, "no_sections"
     sections = []
     last_end = 0
     for section in raw_sections:
       start, length, code = section.startDistanceM, section.lengthM, section.congestionCode
       if (type(start) is not int or type(length) is not int or type(code) is not int
           or start < last_end or length <= 0 or start + length > total or code not in (0, 1, 2, 3)):
-        return None
+        return None, "bad_sections"
       # Adjacent sections with the same restrictive status are a single
       # continuous slow/jam area, even when the navigation renderer splits them.
       if code in (2, 3) and sections and sections[-1].code == code and sections[-1].end_m == start:
@@ -115,10 +163,54 @@ def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | Non
         sections.append(TrafficSection(start, length, code))
       last_end = start + length
     if safe_ahead and (remaining <= 0 or route.movedDistanceM != total - remaining):
-      return None
-    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections), safe_ahead)
+      return None, "bad_distance"
+    age = now_s - route.meta.receivedMonoTimeNanos * 1e-9
+    return RouteTrafficSnapshot(str(nav.sessionId), total, total - remaining, int(route.meta.sequence), tuple(sections),
+                                safe_ahead, age, lat, lon, road_name), ""
   except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+    return None, "malformed"
+
+
+def _snapshot(sm: Any, now_s: float | None = None) -> RouteTrafficSnapshot | None:
+  return _snapshot_reason(sm, now_s)[0]
+
+
+def _code_at(snapshot: RouteTrafficSnapshot | None, position_m: float) -> int | None:
+  """Status of the section covering a position: 0 gray (unknown), None outside every section."""
+  if snapshot is None:
     return None
+  for section in snapshot.sections:
+    if section.start_m <= position_m < section.end_m:
+      return section.code
+  return None
+
+
+def _restriction_ahead(snapshot: RouteTrafficSnapshot) -> tuple[int, int] | None:
+  """(distance, code) of the nearest slow/jam section ahead of or around the vehicle."""
+  near = None
+  for section in snapshot.sections:
+    if section.code in TRAFFIC_CAPS and section.end_m > snapshot.progress_m:
+      distance = max(0, section.start_m - snapshot.progress_m)
+      if near is None or distance < near[0]:
+        near = (distance, section.code)
+  return near
+
+
+def _gps_distance_m(lat_a: float, lon_a: float, lat_b: float, lon_b: float) -> float:
+  phi_a, phi_b = math.radians(lat_a), math.radians(lat_b)
+  d_phi, d_lambda = phi_b - phi_a, math.radians(lon_b - lon_a)
+  h = math.sin(d_phi / 2) ** 2 + math.cos(phi_a) * math.cos(phi_b) * math.sin(d_lambda / 2) ** 2
+  return 2 * 6_371_000 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _shifted(snapshot: RouteTrafficSnapshot, offset_m: float) -> RouteTrafficSnapshot:
+  """The same snapshot expressed in coordinates moved back by offset_m."""
+  return replace(snapshot, progress_m=round(snapshot.progress_m - offset_m),
+                 sections=tuple(TrafficSection(round(s.start_m - offset_m), s.length_m, s.code) for s in snapshot.sections))
+
+
+def _overlaps(a: TrafficSection, b: TrafficSection) -> bool:
+  return min(a.end_m, b.end_m) > max(a.start_m, b.start_m)
 
 
 def _approaching(snapshot: RouteTrafficSnapshot, allowed_codes: tuple[int, ...]) -> TrafficSection | None:
@@ -152,16 +244,32 @@ def imminent_route_jam(sm: Any, *, now_s: float | None = None) -> JamAhead | Non
   return _imminent_route_traffic(sm, now_s=now_s, allowed_codes=(3,))
 
 
-@dataclass
+@dataclass(eq=False)  # Identity: two areas with equal bounds are still two records.
 class ProcessedTrafficZone:
   """A logical traffic area tracked across moving section boundaries."""
-  start_m: int
-  end_m: int
+  start_m: float
+  end_m: float
   strongest_code: int  # Restriction state: 2 or 3; rearmed by confirmed recovery.
   clear_done: bool = False
+  # False once carried across a SafeGuiding rebase that could not be verified:
+  # its position is an odometry estimate, it suppresses repeats within
+  # UNANCHORED_MARGIN_M and it can never trigger a restoration.
+  anchored: bool = True
 
 
-def _same_traffic_area(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
+@dataclass(frozen=True)
+class _SafeSample:
+  sequence: int
+  progress_m: int
+  time_s: float
+  total_m: int
+  odometer_m: float
+  lat: float | None
+  lon: float | None
+  road_name: str
+
+
+def _same_traffic_area(start_a: float, end_a: float, start_b: float, end_b: float) -> bool:
   """Substantial physical overlap, not equality of start/length/code.
 
   Boundary movement is expected on each map refresh. Tiny shared edges are
@@ -182,36 +290,200 @@ class RouteCongestionCruiseCap:
   blocks recovery. Clear restoration remains one-shot. No manual choice
   globally blocks a later zone.
   """
-  def __init__(self) -> None:
+  def __init__(self, debug_log: DebugLog | None = None) -> None:
+    self.debug_log = debug_log
+    self.odometer_m = 0.0
+    self.last_call_s: float | None = None
+    self.odometry_gap = False
     self.reset()
 
   def reset(self) -> None:
     self.route_key: tuple[str, int, bool] | None = None
-    self.safe_last: tuple[int, int, float] | None = None
-    self.safe_coordinate_uncertain = False
+    self.safe_last: _SafeSample | None = None
+    self.safe_data_gap = False
     self.processed_zones: list[ProcessedTrafficZone] = []
     self.restricted_zone: ProcessedTrafficZone | None = None
-    self.candidate_section: TrafficSection | None = None
-    self.candidate_action: str = ""
-    self.candidate_sequence: int | None = None
+    self.current_snapshot: RouteTrafficSnapshot | None = None
+    self.previous_snapshot: RouteTrafficSnapshot | None = None  # Same coordinate system only.
+    self.debug_hold_key: tuple | None = None
+    self._clear_candidate()
+
+  @property
+  def safe_coordinate_uncertain(self) -> bool:
+    """A zone carried across an unverified SafeGuiding rebase still affects decisions."""
+    zone = self.restricted_zone
+    return any(not z.anchored for z in self.processed_zones) or (zone is not None and not zone.anchored)
 
   def _clear_candidate(self) -> None:
-    self.candidate_section = None
+    self.candidate_section: TrafficSection | None = None
     self.candidate_action = ""
-    self.candidate_sequence = None
+    self.candidate_sequence: int | None = None
+    self.candidate_reason = ""
+    self.candidate_previous_code: int | None = None
+
+  # --- debug -------------------------------------------------------------
+
+  def _emit(self, kind: str, reason: str, snapshot: RouteTrafficSnapshot | None = None, **fields: Any) -> None:
+    if self.debug_log is None:
+      return
+    data: dict[str, Any] = {"kind": kind, "reason": reason}
+    if snapshot is not None:
+      ahead = _restriction_ahead(snapshot)
+      data.update(
+        mode="safe" if snapshot.safe_ahead else "route", session=snapshot.session_id, seq=snapshot.sequence,
+        age_s=round(snapshot.received_age_s, 2), progress_m=snapshot.progress_m,
+        previous_code=_code_at(self.previous_snapshot, snapshot.progress_m),
+        current_code=_code_at(snapshot, snapshot.progress_m),
+        ahead_m=ahead[0] if ahead else None, ahead_code=ahead[1] if ahead else None,
+        zones=len(self.processed_zones), coordinates="unverified" if self.safe_coordinate_uncertain else "verified",
+      )
+    data.update(fields)
+    try:
+      self.debug_log(data)
+    except Exception:  # A diagnostic must never interrupt the set-speed policy.
+      self.debug_log = None
+
+  def _hold(self, reason: str, snapshot: RouteTrafficSnapshot | None = None, key: Any = None, **fields: Any) -> None:
+    """Log a hold only when its reason (or the section it concerns) changes."""
+    if not reason or (reason, key) == self.debug_hold_key:
+      return
+    self.debug_hold_key = (reason, key)
+    self._emit("hold", reason, snapshot, **fields)
+
+  @staticmethod
+  def _zone_fields(zone: ProcessedTrafficZone | None) -> dict[str, Any]:
+    if zone is None:
+      return {}
+    return {"zone_start_m": round(zone.start_m), "zone_end_m": round(zone.end_m),
+            "zone_code": zone.strongest_code, "zone_anchored": zone.anchored, "zone_clear_done": zone.clear_done}
+
+  # --- SafeGuiding coordinate system -------------------------------------
+
+  def _integrate_odometry(self, ego_kph: float, now_s: float) -> None:
+    last, self.last_call_s = self.last_call_s, now_s
+    if last is None or now_s == last:
+      return
+    dt = now_s - last
+    if not 0 < dt <= ODOMETRY_MAX_STEP_S or not math.isfinite(ego_kph):
+      self.odometry_gap = True
+      return
+    self.odometer_m += max(0., ego_kph) / 3.6 * dt
+
+  def _track_safe_frame(self, snapshot: RouteTrafficSnapshot, now_s: float, ego_kph: float) -> bool:
+    """Classify a SafeGuiding sample; False if it must not be used at all."""
+    last = self.safe_last
+    sample = _SafeSample(snapshot.sequence, snapshot.progress_m, now_s, snapshot.total_m, self.odometer_m,
+                         snapshot.vehicle_lat, snapshot.vehicle_lon, snapshot.road_name)
+    if last is None:
+      self.safe_last, self.safe_data_gap, self.odometry_gap = sample, False, False
+      return True
+    if snapshot.sequence < last.sequence:
+      self._hold("out_of_order", snapshot, snapshot.sequence, last_seq=last.sequence)
+      return False
+    if snapshot.sequence == last.sequence and snapshot.progress_m == last.progress_m:
+      return True  # The same route update, read again.
+
+    elapsed = now_s - last.time_s
+    if not self.odometry_gap:
+      travel = self.odometer_m - last.odometer_m
+    elif math.isfinite(ego_kph):
+      travel = max(0., ego_kph) / 3.6 * max(0., elapsed)
+    else:
+      travel = math.nan
+    delta = snapshot.progress_m - last.progress_m
+    uninterrupted = (snapshot.sequence > last.sequence and not self.safe_data_gap
+                     and 0 <= elapsed <= ITEM_TIMEOUT_S)
+    if uninterrupted and -5 <= delta <= 20 + travel:
+      pass  # Continuous movement in the same coordinates.
+    elif (snapshot.sequence > last.sequence and snapshot.total_m == last.total_m and not self.odometry_gap
+          and 0 <= elapsed <= SAFE_SAME_FRAME_MAX_GAP_S
+          and abs(delta - travel) <= max(SAFE_SAME_FRAME_TOLERANCE_M, 0.1 * travel)):
+      # Same horizon after a data gap or a position correction: the progress
+      # moved as far as the vehicle did, so the coordinates still hold.
+      self._emit("frame", "same_frame", snapshot, previous_progress_m=last.progress_m, travel_m=round(travel, 1),
+                 gap_s=round(elapsed, 2), data_gap=self.safe_data_gap)
+    else:
+      gps_m = None
+      if last.lat is not None and last.lon is not None and sample.lat is not None and sample.lon is not None:
+        gps_m = _gps_distance_m(last.lat, last.lon, sample.lat, sample.lon)
+      road_changed = bool(last.road_name and sample.road_name and last.road_name != sample.road_name)
+      verified = (uninterrupted and not self.odometry_gap and math.isfinite(travel) and gps_m is not None
+                  and abs(gps_m - travel) <= max(SAFE_REBASE_GPS_TOLERANCE_M, 0.5 * travel) and not road_changed)
+      offset = last.progress_m + travel - snapshot.progress_m if math.isfinite(travel) else math.nan
+      self._rebase(snapshot, offset, last.progress_m + (travel if math.isfinite(travel) else 0.), verified,
+                   previous_progress_m=last.progress_m, travel_m=round(travel, 1) if math.isfinite(travel) else None,
+                   gps_m=round(gps_m, 1) if gps_m is not None else None, gap_s=round(elapsed, 2),
+                   data_gap=self.safe_data_gap, odometry_gap=self.odometry_gap, road_changed=road_changed)
+    self.safe_last, self.safe_data_gap, self.odometry_gap = sample, False, False
+    return True
+
+  def _rebase(self, snapshot: RouteTrafficSnapshot, offset: float, vehicle_old_m: float, verified: bool,
+              **fields: Any) -> None:
+    """Move processed zones from the old horizon coordinates into the new ones."""
+    zones = list(self.processed_zones)
+    if self.restricted_zone is not None and self.restricted_zone not in zones:
+      zones.append(self.restricted_zone)
+    # History that can still matter: a zone not yet passed, or a pending restoration.
+    history = [z for z in zones if z.end_m + UNANCHORED_MARGIN_M >= vehicle_old_m or z is self.restricted_zone]
+    shift = offset if math.isfinite(offset) else 0.
+    for zone in zones:
+      zone.start_m -= shift
+      zone.end_m -= shift
+    self._clear_candidate()
+    previous_code = None
+    if verified and self.current_snapshot is not None and math.isfinite(offset):
+      # The last update, moved into the new coordinates, stays the reference
+      # for status changes of the road around the vehicle.
+      carried_snapshot = _shifted(self.current_snapshot, shift)
+      previous_code = _code_at(carried_snapshot, snapshot.progress_m)
+      self.current_snapshot, self.previous_snapshot = carried_snapshot, None
+    else:
+      self.current_snapshot = self.previous_snapshot = None
+    if verified:
+      reason = "rebase_verified"
+    elif not history:
+      self.processed_zones = []
+      reason = "rebase_no_history"
+    else:
+      for zone in history:
+        zone.anchored = False
+      self.processed_zones = [z for z in history if z in self.processed_zones]
+      reason = "rebase_unverified"
+    self._emit("frame", reason, snapshot, offset_m=round(shift, 1), carried=len(history), previous_code=previous_code,
+               **fields)
+
+  def _retire_unanchored(self, snapshot: RouteTrafficSnapshot) -> None:
+    """An unverified zone is finished once the vehicle has surely passed it."""
+    for zone in list(self.processed_zones):
+      if not zone.anchored and zone.end_m + UNANCHORED_MARGIN_M < snapshot.progress_m:
+        self.processed_zones.remove(zone)
+        self._emit("frame", "unverified_zone_passed", snapshot, **self._zone_fields(zone))
+    restricted = self.restricted_zone
+    if restricted is not None and not restricted.anchored and restricted not in self.processed_zones:
+      self.restricted_zone = None
+      # Its coordinates could not be verified: the reduced set speed stays as it is.
+      self._emit("frame", "restore_abandoned_unverified", snapshot, **self._zone_fields(restricted))
+
+  # --- zones and actions ----------------------------------------------------
 
   def _match_zone(self, section: TrafficSection) -> ProcessedTrafficZone | None:
-    matches = [z for z in self.processed_zones
-               if _same_traffic_area(z.start_m, z.end_m, section.start_m, section.end_m)]
-    if not matches:
-      return None
-    # Prefer the record with the largest intersection; adjacent zones must
-    # remain independent even if a new update moves a boundary a few meters.
-    return max(matches, key=lambda z: min(z.end_m, section.end_m) - max(z.start_m, section.start_m))
+    matches = [z for z in self.processed_zones if z.anchored
+               and _same_traffic_area(z.start_m, z.end_m, section.start_m, section.end_m)]
+    if matches:
+      # Prefer the record with the largest intersection; adjacent zones must
+      # remain independent even if a new update moves a boundary a few meters.
+      return max(matches, key=lambda z: min(z.end_m, section.end_m) - max(z.start_m, section.start_m))
+    # A zone of unverified position may be anywhere within its margin: treat
+    # any overlap as possibly the same area, the most restrictive one first.
+    loose = [z for z in self.processed_zones if not z.anchored
+             and min(z.end_m + UNANCHORED_MARGIN_M, section.end_m) > max(z.start_m - UNANCHORED_MARGIN_M, section.start_m)]
+    return max(loose, key=lambda z: z.strongest_code) if loose else None
 
   def _refresh_boundaries(self, snapshot: RouteTrafficSnapshot) -> None:
     """Track each processed area's latest location, even when already handled."""
     for zone in self.processed_zones:
+      if not zone.anchored:
+        continue  # Never re-anchored by color alone.
       matches = [(min(zone.end_m, s.end_m) - max(zone.start_m, s.start_m), s)
                  for s in snapshot.sections if s.code in (2, 3)
                  and _same_traffic_area(zone.start_m, zone.end_m, s.start_m, s.end_m)]
@@ -222,10 +494,13 @@ class RouteCongestionCruiseCap:
         zone.start_m = min(section.start_m for _, section in matches)
         zone.end_m = max(section.end_m for _, section in matches)
 
-  def _select_action(self, snapshot: RouteTrafficSnapshot, clear_target_kph: float | None) -> tuple[TrafficSection | None, str]:
+  def _select_action(self, snapshot: RouteTrafficSnapshot,
+                     clear_target_kph: float | None) -> tuple[TrafficSection | None, str, str]:
+    """(section, action, hold reason). The hold reason is only diagnostic."""
     available = []
     any_active_restriction = False
     any_active_jam = False
+    hold = ""
     for section in snapshot.sections:
       if section.code not in (2, 3):
         continue
@@ -237,101 +512,121 @@ class RouteCongestionCruiseCap:
       any_active_jam |= section.code == 3
       zone = self._match_zone(section)
       if zone is not None and zone.strongest_code >= section.code:
-        continue  # Already handled this severity in the *same logical area*.
+        # Already handled this severity in the *same logical area*.
+        hold = hold or ("duplicate_same_zone" if zone.anchored else "duplicate_unverified_zone")
+        continue
       available.append((cap_kph, abs(distance), section))
 
     # A new jam takes precedence over every recovery or slow action.
     jams = [item for item in available if item[2].code == 3]
     if jams:
-      return min(jams, key=lambda item: item[1])[2], "jam"
+      return min(jams, key=lambda item: item[1])[2], "jam", ""
 
     zone = self.restricted_zone
+    if zone is not None and not zone.anchored:
+      # The reduced area lost verified coordinates: it never restores, and a
+      # weaker slow section waits until that jam has surely been passed.
+      if available and zone.strongest_code != 3:
+        return min(available, key=lambda item: (item[0], item[1]))[2], "slow", ""
+      return None, "", hold or "restore_hold_unverified"
+
     jam_pending = zone is not None and not zone.clear_done and zone.strongest_code == 3
     if jam_pending:
       # Do not consume an upcoming slow section before leaving the jam. A
       # nearby/occupied jam always blocks the increase, including a jam whose
       # one-shot restriction has already been issued.
       if any_active_jam:
-        return None, ""
+        return None, "", "restore_hold_jam_ahead"
       for slow in snapshot.sections:
         if (slow.code == 2 and slow.start_m <= snapshot.progress_m < slow.end_m
             and snapshot.progress_m >= zone.start_m and slow.end_m > zone.start_m):
           if clear_target_kph is None or not math.isfinite(clear_target_kph):
-            return None, ""
-          return slow, "slow_restore"
+            return None, "", "restore_hold_safety"
+          return slow, "slow_restore", ""
       if any_active_restriction:
-        return None, ""  # Wait until the slow section is actually occupied.
+        return None, "", "restore_hold_restriction_ahead"  # Wait until the slow section is actually occupied.
 
     if available:
-      return min(available, key=lambda item: (item[0], item[1]))[2], "slow"
+      return min(available, key=lambda item: (item[0], item[1]))[2], "slow", ""
 
+    if zone is None or zone.clear_done:
+      return None, "", hold
+
+    good = next((s for s in snapshot.sections
+                 if s.code == 1 and s.start_m <= snapshot.progress_m < s.end_m
+                 and snapshot.progress_m >= zone.start_m and s.end_m > zone.start_m), None)
+    if good is None:
+      return None, "", hold
     # A nearby (or currently occupied) slow/jam area blocks a premature
     # acceleration over a short good-colored gap.
-    if (zone is None or zone.clear_done or any_active_restriction or clear_target_kph is None
-        or not math.isfinite(clear_target_kph)):
-      return None, ""
+    if any_active_restriction:
+      return None, "", "restore_hold_restriction_ahead"
+    if clear_target_kph is None or not math.isfinite(clear_target_kph):
+      return None, "", "restore_hold_safety"
+    return good, "clear", ""
 
-    for good in snapshot.sections:
-      if (good.code == 1 and good.start_m <= snapshot.progress_m < good.end_m
-          and snapshot.progress_m >= zone.start_m
-          and good.end_m > zone.start_m):
-        return good, "clear"
-    return None, ""
+  def _action_reason(self, snapshot: RouteTrafficSnapshot, section: TrafficSection, action: str) -> str:
+    """Why an action candidate appeared, judged against the previous update in the same coordinates."""
+    previous = self.previous_snapshot
+    progress = snapshot.progress_m
+    previous_here = _code_at(previous, progress)
+    if action in ("slow", "jam"):
+      if previous is None:
+        return "first_received"
+      if section.start_m <= progress < section.end_m:
+        return "current_worsened" if previous_here in (1, 2) and previous_here < section.code else "entered_restriction"
+      seen = [s.code for s in previous.sections if s.code in (2, 3) and _overlaps(s, section)]
+      return "preview" if max(seen, default=0) >= section.code else "late_update"
+    if action == "slow_restore":
+      return "current_improved" if previous_here == 3 else "entered_slow"
+    return "updated_to_good" if previous_here in (2, 3) else "entered_good"
 
   def update(self, target_kph: float, ego_kph: float, sm: Any, *, engaged: bool,
              manual_speed_change: bool = False, gas_pressed: bool = False,
              clear_target_kph: float | None = None, now_s: float | None = None) -> tuple[float, str]:
     """Return (setpoint, action): slow/jam/slow_restore/clear or empty."""
+    sample_time = time.monotonic() if now_s is None else now_s
+    self._integrate_odometry(ego_kph, sample_time)
     eligible = (engaged and not manual_speed_change and not gas_pressed
                 and math.isfinite(target_kph) and math.isfinite(ego_kph))
-    snapshot = _snapshot(sm, now_s)
+    snapshot, missing = _snapshot_reason(sm, sample_time)
     if snapshot is None:
+      self.safe_data_gap = True
       self._clear_candidate()
+      self._hold(f"no_data:{missing}")
       return target_kph, ""
 
     # SafeGuiding publishes a moving horizon, not a fixed destination.
     # Changes in its total length alone must never erase processed zones.
     route_key = (snapshot.session_id, 0 if snapshot.safe_ahead else snapshot.total_m, snapshot.safe_ahead)
     if not eligible and not snapshot.safe_ahead:
+      self._hold_ineligible(snapshot, engaged, manual_speed_change, gas_pressed)
       self._clear_candidate()
       return target_kph, ""
     if self.route_key != route_key:
       self.reset()
       self.route_key = route_key
+      self._emit("frame", "new_route", snapshot)
 
-    if snapshot.safe_ahead:
-      # Use the same traffic policy as a guided route only while the moving
-      # preview retains a verifiable coordinate system. Restoration still
-      # requires the caller's trusted road-limit target and normal interlocks.
-      sample_time = time.monotonic() if now_s is None else now_s
-      if self.safe_last is not None:
-        last_seq, last_progress, last_time = self.safe_last
-        if snapshot.sequence != last_seq:
-          elapsed = sample_time - last_time
-          delta = snapshot.progress_m - last_progress
-          if (not math.isfinite(ego_kph) or snapshot.sequence < last_seq
-              or not 0 <= elapsed <= ITEM_TIMEOUT_S
-              or not -5 <= delta <= 20 + max(0., ego_kph) / 3.6 * elapsed):
-            # There is no stable physical road ID in this APK. A rebased
-            # coordinate system cannot safely inherit or clear zone identities.
-            # Retain the records and disable automatic traffic actions until
-            # a new navigation session (or a real guided route) is established.
-            self.safe_coordinate_uncertain = True
-        elif snapshot.progress_m != last_progress:
-          self.safe_coordinate_uncertain = True
-      if self.safe_last is None or self.safe_last[0] != snapshot.sequence:
-        self.safe_last = (snapshot.sequence, snapshot.progress_m, sample_time)
-      if self.safe_coordinate_uncertain:
-        self._clear_candidate()
-        return target_kph, ""
-
-    if not eligible:
+    # A SafeGuiding sample is used only when its coordinates are related to
+    # the previous ones, or when nothing processed has to be carried over.
+    # Restoration still requires the caller's trusted target and interlocks.
+    if snapshot.safe_ahead and not self._track_safe_frame(snapshot, sample_time, ego_kph):
       self._clear_candidate()
       return target_kph, ""
+    if self.current_snapshot is None or snapshot.sequence != self.current_snapshot.sequence:
+      self.previous_snapshot, self.current_snapshot = self.current_snapshot, snapshot
+
+    if not eligible:
+      self._hold_ineligible(snapshot, engaged, manual_speed_change, gas_pressed)
+      self._clear_candidate()
+      return target_kph, ""
+    self._retire_unanchored(snapshot)
     self._refresh_boundaries(snapshot)
-    section, action = self._select_action(snapshot, clear_target_kph)
+    section, action, hold = self._select_action(snapshot, clear_target_kph)
     if section is None:
       self._clear_candidate()
+      self._hold(hold, snapshot, self._zone_key(), **self._zone_fields(self.restricted_zone))
       return target_kph, ""
 
     # Match the candidate by interval overlap across successive route updates,
@@ -341,11 +636,36 @@ class RouteCongestionCruiseCap:
                                   section.start_m, section.end_m)):
       self.candidate_section, self.candidate_action = section, action
       self.candidate_sequence = snapshot.sequence
+      self.candidate_reason = self._action_reason(snapshot, section, action)
+      self.candidate_previous_code = _code_at(self.previous_snapshot, snapshot.progress_m)
       return target_kph, ""
     if self.candidate_sequence == snapshot.sequence:
       return target_kph, ""
+    reason, previous_code = self.candidate_reason, self.candidate_previous_code
     self._clear_candidate()
+    setpoint, action = self._apply(snapshot, section, action, target_kph, clear_target_kph)
+    if action:
+      self.debug_hold_key = None
+      self._emit("action", reason, snapshot, previous_code=previous_code, action=action,
+                 set_before=target_kph, set_after=setpoint,
+                 section_start_m=section.start_m, section_end_m=section.end_m, section_code=section.code,
+                 **self._zone_fields(self.restricted_zone))
+    return setpoint, action
 
+  def _zone_key(self) -> Any:
+    zone = self.restricted_zone
+    # Identity, not position: a rebase moves the zone without changing the hold.
+    return None if zone is None else (id(zone), zone.strongest_code, zone.anchored, zone.clear_done)
+
+  def _hold_ineligible(self, snapshot: RouteTrafficSnapshot, engaged: bool, manual: bool, gas: bool) -> None:
+    if self.candidate_section is None or self.debug_log is None:
+      return
+    reason = "driver_override" if (manual or gas) else "not_engaged"
+    self._hold(reason, snapshot, (self.candidate_action, self.candidate_section.start_m),
+               pending_action=self.candidate_action)
+
+  def _apply(self, snapshot: RouteTrafficSnapshot, section: TrafficSection, action: str,
+             target_kph: float, clear_target_kph: float | None) -> tuple[float, str]:
     if action == "clear":
       if self.restricted_zone is None:
         return target_kph, ""
@@ -358,7 +678,7 @@ class RouteCongestionCruiseCap:
       if prior is None or prior.strongest_code != 3:
         return target_kph, ""
       zone = self._match_zone(section)
-      if zone is None:
+      if zone is None or not zone.anchored:
         zone = ProcessedTrafficZone(section.start_m, section.end_m, 2)
         self.processed_zones.append(zone)
       if zone is not prior:
@@ -382,5 +702,6 @@ class RouteCongestionCruiseCap:
       zone.strongest_code = section.code
       zone.start_m, zone.end_m = section.start_m, section.end_m
       zone.clear_done = False
+      zone.anchored = True  # Worsened: re-anchored to the section seen in these coordinates.
     self.restricted_zone = zone
     return min(target_kph, TRAFFIC_CAPS[section.code][1]), action
