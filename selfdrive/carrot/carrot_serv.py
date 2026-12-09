@@ -841,7 +841,9 @@ class CarrotServ:
         atc_type += " canceled"
 
     atc_desired = 250
-    if atc_speed > 0 and x_dist_to_turn > 0:
+    # A canceled fork is not taken: its ATC deceleration ends with the cancel (carrot-wip update_auto_turn).
+    # Camera, bump, road limit, curve, lead and the planner's acceleration limits are separate and stay.
+    if atc_speed > 0 and x_dist_to_turn > 0 and not (check_steer and self.atc_paused):
       decel = self.autoNaviSpeedDecelRate
       safe_sec = 2.0
       atc_desired = min(atc_desired, self.calculate_current_speed(x_dist_to_turn - atc_dist, atc_speed, safe_sec, decel))
@@ -1286,6 +1288,10 @@ class CarrotServ:
     ### TBT 속도제어
     atc_desired, self.atcType, self.atcSpeed, self.atcDist = self.update_auto_turn(v_ego*3.6, sm, self.xTurnInfo, self.xDistToTurn, True)
     atc_desired_next, _, _, _ = self.update_auto_turn(v_ego*3.6, sm, self.xTurnInfoNext, self.xDistToTurnNext, False)
+    if self.atc_paused:
+      # The next maneuver lies behind the canceled fork, on the route the car is not taking: no deceleration for it
+      # until navigation reroutes (a new current item clears the cancel and judges its next item again).
+      atc_desired_next = 250
 
     vehicle_bump_speed = 250  
     

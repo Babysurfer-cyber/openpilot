@@ -442,3 +442,22 @@ def test_record_expiry():
   assert rec.active
   rec.driver_asked(LaneChangeDirection.right)
   assert not rec.active
+
+
+# ───────────────────── carrot_serv's fork cancel (" canceled" atcType) ─────────────────────
+
+@pytest.mark.parametrize('path', ('new_lane', 'open_lane'))
+def test_fork_canceled_in_carrot_serv_drops_the_lamp_and_the_request(monkeypatch, side, path):
+  """The driver's torque against the fork inside the ATC window pauses the item in carrot_serv ("fork <side>
+  canceled", its ATC deceleration is released too): no ATC lamp and no lane change request while it lasts."""
+  rig = make(side, monkeypatch, path)
+  rig.blindspot()  # keep the request waiting in preLaneChange
+  pending(rig, path)
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  rig.carrot.atcType = f"fork {side} canceled"
+  rig.blindspot(False)
+  rig.run(BSD_HOLD_S + 0.5)
+  for _ in range(frames(3.)):
+    rig.torque(1 if side == 'left' else 0)
+    assert rig.step() == LCS.off
+    assert rig.helper.atc_blinker == 0
