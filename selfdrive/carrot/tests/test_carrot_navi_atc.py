@@ -15,7 +15,8 @@ def metadata(sequence=1, *, present=True, received_ns=100_000_000_000):
 def navigation_message(*, turn_type=12, distance=20, sdi=False):
   return custom.CarrotNaviState.new_message(
     schemaVersion=1, connected=True, sessionId='navigation-session',
-    navigationStatus={'meta': metadata(), 'guidanceActive': True},
+    # Destination guidance as the APK reports it (SafeGuiding has routePresent=False).
+    navigationStatus={'meta': metadata(), 'mode': 'guidance', 'guidanceActive': True, 'routePresent': True},
     vehicle={'meta': metadata(), 'latitude': 37., 'longitude': 127.,
              'headingDeg': 90., 'speedKph': 54., 'roadName': 'Current road'},
     laneCurrent={'meta': metadata(), 'roadCategory': 1, 'roadCategoryValid': True},

@@ -191,6 +191,13 @@ jobs:
       run: ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_route_congestion_cruise.py selfdrive/carrot/tests/test_safe_guidance_congestion.py selfdrive/carrot/tests/test_carrot_navi_protocol.py"
     - name: Run carrot automatic log upload removal regressions
       run: ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_carrot_auto_upload_removed.py selfdrive/carrot/tests/test_carrot_navi_route.py"
+    - name: Run navigation ATC independence regressions
+      run: |
+        ${{ env.RUN }} "pytest -o addopts='' -q selfdrive/carrot/tests/test_navi_independence.py \
+                        selfdrive/carrot/tests/test_vehicle_navi_atc.py \
+                        selfdrive/carrot/tests/test_carrot_navi_atc.py \
+                        selfdrive/carrot/tests/test_atc_guidance_validity.py \
+                        selfdrive/controls/tests/test_atc_navi_validity.py"
     - name: Run focused Auto Mode integration tests
       timeout-minutes: 10
       run: |

@@ -56,6 +56,29 @@ CATALOG = tuple(
 CATALOG_SET = frozenset(CATALOG)
 
 
+# Items whose presence changes are logged (state changes only) to trace SafeGuiding/route data loss.
+LOGGED_ITEM_NAMES = ("route", "navigation_status")
+
+
+def _cloudlog_event(event: str, fields: dict[str, Any]) -> None:
+  try:
+    from openpilot.common.swaglog import cloudlog
+    cloudlog.event(event, **fields)
+  except Exception:
+    pass  # a diagnostic must never interrupt the receiver
+
+
+def _item_log_state(name: str, present: bool, value: Any) -> tuple:
+  """What a route/status item says, without coordinates or road names."""
+  value = value if present and isinstance(value, dict) else {}
+  if name == "route":
+    sections = value.get("traffic_sections")
+    return (present, value.get("safe_guidance_ahead") is True, str(value.get("source", ""))[:48],
+            isinstance(sections, list) and len(sections) > 0)
+  return (present, str(value.get("mode", ""))[:32], value.get("guidance_active"), value.get("off_route"),
+          value.get("route_present"))
+
+
 def now_ms() -> int:
   return time.time_ns() // 1_000_000
 
@@ -211,6 +234,42 @@ class CarrotNaviReceiver:
     self._last_error: str | None = None
     self._cereal_publish_count = 0
     self._cereal_error: str | None = None
+    self._item_log_states: dict[str, tuple] = {}
+    self.item_log = _cloudlog_event  # callable(event, fields); state changes only
+
+  def _log_item_locked(self, name: str, record: ItemRecord | None, cause: str, gap_ns: int | None = None) -> None:
+    if name not in LOGGED_ITEM_NAMES:
+      return
+    state = _item_log_state(name, record is not None and record.present, record.value if record else None)
+    if self._item_log_states.get(name) == state and cause == "update":
+      return
+    self._item_log_states[name] = state
+    fields: dict[str, Any] = {"name": name, "cause": cause, "present": state[0],
+                              "sequence": record.sequence if record else None,
+                              "reason": record.reason if record and not record.present else "",
+                              "gap_s": round(gap_ns / 1e9, 2) if gap_ns is not None else None}
+    if name == "route":
+      fields.update(safe_guidance_ahead=state[1], source=state[2], traffic_sections=state[3])
+    else:
+      fields.update(mode=state[1], guidance_active=state[2], off_route=state[3], route_present=state[4])
+    try:
+      self.item_log("carrot_navi_item", fields)
+    except Exception:
+      self.item_log = lambda _event, _fields: None
+
+  def _clear_records_locked(self, cause: str) -> None:
+    for name in LOGGED_ITEM_NAMES:
+      if self._item_log_states.get(name, (False,))[0]:
+        self._log_item_locked(name, None, cause)
+    self._item_log_states.clear()
+    self._records.clear()
+
+  def log_stream_error(self, name: str, error: str) -> None:
+    """A JSON item stream closed by the receiver: the app must reopen it, or the item expires."""
+    try:
+      self.item_log("carrot_navi_stream_error", {"name": str(name)[:32], "error": str(error)[:128]})
+    except Exception:
+      self.item_log = lambda _event, _fields: None
 
   def negotiate(self, requirements: dict[str, Any], app_version: str) -> dict[str, Any]:
     if requirements.get("type") != "requirements_query" or requirements.get("protocol_version") != PROTOCOL_VERSION:
@@ -233,7 +292,7 @@ class CarrotNaviReceiver:
       self._app_version = app_version[:96]
       self._manifest = build_manifest(self._session_id)
       self._manifest_by_key = {f"{s['kind']}:{s['name']}": s for s in self._manifest["streams"]}
-      self._records.clear()
+      self._clear_records_locked("negotiate")
       self._last_error = None
       self._mark_state_changed_locked()
       return copy.deepcopy(self._manifest)
@@ -250,7 +309,7 @@ class CarrotNaviReceiver:
         self._session_id = None
         self._manifest = None
         self._manifest_by_key.clear()
-        self._records.clear()
+        self._clear_records_locked("control_disconnected")
       self._mark_state_changed_locked()
 
   def record_control(self, payload: dict[str, Any], peer: str) -> None:
@@ -293,8 +352,11 @@ class CarrotNaviReceiver:
       previous = self._records.get(key)
       if previous is not None and sequence <= previous.sequence:
         raise ValueError("stale v2 sequence")
-      self._records[key] = ItemRecord(name, sequence, source_timestamp, time.monotonic_ns(),
+      received = time.monotonic_ns()
+      self._records[key] = ItemRecord(name, sequence, source_timestamp, received,
                                       present, copy.deepcopy(value) if present else None, reason)
+      self._log_item_locked(name, self._records[key], "update",
+                            received - previous.received_mono_ns if previous is not None else None)
       self._received_count += 1
       self._last_peer = peer
       self._last_error = None
@@ -308,6 +370,7 @@ class CarrotNaviReceiver:
         # Keep the wire sequence: synthesizing an increment would reject the
         # application's next legitimate update. Consumers also compare present.
         self._records[key] = replace(record, present=False, value=None, reason="expired")
+        self._log_item_locked(record.name, self._records[key], "expired", age)
         self._mark_state_changed_locked()
 
   def cereal_snapshot(self) -> dict[str, Any]:
@@ -456,6 +519,7 @@ async def ws_json(request: web.Request) -> web.WebSocketResponse:
       receiver.record_json(session_id, name, parse_json_object(message.data), request.remote or "-")
   except (TypeError, ValueError) as exc:
     receiver.fail(str(exc), request.remote or "-")
+    receiver.log_stream_error(name, str(exc))
     await _safe_send_json(ws, _protocol_error("json_stream_error", str(exc)))
     await ws.close(code=1008, message=b"invalid JSON stream")
   finally:
