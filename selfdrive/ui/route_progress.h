@@ -48,7 +48,7 @@ constexpr int SAFE_PREVIEW_MAX_M = 1000;
 // selfdrive/carrot/route_congestion_cruise.py (slow 100 m, jam 200 m).
 constexpr int SAFE_PREVIEW_MARKS_M[] = {100, 200};
 
-// origin_m is the displayed car position in the received road's own metres.
+// origin_m is the displayed car position in the received road's own meters.
 inline Snapshot safe_preview(const Snapshot &route, double origin_m) {
   if (!route.visible || !std::isfinite(origin_m) || origin_m < 0.0 ||
       origin_m >= route.total_m) {

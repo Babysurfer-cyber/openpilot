@@ -1248,7 +1248,7 @@ private:
     bool route_atc_guidance_present = false;
     bool route_atc_maneuver = false;
     int route_atc_distance_m = 0;
-    // Metres along the bar's route; fractional only for the SafeGuiding preview.
+    // Meters along the bar's route; fractional only for the SafeGuiding preview.
     struct CongestionSegment { double start_m; double length_m; int code; };
     std::vector<CongestionSegment> route_traffic_segments;
     bool route_traffic_valid = false;
