@@ -6,6 +6,7 @@ route-drive switch, the priority against external navigation, the distance
 handling, the separate ATC settings and the optional Params keys.
 """
 
+import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -385,6 +386,25 @@ def test_camera_deceleration_is_not_canceled_or_delayed_by_a_stock_turn(monkeypa
     speeds.append((result.desiredSource, result.desiredSpeed))
   assert speeds[0] == speeds[1]
   assert speeds[1][0] == 'CAM'
+
+
+def test_settings_menu_exposes_stock_navigation_atc_with_off_defaults():
+  settings = json.loads((REPO / 'selfdrive/carrot_settings.json').read_text(encoding='utf-8'))
+  groups = []
+  for item in settings['params']:
+    if item['group'] not in groups:
+      groups.append(item['group'])
+  assert groups[:2] == ['ATC · 자동회전', 'ATC · 순정내비']
+  by_name = {item['name']: item for item in settings['params']}
+  for key in VEHICLE_NAVI_KEYS:
+    assert by_name[key]['group'] == 'ATC · 순정내비'
+  for key in ('VehicleNaviRouteDrive', 'VehicleNaviAtcSeparateSettings', 'VehicleNaviAtcMode', 'AtcPreLaneChange'):
+    assert by_name[key]['default'] == 0
+  for key in ('AutoTurnControl', 'AutoTurnControlSpeedTurn', 'AutoTurnControlTurnEnd', 'AutoTurnMapChange',
+              'AtcPreLaneChange'):
+    assert by_name[key]['group'] == 'ATC · 자동회전'
+  # No menu entry for features that this branch does not implement.
+  assert not {'VehicleNaviAtcDisplayType', 'VehicleNaviAtcRightLaneChange', 'TollgateSpeedControl'} & set(by_name)
 
 
 def test_params_keys_register_the_optional_keys_with_off_defaults():
