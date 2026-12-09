@@ -67,10 +67,10 @@ def canfd_pt_parser(car=CAR.KIA_EV6):
   return CarState.get_can_parsers_canfd(None, cp)[Bus.pt]
 
 
-def test_canfd_parser_size_checks_only_legacy_adasis_messages():
+def test_canfd_parser_size_checks_only_legacy_navi_messages():
   parser = canfd_pt_parser()
   checked = {parser.dbc.name_to_msg[name].address for name in VEHICLE_NAVI_SIZE_CHECKED_MESSAGES}
-  assert checked == {0x4B4, 0x4B9, 0x4BF}
+  assert checked == {0x4A3, 0x4B4, 0x4B9, 0x4BF}
   for address, state in parser.message_states.items():
     assert state.enforce_size == (address in checked), hex(address)
 

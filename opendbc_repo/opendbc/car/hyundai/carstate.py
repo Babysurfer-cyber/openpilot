@@ -8,6 +8,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs, DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.navi_turn import NaviTurn
 from opendbc.car.hyundai.blindspot import CornerBsdSupplement
 from opendbc.car.hyundai.blindspot_inputs import (
   CORNER_MESSAGES, MAX_SAMPLE_AGE_NS, STOCK_BSD_MESSAGE, BlindspotInputState, corner_radar_blocked, read_corner_samples,
@@ -37,9 +38,9 @@ VEHICLE_NAVI_MAX_EVENT_DISTANCE = 2500.0
 VEHICLE_NAVI_PASSED_EVENT_DISTANCE = 30.0
 VEHICLE_NAVI_MAX_EVENTS = 32
 VEHICLE_NAVI_POSITION_TIMEOUT_NS = 1_000_000_000
-# EV6 legacy ADASIS (8-byte POSITION, SEGMENT, STUB). The 32-byte CAM_0x2a3
+# EV6 legacy 8-byte navi frames (HDA info, ADASIS POSITION, SEGMENT, STUB). CAM_0x2a3 (32 B)
 # is never read as turn-by-turn, and other messages keep their parsing.
-VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BF")
+VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("HDA_INFO_4A3", "NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BF")
 # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: ButtonType.decelCruise,
@@ -121,6 +122,7 @@ class CarState(CarStateBase):
     
     # ▼▼▼ [추가] 순정 내비 방지턱 트래킹 초기화 ▼▼▼
     self.navi_segment_4b9 = None
+    self.navi_turn = NaviTurn()
     self.navi_profile_4be = None
     self.vehicleNaviEvents = []
     self.vehicleNaviSegmentTimestamp = 0
@@ -1000,6 +1002,7 @@ class CarState(CarStateBase):
           speed_limit_cam = False
 
     self.update_speed_limit(ret, speed_limit_cam)
+    self._update_vehicle_navi_turn(cp, ret)
 
     paddle_button = self.paddle_button_prev
     if self.cruise_btns_msg_canfd == "CRUISE_BUTTONS":
@@ -1013,6 +1016,31 @@ class CarState(CarStateBase):
 
     self.paddle_button_prev = paddle_button
     return ret
+
+  def _update_vehicle_navi_turn(self, cp, ret):
+    # Geometry-derived turns are an optional ATC input only. They are read after
+    # the camera/section/bump speed decisions above, which never consult them.
+    link_class = int(ret.navLinkClass) if ret.navDataValid else -1
+    turn = self.navi_turn.update(cp, self.totalDistance, hda_fresh=ret.navDataValid, link_class=link_class,
+                                 reverse=ret.gearShifter == GearShifter.reverse)
+    out = self.navi_turn.output
+    if turn is not None:
+      ret.vehicleNaviTurnInfo, ret.vehicleNaviTurnDistance = turn
+      ret.vehicleNaviTurnSource = 2
+    ret.vehicleNaviRouteState = out.route_state
+    ret.vehicleNaviRouteActive = out.route_active
+    ret.vehicleNaviRoutePathIndex = out.route_path
+    ret.vehicleNaviMppTurnInfo = out.mpp_turn_info
+    ret.vehicleNaviMppDistance = out.mpp_distance
+    ret.vehicleNaviMppAngle = out.mpp_angle
+    ret.vehicleNaviMppPathIndex = out.mpp_path
+    ret.vehicleNaviMppAge = out.mpp_age
+    ret.vehicleNaviMppValid = out.mpp_valid
+    ret.vehicleNaviMapLaneCount = out.map_lane_count
+    ret.vehicleNaviMapLaneCountValid = out.map_lane_count_valid
+    ret.vehicleNaviSegmentLaneCount = out.segment_lane_count
+    ret.vehicleNaviSegmentFow = out.segment_fow
+    ret.vehicleNaviSegmentLaneValid = out.segment_lane_valid
 
   def _lane_line_info_fresh(self, lane_info, parsers):
     parsers = [parser for parser in parsers if parser is not None]
