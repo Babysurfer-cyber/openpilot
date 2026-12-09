@@ -1465,6 +1465,37 @@ protected:
         nvgRestore(s->vg);
     }
 
+    // Stock-navigation (vNAVI) ATC: the car's selected route gives only the
+    // next city turn and its distance. Draw the existing arrow and distance;
+    // no ETA, remaining distance or route bar was received, so none is drawn.
+    int drawVehicleNaviTurn(const UIState* s, int y) {
+        if (s->fb_w < 1200) return -1;
+        SubMaster& sm = *(s->sm);
+        if (!sm.alive("carrotMan")) return -1;
+        const auto carrot_man = sm["carrotMan"].getCarrotMan();
+        const int turn = carrot_man.getXTurnInfo();
+        if (!carrot_man.getVehicleNaviAtcActive() || (turn != 1 && turn != 2)) return -1;
+        const int dist = std::max(0, carrot_man.getXDistToTurn());
+        const bool canceled = QString::fromStdString(carrot_man.getAtcType()).trimmed()
+                                  .endsWith(" canceled", Qt::CaseInsensitive);
+        constexpr int x = 20, w = 330, h = 150, sz = 128;
+        NVGcolor stroke_color = COLOR_WHITE;
+        ui_fill_rect(s->vg, {x, y, w, h}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
+        ui_draw_image(s, {x + 16, y + (h - sz) / 2, sz, sz}, turn == 1 ? "ic_turn_l" : "ic_turn_r", canceled ? 0.35f : 1.0f);
+        char str[64];
+        if (s->scene.is_metric) {
+            if (dist < 1000) snprintf(str, sizeof(str), "%d m", dist);
+            else snprintf(str, sizeof(str), "%.1f km", dist / 1000.f);
+        } else {
+            if (dist < 1609) snprintf(str, sizeof(str), "%d ft", (int)(dist * 3.28084));
+            else snprintf(str, sizeof(str), "%.1f mi", dist / 1609.344f);
+        }
+        nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        ui_draw_text(s, x + 16 + sz + 12, y + h / 2, str, 50, COLOR_WHITE, BOLD);
+        nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
+        return 0;
+    }
+
     int  drawTurnInfoHud(const UIState* s) {
       if (s->fb_w < 1200) return -1;
 #ifdef __UI_TEST
@@ -1643,9 +1674,9 @@ public:
                     return meta.getPresent() && meta.getReceivedMonoTimeNanos() > 0 && age >= 0.0 && age <= 3.0;
                 };
                 if (!fresh(route.getMeta()) || !fresh(status.getMeta()) ||
-                    !fresh(vehicle.getMeta()) || vehicle.getVirtualGps()) return -1;
+                    !fresh(vehicle.getMeta()) || vehicle.getVirtualGps()) return drawVehicleNaviTurn(s, 24);
                 updateRouteProgress(sm);
-                if (s->fb_w < 1200 || !route_traffic_valid || route_state.remaining_m <= 0) return -1;
+                if (s->fb_w < 1200 || !route_traffic_valid || route_state.remaining_m <= 0) return drawVehicleNaviTurn(s, 24);
                 // Display the next 1000 m on a fixed scale; never rescale the
                 // complete route into the preview or alter the control-side
                 // traffic data. Between records the bar flows with vEgo.
@@ -1653,7 +1684,7 @@ public:
                 const double origin_m = route_progress::safe_flow_update(
                     safe_flow, route_state, double(route.getMeta().getReceivedMonoTimeNanos()) / 1e9, now_s, v_ego);
                 const auto preview = route_progress::safe_preview(route_state, origin_m);
-                if (!preview.visible) return -1;
+                if (!preview.visible) return drawVehicleNaviTurn(s, 24);
                 for (auto &segment : route_traffic_segments) {
                     const auto clipped = route_progress::clip_safe_segment(origin_m, segment.start_m, segment.length_m);
                     segment.start_m = clipped.start_m;
@@ -1671,6 +1702,8 @@ public:
                 ui_draw_text(s, bar_x + bar_width, bar_y - 11, s->scene.is_metric ? "1km" : "0.6mi",
                              22, COLOR_WHITE, BOLD, 2.0f);
                 nvgRestore(s->vg);
+                // A stock-navigation turn, if any, sits below the unchanged SafeGuiding bar.
+                drawVehicleNaviTurn(s, y + 80 + 12);
                 return 0;
             }
         }
@@ -1749,7 +1782,7 @@ public:
             if (explicit_end) {
                 hud_nav_route_total_m = 0;
             }
-            return -1;
+            return drawVehicleNaviTurn(s, 24);
         }
 
         if (decision == nav_hud_hold::Decision::fresh) {
@@ -2544,6 +2577,7 @@ public:
     float   cruiseTarget = 0.0;
     int     myDrivingMode = 1;
     bool    atc_enabled = false;
+    bool    vehicle_navi_atc_active = false;  // carrotMan: stock-navigation route drives ATC
     int     atc_params_count = 0;
     bool    atc_mode_background_active = false;
 
@@ -2565,7 +2599,10 @@ public:
 
     bool updateState(UIState *s) {
         if (atc_params_count++ % 20 == 0) {
-            atc_enabled = params.getBool("AutoTurnControlEnabled") && params.getInt("AutoTurnControl") > 0;
+            atc_enabled = params.getBool("AutoTurnControlEnabled") &&
+                          (params.getInt("AutoTurnControl") > 0 ||
+                           (params.getBool("VehicleNaviAtcSeparateSettings") && params.getInt("VehicleNaviAtcMode") > 0 &&
+                            vehicle_navi_atc_active));
         }
         const SubMaster& sm = *(s->sm);
         const bool cs_alive = sm.alive("carState");
@@ -2602,6 +2639,7 @@ public:
             xSpdLimit = carrot_man.getXSpdLimit();
             xSignType = carrot_man.getXSpdType();
             nGoPosDist = carrot_man.getNGoPosDist();
+            vehicle_navi_atc_active = carrot_man.getVehicleNaviAtcActive();
             QString atcType = QString::fromStdString(carrot_man.getAtcType());
             trafficState_carrot = carrot_man.getTrafficState();
             const auto velocity = model.getVelocity();
@@ -2656,6 +2694,7 @@ public:
           szPosRoadName = "";
           nRoadLimitSpeed = 30;
           nGoPosDist = 0;
+          vehicle_navi_atc_active = false;
 		    }
 
         xState = lp.getXState();
@@ -2670,7 +2709,7 @@ public:
         // exactly: a flashing icon must never lose its companion badge blink.
         const bool icon_data_ready = carrot_man_alive && sm.alive("modelV2");
         const bool icon_atc_decel_active = icon_data_ready &&
-            (carrot_man.getActiveCarrot() > 1 || carrot_man.getNGoPosDist() > 0) &&
+            (carrot_man.getActiveCarrot() > 1 || carrot_man.getNGoPosDist() > 0 || carrot_man.getVehicleNaviAtcActive()) &&
             QString::fromStdString(carrot_man.getDesiredSource()).trimmed().compare("atc", Qt::CaseInsensitive) == 0 &&
             carrot_man.getDesiredSpeed() < v_cruise;
         atc_mode_background_active = icon_data_ready &&
