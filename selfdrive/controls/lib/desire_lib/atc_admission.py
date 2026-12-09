@@ -44,13 +44,21 @@ def admission_applies(side) -> bool:
   return side.lane_line_info_mod == 5 or side.lane_line_info_raw in (10, 30)
 
 
-def right_front_clear(radar) -> bool:
-  """No radar target ahead in the right-side list is (or will be within FRONT_PREDICT_S) closer than FRONT_GAP_MIN_M."""
+def target_front_clear(radar, *, left: bool = False) -> bool:
+  """No radar target ahead in the target side's whole radar list is (or will be within FRONT_PREDICT_S) closer than
+  FRONT_GAP_MIN_M.
+
+  Symmetric for both sides (carrot-wip atc_gap.target_front_clear). The list includes targets at 5 m or closer that
+  the single-lead selection (leadLeft/leadRight) leaves out. The horizon stays this fork's FRONT_PREDICT_S (4 s, the
+  side-object check's); carrot-wip's 3 s is not taken over. A radar error, a non-finite value or a missing list is
+  not "clear"; whether radarState is current is the caller's check (radar_state_fresh).
+  """
   try:
     errors = radar.radarErrors
     if errors.canError or errors.radarFault or errors.wrongConfig or errors.radarUnavailableTemporary:
       return False
-    for lead in (*radar.leadsRight, radar.leadRight):
+    leads = (*radar.leadsLeft, radar.leadLeft) if left else (*radar.leadsRight, radar.leadRight)
+    for lead in leads:
       if not lead.status:
         continue
       distance = lead.dRel
@@ -66,6 +74,14 @@ def right_front_clear(radar) -> bool:
     return True
   except (AttributeError, TypeError, ValueError):
     return False
+
+
+def right_front_clear(radar) -> bool:
+  return target_front_clear(radar, left=False)
+
+
+def left_front_clear(radar) -> bool:
+  return target_front_clear(radar, left=True)
 
 
 def right_admission_clear(carstate, side, radar, *, car_state_fresh: bool, radar_state_fresh: bool) -> bool:
