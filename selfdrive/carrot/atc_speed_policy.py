@@ -1,6 +1,6 @@
 """ATC target speeds for freeway turns/forks and city turns, ported from carrot-wip's update_auto_turn.
 
-Freeway (3-4): carrot-wip lets a fork keep most of the speed the car carried into it (adaptive) or applies a fixed
+Freeway (3-4): carrot-wip has a fork keep most of the speed the car carried into it (adaptive) or applies a fixed
 freeway ATC speed. This fork offers both as a choice (AutoTurnControlHighwayMode); the default keeps the existing
 target (road limit for forks, the configured turn speed for turns). Unlike carrot-wip, the freeway speed applies only
 to the ATC turns and forks (xTurnInfo 1-4), not to the tollgate or other items, and a ramp-curve speed after the fork

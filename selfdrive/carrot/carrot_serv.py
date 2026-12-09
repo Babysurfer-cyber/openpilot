@@ -24,7 +24,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.carrot.carrot_navi_control import CarrotNaviControl, get_carrot_navi_control
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
                                                      GuidanceOdometer)
-from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, highway_maneuver_speed, road_class
+from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
+from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 
 nav_type_mapping = {
   12: ("turn", "left", 1),
@@ -209,6 +210,9 @@ class CarrotServ:
     self.atc_approach = AtcApproach()
     self.atcHighwayMode = 0
     self.atcHighwaySpeed = 0
+    self.atc_route_geometry = AtcRouteGeometry()
+    self.atcRouteGeometrySpeed = False
+    self.atc_route_path = ((), ())
     self.gas_override_speed = 0
     self.gas_pressed_state = False
     self.source_last = "none"
@@ -262,6 +266,8 @@ class CarrotServ:
     # 0 existing targets (default), 1 fixed freeway speed, 2 adaptive (carrot-wip); atc_speed_policy.py
     self.atcHighwayMode = min(2, max(0, self.params.get_int("AutoTurnControlHighwayMode")))
     self.atcHighwaySpeed = min(120, max(0, self.params.get_int("AutoTurnControlHighwaySpeed")))
+    # Junction angle / ramp curves from the route path (atc_route_geometry.py); off until verified on the vehicle.
+    self.atcRouteGeometrySpeed = self.params.get_bool("AtcRouteGeometrySpeed")
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
@@ -776,6 +782,23 @@ class CarrotServ:
     # numpy.interp clamps <30 km/h to 160m and >100 km/h to 350m.
     return float(np.interp(road_limit_kph, [30, 50, 100], [160, 200, 350]))
 
+  def _atc_route_geometry_speeds(self, x_turn_info, x_dist_to_turn, controlled_access, approach, turn_speed,
+                                 maneuver_turn_speed, maneuver_fork_speed):
+    points, distances = self.atc_route_path
+    if controlled_access:
+      # Curves after a freeway fork/turn: the fork is taken no faster than they allow (never raises the target).
+      ramp_kph = self.atc_route_geometry.ramp_fork_speed(
+        x_turn_info, x_dist_to_turn, points, distances, approach, self.autoCurveSpeedLowerLimit,
+        lambda dist, kph: self.calculate_current_speed(dist, kph, self.autoNaviSpeedCtrlEnd, self.autoNaviSpeedDecelRate))
+      if ramp_kph is not None:
+        return min(maneuver_turn_speed, ramp_kph), min(maneuver_fork_speed, ramp_kph)
+    elif x_turn_info in (1, 2):
+      # City turn: a validated junction angle eases a shallow turn (carrot-wip atc_city_turn_speed).
+      angle = self.atc_route_geometry.turn_angle(x_turn_info, x_dist_to_turn, points, distances)
+      if angle is not None:
+        maneuver_turn_speed = max(maneuver_turn_speed, atc_city_turn_speed(angle, turn_speed, self.nRoadLimitSpeed, approach))
+    return maneuver_turn_speed, maneuver_fork_speed
+
   def update_auto_turn(self, v_ego_kph, sm, x_turn_info, x_dist_to_turn, check_steer=False, *, highway=False,
                        controlled_access=False):
     turn_speed = self.autoTurnControlSpeedTurn
@@ -792,6 +815,13 @@ class CarrotServ:
                                              main_limit_kph=main_limit, road_kph=self.nRoadLimitSpeed)
       if highway_speed is not None:
         maneuver_turn_speed = maneuver_fork_speed = highway_speed
+      if check_steer and self.atcRouteGeometrySpeed:
+        try:
+          maneuver_turn_speed, maneuver_fork_speed = self._atc_route_geometry_speeds(
+            x_turn_info, x_dist_to_turn, controlled_access, approach, turn_speed, maneuver_turn_speed, maneuver_fork_speed)
+        except Exception:
+          # Broken path data never breaks the ATC target: the existing targets stand for this item.
+          self.atc_route_geometry.reset()
     stop_speed = 1
     turn_dist_for_speed = self.autoTurnControlTurnEnd * turn_speed / 3.6 # 5
     fork_dist_for_speed = self.autoTurnControlTurnEnd * fork_speed / 3.6 # 5
@@ -973,6 +1003,7 @@ class CarrotServ:
     self.atc_paused = False
     self.atc_window.reset()
     self.atc_approach.reset()
+    self.atc_route_geometry.reset()
     self.atc_activate_count = 0
     self.nGoPosDist = self.nGoPosTime = 0
     self.last_update_gps_time_navi = 0
@@ -1126,6 +1157,8 @@ class CarrotServ:
   def update_navi(self, remote_ip, sm, pm, vturn_speed, coords, distances, route_speed, gps_service):
 
     self.debugText = ""
+    # The route ahead of the car (carrot_man.carrot_navi_route): forward/right meters and distance along the route.
+    self.atc_route_path = (coords, distances)
     self.update_params()
     odometer_available = bool(sm.alive['carState'] and sm.alive['selfdriveState'])
     # Before the navigation update: a distance the source sends in this frame verifies the item again.

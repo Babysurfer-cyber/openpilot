@@ -851,6 +851,22 @@
     },
     {
       "group": "조향일반",
+      "name": "AtcRouteGeometrySpeed",
+      "title": "ATC: 경로선 회전각·램프 곡률 속도(0)",
+      "descr": "실험 기능, 기본 꺼짐. 목적지 안내 경로선으로 일반도로 회전각(15~70도 완만 회전 감속 완화)과 고속도로 분기 뒤 램프 곡률(분기 전 감속)을 계산합니다. 경로선이 안내 지점과 맞지 않거나 끊기면 기존 ATC 속도를 씁니다. 차량 검증 전에는 켜지 마세요.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Route-path turn angle & ramp curve speed(0)",
+      "edescr": "Experimental, off by default. Uses the destination route path for the city junction angle (eases 15-70 degree turns) and the ramp curves after a freeway fork (slows before the fork). Falls back to the existing ATC speed when the path does not match the guidance point or drops out. Do not enable before vehicle verification.",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 路线转角与匝道曲率速度(0)",
+      "cdescr": "实验功能，默认关闭。根据目的地路线计算市区路口转角(放宽15~70度缓弯减速)及高速分岔后匝道曲率(分岔前减速)。路线与引导点不符或中断时使用原有 ATC 速度。车辆验证前请勿开启。"
+    },
+    {
+      "group": "조향일반",
       "name": "AutoTurnMapChange",
       "title": "ATC Helper 맵전환(0)",
       "descr": "ATC 작동시 자동맵전환",
