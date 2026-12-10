@@ -177,6 +177,7 @@ jobs:
                         opendbc_repo/opendbc/car/hyundai/tests/test_blindspot_handoff_scenarios.py \
                         selfdrive/controls/tests/test_auto_overtake.py \
                         selfdrive/controls/tests/test_auto_overtake_policy_safety.py \
+                        selfdrive/controls/tests/test_overtake_general_lane.py \
                         selfdrive/controls/tests/test_pre_lane_change_blocked.py \
                         selfdrive/controls/tests/test_one_touch_lamp_guard.py \
                         selfdrive/controls/tests/test_lane_crossing.py \

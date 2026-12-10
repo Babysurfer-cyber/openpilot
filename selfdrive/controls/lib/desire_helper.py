@@ -743,6 +743,8 @@ class DesireHelper:
         need_torque=self.laneChangeNeedTorque, lane_change_delay=self.laneChangeDelay,
         driver_lever=left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0,
         fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,
+        crossing_window_open=bool(self.bsd_abort_allowed
+                                  and previous_lane_change_state == LaneChangeState.laneChangeStarting),
       )
     except Exception:
       traceback.print_exc()
@@ -1304,4 +1306,6 @@ class DesireHelper:
     self.auto_overtake_state = self.auto_overtake.display_state
     if self.auto_overtake.active and not overtake_aborted:
       self.desireLog = self.auto_overtake.debug
+    elif self.auto_overtake.log_event:
+      self.desireLog = self.auto_overtake.log_event
     return self.desire
