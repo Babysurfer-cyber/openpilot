@@ -35,6 +35,7 @@ class CarTestRoute(NamedTuple):
   route: str
   car_model: Platform | None
   segment: int | None = None
+  use_public_dataset: bool = False
 
 
 routes = [
@@ -53,6 +54,7 @@ routes = [
 
   CarTestRoute("54827bf84c38b14f|2023-01-25--14-14-11", FORD.FORD_BRONCO_SPORT_MK1),
   CarTestRoute("f8eaaccd2a90aef8|2023-05-04--15-10-09", FORD.FORD_ESCAPE_MK4),
+  CarTestRoute("84ad0ff71ff89d4a/00000003--076e55c8af", FORD.FORD_ESCAPE_MK4_5, segment=1, use_public_dataset=True),
   CarTestRoute("62241b0c7fea4589|2022-09-01--15-32-49", FORD.FORD_EXPLORER_MK6),
   CarTestRoute("e886087f430e7fe7|2023-06-16--23-06-36", FORD.FORD_FOCUS_MK4),
   CarTestRoute("bd37e43731e5964b|2023-04-30--10-42-26", FORD.FORD_MAVERICK_MK1),

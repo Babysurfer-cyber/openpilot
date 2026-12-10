@@ -2,6 +2,7 @@ import time
 import os
 import pytest
 import random
+import requests
 import unittest # noqa: TID251
 from collections import defaultdict, Counter
 from functools import partial
@@ -21,9 +22,8 @@ from opendbc.car.values import Platform, PLATFORMS
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
-from openpilot.selfdrive.pandad import can_capnp_to_list
-from openpilot.selfdrive.test.helpers import read_segment_list
 from openpilot.system.hardware.hw import DEFAULT_DOWNLOAD_CACHE_ROOT
+from openpilot.tools.lib.comma_car_segments import get_url as get_public_log_url
 from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, auto_source, openpilotci_source, internal_source, comma_api_source
 from openpilot.tools.lib.route import SegmentName
 
@@ -53,6 +53,8 @@ def get_test_cases() -> list[tuple[str, CarTestRoute | None]]:
         test_cases.extend(sorted((c, r) for r in routes_by_car.get(c, (None,))))
 
   else:
+    from openpilot.selfdrive.test.helpers import read_segment_list
+
     segment_list = read_segment_list(os.path.join(BASEDIR, INTERNAL_SEG_LIST))
     segment_list = random.sample(segment_list, INTERNAL_SEG_CNT or len(segment_list))
     for platform, segment in segment_list:
@@ -84,8 +86,7 @@ class TestCarModelBase(unittest.TestCase):
     alpha_long = False
     for msg in lr:
       if msg.which() == "can":
-        can = can_capnp_to_list((msg.as_builder().to_bytes(),))[0]
-        can_msgs.append((can[0], [CanData(*can) for can in can[1]]))
+        can_msgs.append((msg.logMonoTime, [CanData(frame.address, bytes(frame.dat), frame.src) for frame in msg.can]))
         if len(can_msgs) <= FRAME_FINGERPRINT:
           for m in msg.can:
             if m.src < 64:
@@ -128,10 +129,16 @@ class TestCarModelBase(unittest.TestCase):
       segment_range = f"{cls.test_route.route}/{seg}"
 
       try:
-        sources = [internal_source] if len(INTERNAL_SEG_LIST) else [openpilotci_source, comma_api_source]
-        lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
+        if cls.test_route.use_public_dataset and not INTERNAL_SEG_LIST:
+          url = get_public_log_url(cls.test_route.route, seg, "rlog.zst")
+          with requests.get(url, timeout=30) as response:
+            response.raise_for_status()
+            lr = sorted(LogReader.from_bytes(response.content), key=lambda event: event.logMonoTime)
+        else:
+          sources = [internal_source] if INTERNAL_SEG_LIST else [openpilotci_source, comma_api_source]
+          lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
         return cls.get_testing_data_from_logreader(lr)
-      except (LogsUnavailable, AssertionError):
+      except (LogsUnavailable, AssertionError, requests.RequestException):
         pass
 
     raise Exception(f"Route: {repr(cls.test_route.route)} with segments: {test_segs} not found or no CAN msgs found. Is it uploaded and public?")
