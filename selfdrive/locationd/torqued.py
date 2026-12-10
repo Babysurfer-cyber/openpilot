@@ -271,7 +271,7 @@ def main(demo=False):
     elif show_debug:
       now = time.monotonic()
 
-      # ³Ê¹« ¸¹ÀÌ ÂïÈ÷Áö ¾Ê°Ô 1ÃÊ¿¡ 1¹ø¸¸
+      # ë„ˆë¬´ ë§Žì´ ì°ížˆì§€ ì•Šê²Œ 1ì´ˆì— 1ë²ˆë§Œ
       if now - last_fail_print_t > 1.0:
         last_fail_print_t = now
 

@@ -55,7 +55,7 @@ def planner_class(source):
             Events=Events, EventName=EventNames(), log=NS(LongitudinalPersonality=NS(standard=1)),
             MyMovingAverage=filters.MyMovingAverage)
   nodes = [n for n in ast.parse(source).body if isinstance(n, (ast.ClassDef, ast.FunctionDef))]
-  exec(compile(ast.Module(nodes, type_ignores=[]), 'carrot_source_replay', 'exec'), ns)
+  exec(compile(ast.Module(nodes, type_ignores=[]), '<carrot_source_replay>', 'exec'), ns)
   cls = ns['CarrotPlanner']
   cls._params_update = lambda self: None
   cls._update_model_desire = lambda self, sm: None
