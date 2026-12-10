@@ -29,6 +29,8 @@ PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125 * CV.KPH_TO_MS
 CAMERA_SCC_STEERING_START_MAX_AGE_NS = 100_000_000
+# Two periods of the EV6's 50 Hz 0x1CF source, for camera forwarding only.
+EV6_CAMERA_CRUISE_BUTTONS_MAX_AGE_NS = 40_000_000
 LANE_LINE_INFO_MESSAGES = ("CAM_0x2a4", "CAM_0x362")
 # Same staleness bound as the BSD inputs (blindspot_inputs.MAX_SAMPLE_AGE_NS).
 LANE_LINE_INFO_MAX_AGE_NS = MAX_SAMPLE_AGE_NS
@@ -205,6 +207,20 @@ class CarState(CarStateBase):
     self.cp_cam = None
     self.cp_alt = None
     self.controls_ready_count = 0
+
+  def camera_cruise_buttons(self, now_nanos: int) -> dict[str, float] | None:
+    buttons = self.cruise_buttons_msg
+    if buttons is None or self.CP.carFingerprint != CAR.KIA_EV6 or self.cruise_btns_msg_canfd != "CRUISE_BUTTONS":
+      return buttons
+
+    # The parser cache retains the last good frame even when the sender goes
+    # silent. Compare it with control time as well as the newest CAN batch so
+    # an empty batch cannot keep the old counter alive.
+    if self.cp is None:
+      return None
+    received = self.cp.ts_nanos["CRUISE_BUTTONS"]["COUNTER"]
+    now = max(now_nanos, self.cp._last_update_nanos)
+    return buttons if received > 0 and 0 <= now - received <= EV6_CAMERA_CRUISE_BUTTONS_MAX_AGE_NS else None
 
   def monitor_fingerprint(self, can_parsers, canfd):
     if self.controls_ready_count <= READY_COUNT_OK:

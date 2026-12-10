@@ -429,6 +429,10 @@ class CarController(CarControllerBase):
       elif hda2 and self.CP.flags & HyundaiFlags.ENABLE_BLINKERS and not (self.blinker_kick and self.blinker_kick.configured):
         can_sends.extend(hyundaicanfd.create_spas_messages(self.packer, self.CAN, self.frame, CC.leftBlinker, CC.rightBlinker))
 
+      camera_buttons = None
+      if self.frame % 2 == 0 and (camera_scc or self.camera_scc_params == 3):
+        camera_buttons = CS.camera_cruise_buttons(now_nanos)
+
       if self.camera_scc_params in [2, 3]:
         self.canfd_toggle_adas(CC, CS)
       if self.CP.openpilotLongitudinalControl:
@@ -437,7 +441,10 @@ class CarController(CarControllerBase):
 
         if True: #not camera_scc:
           # 💡 [수정] self.corner_radar_cutin 변수 추가 전달
-          can_sends.extend(hyundaicanfd.create_ccnc_messages(self.CP, self.packer, self.CAN, self.frame, CC, CS, hud_control, apply_angle, left_lane_warning, right_lane_warning, self.corner_radar_cutin, self.enable_corner_radar, stopping, self.canfd_debug))
+          can_sends.extend(hyundaicanfd.create_ccnc_messages(
+            self.CP, self.packer, self.CAN, self.frame, CC, CS, hud_control, apply_angle, left_lane_warning, right_lane_warning,
+            self.corner_radar_cutin, self.enable_corner_radar, stopping, self.canfd_debug, cruise_buttons_msg=camera_buttons,
+          ))
           if hda2:
             can_sends.extend(hyundaicanfd.create_adrv_messages(self.CP, self.packer, self.CAN, self.frame))
           else:
@@ -457,7 +464,9 @@ class CarController(CarControllerBase):
         # button presses
         if self.camera_scc_params == 3: # camera scc but stock long
           send_button = self.make_spam_button(CC, CS)
-          can_sends.extend(hyundaicanfd.forward_button_message(self.packer, self.CAN, self.frame, CS, send_button, self.MainMode_ACC_trigger, self.LFA_trigger))
+          can_sends.extend(hyundaicanfd.forward_button_message(
+            self.packer, self.CAN, CS, camera_buttons, send_button, self.MainMode_ACC_trigger, self.LFA_trigger,
+          ))
         else:
           can_sends.extend(self.create_button_messages(CC, CS, use_clu11=False))
     else:

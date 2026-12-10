@@ -610,24 +610,17 @@ def create_tcs_messages(packer, CAN, CS):
     ret.append(packer.make_can_msg("TCS", CAN.CAM, values))
   return ret
 
-def forward_button_message(packer, CAN, frame, CS, cruise_button, MainMode_ACC_trigger, LFA_trigger):
-  ret = []
-  if frame % 2 == 0:
-    if CS.cruise_buttons_msg is not None:
-      values = copy.copy(CS.cruise_buttons_msg)
-      #rx_counter = values.pop("COUNTER", None)
-      cruise_button_driver = values["CRUISE_BUTTONS"]
-      if cruise_button_driver == 0:
-        values["CRUISE_BUTTONS"] = cruise_button
-      if MainMode_ACC_trigger > 0:
-        #values["ADAPTIVE_CRUISE_MAIN_BTN"] = 1
-        pass
-      elif LFA_trigger > 0:
-        values["LFA_BTN"] = 1
+def forward_button_message(packer, CAN, CS, cruise_buttons_msg, cruise_button, MainMode_ACC_trigger, LFA_trigger):
+  if cruise_buttons_msg is None:
+    return []
 
-      #ret.append(packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values, rx_counter = rx_counter))
-      ret.append(packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values))
-  return ret
+  values = copy.copy(cruise_buttons_msg)
+  if values["CRUISE_BUTTONS"] == 0:
+    values["CRUISE_BUTTONS"] = cruise_button
+  if MainMode_ACC_trigger <= 0 and LFA_trigger > 0:
+    values["LFA_BTN"] = 1
+
+  return [packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values)]
 
 def create_adrv_messages(CP, packer, CAN, frame):
   # messages needed to car happy after disabling
@@ -873,7 +866,7 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
 # 💡 파라미터에 corner_radar_cutin 추가
 def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
                          disp_angle, left_lane_warning, right_lane_warning,
-                         corner_radar_cutin, enable_corner_radar, stopping, canfd_debug):
+                         corner_radar_cutin, enable_corner_radar, stopping, canfd_debug, *, cruise_buttons_msg=None):
   ret = []
 
   md = CS.MD
@@ -903,8 +896,8 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
       HDA_LFA_SymSta = CS.lfahda_cluster["HDA_LFA_SymSta"]
 
     if frame % 2 == 0:
-      if CS.cruise_buttons_msg is not None:
-        values = copy.copy(CS.cruise_buttons_msg)
+      if cruise_buttons_msg is not None:
+        values = copy.copy(cruise_buttons_msg)
 
         # 💡 물리적 버튼 입력 감지 (운전자 조작 우선권 보장)
         driver_pressed = (values.get("LFA_BTN", 0) != 0 or values.get("CRUISE_BUTTONS", 0) != 0
