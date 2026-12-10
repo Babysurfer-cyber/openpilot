@@ -10,6 +10,7 @@ from openpilot.selfdrive.controls.lib.desire_lib import auto_overtake as ovt_mod
 from openpilot.selfdrive.controls.lib.desire_lib.constants import LANE_CHANGE_TIME_MAX
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
 from openpilot.selfdrive.controls.lib.desire_lib import lane_position
+from openpilot.selfdrive.controls.lib.desire_lib import lane_number
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosition, line_is_blue, line_is_dashed,
                                                                        line_is_lane1_boundary)
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
@@ -412,7 +413,9 @@ def test_bus_lane_hold_outlasts_a_flickering_blue_color(rig):
   rig.step()
   rig.state.leftLaneLine = WHITE_DASHED  # the camera color flickers back to white
   assert not rig.run_until(S.ARMED, lane_position.BUS_LANE_HOLD_S - 1.0)
-  assert rig.run_until(S.ARMED, 1.0 + ovt_module.TRIGGER_CONFIRM_S + 1.0)
+  # The hold ending turns general lane 1 (beside a bus-only lane) into general lane 2: a new lane number is
+  # confirmed for lane_number.CONFIRM_S before the start conditions are counted.
+  assert rig.run_until(S.ARMED, 1.0 + lane_number.CONFIRM_S + ovt_module.TRIGGER_CONFIRM_S + 1.0)
 
 
 def test_bus_lane_is_followed_while_the_feature_is_off(monkeypatch):

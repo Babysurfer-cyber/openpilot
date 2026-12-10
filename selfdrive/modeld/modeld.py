@@ -18,12 +18,14 @@ from msgq.visionipc import VisionIpcClient, VisionStreamType, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
+from openpilot.common.gps import get_gps_location_service
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import GPS_MAX_AGE_S
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
@@ -406,7 +408,10 @@ def main(demo=False):
 
   # messaging
   pm = PubMaster(["modelV2", "drivingModelData", "cameraOdometry"])
-  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "carrotMan", "radarState"])
+  # comma GNSS for the Gyeongbu bus-lane section and the clock cross-check (bus_lane_schedule.py)
+  gps_service = get_gps_location_service(Params())
+  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "carrotMan",
+                  "radarState", gps_service])
 
   publish_state = PublishState()
   params = Params()
@@ -564,7 +569,8 @@ def main(demo=False):
                 bsd_car_state_fresh=car_state_fresh,
                 radar_state_fresh=_receipt_fresh(sm, now, "radarState", 10 * DT_MDL),
                 # carrotMan is on-demand: SubMaster keeps the last guidance after carrot_serv stops publishing.
-                carrot_man_fresh=_receipt_fresh(sm, now, "carrotMan", 10 * DT_MDL))
+                carrot_man_fresh=_receipt_fresh(sm, now, "carrotMan", 10 * DT_MDL),
+                gps_location=sm[gps_service], gps_fresh=_receipt_fresh(sm, now, gps_service, GPS_MAX_AGE_S))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked

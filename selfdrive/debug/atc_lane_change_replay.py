@@ -6,7 +6,10 @@ usage: selfdrive/debug/atc_lane_change_replay.py rlog.zst [rlog2.zst ...] [--par
 For each modelV2 frame the logged carState, carControl, carrotMan and radarState (the latest of each) go through
 DesireHelper.update with the receipt freshness modeld would see (log mono times), and the result is compared with
 the logged modelV2.meta (the code that drove). Printed: every lane change state / direction / ATC lamp change of
-either side with its context (atcType, xDistToTurn, BSD, lamps, torque), then a summary of the ATC starts.
+either side with its context (atcType, xDistToTurn, BSD, lamps, torque), then a summary of the ATC starts and of
+the Gyeongbu bus-only lane schedule (bus_lane_schedule: frames per section and operation, counts only).
+The comma GNSS (gpsLocationExternal / gpsLocation) goes in as modeld would pass it, and the system clock of the
+drive is rebuilt from the log's clocks/initData wall time (no wall time: the schedule sees an invalid clock).
 
 Limits, read the output with them in mind:
 - Open loop: the logged model reacted to the logged desire, not the replayed one. A replayed start that the log
@@ -28,6 +31,8 @@ LaneChangeState = log.LaneChangeState
 EXECUTING = (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
 CAR_STATE_MAX_AGE_NS = int(0.1 * 1e9)  # side_state.car_state_receipt_fresh
 RECEIPT_MAX_AGE_NS = int(10 * DT_MDL * 1e9)  # modeld._receipt_fresh for radarState / carrotMan
+GPS_MAX_AGE_NS = int(1.5 * 1e9)              # bus_lane_schedule.GPS_MAX_AGE_S
+GPS_SERVICES = ('gpsLocationExternal', 'gpsLocation')
 CAR_CONTROL_MAX_AGE_NS = int(0.1 * 1e9)
 
 
@@ -119,6 +124,15 @@ def replay(paths, overrides, print_all=False, out=sys.stdout):
   accepted = set(inspect.signature(helper.update).parameters)
 
   latest = dict.fromkeys(('carState', 'carControl', 'carrotMan', 'radarState'), (None, 0))
+  gps, gps_t = None, 0
+  wall_offset_ns = None   # wall time - log mono time
+  for event in events:
+    which = event.which()
+    if which == 'clocks' and event.clocks.wallTimeNanos > 0:
+      wall_offset_ns = event.clocks.wallTimeNanos - event.logMonoTime
+      break
+    if which == 'initData' and event.initData.wallTimeNanos > 0 and wall_offset_ns is None:
+      wall_offset_ns = event.initData.wallTimeNanos - event.logMonoTime
   t0 = events[0].logMonoTime if events else 0
   prev_replay = prev_logged = None
   stats = Counter()
@@ -126,6 +140,9 @@ def replay(paths, overrides, print_all=False, out=sys.stdout):
     which = event.which()
     if which in latest:
       latest[which] = (getattr(event, which), event.logMonoTime)
+      continue
+    if which in GPS_SERVICES:
+      gps, gps_t = getattr(event, which), event.logMonoTime
       continue
     if which != 'modelV2' or any(msg is None for msg, _ in latest.values()):
       continue
@@ -141,6 +158,9 @@ def replay(paths, overrides, print_all=False, out=sys.stdout):
       'bsd_car_state_fresh': car_state_fresh,
       'radar_state_fresh': radar_fresh,
       'carrot_man_fresh': carrot_fresh,
+      'gps_location': gps,
+      'gps_fresh': gps is not None and fresh(now, gps_t, GPS_MAX_AGE_NS),
+      'now_unix_s': (now + wall_offset_ns) * 1e-9 if wall_offset_ns is not None else math.nan,
     }
     helper.update(car_state, model, car_control.latActive, lane_change_prob(model), carrot_man, radar,
                   **{key: value for key, value in inputs.items() if key in accepted})
@@ -169,6 +189,13 @@ def replay(paths, overrides, print_all=False, out=sys.stdout):
             stats[f'{name}_atc_starts_with_bsd'] += 1
     stats['frames'] += 1
     stats['frames_differ'] += replayed != logged
+    schedule = getattr(helper, 'bus_lane_schedule', None)
+    if schedule is not None:
+      stats[f'bus_section_{schedule.section.section.name}'] += 1
+      stats[f'bus_operation_{schedule.operation.name}'] += 1
+      stats[f'bus_reason_{schedule.reason or "none"}'] += 1
+      stats['bus_clock_verified'] += schedule.clock_ok
+      stats['bus_gps_fresh'] += inputs['gps_fresh']
     prev_replay, prev_logged = replayed, logged
 
   print("summary:", ", ".join(f"{k}={v}" for k, v in sorted(stats.items())), file=out)

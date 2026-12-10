@@ -18,6 +18,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, si
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
+from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
+from openpilot.selfdrive.controls.lib.desire_lib.lane_number import LaneContext
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
                                                                     atc_item, same_item)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
@@ -230,6 +232,12 @@ class DesireHelper:
     # 자동 추월 (ATC 모드 2 + 고속도로에서만 동작)
     self.auto_overtake = AutoOvertake()
     self.autoOvertake = 0
+    # 경부고속도로 버스전용차로 구간·운영시간(bus_lane_schedule.py). BusLaneSchedule 0: 섀도(기록만, 기본), 1: 일반 차로
+    # 번호에 적용. ATC가 참조할 물리 차로·운영 상태는 도로와 무관하게 매 프레임 갱신합니다(lane_context).
+    self.busLaneSchedule = 0
+    self.bus_lane_schedule = BusLaneSchedule()
+    self.bus_operation = BusOperation.UNKNOWN
+    self.lane_context = LaneContext()
     self.autoTurnControl = 0
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
@@ -390,6 +398,7 @@ class DesireHelper:
       self.autoTurnControl = self.params.get_int("AutoTurnControl")
       self.autoTurnControlEnabled = self._param_bool("AutoTurnControlEnabled")
       self.atcPreLaneChange = self._param_bool("AtcPreLaneChange")
+      self.busLaneSchedule = self.params.get_int("BusLaneSchedule")
 
   def _make_model_turn_speed(self, modeldata):
     if self.modelTurnSpeedFactor > 0:
@@ -582,7 +591,8 @@ class DesireHelper:
   # main update
   # ─────────────────────────────────────────────
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
-             overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True, carrot_man_fresh=True):
+             overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True, carrot_man_fresh=True,
+             gps_location=None, gps_fresh=False, now_unix_s=None):
     self.lane_change_blocked = 0
     self.torque_start_ready = False
     overtake_aborted = False
@@ -732,6 +742,20 @@ class DesireHelper:
     # desire state from model
     self._check_desire_state(modeldata, carstate, self.maneuver_type)
 
+    # 버스전용차로 운영 상태와 ATC 참조용 차로 정보. 예외가 FSM을 멈추지 않도록 미확인으로 되돌립니다.
+    apply_schedule = self.busLaneSchedule == 1
+    try:
+      self.bus_operation = self.bus_lane_schedule.update(
+        carstate=carstate, carrot_man=carrotMan, carrot_man_fresh=carrot_man_fresh, gps=gps_location,
+        gps_fresh=gps_fresh, now_unix_s=time.time() if now_unix_s is None else now_unix_s)
+      self.lane_context.update(modeldata, carstate, previous_lane_change_state, self.lane_change_direction,
+                               bus_operation=self.bus_operation, apply_schedule=apply_schedule)
+    except Exception:
+      traceback.print_exc()
+      self.bus_lane_schedule = BusLaneSchedule()
+      self.bus_operation = BusOperation.UNKNOWN
+      self.lane_context = LaneContext()
+
     # 자동 추월: 이전 프레임의 FSM 상태를 보고 이번 프레임의 차선변경 요청/깜빡이를 정합니다.
     # 추월 로직의 예외가 modeld(차선변경 FSM 전체)를 멈추지 않도록, 예외 시 추월만 초기화합니다.
     try:
@@ -743,6 +767,9 @@ class DesireHelper:
         need_torque=self.laneChangeNeedTorque, lane_change_delay=self.laneChangeDelay,
         driver_lever=left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0,
         fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,
+        crossing_window_open=bool(self.bsd_abort_allowed
+                                  and previous_lane_change_state == LaneChangeState.laneChangeStarting),
+        bus_operation=self.bus_operation, apply_schedule=apply_schedule,
       )
     except Exception:
       traceback.print_exc()
@@ -1302,6 +1329,14 @@ class DesireHelper:
         and not driver_enabled and (ovt_enabled or not atc_lamp)):
       self.atc_blinker = int(ovt_lamp)
     self.auto_overtake_state = self.auto_overtake.display_state
-    if self.auto_overtake.active and not overtake_aborted:
+    if self.auto_overtake.log_event:
+      self.desireLog = self.auto_overtake.log_event
+    elif self.auto_overtake.active and not overtake_aborted:
       self.desireLog = self.auto_overtake.debug
+    elif (self.lane_change_state == LaneChangeState.laneChangeStarting
+          and previous_lane_change_state != LaneChangeState.laneChangeStarting
+          and self.lane_change_atc_request and not ovt_enabled):
+      # ATC는 일반 2차로 제한 없이 기존대로 동작합니다. 시작 시점의 물리 차로·버스전용차로 운영 상태만 기록합니다.
+      direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
+      self.desireLog = f"ATC lane change {direction} | {self.lane_context.summary} | {self.bus_lane_schedule.summary}"
     return self.desire
