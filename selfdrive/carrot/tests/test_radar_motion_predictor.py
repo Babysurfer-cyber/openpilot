@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
+from typing import TypedDict
 
 import pytest
 
@@ -55,6 +56,7 @@ from openpilot.selfdrive.carrot.radar_motion.primary import (
   snapshot_radar_points,
   vision_lead_from_model,
 )
+from openpilot.selfdrive.carrot.radar_motion.trajectory_cutin import TrajectoryCutInEstimate
 
 
 @dataclass(frozen=True)
@@ -767,8 +769,19 @@ def test_front_cutin_needs_stronger_path_relative_motion_than_corner() -> None:
   assert front_cutin_motion_supported("corner235", 0.10)
 
 
+class CutInMotionInputs(TypedDict, total=False):
+  d_rel: float
+  d_path: float
+  d_path_rate_short: float
+  current_path_occupancy: bool
+  predicted_path_overlap_s: float
+  directional_inward_displacement_m: float
+  directional_consistency: float
+  directional_inward_sample_ratio: float
+
+
 def test_front_forecast_only_cutin_waits_until_measured_near_path() -> None:
-  common = {
+  common: CutInMotionInputs = {
     "d_rel": 30.0,
     "d_path_rate_short": 1.72,
     "predicted_path_overlap_s": 2.5,
@@ -777,22 +790,14 @@ def test_front_forecast_only_cutin_waits_until_measured_near_path() -> None:
     "directional_inward_sample_ratio": 0.80,
   }
 
-  assert not front_cutin_motion_supported(
-    "frontRadar",
-    0.83,
-    d_path=-2.37,
-    **common,
-  )
-  assert front_cutin_motion_supported(
-    "frontRadar",
-    0.83,
-    d_path=-2.18,
-    **common,
-  )
+  common['d_path'] = -2.37
+  assert not front_cutin_motion_supported("frontRadar", 0.83, **common)
+  common['d_path'] = -2.18
+  assert front_cutin_motion_supported("frontRadar", 0.83, **common)
 
 
 def test_close_cross_sensor_cutin_accepts_sustained_moderate_motion_only() -> None:
-  common = {
+  common: CutInMotionInputs = {
     "d_rel": 5.8,
     "d_path": -2.15,
     "d_path_rate_short": 0.34,
@@ -802,33 +807,20 @@ def test_close_cross_sensor_cutin_accepts_sustained_moderate_motion_only() -> No
     "directional_inward_sample_ratio": 0.53,
   }
 
-  assert not front_cutin_motion_supported(
-    "frontRadar", 0.30, **common,
-  )
-  assert front_cutin_motion_supported(
-    "frontRadar", 0.30, cross_sensor_confirmed=True, **common,
-  )
-  assert not front_cutin_motion_supported(
-    "frontRadar",
-    0.30,
-    cross_sensor_confirmed=True,
-    directional_inward_displacement_m=0.10,
-    **{
-      key: value for key, value in common.items()
-      if key != "directional_inward_displacement_m"
-    },
-  )
-  assert not front_cutin_motion_supported(
-    "frontRadar",
-    0.30,
-    cross_sensor_confirmed=True,
-    d_rel=12.1,
-    **{key: value for key, value in common.items() if key != "d_rel"},
-  )
+  assert not front_cutin_motion_supported("frontRadar", 0.30, **common)
+  assert front_cutin_motion_supported("frontRadar", 0.30, cross_sensor_confirmed=True, **common)
+
+  weak_motion = common.copy()
+  weak_motion['directional_inward_displacement_m'] = 0.10
+  assert not front_cutin_motion_supported("frontRadar", 0.30, cross_sensor_confirmed=True, **weak_motion)
+
+  farther = common.copy()
+  farther['d_rel'] = 12.1
+  assert not front_cutin_motion_supported("frontRadar", 0.30, cross_sensor_confirmed=True, **farther)
 
 
 def test_far_corner_cutin_needs_strong_lateral_motion_not_closing_alone() -> None:
-  common = {
+  common: CutInMotionInputs = {
     "d_rel": 20.0,
     "d_path": -2.68,
     "d_path_rate_short": 0.59,
@@ -871,7 +863,7 @@ def test_far_corner_cutin_needs_strong_lateral_motion_not_closing_alone() -> Non
 
 
 def test_distant_corner_path_overlap_needs_sustained_entry_history() -> None:
-  common = {
+  common: CutInMotionInputs = {
     "d_rel": 64.5,
     "d_path": -1.42,
     "d_path_rate_short": 0.45,
@@ -880,18 +872,10 @@ def test_distant_corner_path_overlap_needs_sustained_entry_history() -> None:
     "directional_inward_sample_ratio": 0.80,
   }
 
-  assert not front_cutin_motion_supported(
-    "corner235",
-    0.22,
-    directional_inward_displacement_m=0.22,
-    **common,
-  )
-  assert front_cutin_motion_supported(
-    "corner235",
-    0.22,
-    directional_inward_displacement_m=0.40,
-    **common,
-  )
+  common['directional_inward_displacement_m'] = 0.22
+  assert not front_cutin_motion_supported("corner235", 0.22, **common)
+  common['directional_inward_displacement_m'] = 0.40
+  assert front_cutin_motion_supported("corner235", 0.22, **common)
   assert front_cutin_motion_supported(
     "corner235",
     0.05,
@@ -919,7 +903,7 @@ def test_carrot_radar_cutin_sensitivity_uses_measured_motion_dwell() -> None:
 
 
 def test_higher_cutin_sensitivity_accepts_less_directional_consistency() -> None:
-  common = {
+  common: CutInMotionInputs = {
     "d_rel": 52.6,
     "d_path": -2.03,
     "d_path_rate_short": 0.54,
@@ -2409,6 +2393,7 @@ def test_dpath_lead_two_is_selected_after_and_ahead_of_primary() -> None:
 
   assert dpath_control_max_d_rel(20.0) == pytest.approx(80.0)
   assert [lead["radarTrackId"] for lead in selection.cutins] == [20]
+  assert selection.lead_two is not None
   assert selection.lead_two["radarTrackId"] == 20
 
 
@@ -2519,17 +2504,18 @@ def test_controller_only_runs_front_cut_out_prediction_for_lead_one(
   }
 
 
-def test_controller_confirms_stationary_shadow_behind_cutting_out_lead() -> None:
+def test_controller_confirms_stationary_shadow_behind_cutting_out_lead(monkeypatch: pytest.MonkeyPatch) -> None:
   controller = DPathRadarController(
     prefer_corner_radar=True,
     enable_radar_tracks=1,
     cut_in_sensitivity=3,
   )
-  controller.primary_cut_out_predictor = FixedPredictor(SimpleNamespace(
+  predictor = FixedPredictor(SimpleNamespace(
     source="frontRadar",
     track_id=44,
     cut_out_probability=0.90,
   ))
+  monkeypatch.setattr(controller.primary_cut_out_predictor, "update", predictor.update)
 
   output = None
   for index in range(12):
@@ -2562,21 +2548,23 @@ def test_controller_confirms_stationary_shadow_behind_cutting_out_lead() -> None
   assert output is not None
   assert output.lead_two is not None
   assert output.lead_two["radarTrackId"] == 53
+  assert output.lead_one is not None
   assert output.lead_two["dRel"] > output.lead_one["dRel"]
   assert output.leads_cutin == ()
 
 
-def test_controller_rejects_front_only_stationary_shadow() -> None:
+def test_controller_rejects_front_only_stationary_shadow(monkeypatch: pytest.MonkeyPatch) -> None:
   controller = DPathRadarController(
     prefer_corner_radar=True,
     enable_radar_tracks=1,
     cut_in_sensitivity=3,
   )
-  controller.primary_cut_out_predictor = FixedPredictor(SimpleNamespace(
+  predictor = FixedPredictor(SimpleNamespace(
     source="frontRadar",
     track_id=44,
     cut_out_probability=0.90,
   ))
+  monkeypatch.setattr(controller.primary_cut_out_predictor, "update", predictor.update)
 
   output = None
   for index in range(8):
@@ -2770,13 +2758,15 @@ def test_stationary_corner_primary_handoff_rejects_weak_or_reused_identity() -> 
 def test_controller_rejects_unconfirmed_stationary_shadow(
   track_state: int,
   cut_out_probability: float,
+  monkeypatch: pytest.MonkeyPatch,
 ) -> None:
   controller = DPathRadarController(enable_radar_tracks=1)
-  controller.primary_cut_out_predictor = FixedPredictor(SimpleNamespace(
+  predictor = FixedPredictor(SimpleNamespace(
     source="frontRadar",
     track_id=44,
     cut_out_probability=cut_out_probability,
   ))
+  monkeypatch.setattr(controller.primary_cut_out_predictor, "update", predictor.update)
 
   output = None
   for index in range(8):
@@ -3119,15 +3109,15 @@ def test_controller_publishes_strong_corner_cutin_without_delaying_lead_two() ->
   risk_time_s, output = first_risk
   assert risk_time_s <= 0.65
   assert output.lead_two is not None
+  assert output.lead_cutin_risk is not None
   assert output.lead_cutin_risk["radarTrackId"] == 2091
   assert output.lead_cutin_risk["score"] > 0.75
   assert output.lead_cutin_risk["vRel"] == pytest.approx(-6.5)
 
 
-def test_close_low_speed_cutin_predecel_uses_moving_cross_sensor_target() -> None:
-  prediction = SimpleNamespace(
-    sensor="corner",
-    source="corner180",
+def close_low_speed_prediction() -> RadarMotionPrediction:
+  return replace(
+    update_series(RadarMotionPredictor(), (3.0, 2.8, 2.6, 2.4), source="corner180"),
     current_path_occupancy=False,
     history_count=40,
     d_path=-2.40,
@@ -3140,6 +3130,10 @@ def test_close_low_speed_cutin_predecel_uses_moving_cross_sensor_target() -> Non
     motion_consistency=0.83,
     recent_motion_support=0.87,
   )
+
+
+def test_close_low_speed_cutin_predecel_uses_moving_cross_sensor_target() -> None:
+  prediction = close_low_speed_prediction()
 
   score = corner_cutin_predecel_score(
     prediction,
@@ -3160,44 +3154,33 @@ def test_close_low_speed_cutin_predecel_uses_moving_cross_sensor_target() -> Non
 
 
 @pytest.mark.parametrize(
-  ("v_ego", "v_rel", "prediction_overrides"),
+  ("v_ego", "v_rel", "reported_normal_speed", "directional_consistency"),
   (
-    (15.0, -2.0, {}),
-    (7.69, -7.69, {}),
-    (7.69, -2.0, {"reported_normal_speed": 0.0}),
-    (7.69, -2.0, {"directional_consistency": 0.70}),
+    (15.0, -2.0, 0.26, 0.96),
+    (7.69, -7.69, 0.26, 0.96),
+    (7.69, -2.0, 0.0, 0.96),
+    (7.69, -2.0, 0.26, 0.70),
   ),
 )
 def test_close_low_speed_cutin_predecel_rejects_unsafe_shortcuts(
   v_ego: float,
   v_rel: float,
-  prediction_overrides: dict[str, float],
+  reported_normal_speed: float,
+  directional_consistency: float,
 ) -> None:
-  values = {
-    "sensor": "corner",
-    "source": "corner180",
-    "current_path_occupancy": False,
-    "history_count": 40,
-    "d_path": -2.40,
-    "d_path_rate_short": 0.36,
-    "d_path_rate_long": 0.41,
-    "reported_normal_speed": 0.26,
-    "directional_inward_displacement_m": 0.34,
-    "directional_consistency": 0.96,
-    "directional_inward_sample_ratio": 0.75,
-    "motion_consistency": 0.83,
-    "recent_motion_support": 0.87,
-  }
-  values.update(prediction_overrides)
+  prediction = replace(
+    close_low_speed_prediction(),
+    reported_normal_speed=reported_normal_speed,
+    directional_consistency=directional_consistency,
+  )
 
   assert corner_cutin_predecel_score(
-    SimpleNamespace(**values),
+    prediction,
     3.10,
     v_rel,
     v_ego=v_ego,
     cross_sensor_confirmed=True,
   ) == 0.0
-
 
 def test_controller_selects_cross_sensor_slow_close_cutin() -> None:
   controller = DPathRadarController(prefer_corner_radar=True)
@@ -3298,7 +3281,7 @@ def test_controller_releases_paired_cutin_that_will_pass_before_entry(monkeypatc
   controller = DPathRadarController(prefer_corner_radar=True)
   selected = False
   rejected = False
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   update = controller.trajectory_cutin.update
 
   def observe(*args, **kwargs):
@@ -3361,11 +3344,8 @@ def test_controller_clears_stationary_pair_motion_disagreement_without_l2_hold(s
 
 def test_corner_cutin_predecel_requires_continuous_confirmation() -> None:
   tracker = CornerCutInPredecelTracker(confirmation_s=0.10, hold_s=0.20)
-  candidate = RadarMotionCutIn(SimpleNamespace(
-    source="corner235",
-    track_id=2091,
-    continuity_id=1,
-  ), 0.9)
+  prediction = update_series(RadarMotionPredictor(), (3.0, 2.8, 2.6, 2.4), source="corner235", track_id=2091)
+  candidate = RadarMotionCutIn(replace(prediction, continuity_id=1), 0.9)
 
   assert tracker.update(0.00, (candidate,)) is None
   assert tracker.update(0.05, ()) is None
@@ -3688,9 +3668,9 @@ def test_stationary_front_hands_off_to_persistent_closer_vision_match() -> None:
   selected_ids = []
   for index in range(7, 14):
     time_s = index * 0.05
-    far = Point(59, 50.0 - 10.0 * time_s, 0.1, v_rel=-10.0)
-    closer = Point(46, far.d_rel - 2.0, 0.15, v_rel=-10.0)
-    points = snapshot_radar_points((far, closer), v_ego=10.0)
+    far_point = Point(59, 50.0 - 10.0 * time_s, 0.1, v_rel=-10.0)
+    closer = Point(46, far_point.d_rel - 2.0, 0.15, v_rel=-10.0)
+    points = snapshot_radar_points((far_point, closer), v_ego=10.0)
     match = matcher.match(
       model_with_lead(
         points[1].d_rel, points[1].y_rel, 0.0, probability=1.0,
@@ -3716,6 +3696,7 @@ def test_distinct_stopped_body_handoff_requires_sustained_better_vision_match() 
     points = snapshot_radar_points((held,), v_ego=0.0)
     result = matcher.match(model_with_lead(20.0, -0.2, 0.0, probability=1.0), points, STRAIGHT_PATH,
                            time_s=i * 0.05, stationary_points=points, prefer_primary_stationary=True)
+  assert result is not None
   assert result.point.track_id == 32
   # Vision sits closer to the nearer body, with realistic range bias. Both
   # returns still fit the broad stationary gate, and their gap exceeds 5 m.
@@ -3727,6 +3708,7 @@ def test_distinct_stopped_body_handoff_requires_sustained_better_vision_match() 
     model.leadsV3[0].yStd = (0.25,)
     result = matcher.match(model, points, STRAIGHT_PATH, time_s=0.35 + i * 0.05,
                            stationary_points=points, prefer_primary_stationary=True)
+    assert result is not None
     selected.append(result.point.track_id)
   assert selected[:10] == [32] * 10
   assert selected[-1] == 52
@@ -3973,9 +3955,9 @@ def test_stationary_front_ignores_transient_closer_vision_match() -> None:
 
   for index in range(7, 11):
     time_s = index * 0.05
-    far = Point(59, 50.0 - 10.0 * time_s, 0.1, v_rel=-10.0)
-    closer = Point(46, far.d_rel - 2.0, 0.15, v_rel=-10.0)
-    points = snapshot_radar_points((far, closer), v_ego=10.0)
+    far_point = Point(59, 50.0 - 10.0 * time_s, 0.1, v_rel=-10.0)
+    closer = Point(46, far_point.d_rel - 2.0, 0.15, v_rel=-10.0)
+    points = snapshot_radar_points((far_point, closer), v_ego=10.0)
     match = matcher.match(
       model_with_lead(
         points[1].d_rel, points[1].y_rel, 0.0, probability=1.0,
@@ -6620,7 +6602,6 @@ def test_corner_identity_cannot_reacquire_as_primary_after_physical_break() -> N
     )
     assert output.lead_one is None
 
-  output = None
   for index in range(7):
     output = controller.update(
       time_s=0.70 + index * 0.05,
@@ -7914,7 +7895,6 @@ def test_confirmed_closer_moving_radar_replaces_held_farther_identity() -> None:
     assert output.lead_one is not None
     assert output.lead_one["radarTrackId"] == 43
 
-  output = None
   for index in range(7, 14):
     time_s = index * 0.05
     far_d_rel = 35.0 + v_rel * time_s
