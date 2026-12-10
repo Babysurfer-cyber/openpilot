@@ -1423,7 +1423,7 @@ class TrajectoryCutInDetector:
       # A vehicle may move rapidly toward us and then settle in its own lane.
       # The long motion window still predicts entry after that maneuver has
       # ended. Require both recent positions and measured lateral velocity to
-      # lose inward motion before cancelling; keep a body already overlapping
+      # lose inward motion before canceling; keep a body already overlapping
       # our corridor and a directly associated visual lead protected.
       entry_withdrawn = (
         not raw_cutin

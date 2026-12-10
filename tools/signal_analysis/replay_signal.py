@@ -61,7 +61,15 @@ def main():
     frames.close()
     writer.close()
   expected=args.end_frame-args.start_frame+1
-  summary=dict(video=str(args.video),requested_frames=expected,processed_frames=sum(counts.values()),counts=counts,complete=sum(counts.values())==expected,timing='camera EOF' if timestamps else 'nominal frame/fps',scope='Offline observer only; no ground truth supplied, no lane identity or movement permission')
+  summary = dict(
+    video=str(args.video),
+    requested_frames=expected,
+    processed_frames=sum(counts.values()),
+    counts=counts,
+    complete=sum(counts.values()) == expected,
+    timing='camera EOF' if timestamps else 'nominal frame/fps',
+    scope='Offline observer only; no ground truth supplied, no lane identity or movement permission',
+  )
   (args.output_dir/'summary.json').write_text(json.dumps(summary,indent=2))
   print(json.dumps(summary))
   if not summary['complete']:

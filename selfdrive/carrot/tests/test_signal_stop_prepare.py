@@ -8,8 +8,8 @@ import pytest
 
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare, PrepareAccel, housing_range, road_corridor
 from openpilot.selfdrive.carrot.signal_stop_prepare_runtime import publish_prepare_observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 def observation(t, state='red'):
@@ -331,18 +331,36 @@ def test_planner_prepare_handover_cancel_and_one_sound():
   sounds=[]
   for i in range(25):
     t=i*.05
-    p.update(sm,80.,'acc',prepare_observation=observation(t),prepare_context=dict(now=t,enabled=True,valid=True,drive=True,turning=False,geometry=lambda b:(30.,70.)))
+    p.update(
+      sm,
+      80.0,
+      'acc',
+      prepare_observation=observation(t),
+      prepare_context=dict(now=t, enabled=True, valid=True, drive=True, turning=False, geometry=lambda b: (30.0, 70.0)),
+    )
     sounds+=p.events.events
   assert p.xState.name=='e2eStopPrepare' and p.stop_dist==1000.
   assert sounds.count('trafficSignChanged')==1
-  p.update(sm,80.,'acc',prepare_observation=observation(1.3,'unknown'),prepare_context=dict(now=1.3,enabled=True,valid=True,drive=True,turning=False,geometry=lambda b:(30.,70.)))
+  p.update(
+    sm,
+    80.0,
+    'acc',
+    prepare_observation=observation(1.3, 'unknown'),
+    prepare_context=dict(now=1.3, enabled=True, valid=True, drive=True, turning=False, geometry=lambda b: (30.0, 70.0)),
+  )
   assert p.xState.name=='e2eCruise' and not p.prepare_decision.active
   # Original model recognizes stopping; handover must win over preparation.
   sm['modelV2'].position.x=[25*i/32 for i in range(33)]
   sm['modelV2'].velocity.x=[15.]+[0.]*32
   for i in range(20):
     t=1.4+i*.05
-    p.update(sm,80.,'acc',prepare_observation=observation(t),prepare_context=dict(now=t,enabled=True,valid=True,drive=True,turning=False,geometry=lambda b:(30.,70.)))
+    p.update(
+      sm,
+      80.0,
+      'acc',
+      prepare_observation=observation(t),
+      prepare_context=dict(now=t, enabled=True, valid=True, drive=True, turning=False, geometry=lambda b: (30.0, 70.0)),
+    )
   assert p.xState.name=='e2eStop' and not p.prepare_decision.active and p.stop_dist<1000
 
 

@@ -1,7 +1,7 @@
 import math
 from types import SimpleNamespace as NS
 import pytest
-from tools.signal_analysis.signal_reference_geometry import project_reference,rank_candidates
+from openpilot.tools.signal_analysis.signal_reference_geometry import project_reference,rank_candidates
 
 
 def model():

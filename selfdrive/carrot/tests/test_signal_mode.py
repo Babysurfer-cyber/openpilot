@@ -9,8 +9,8 @@ from openpilot.selfdrive.carrot.signal_start_guard import SignalStartRuntime
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare, PrepareAccel
 from openpilot.selfdrive.carrot.tests.test_signal_assist_runtime import SM
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 @pytest.mark.parametrize('value,expected', [(0,0),(1,1),(2,2),(3,3),(4,4),(-1,0),(5,0),(None,0),('bad',0)])

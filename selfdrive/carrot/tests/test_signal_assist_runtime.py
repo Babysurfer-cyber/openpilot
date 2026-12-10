@@ -77,7 +77,7 @@ def test_runtime_gates_vehicle_context(tmp_path, condition):
 
 
 def test_producer_history_survives_transport_and_fresh_consumer_release(tmp_path):
-  from tools.signal_analysis.signal_tracker import SignalTracker
+  from openpilot.tools.signal_analysis.signal_tracker import SignalTracker
   from openpilot.selfdrive.carrot.tests.test_signal_assist import step
   flag, path = tmp_path / 'enable', tmp_path / 'obs'
   flag.write_text('1')

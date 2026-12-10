@@ -536,8 +536,12 @@ class RadarD:
       md = sm['modelV2']
 
       alive_tracks = {tid: trk for tid, trk in self.tracks.items() if trk.measured and trk.cnt > 2 }
-      self.radar_state.leadOne, self.radar_detected = self.get_lead(sm['carState'], md, alive_tracks, 0, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=False)
-      self.radar_state.leadTwo, _ = self.get_lead(sm['carState'], md, alive_tracks, 1, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
+      self.radar_state.leadOne, self.radar_detected = self.get_lead(
+        sm['carState'], md, alive_tracks, 0, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=False
+      )
+      self.radar_state.leadTwo, _ = self.get_lead(
+        sm['carState'], md, alive_tracks, 1, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False
+      )
 
       self.lane_line_available = md.laneLineProbs[1] > 0.5 and md.laneLineProbs[2] > 0.5
       self.compute_leads(self.v_ego, alive_tracks, md, self.lead_prob_filters[0].x)
@@ -976,7 +980,9 @@ class RadarD:
 
     # ▼▼▼ [수정] 반환받을 때 4번째 변수(a_lead)를 받도록 수정 ▼▼▼
     left_cutin, left_vrel, left_vlat, left_alead = self._corner_update_state(CS, past_yaw_rate, "L", left_long, abs_left_lat, left_lane_edge, left_max_dist)
-    right_cutin, right_vrel, right_vlat, right_alead = self._corner_update_state(CS, past_yaw_rate, "R", right_long, abs_right_lat, right_lane_edge, right_max_dist)
+    right_cutin, right_vrel, right_vlat, right_alead = self._corner_update_state(
+      CS, past_yaw_rate, "R", right_long, abs_right_lat, right_lane_edge, right_max_dist
+    )
 
     left_ok = left_cutin and (1.0 < abs_left_lat <= left_lane_edge + (left_lane_width * 0.15)) and (left_long > 0.0)
     right_ok = right_cutin and (1.0 < abs_right_lat <= right_lane_edge + (right_lane_width * 0.15)) and (right_long > 0.0)

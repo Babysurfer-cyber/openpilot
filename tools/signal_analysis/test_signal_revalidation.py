@@ -1,6 +1,8 @@
-import cv2,numpy as np,pytest
+import cv2
+import numpy as np
+import pytest
 from unittest.mock import patch
-from tools.signal_analysis import signal_tracker as tracker_module
+from openpilot.tools.signal_analysis import signal_tracker as tracker_module
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
 from openpilot.selfdrive.carrot.tests.test_signal_assist import observation,step
 

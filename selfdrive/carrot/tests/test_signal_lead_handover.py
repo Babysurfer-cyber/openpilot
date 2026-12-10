@@ -7,8 +7,8 @@ import pytest
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import observation
-from tools.signal_analysis.replay_signal_assist import REPO, planner_class
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import REPO, planner_class
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 def setup():

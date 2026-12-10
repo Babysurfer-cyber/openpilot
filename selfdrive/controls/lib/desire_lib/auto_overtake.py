@@ -239,7 +239,7 @@ def route_maneuver_distance(carrotMan) -> tuple[bool, float]:
 
 
 class AutoOvertake:
-  def __init__(self):
+  def __init__(self) -> None:
     self.lane = LanePosition()
     self.lanes = LaneNumber()
     self.bus_lane = BusLaneMonitor()

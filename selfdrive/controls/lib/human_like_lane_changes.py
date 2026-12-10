@@ -106,7 +106,7 @@ class _Model:
       xs = tuple(float(x) for x in line.x)
       ys = tuple(float(y) for y in line.y)
       if (len(xs) < 2 or len(xs) != len(ys) or not all(math.isfinite(x) for x in xs + ys)
-          or any(b <= a for a, b in zip(xs, xs[1:]))):
+          or any(b <= a for a, b in zip(xs, xs[1:], strict=False))):
         lanes = []
         break
       lanes.append((xs, ys))

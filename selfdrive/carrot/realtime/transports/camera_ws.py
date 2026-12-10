@@ -314,7 +314,7 @@ class CameraWsHub:
 
         try:
           packet = await asyncio.wait_for(queue.get(), timeout=0.25)
-        except asyncio.TimeoutError:
+        except TimeoutError:
           continue
 
         while queue.qsize() > 1:
@@ -330,7 +330,7 @@ class CameraWsHub:
           *[asyncio.wait_for(ws.send_bytes(packet), timeout=0.35) for ws in clients],
           return_exceptions=True,
         )
-        for ws, result in zip(clients, results):
+        for ws, result in zip(clients, results, strict=False):
           if not isinstance(result, Exception):
             self._ws_send_failures.pop(ws, None)
             continue

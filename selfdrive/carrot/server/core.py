@@ -25,7 +25,7 @@ import glob
 import subprocess
 import traceback
 import numpy as np
-from typing import Dict, Any, Tuple, Optional, List
+from typing import Any
 
 from aiohttp import web, ClientSession, WSMsgType
 from cereal import messaging
@@ -342,14 +342,14 @@ _settings_cache = {
   "groups_list": None,  # [{group, egroup, count}, ...]
 }
 
-def _read_settings_file(path: str) -> Dict[str, Any]:
-  with open(path, "r", encoding="utf-8") as f:
+def _read_settings_file(path: str) -> dict[str, Any]:
+  with open(path, encoding="utf-8") as f:
     return json.load(f)
 
-def _group_index(settings: Dict[str, Any]) -> Tuple[Dict[str, list], Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
-  groups: Dict[str, list] = {}
-  by_name: Dict[str, Dict[str, Any]] = {}
-  groups_list: List[Dict[str, Any]] = []
+def _group_index(settings: dict[str, Any]) -> tuple[dict[str, list], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+  groups: dict[str, list] = {}
+  by_name: dict[str, dict[str, Any]] = {}
+  groups_list: list[dict[str, Any]] = []
 
   params = settings.get("params", [])
   for p in params:
@@ -380,7 +380,7 @@ def _group_index(settings: Dict[str, Any]) -> Tuple[Dict[str, list], Dict[str, D
 
   return groups, by_name, groups_list
 
-def _get_settings_cached() -> Tuple[Dict[str, Any], Dict[str, list], Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+def _get_settings_cached() -> tuple[dict[str, Any], dict[str, list], dict[str, dict[str, Any]], list[dict[str, Any]]]:
   path = _settings_cache["path"]
   st = os.stat(path)
   mtime = int(st.st_mtime)
@@ -400,9 +400,9 @@ def _get_settings_cached() -> Tuple[Dict[str, Any], Dict[str, list], Dict[str, D
 # -----------------------
 # Param helpers
 # -----------------------
-_mem_store: Dict[str, str] = {}  # if Params not available
+_mem_store: dict[str, str] = {}  # if Params not available
 
-def _infer_type_from_setting(p: Optional[Dict[str, Any]]) -> str:
+def _infer_type_from_setting(p: dict[str, Any] | None) -> str:
   """
   Fallback when get_type/ParamKeyType unavailable.
   returns one of: "bool","int","float","string","json","time"
@@ -427,7 +427,7 @@ def _infer_type_from_setting(p: Optional[Dict[str, Any]]) -> str:
 
   return "string"
 
-def _clamp_numeric(value: float, p: Optional[Dict[str, Any]]) -> float:
+def _clamp_numeric(value: float, p: dict[str, Any] | None) -> float:
   if not p:
     return value
   mn = p.get("min")
@@ -635,13 +635,13 @@ async def api_param_set(request: web.Request) -> web.Response:
 
 SUPPORTED_CAR_GLOB = "/data/params/d/SupportedCars*"
 
-def _load_supported_cars() -> Tuple[List[str], Dict[str, List[str]]]:
+def _load_supported_cars() -> tuple[list[str], dict[str, list[str]]]:
   files = sorted(glob.glob(SUPPORTED_CAR_GLOB))
-  makers: Dict[str, set] = {}
+  makers: dict[str, set] = {}
 
   for fp in files:
     try:
-      with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+      with open(fp, encoding="utf-8", errors="ignore") as f:
         for line in f:
           line = line.strip()
           if not line:
@@ -655,7 +655,7 @@ def _load_supported_cars() -> Tuple[List[str], Dict[str, List[str]]]:
     except Exception:
       continue
 
-  makers_sorted: Dict[str, List[str]] = {}
+  makers_sorted: dict[str, list[str]] = {}
   for mk, s in makers.items():
     makers_sorted[mk] = sorted(s)
 
@@ -689,21 +689,21 @@ async def api_reboot(request: web.Request) -> web.Response:
 
 TOOL_JOB_MAX_LOG_CHARS = 180000
 TOOL_JOB_KEEP_COUNT = 24
-_tool_jobs: Dict[str, Dict[str, Any]] = {}
+_tool_jobs: dict[str, dict[str, Any]] = {}
 
 
-def _tool_job_touch(job: Dict[str, Any]) -> None:
+def _tool_job_touch(job: dict[str, Any]) -> None:
   job["updated_at"] = time.time()
 
 
-def _tool_job_trim_log(job: Dict[str, Any]) -> None:
+def _tool_job_trim_log(job: dict[str, Any]) -> None:
   text = job.get("log") or ""
   if len(text) <= TOOL_JOB_MAX_LOG_CHARS:
     return
   job["log"] = text[-TOOL_JOB_MAX_LOG_CHARS:]
 
 
-def _tool_job_append(job: Dict[str, Any], text: Any) -> None:
+def _tool_job_append(job: dict[str, Any], text: Any) -> None:
   if text is None:
     return
   chunk = str(text).replace("\r\n", "\n").replace("\r", "\n")
@@ -717,9 +717,9 @@ def _tool_job_append(job: Dict[str, Any], text: Any) -> None:
   _tool_job_touch(job)
 
 
-def _tool_job_progress(job: Dict[str, Any], *, message: Optional[str] = None,
-                       current: Optional[int] = None, total: Optional[int] = None,
-                       percent: Optional[int] = None) -> None:
+def _tool_job_progress(job: dict[str, Any], *, message: str | None = None,
+                       current: int | None = None, total: int | None = None,
+                       percent: int | None = None) -> None:
   if message is not None:
     job["message"] = str(message)
   if current is not None:
@@ -735,7 +735,7 @@ def _tool_job_progress(job: Dict[str, Any], *, message: Optional[str] = None,
   _tool_job_touch(job)
 
 
-def _tool_job_snapshot(job: Dict[str, Any]) -> Dict[str, Any]:
+def _tool_job_snapshot(job: dict[str, Any]) -> dict[str, Any]:
   result = job.get("result")
   return {
     "ok": True,
@@ -757,9 +757,9 @@ def _tool_job_snapshot(job: Dict[str, Any]) -> Dict[str, Any]:
   }
 
 
-def _tool_job_finish(job: Dict[str, Any], *, ok: bool, result: Optional[Dict[str, Any]] = None,
-                     error: Optional[str] = None, error_code: Optional[str] = None,
-                     error_detail: Optional[str] = None) -> None:
+def _tool_job_finish(job: dict[str, Any], *, ok: bool, result: dict[str, Any] | None = None,
+                     error: str | None = None, error_code: str | None = None,
+                     error_detail: str | None = None) -> None:
   job["status"] = "done" if ok else "failed"
   job["result"] = result or {"ok": bool(ok)}
   if error is None and result:
@@ -785,8 +785,8 @@ def _tool_job_prune() -> None:
     _tool_jobs.pop(old["id"], None)
 
 
-async def _tool_stream_exec(job: Dict[str, Any], cmd: List[str], *, cwd: Optional[str] = None,
-                            timeout: Optional[float] = None) -> int:
+async def _tool_stream_exec(job: dict[str, Any], cmd: list[str], *, cwd: str | None = None,
+                            timeout: float | None = None) -> int:
   proc = await asyncio.create_subprocess_exec(
     *cmd,
     cwd=cwd,
@@ -807,7 +807,7 @@ async def _tool_stream_exec(job: Dict[str, Any], cmd: List[str], *, cwd: Optiona
     if timeout is not None:
       return await asyncio.wait_for(_consume(), timeout=timeout)
     return await _consume()
-  except asyncio.TimeoutError:
+  except TimeoutError:
     try:
       proc.kill()
     except Exception:
@@ -820,8 +820,8 @@ async def _tool_stream_exec(job: Dict[str, Any], cmd: List[str], *, cwd: Optiona
     raise
 
 
-async def _tool_capture_exec(cmd: List[str], *, cwd: Optional[str] = None,
-                             timeout: Optional[float] = None) -> Tuple[int, str]:
+async def _tool_capture_exec(cmd: list[str], *, cwd: str | None = None,
+                             timeout: float | None = None) -> tuple[int, str]:
   proc = await asyncio.create_subprocess_exec(
     *cmd,
     cwd=cwd,
@@ -830,7 +830,7 @@ async def _tool_capture_exec(cmd: List[str], *, cwd: Optional[str] = None,
   )
   try:
     stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout) if timeout is not None else await proc.communicate()
-  except asyncio.TimeoutError:
+  except TimeoutError:
     try:
       proc.kill()
     except Exception:
@@ -843,7 +843,7 @@ async def _tool_capture_exec(cmd: List[str], *, cwd: Optional[str] = None,
   return proc.returncode, (stdout or b"").decode("utf-8", errors="replace").strip()
 
 
-def _tool_result_from_log(job: Dict[str, Any], rc: int, **extra: Any) -> Dict[str, Any]:
+def _tool_result_from_log(job: dict[str, Any], rc: int, **extra: Any) -> dict[str, Any]:
   out = (job.get("log") or "").strip() or "(no output)"
   return {"ok": rc == 0, "rc": rc, "out": out, **extra}
 
@@ -871,7 +871,7 @@ def _filter_branch_list(branches: list[str]) -> list[str]:
 
   return sorted(set(filtered))
 
-async def _run_tool_job(job: Dict[str, Any]) -> None:
+async def _run_tool_job(job: dict[str, Any]) -> None:
   action = job["action"]
   body = job.get("payload") or {}
   repo_dir = "/data/openpilot"
@@ -1195,7 +1195,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       _tool_job_append(job, f"$ {cmd_str}")
       try:
         rc = await _tool_stream_exec(job, argv, cwd="/data/openpilot", timeout=10)
-      except asyncio.TimeoutError:
+      except TimeoutError:
         _tool_job_finish(
           job,
           ok=False,
@@ -1213,7 +1213,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       return
 
     _tool_job_finish(job, ok=False, result={"ok": False, "error": f"unknown action: {action}"}, error=f"unknown action: {action}")
-  except asyncio.TimeoutError:
+  except TimeoutError:
     _tool_job_finish(
       job,
       ok=False,
@@ -1286,7 +1286,7 @@ async def api_tools(request: web.Request) -> web.Response:
   #if not (ip.startswith("192.168.") or ip.startswith("10.") or ip.startswith("172.16.") or ip.startswith("172.17.") or ip in ("127.0.0.1", "::1")):
   #  return web.json_response({"ok": False, "error": "forbidden"}, status=403)
 
-  def run(cmd: List[str], cwd: Optional[str] = None) -> Tuple[int, str]:
+  def run(cmd: list[str], cwd: str | None = None) -> tuple[int, str]:
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     out = (p.stdout or "") + (("\n" + p.stderr) if p.stderr else "")
     return p.returncode, out.strip()
@@ -1688,7 +1688,7 @@ async def ws_camera(request: web.Request) -> web.WebSocketResponse:
     raise web.HTTPServiceUnavailable(text="realtime camera hub unavailable")
   return await hub.ws_camera(request)
 
-def _tmux_run(args: List[str], timeout: float = 5.0, check: bool = False) -> subprocess.CompletedProcess:
+def _tmux_run(args: list[str], timeout: float = 5.0, check: bool = False) -> subprocess.CompletedProcess:
   return subprocess.run(
     args,
     capture_output=True,
@@ -1900,12 +1900,12 @@ async def handle_download_tmux(request: web.Request) -> web.Response:
   )
 
 PARAMS_BACKUP_PATH = "/data/media/params_backup.json"
-def _get_all_param_values_for_backup() -> Dict[str, str]:
+def _get_all_param_values_for_backup() -> dict[str, str]:
   if not HAS_PARAMS or ParamKeyType is None:
     raise RuntimeError("Params/ParamKeyType not available")
 
   params = Params()
-  out: Dict[str, str] = {}
+  out: dict[str, str] = {}
 
   for k in params.all_keys():
     # key normalize
@@ -1952,7 +1952,7 @@ def _get_all_param_values_for_backup() -> Dict[str, str]:
 
   return out
 
-def _restore_param_values_from_backup(values: Dict[str, Any]) -> Dict[str, Any]:
+def _restore_param_values_from_backup(values: dict[str, Any]) -> dict[str, Any]:
   if not HAS_PARAMS or ParamKeyType is None:
     raise RuntimeError("Params/ParamKeyType not available")
 

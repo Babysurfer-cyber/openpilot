@@ -13,8 +13,8 @@ from openpilot.selfdrive.carrot.tests.test_navi_signal_assist import (packet, ca
   ROUTE_GUIDANCE, SAFE_DRIVING)
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import observation as start_observation
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation as prepare_observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 def setup(monkeypatch, *, mode=3, speed=15., distance=160.):
@@ -298,8 +298,8 @@ def test_optional_navigation_runtime_does_not_bypass_fresh_vehicle_context(monke
   sm['selfdriveState'].enabled = True
   sm['carState'].canValid = True
   services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
-  sm.seen, sm.valid, sm.alive = ({service: True for service in services} for _ in range(3))
-  sm.recv_time = {service: 9.75 for service in services}
+  sm.seen, sm.valid, sm.alive = (dict.fromkeys(services, True) for _ in range(3))
+  sm.recv_time = dict.fromkeys(services, 9.75)
   if case in services:
     sm.recv_time[case] = 9.749
   elif case == 'can_invalid':
@@ -777,7 +777,7 @@ def test_weighted_green_release_requires_healthy_motion_but_preserves_navigation
   sm['carControl'] = NS(longActive=True)
   sm['selfdriveState'].enabled = True
   services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl', 'livePose')
-  sm.seen, sm.valid, sm.alive = ({service: True for service in services} for _ in range(3))
+  sm.seen, sm.valid, sm.alive = (dict.fromkeys(services, True) for _ in range(3))
 
   event = log.Event.new_message()
   pose = event.init('livePose')
@@ -802,7 +802,7 @@ def test_weighted_green_release_requires_healthy_motion_but_preserves_navigation
   planner._navi_signal_runtime = NS(read=read_navigation)
   for frame in range(26):
     now = clock[0] = 10. + .05 * frame
-    sm.recv_time = {service: now for service in services}
+    sm.recv_time = dict.fromkeys(services, now)
     if motion == 'stale':
       sm.recv_time['livePose'] = now - .201
     ctx = dict(now=now, enabled=True, valid=True, drive=True)

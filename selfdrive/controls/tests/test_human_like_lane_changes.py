@@ -44,11 +44,11 @@ class Inputs(dict):
     cs = car.CarState.new_message(canValid=True, vEgo=15.0)
     super().__init__(modelV2=md, radarState=radar, carState=cs)
     self.logMonoTime = {name: round(time_s * NS_PER_SECOND) for name in self}
-    self.recv_time = {name: time_s for name in self}
-    self.seen = {name: True for name in self}
-    self.valid = {name: True for name in self}
-    self.alive = {name: True for name in self}
-    self.updated = {name: True for name in self}
+    self.recv_time = dict.fromkeys(self, time_s)
+    self.seen = dict.fromkeys(self, True)
+    self.valid = dict.fromkeys(self, True)
+    self.alive = dict.fromkeys(self, True)
+    self.updated = dict.fromkeys(self, True)
     self.fresh = True
 
   def all_checks(self, service_list=None):

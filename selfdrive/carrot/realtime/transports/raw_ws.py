@@ -177,7 +177,7 @@ class RawWsHub:
           return_exceptions=True,
         )
         failures = self._send_failures.setdefault(service, {})
-        for ws, result in zip(client_list, results):
+        for ws, result in zip(client_list, results, strict=False):
           if not isinstance(result, Exception):
             failures.pop(ws, None)
             continue

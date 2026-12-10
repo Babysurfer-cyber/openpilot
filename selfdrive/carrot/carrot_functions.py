@@ -245,7 +245,15 @@ class CarrotPlanner:
       self.params_count = 0
 
   def get_carrot_accel(self, v_ego):
-    cruiseMaxVals = [self.cruiseMaxVals0, self.cruiseMaxVals1, self.cruiseMaxVals2, self.cruiseMaxVals3, self.cruiseMaxVals4, self.cruiseMaxVals5, self.cruiseMaxVals6]
+    cruiseMaxVals = [
+      self.cruiseMaxVals0,
+      self.cruiseMaxVals1,
+      self.cruiseMaxVals2,
+      self.cruiseMaxVals3,
+      self.cruiseMaxVals4,
+      self.cruiseMaxVals5,
+      self.cruiseMaxVals6,
+    ]
     factor = self.myHighModeFactor if self.myDrivingMode == DrivingMode.High else self.mySafeFactor
     return np.interp(v_ego, A_CRUISE_MAX_BP_CARROT, cruiseMaxVals) * factor
 

@@ -5,8 +5,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard, publish_start_observation, SignalStartRuntime
-from tools.signal_analysis.test_signal_assist_planner import inputs
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
 
 
 def observation(t, color='red', box=None, session='camera'):

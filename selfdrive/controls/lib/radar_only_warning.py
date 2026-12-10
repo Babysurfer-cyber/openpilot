@@ -63,7 +63,7 @@ class RadarOnlyWarning:
       and abs(p.d_rel - old.d_rel - old.v_rel * dt) <= 1.0
       and abs(p.y_rel - old.y_rel - old.yv_rel * dt) <= .3
       and abs(p.v_lead - old.v_lead) <= 1.5
-      for p, old in zip(pair, self.previous))
+      for p, old in zip(pair, self.previous, strict=False))
     if not continuous:
       self.since = now
     self.previous, self.last_sample = pair, now

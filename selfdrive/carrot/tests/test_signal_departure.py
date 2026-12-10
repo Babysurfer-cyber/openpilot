@@ -6,7 +6,7 @@ import pytest
 
 from openpilot.selfdrive.carrot.tests.test_signal_lead_handover import setup, update
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import held, step
-from tools.signal_analysis.replay_signal_assist import REPO
+from openpilot.tools.signal_analysis.replay_signal_assist import REPO
 
 
 @pytest.mark.parametrize('guards', ['start', 'legacy', 'both'])
@@ -108,7 +108,7 @@ def test_disable_cannot_leave_an_orphan_signal_stop_after_motion(guards):
 
 
 def test_fresh_moving_red_can_still_request_a_model_distance_stop():
-  from tools.signal_analysis.test_signal_assist_planner import run
+  from openpilot.tools.signal_analysis.test_signal_assist_planner import run
   p, sm = setup()
   sm['radarState'].leadOne = NS(status=True, dRel=4., vLead=10.)
   sm['carState'].vEgo = sm['carState'].vEgoCluster = 10.

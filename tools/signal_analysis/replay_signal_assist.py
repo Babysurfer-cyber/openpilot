@@ -176,7 +176,9 @@ def run(root, out, reference, cadence, latency):
                  moving_changed_stop_frames=sum(r['base_state'] not in (3, 5) and r['state'] in (3, 5) for r in moving),
                  moving_min_distance=min((r['stop'] for r in moving), default=None),
                  reason_counts=dict(collections.Counter(r['reason'] for r in trace)),
-                 limits='Recorded-input Carrot state machine only. No actuator/MPC/changed camera response. Defaults for saved Params; recorded mode, no carrotMan navigation. Forward ROI is not ego-lane proof. Reused reviewed video.')
+                 limits=('Recorded-input Carrot state machine only. No actuator/MPC/changed camera response. '
+                         + 'Defaults for saved Params; recorded mode, no carrotMan navigation. '
+                         + 'Forward ROI is not ego-lane proof. Reused reviewed video.'))
   stem = f'{cadence}_{round(latency*1000)}'
   (out / (stem+'.json')).write_text(json.dumps(summary, indent=2))
   (out / (stem+'.jsonl')).write_text(''.join(json.dumps(r)+'\n' for r in trace))

@@ -793,7 +793,8 @@ class CarrotServ:
         bearing = self.nPosAnglePhone
         self.bearing_offset = 0.0
 
-    #print(f"bearing = {bearing:.1f}, posA=={self.nPosAngle:.1f}, posP=={self.nPosAnglePhone:.1f}, offset={self.bearing_offset:.1f}, {gps_updated_phone}, {gps_updated_navi}")
+    # print(f"bearing = {bearing:.1f}, posA=={self.nPosAngle:.1f}, posP=={self.nPosAnglePhone:.1f}, "
+    #       f"offset={self.bearing_offset:.1f}, {gps_updated_phone}, {gps_updated_navi}")
     gpsDelayTimeAdjust = 0.0
     if gps_updated_navi:
       gpsDelayTimeAdjust = 0 #1.0
@@ -826,7 +827,9 @@ class CarrotServ:
     elif dt == 0:
       self.vpPosPointLat, self.vpPosPointLon = self.vpPosPointLatNavi, self.vpPosPointLonNavi
     else:
-      self.vpPosPointLat, self.vpPosPointLon = self.estimate_position(float(self.vpPosPointLatNavi), float(self.vpPosPointLonNavi), v_ego, bearing_calculated, dt + gpsDelayTimeAdjust)
+      self.vpPosPointLat, self.vpPosPointLon = self.estimate_position(
+        float(self.vpPosPointLatNavi), float(self.vpPosPointLonNavi), v_ego, bearing_calculated, dt + gpsDelayTimeAdjust
+      )
 
     #self.debugText = " {} {:.1f},{:.1f}={:.1f}+{:.1f}".format(self.active_sdi_count, self.nPosAngle, bearing_calculated, bearing, self.bearing_offset)
     #print("nPosAngle = {:.1f},{:.1f} = {:.1f}+{:.1f}".format(self.nPosAngle, bearing_calculated, bearing, self.bearing_offset))
@@ -990,7 +993,9 @@ class CarrotServ:
           self.xTurnInfo = value[2]
           break
 
-      self.debugText = f"{self.nRoadLimitSpeed if self.is_metric else self.nRoadLimitSpeed * CV.KPH_TO_MPH:.0f},{msg_nav.maneuverType},{msg_nav.maneuverModifier} "
+      self.debugText = (
+        f"{self.nRoadLimitSpeed if self.is_metric else self.nRoadLimitSpeed * CV.KPH_TO_MPH:.0f},{msg_nav.maneuverType},{msg_nav.maneuverModifier} "
+      )
       #print(msg_nav)
       #print(f"navInstruction: {self.xTurnInfo}, {self.xDistToTurn}, {self.szTBTMainText}")
 
@@ -1511,7 +1516,7 @@ class CarrotServ:
 
     # 💡 cruise.py에서 생성한 안내음 파일이 있는지 확인하여 파일이 있으면 읽어서 표출
     try:
-      with open("/dev/shm/carrot_prompt_text", "r") as f:
+      with open("/dev/shm/carrot_prompt_text") as f:
         prompt_text = f.read().strip()
         if prompt_text:
           play_prompt = True
@@ -1593,7 +1598,7 @@ class CarrotServ:
     if getattr(self, 'vehicleNaviCanControl', False) and self.autoNaviSpeedCtrlMode >= 2:
       bump_dist = 0.0
       try:
-        with open("/dev/shm/speed_bump_dist", "r") as f:
+        with open("/dev/shm/speed_bump_dist") as f:
           bump_dist = float(f.read().strip())
       except Exception:
         pass
@@ -1751,11 +1756,24 @@ class CarrotServ:
     speed_n_sources = [
       (atc_desired, "atc"),
       (atc_desired_next, "atc2"),
-      (sdi_speed, "HDA" if hda_active else "bump" if final_xSpdType == 22 else "section" if final_xSpdType == 4 else "police" if final_xSpdType == 100 else "waze" if final_xSpdType == 101 else "CAM"),
+      (
+        sdi_speed,
+        "HDA"
+        if hda_active
+        else "bump"
+        if final_xSpdType == 22
+        else "section"
+        if final_xSpdType == 4
+        else "police"
+        if final_xSpdType == 100
+        else "waze"
+        if final_xSpdType == 101
+        else "CAM",
+      ),
       (vehicle_bump_speed, "bump"),
       (limit_speed, "road"),
       (ramp_target_speed_kph, "RAMP"),
-      (manual_turn_target_speed_kph, "turn"), # 💡 [추가] 턴 감속을 배열에 넣고 UI 텍스트 "turn" 지정
+      (manual_turn_target_speed_kph, "turn"),  # 💡 [추가] 턴 감속을 배열에 넣고 UI 텍스트 "turn" 지정
     ]
 
     if self.turnSpeedControlMode in [1,2]:

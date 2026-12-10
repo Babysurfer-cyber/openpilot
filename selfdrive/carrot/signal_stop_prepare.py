@@ -384,7 +384,7 @@ class SignalStopPrepare:
               diameter = anchor[1]
               old_box = anchor[2]
               # Correspondence is not a new object/range measurement. Do not
-              # let a template jump to a neighbour or grow into a large sign.
+              # let a template jump to a neighbor or grow into a large sign.
               if (abs((box[0]+box[2]-old_box[0]-old_box[2])/2) > 2*diameter
                   or abs((box[1]+box[3]-old_box[1]-old_box[3])/2) > 2*diameter
                   or not .8 <= (box[2]-box[0])/(old_box[2]-old_box[0]) <= 1.25

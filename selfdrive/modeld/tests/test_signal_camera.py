@@ -35,7 +35,7 @@ def test_c3_padded_nv12_reference_is_centred_owned_and_does_not_mutate_capture()
   uv = raw[offset:].reshape(height//2, stride)
   y[:, :width] = 16
   uv[:, :width] = 128
-  # A bright 20-pixel square centred in the source must remain centred.
+  # A bright 20-pixel square centered in the source must remain centered.
   y[594:614, 954:974] = 235
   before = raw.copy()
   frame = SimpleNamespace(width=width, height=height, stride=stride, uv_offset=offset, data=raw)
