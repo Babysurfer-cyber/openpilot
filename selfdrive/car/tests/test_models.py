@@ -9,6 +9,7 @@ import hypothesis.strategies as st
 from hypothesis import Phase, given, settings
 from parameterized import parameterized_class
 
+from opendbc.can.parser import MAX_BAD_COUNTER
 from opendbc.car import DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import FRAME_FINGERPRINT, interfaces
@@ -197,6 +198,7 @@ class TestCarModelBase(unittest.TestCase):
   def test_car_interface(self):
     # TODO: also check for checksum violations from can parser
     can_invalid_cnt = 0
+    first_invalid = None
     CC = structs.CarControl().as_reader()
 
     for i, msg in enumerate(self.can_msgs):
@@ -204,10 +206,25 @@ class TestCarModelBase(unittest.TestCase):
       self.CI.apply(CC, msg[0])
 
       # wait max of 2s for low frequency msgs to be seen
-      if i > 250:
-        can_invalid_cnt += not CS.canValid
+      if i > 250 and not CS.canValid:
+        can_invalid_cnt += 1
+        if first_invalid is None:
+          timestamp = msg[0]
+          details = []
+          for parser in self.CI.can_parsers.values():
+            if parser is None:
+              continue
+            bus_timeout = parser.bus_timeout
+            # Reading parser.can_valid again would advance its invalid-frame counter.
+            for state in parser.message_states.values():
+              address = f"bus {parser.bus} {state.name} ({state.address:#x})"
+              if state.counter_fail >= MAX_BAD_COUNTER:
+                details.append(f"{address} invalid counter")
+              elif not state.valid(timestamp, bus_timeout):
+                details.append(f"{address} missing or stale")
+          first_invalid = f"First invalid CAN frame {i} at {timestamp} ns, canTimeout={CS.canTimeout}, parser checks={details}"
 
-    self.assertEqual(can_invalid_cnt, 0)
+    self.assertEqual(can_invalid_cnt, 0, first_invalid)
 
   def test_radar_interface(self):
     RI = self.CarInterface.RadarInterface(self.CP)

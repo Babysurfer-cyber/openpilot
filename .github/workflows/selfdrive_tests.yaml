@@ -207,7 +207,11 @@ jobs:
       run: ${{ env.RUN }} "scons --with-tests -j$(nproc)"
     - name: Run approved runtime error regressions
       if: ${{ !cancelled() }}
-      run: ${{ env.RUN }} "pytest -o addopts='' -q opendbc_repo/opendbc/car/hyundai/tests/test_auto_hold.py selfdrive/selfdrived/tests/test_runtime_error_fixes.py"
+      run: >-
+        ${{ env.RUN }} "pytest -o addopts='' -q
+        opendbc_repo/opendbc/car/hyundai/tests/test_auto_hold.py
+        opendbc_repo/opendbc/car/hyundai/tests/test_ev6_camera_cruise_buttons.py
+        selfdrive/selfdrived/tests/test_runtime_error_fixes.py"
     - name: Run unit tests
       if: ${{ !cancelled() }}
       timeout-minutes: ${{ contains(runner.name, 'nsc') && 1 || 45 }}
