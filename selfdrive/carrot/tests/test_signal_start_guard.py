@@ -45,13 +45,20 @@ def test_uncertainty_does_not_release_red(kind):
     t = i*.35
     obs = observation(t, 'green')
     valid = True
-    if kind == 'missing': obs = None
-    if kind == 'unknown': obs = observation(t, 'unknown')
-    if kind == 'stale': obs['timestamp'] = t-1
-    if kind == 'invalid': valid = False
-    if kind == 'restart_green': obs['session'] = 'restarted'
-    if kind == 'other_green': obs['tracks'][0]['box'] = [850, 250, 890, 270]
-    if kind == 'mixed': obs['tracks'].append(dict(box=[740, 250, 780, 270], raw='red'))
+    if kind == 'missing':
+      obs = None
+    if kind == 'unknown':
+      obs = observation(t, 'unknown')
+    if kind == 'stale':
+      obs['timestamp'] = t-1
+    if kind == 'invalid':
+      valid = False
+    if kind == 'restart_green':
+      obs['session'] = 'restarted'
+    if kind == 'other_green':
+      obs['tracks'][0]['box'] = [850, 250, 890, 270]
+    if kind == 'mixed':
+      obs['tracks'].append(dict(box=[740, 250, 780, 270], raw='red'))
     d = step(g, t, observation=obs, valid=valid)
     assert d.hold and not d.released and not d.warn
 
@@ -136,7 +143,8 @@ def test_runtime_separate_endpoint_and_fresh_vehicle_context(tmp_path):
   obs.write_text(json.dumps(dict(version=1, stream='road', size=[1344, 760], **observation(1))))
   runtime = SignalStartRuntime(enable, obs)
   services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
-  class SM(dict): pass
+  class SM(dict):
+    pass
   sm = SM(carState=NS(canValid=True, gearShifter='drive'), selfdriveState=NS(enabled=True), carControl=NS(longActive=True))
   sm.seen = sm.valid = sm.alive = dict.fromkeys(services, True)
   sm.recv_time = dict.fromkeys(services, 1.)

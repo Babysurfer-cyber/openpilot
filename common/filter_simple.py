@@ -64,6 +64,6 @@ class MyMovingAverage:
 
   def process(self, value, median=False):
     self.values.append(value)
-    self.sum = sum(self.values)  
+    self.sum = sum(self.values)
     self.result = float(np.median(self.values)) if median else float(self.sum) / len(self.values)
     return self.result

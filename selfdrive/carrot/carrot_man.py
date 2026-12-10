@@ -370,7 +370,7 @@ class CarrotMan:
       except OSError:
           return detect_advertise_ip("0.0.0.0")
 
-    
+
   # 브로드캐스트 메시지 전송
   def broadcast_version_info(self):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -429,7 +429,7 @@ class CarrotMan:
         traceback.print_exc()
         time.sleep(1)
 
-  
+
   def _select_navigation_route(self, carrot_navi):
     # Do not mistake last frame's v2 ownership for a live legacy sender when
     # the new control socket has just disconnected.
@@ -963,7 +963,7 @@ class CarrotMan:
     result = curve_speed(sm['modelV2'], CS.vEgo, self.autoCurveSpeedFactor,
                          self.carrot_serv.autoCurveSpeedLowerLimit,
                          speed_ratio=getattr(CS, 'vCluRatio', 1.0), a_ego=CS.aEgo)
-                         
+
     return self.vision_curve_speed.update(result, time.monotonic())
 
   def carrot_navi_thread(self):
@@ -1047,7 +1047,7 @@ class CarrotMan:
 
       self._last_rgdata_timestamp_ms = timestamp_ms
       return False, last_ts
-  
+
   def _dispatch_obj(self, obj: Any):
     if obj is None:
       return
@@ -1076,7 +1076,7 @@ class CarrotMan:
         print(f"[STALE DROP] rgdata ts={timestamp_ms} <= last={last_ts}")
       else:
         self.handle_carrot_state(obj["rgdata"])
-      
+
     if "ssinf" in obj:
       self._write_legacy_signal_hud("ssinf", obj["ssinf"])
 
@@ -1180,7 +1180,7 @@ class CarrotMan:
         "error": str(e),
         "tmap_version": tmap_version
       }, status=500)
-  
+
   async def carrot_http_health(self, request: web.Request):
     return web.json_response({
       "ok": True,
@@ -1218,7 +1218,7 @@ def main():
   threading.Thread(target=carrot_man.kisa_app_thread).start()
   threading.Thread(target=carrot_man.carrot_navi_thread).start()
   threading.Thread(target=carrot_man.carrot_navi_http_thread).start()
-  
+
   while True:
     try:
       carrot_man.carrot_man_thread()

@@ -16,9 +16,9 @@ def classify_maneuver_type(blinker_state: int,
 
   # 고속도로/IC/JC 구분용
   nav_link_class = getattr(carstate, 'navLinkClass', 0)
-                            
+
   score_turn = 0
-  
+
   # ▼▼▼ [수정] 완전 체결(blinkerLever == 2)일 때만 Turn 점수 부여 ▼▼▼
   if v_kph <= 30.0 and carstate.blinkerLever == 2:
     score_turn += 1
@@ -40,7 +40,7 @@ def classify_maneuver_type(blinker_state: int,
 
   if nav_link_class in [1, 2, 3]:
     score_turn -= 2
-                             
+
   # ATC (내비게이션 자동 턴/차선변경)는 운전자 레버 조작과 무관하게 독립적으로 판단
   if atc_type in ("turn left", "turn right"):
     score_turn += 2

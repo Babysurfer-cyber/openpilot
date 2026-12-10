@@ -49,21 +49,29 @@ def test_atomic_round_trip_and_disable(tmp_path):
                          ids=['bad_json', 'list', 'missing', 'oversized', 'wrong_version'])
 def test_bad_transport_is_unknown(tmp_path, payload):
   flag, path = tmp_path / 'enable', tmp_path / 'obs'
-  flag.write_text('1'); path.write_text(payload)
+  flag.write_text('1')
+  path.write_text(payload)
   obs, _ = SignalAssistRuntime(flag, path).read(SM(), 10.1)
   assert obs is None
 
 
 @pytest.mark.parametrize('condition', ['stale', 'unseen', 'invalid', 'dead', 'park', 'inactive'])
 def test_runtime_gates_vehicle_context(tmp_path, condition):
-  flag = tmp_path / 'enable'; flag.write_text('1')
+  flag = tmp_path / 'enable'
+  flag.write_text('1')
   sm = SM()
-  if condition == 'stale': sm.recv_time['carState'] = 9.
-  elif condition == 'unseen': sm.seen['modelV2'] = False
-  elif condition == 'invalid': sm.valid['carState'] = False
-  elif condition == 'dead': sm.alive['radarState'] = False
-  elif condition == 'park': sm['carState'].gearShifter = 'park'
-  elif condition == 'inactive': sm['carControl'].longActive = False
+  if condition == 'stale':
+    sm.recv_time['carState'] = 9.
+  elif condition == 'unseen':
+    sm.seen['modelV2'] = False
+  elif condition == 'invalid':
+    sm.valid['carState'] = False
+  elif condition == 'dead':
+    sm.alive['radarState'] = False
+  elif condition == 'park':
+    sm['carState'].gearShifter = 'park'
+  elif condition == 'inactive':
+    sm['carControl'].longActive = False
   _, context = SignalAssistRuntime(flag, tmp_path / 'absent').read(sm, 10.1)
   assert not all(context[x] for x in ('valid', 'enabled', 'drive'))
 

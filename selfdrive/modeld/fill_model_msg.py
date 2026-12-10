@@ -109,7 +109,7 @@ def fill_model_msg(base_msg: capnp._DynamicStructBuilder, extended_msg: capnp._D
     if tidx == ModelConstants.IDX_N - 1:
       for k in range(xidx, ModelConstants.IDX_N):
         LINE_T_IDXS[k] = Tmax
-      break  
+      break
     # interpolate to find `t` for the current xidx
     current_x_val = plan_x[tidx]
     next_x_val = plan_x[tidx + 1]
@@ -119,8 +119,10 @@ def fill_model_msg(base_msg: capnp._DynamicStructBuilder, extended_msg: capnp._D
       LINE_T_IDXS[xidx] = ModelConstants.T_IDXS[tidx]
     else:
       p = (ModelConstants.X_IDXS[xidx] - current_x_val) / dx
-      if p < 0.0: p = 0.0                                   
-      elif p > 1.0: p = 1.0                                 
+      if p < 0.0:
+        p = 0.0
+      elif p > 1.0:
+        p = 1.0
       LINE_T_IDXS[xidx] = p * ModelConstants.T_IDXS[tidx + 1] + (1.0 - p) * ModelConstants.T_IDXS[tidx]
 
     #p = (ModelConstants.X_IDXS[xidx] - current_x_val) / (next_x_val - current_x_val) if abs(

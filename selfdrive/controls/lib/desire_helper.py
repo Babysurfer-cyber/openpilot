@@ -635,7 +635,7 @@ class DesireHelper:
                                       LaneChangeDirection.right if self.stalk_direction == BLINKER_RIGHT else None)
       self.stalk_press_timer = 0.0
       self.stalk_max_level = 0
-      
+
       # 💡 핵심: 톡 칠 때마다 즉시 다시 트리거를 살림 (연속 차선 변경 허용)
       if self.lane_change_state != LaneChangeState.off:
           self.one_touch_triggered = True
@@ -930,7 +930,7 @@ class DesireHelper:
               self.lane_change_state = LaneChangeState.preLaneChange
               self.lane_change_ll_prob = 1.0
               self.lane_change_delay = self.laneChangeDelay
-  
+
               # 맨 끝 차선이 아니면, ATC 자동 차선변경 비활성
               # (원본 유지: 차선 존재하거나 geom 가능하면 auto off, 아니면 on)
               lane_exist_counter_side = side.lane_exist_count.counter
@@ -1196,7 +1196,7 @@ class DesireHelper:
               self.next_lane_change = False
             else:
               self.lane_change_state = LaneChangeState.off
-    
+
     if self.lane_change_state != LaneChangeState.preLaneChange:
       self.atc_bsd_wait_direction = BLINKER_NONE
       self.atc_right_admission.armed = False

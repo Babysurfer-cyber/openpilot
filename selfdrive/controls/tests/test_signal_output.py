@@ -47,19 +47,29 @@ def test_preparation_preserves_stronger_existing_braking(planner_module):
 def test_preparation_final_vetoes_restore_original_target(planner_module, veto):
   planner, sm, carrot = outputs(planner_module)
   reset = veto == 'reset'
-  if veto == 'mode1': carrot.prepare_control_active = False
-  if veto == 'inactive': carrot.prepare_decision = PrepareDecision()
-  if veto == 'gas': sm['carState'].gasPressed = True
-  if veto == 'brake': sm['carState'].brakePressed = True
-  if veto == 'slow': sm['carState'].vEgo = 5 / 3.6
-  if veto == 'fast': sm['carState'].vEgo = 82 / 3.6
-  if veto == 'hold': sm['carState'].softHoldActive = 1
-  if veto == 'stopping': planner.output_should_stop = True
-  if veto == 'blended': planner.mpc.mode = 'blended'
+  if veto == 'mode1':
+    carrot.prepare_control_active = False
+  if veto == 'inactive':
+    carrot.prepare_decision = PrepareDecision()
+  if veto == 'gas':
+    sm['carState'].gasPressed = True
+  if veto == 'brake':
+    sm['carState'].brakePressed = True
+  if veto == 'slow':
+    sm['carState'].vEgo = 5 / 3.6
+  if veto == 'fast':
+    sm['carState'].vEgo = 82 / 3.6
+  if veto == 'hold':
+    sm['carState'].softHoldActive = 1
+  if veto == 'stopping':
+    planner.output_should_stop = True
+  if veto == 'blended':
+    planner.mpc.mode = 'blended'
   if veto in ('leadOne', 'leadTwo', 'bad_lead'):
     lead = getattr(sm['radarState'], 'leadTwo' if veto == 'leadTwo' else 'leadOne')
     lead.status, lead.dRel = True, math.nan if veto == 'bad_lead' else 50.
-  if veto == 'pause': planner._signal_prepare_time = .7
+  if veto == 'pause':
+    planner._signal_prepare_time = .7
   planner.apply_signal_stop_prepare(sm, carrot, reset, now=1.)
   assert planner.output_a_target == 1.
   assert planner.output_v_target_now == 20.
@@ -101,7 +111,8 @@ def test_legacy_road_category_never_infers_highway_from_default(payload, expecte
   message = log.Event.new_message().init('carrotMan')
   message.activeCarrot = 2
   message.roadCategory, message.roadCategoryValid, message.roadCategoryMonoTimeNanos = category, valid, timestamp
-  class SM(dict): pass
+  class SM(dict):
+    pass
   sm = SM(carrotMan=message)
   sm.seen = sm.valid = sm.alive = {'carrotMan': True}
   sm.recv_time = {'carrotMan': 10.}

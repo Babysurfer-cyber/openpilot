@@ -38,10 +38,12 @@ def test_mode_owns_all_production_flags(monkeypatch,mode):
 
 
 def test_off_on_ignores_pre_enable_observation_and_clears_red(monkeypatch,tmp_path):
-  state=[0];monkeypatch.setattr(policy,'signal_mode',lambda:state[0])
+  state=[0]
+  monkeypatch.setattr(policy,'signal_mode',lambda:state[0])
   path=tmp_path/'observation'
   runtime=SignalStartRuntime(observation_path=path)
-  sm=SM();obs,ctx=runtime.read(sm,10.)
+  sm=SM()
+  obs,ctx=runtime.read(sm,10.)
   assert not ctx['enabled'] and runtime.guard is not None
   state[0]=1
   def packet(t,fid):
@@ -50,12 +52,15 @@ def test_off_on_ignores_pre_enable_observation_and_clears_red(monkeypatch,tmp_pa
   path.write_text(json.dumps(packet(10.1,1)))
   assert runtime.read(sm,10.6)[0] is None
   for t,fid in [(10.7,2),(10.9,3)]:
-    sm.recv_time=dict.fromkeys(sm.recv_time,t);path.write_text(json.dumps(packet(t,fid)))
-    obs,ctx=runtime.read(sm,t);ctx.pop('now')
+    sm.recv_time=dict.fromkeys(sm.recv_time,t)
+    path.write_text(json.dumps(packet(t,fid)))
+    obs,ctx=runtime.read(sm,t)
+    ctx.pop('now')
     dec=runtime.guard.update(t,obs,**ctx,gas=False,speed=0.,departure=True)
   assert dec.hold and dec.warn
   state[0]=0
-  obs,ctx=runtime.read(sm,11.7);ctx.pop('now')
+  obs,ctx=runtime.read(sm,11.7)
+  ctx.pop('now')
   dec=runtime.guard.update(11.7,obs,**ctx,gas=False,speed=0.,departure=True)
   assert not dec.hold and not dec.warn
 
@@ -64,7 +69,9 @@ def test_off_on_ignores_pre_enable_observation_and_clears_red(monkeypatch,tmp_pa
 def test_mode_one_notifies_without_moving_deceleration(monkeypatch,mode):
   monkeypatch.setattr(policy,'signal_mode',lambda:0)  # unrelated real transports OFF
   cls,_=planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
-  p=cls(stop_prepare=SignalStopPrepare());sm=inputs(speed=15.,distance=160.);sounds=[]
+  p=cls(stop_prepare=SignalStopPrepare())
+  sm=inputs(speed=15.,distance=160.)
+  sounds=[]
   for i in range(25):
     t=i*.05
     p.update(sm,80.,'acc',prepare_observation=observation(t),prepare_context=dict(now=t,enabled=mode>0,
@@ -75,9 +82,11 @@ def test_mode_one_notifies_without_moving_deceleration(monkeypatch,mode):
   assert p.prepare_control_active==(mode in (2,3))
   assert (p.xState.name=='e2eStopPrepare')==(mode in (2,3))
   source=REPO/'selfdrive/controls/lib/longitudinal_planner.py'
-  tree=ast.parse(source.read_text(encoding='utf-8'));klass=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='LongitudinalPlanner')
+  tree=ast.parse(source.read_text(encoding='utf-8'))
+  klass=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='LongitudinalPlanner')
   method=next(n for n in klass.body if isinstance(n,ast.FunctionDef) and n.name=='apply_signal_stop_prepare')
-  ns={};exec(compile(ast.Module([method],type_ignores=[]),str(source),'exec'),ns)
+  ns={}
+  exec(compile(ast.Module([method],type_ignores=[]),str(source),'exec'),ns)
   target=NS(output_a_target=1.,output_v_target_now=20.,output_j_target_now=1.,output_should_stop=False,
     mpc=NS(mode='acc'),dt=.05,a_desired=1.,coasting_target=70.)
   target._signal_prepare_accel = PrepareAccel()
@@ -86,7 +95,8 @@ def test_mode_one_notifies_without_moving_deceleration(monkeypatch,mode):
   sm['radarState'].leadTwo=NS(status=False)
   ns['apply_signal_stop_prepare'](target,sm,p,False,now=1.3)
   assert (target.output_a_target<0)==(mode in (2,3))
-  if mode not in (2,3):assert target.output_a_target==1. and target.coasting_target==70.
+  if mode not in (2,3):
+    assert target.output_a_target==1. and target.coasting_target==70.
   else:
     for next_mode in (1,0):
       t=1.4+(1-next_mode)*.1
@@ -101,12 +111,16 @@ def test_mode_one_notifies_without_moving_deceleration(monkeypatch,mode):
 def test_prepare_mode_change_requires_new_observation(monkeypatch,next_mode):
   from openpilot.selfdrive.carrot.signal_assist_runtime import SignalAssistRuntime
   from openpilot.selfdrive.carrot.signal_stop_prepare_runtime import SignalPrepareRuntime
-  state=[1];monkeypatch.setattr(policy,'signal_mode',lambda:state[0])
-  runtime=SignalPrepareRuntime();runtime.enabled=False
+  state=[1]
+  monkeypatch.setattr(policy,'signal_mode',lambda:state[0])
+  runtime=SignalPrepareRuntime()
+  runtime.enabled=False
   # Isolate transport/mode boundary from camera validity, which has real-message tests.
   monkeypatch.setattr(SignalAssistRuntime,'read',lambda *a:(observation(10.),dict(now=10.,enabled=True,valid=True,drive=True)))
-  obs,ctx=runtime.read({});assert obs is not None and not ctx['actuate']
-  runtime.prepare.active=True;state[0]=next_mode
+  obs,ctx=runtime.read({})
+  assert obs is not None and not ctx['actuate']
+  runtime.prepare.active=True
+  state[0]=next_mode
   monkeypatch.setattr(SignalAssistRuntime,'read',lambda *a:(observation(10.),dict(now=10.1,enabled=True,valid=True,drive=True)))
   obs,ctx=runtime.read({})
   assert obs is None and ctx['actuate'] and not runtime.prepare.active

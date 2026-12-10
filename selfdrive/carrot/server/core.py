@@ -317,7 +317,7 @@ async def on_cleanup(app: web.Application):
       await realtime_raw_hub.stop_all()
     except Exception:
       traceback.print_exc()
-    
+
   t = app.get("hb_task")
   if t:
     t.cancel()
@@ -355,8 +355,10 @@ def _group_index(settings: Dict[str, Any]) -> Tuple[Dict[str, list], Dict[str, D
   for p in params:
     g = p.get("group", "기타")
     if g == "기타":
-        if "egroup" not in p: p["egroup"] = "Other"
-        if "cgroup" not in p: p["cgroup"] = "其他"
+        if "egroup" not in p:
+          p["egroup"] = "Other"
+        if "cgroup" not in p:
+          p["cgroup"] = "其他"
 
     groups.setdefault(g, []).append(p)
     n = p.get("name")
@@ -1348,7 +1350,7 @@ async def api_tools(request: web.Request) -> web.Response:
         return web.json_response({"ok": rc == 0, "rc": rc, "out": out})
       except Exception as e:
         return web.json_response({"ok": False, "error": str(e)}, status=500)
-  
+
 
     if action == "git_branch_list":
       rc0, out0 = run(["git", "fetch", "--all", "--prune"], cwd=REPO_DIR)
@@ -1387,7 +1389,7 @@ async def api_tools(request: web.Request) -> web.Response:
         "device_type": HARDWARE.get_device_type(),
         "branch_prefix": _get_branch_prefix(),
       })
-    
+
 
     if action == "delete_all_videos":
       # 경로는 환경 맞춰 조정
@@ -1456,7 +1458,7 @@ async def api_tools(request: web.Request) -> web.Response:
         "out": "tmux log captured",
         "file": "/download/tmux.log"
       })
-    
+
     if action == "server_tmux_log":
       params = Params()
       params.put_nonblocking("CarrotException", "tmux_send")
@@ -1533,7 +1535,7 @@ async def api_tools(request: web.Request) -> web.Response:
         "out": "all required packages are already installed.",
         "results": results,
         "need_reboot": False,
-      })    
+      })
     if action == "backup_settings":
       if not HAS_PARAMS or ParamKeyType is None:
         return web.json_response({"ok": False, "error": "Params/ParamKeyType not available"}, status=500)
@@ -1613,8 +1615,10 @@ async def api_tools(request: web.Request) -> web.Response:
           timeout=10
         )
         out = ""
-        if p.stdout: out += p.stdout
-        if p.stderr: out += ("\n" + p.stderr if out else p.stderr)
+        if p.stdout:
+          out += p.stdout
+        if p.stderr:
+          out += ("\n" + p.stderr if out else p.stderr)
         out = out.strip() or "(no output)"
         return web.json_response({"ok": True, "out": out, "returncode": p.returncode})
       except subprocess.TimeoutExpired:

@@ -89,7 +89,10 @@ def run(root, out, reference, cadence, latency):
   planners = [old_cls(), cls(), cls(SignalAssist())]
   plans = [json.loads(s) for s in (root / 'aligned.jsonl').read_text().splitlines()]
   labels = json.loads((root / 'reviewed_intervals.json').read_text())['intervals']
-  trace = []; previous_model = None; disabled_equal = 0; compared = 0
+  trace = []
+  previous_model = None
+  disabled_equal = 0
+  compared = 0
   logged_matches = collections.Counter()
   for segment in dict.fromkeys(r['segment'] for r in plans):
     num = int(segment.rsplit('--', 1)[1])
@@ -120,8 +123,10 @@ def run(root, out, reference, cadence, latency):
       if any(v is None for v in inputs.values()):
         continue
       mv, m = models[r['model_t']]
-      cs = nested(inputs['carState'][2]); sd = nested(inputs['selfdriveState'][2])
-      radar = nested(inputs['radarState'][2]); control = nested(inputs['carControl'][2])
+      cs = nested(inputs['carState'][2])
+      sd = nested(inputs['selfdriveState'][2])
+      radar = nested(inputs['radarState'][2])
+      control = nested(inputs['carControl'][2])
       sd.personality = getattr(sd, 'personality', 1)
       if isinstance(sd.personality, str):
         sd.personality = {'aggressive': 0, 'standard': 1, 'relaxed': 2, 'moreRelaxed': 3}[sd.personality]

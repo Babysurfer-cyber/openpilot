@@ -25,8 +25,10 @@ def publish_prepare_observation(record, directory=ENABLE_PATH.parent, path=OBSER
   data = json.dumps(obj, allow_nan=False)
   if len(data.encode()) > MAX_BYTES:
     raise ValueError('prepare observation too large')
-  path = Path(path); tmp = path.with_suffix('.tmp')
-  tmp.write_text(data); tmp.replace(path)
+  path = Path(path)
+  tmp = path.with_suffix('.tmp')
+  tmp.write_text(data)
+  tmp.replace(path)
 
 
 class SignalPrepareRuntime(SignalAssistRuntime):
@@ -67,7 +69,8 @@ class SignalPrepareRuntime(SignalAssistRuntime):
         services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
         context['valid'] = context['valid'] and all(
           0 <= context['now']-sm.recv_time[s] <= .25 for s in services)
-      now = context['now']; extra = self.extra
+      now = context['now']
+      extra = self.extra
       ok = all(extra.seen[k] and extra.valid[k] and extra.alive[k]
                and 0 <= now-extra.recv_time[k] <= age
                for k, age in [('liveCalibration', 2.), ('roadCameraState', .25), ('deviceState', 2.)])

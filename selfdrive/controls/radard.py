@@ -447,11 +447,11 @@ class RadarD:
       "L": deque(maxlen=14),
       "R": deque(maxlen=14),
     }
-    self._corner_missing_cnt = {"L": 0, "R": 0} 
+    self._corner_missing_cnt = {"L": 0, "R": 0}
     # ▼▼▼ [수정] 0.7초(14프레임) 타임머신 메모리로 확장 ▼▼▼
     self.yaw_rate_hist = deque([0.0]*14, maxlen=14)
     self._corner_state = {"L": 0, "R": 0}  # -1,0,+1
-    
+
     # ▼ [추가] 코너 레이더 가속도 로우패스 필터용 초기화
     self._corner_a_lead_filt = {"L": 0.0, "R": 0.0}
 
@@ -472,7 +472,7 @@ class RadarD:
       self.v_ego_hist.append(self.v_ego)
       # ▼▼▼ [추가] 매 프레임마다 차체 회전각(yawRate) 저장 ▼▼▼
       self.yaw_rate_hist.append(sm['carState'].yawRate)
-      
+
       self.last_v_ego_frame = sm.recv_frame['carState']
 
     valid_ids = set()
@@ -841,18 +841,18 @@ class RadarD:
 
   def _corner_update_state(self, CS, past_yaw_rate: float, side: str, cur_long: float, raw_lat: float, lane_edge: float, max_lat_dist: float):
     # 1. 값이 없거나 너무 멀면 대기 (초기화)
-    if raw_lat <= 0.01 or raw_lat > max_lat_dist or cur_long > 30.0: 
+    if raw_lat <= 0.01 or raw_lat > max_lat_dist or cur_long > 30.0:
       self._corner_missing_cnt[side] += 1
-      if self._corner_missing_cnt[side] > 5:  
+      if self._corner_missing_cnt[side] > 5:
         self._corner_hist[side].clear()
       return False, 0.0, 0.0, 0.0  # 반환값에 가속도(0.0) 추가
     else:
-      self._corner_missing_cnt[side] = 0      
+      self._corner_missing_cnt[side] = 0
       self._corner_hist[side].append((cur_long, raw_lat))
 
     h = self._corner_hist[side]
     n = len(h)
-    
+
     # 가속도를 구하려면 데이터가 더 많이 필요합니다 (최소 8프레임 = 0.4초)
     if n < 8:
       return False, 0.0, 0.0, 0.0
@@ -864,7 +864,7 @@ class RadarD:
 
     p1_lat = (h[0][1] + h[1][1]) / 2.0
     p3_lat = (h[-1][1] + h[-2][1]) / 2.0
-    
+
     time_diff_1_2 = max(((n//2) - 1) * DT_MDL, DT_MDL)
     time_diff_2_3 = max((n - 1 - (n//2)) * DT_MDL, DT_MDL)
     time_diff_total = max((n - 2) * DT_MDL, DT_MDL)
@@ -877,9 +877,9 @@ class RadarD:
 
     a_long_rel = (v_long_curr - v_long_past) / (time_diff_total / 2.0)
     raw_a_lead = CS.aEgo + a_long_rel
-    
+
     clamped_a_lead = float(np.clip(raw_a_lead, -4.0, 2.0))
-    
+
     alpha = 0.2
     self._corner_a_lead_filt[side] = (alpha * clamped_a_lead) + ((1.0 - alpha) * self._corner_a_lead_filt[side])
     final_a_lead = self._corner_a_lead_filt[side]
@@ -892,19 +892,19 @@ class RadarD:
 
     # 3. 방어 구역 판별
     if raw_lat <= (lane_edge - 0.3):
-      v_lat_threshold = 0.1  
-    elif raw_lat <= (lane_edge - 0.1):  
+      v_lat_threshold = 0.1
+    elif raw_lat <= (lane_edge - 0.1):
       v_lat_threshold = 0.001
-    elif raw_lat <= (lane_edge + 0.1):  
+    elif raw_lat <= (lane_edge + 0.1):
       v_lat_threshold = -0.05
-    elif raw_lat <= (lane_edge + 0.3):  
+    elif raw_lat <= (lane_edge + 0.3):
       v_lat_threshold = -0.3
-    else:              
+    else:
       v_lat_threshold = -0.8
 
-    if cur_long < 5.0 and CS.vEgo < 11.1 and raw_lat <= (lane_edge):  
+    if cur_long < 5.0 and CS.vEgo < 11.1 and raw_lat <= (lane_edge):
       v_lat_threshold = max(v_lat_threshold, 0.001)
-    
+
     is_cutting_in = v_lat_corrected < v_lat_threshold
 
     return is_cutting_in, v_long_rel, v_lat_corrected, final_a_lead
@@ -924,9 +924,9 @@ class RadarD:
       dynamic_max_long = base_max_long
 
     if left_long > dynamic_max_long:
-      left_long = 0.0  
+      left_long = 0.0
     if right_long > dynamic_max_long:
-      right_long = 0.0 
+      right_long = 0.0
 
     def get_lane_edge(target_long, is_left):
       if md is None or len(md.laneLineProbs) < 3:
@@ -934,32 +934,32 @@ class RadarD:
 
       if target_long < 10.0:
         return 2.45, 2.95, 3.0
-        
+
       idx = 1 if is_left else 2
       if md.laneLineProbs[idx] > 0.5 and len(md.laneLines[idx].y) > 0:
         calc_dist = min(float(target_long), 30.0) if target_long > 0.0 else 0.0
-        
+
         lane_y = float(abs(np.interp(calc_dist, list(md.laneLines[idx].x), list(md.laneLines[idx].y))))
         lane_y = min(lane_y, 2.0) # 💡 물리적 한계치 설정 (오류로 인해 너무 넓어지는 것 방지)
         lane_edge = lane_y + 0.95
-        
+
         has_left = md.laneLineProbs[1] > 0.5 and len(md.laneLines[1].y) > 0
         has_right = md.laneLineProbs[2] > 0.5 and len(md.laneLines[2].y) > 0
-        
+
         if has_left and has_right:
           left_y = float(abs(np.interp(calc_dist, list(md.laneLines[1].x), list(md.laneLines[1].y))))
           right_y = float(abs(np.interp(calc_dist, list(md.laneLines[2].x), list(md.laneLines[2].y))))
-          lane_width = left_y + right_y  
+          lane_width = left_y + right_y
         else:
-          lane_width = lane_y * 2.0      
-            
+          lane_width = lane_y * 2.0
+
         lane_width = min(lane_width, 3.6)
-        
+
         max_search_dist = lane_edge + (lane_width - 1.9) * 0.6
         max_search_dist = max(lane_edge, max_search_dist)
-        
+
         return lane_edge, max_search_dist, lane_width
-      
+
       return 2.45, 2.95, 3.0
 
     left_lane_edge, left_max_dist, left_lane_width = get_lane_edge(left_long, True)
@@ -977,7 +977,7 @@ class RadarD:
     # ▼▼▼ [수정] 반환받을 때 4번째 변수(a_lead)를 받도록 수정 ▼▼▼
     left_cutin, left_vrel, left_vlat, left_alead = self._corner_update_state(CS, past_yaw_rate, "L", left_long, abs_left_lat, left_lane_edge, left_max_dist)
     right_cutin, right_vrel, right_vlat, right_alead = self._corner_update_state(CS, past_yaw_rate, "R", right_long, abs_right_lat, right_lane_edge, right_max_dist)
-    
+
     left_ok = left_cutin and (1.0 < abs_left_lat <= left_lane_edge + (left_lane_width * 0.15)) and (left_long > 0.0)
     right_ok = right_cutin and (1.0 < abs_right_lat <= right_lane_edge + (right_lane_width * 0.15)) and (right_long > 0.0)
 
@@ -1008,16 +1008,16 @@ class RadarD:
       if lead_dict['dRel'] > long_dist:
         lead_dict['dRel'] = long_dist
         lead_dict['yRel'] = lat_dist
-        lead_dict['vRel'] = v_rel             
-        lead_dict['vLead'] = actual_vLead 
+        lead_dict['vRel'] = v_rel
+        lead_dict['vLead'] = actual_vLead
         lead_dict['vLeadK'] = actual_vLead
         lead_dict['vLat'] = v_lat
-        
+
         # 👇 계산된 실제 가속도(final_aLead) 적용
-        lead_dict['aLead'] = final_aLead       
-        lead_dict['aLeadK'] = final_aLead      
-        
-        lead_dict['aLeadTau'] = 0.3       
+        lead_dict['aLead'] = final_aLead
+        lead_dict['aLeadK'] = final_aLead
+
+        lead_dict['aLeadTau'] = 0.3
         lead_dict['modelProb'] = 0.8
         lead_dict['radarTrackId'] = -1
         lead_dict['radar'] = True
@@ -1025,16 +1025,16 @@ class RadarD:
       lead_dict['status'] = True
       lead_dict['dRel'] = long_dist
       lead_dict['yRel'] = lat_dist
-      lead_dict['vRel'] = v_rel             
+      lead_dict['vRel'] = v_rel
       lead_dict['vLead'] = actual_vLead
       lead_dict['vLeadK'] = actual_vLead
       lead_dict['vLat'] = v_lat
-      
+
       # 👇 계산된 실제 가속도(final_aLead) 적용
-      lead_dict['aLead'] = final_aLead         
-      lead_dict['aLeadK'] = final_aLead        
-      
-      lead_dict['aLeadTau'] = 0.3         
+      lead_dict['aLead'] = final_aLead
+      lead_dict['aLeadK'] = final_aLead
+
+      lead_dict['aLeadTau'] = 0.3
       lead_dict['modelProb'] = 0.8
       lead_dict['radarTrackId'] = -1
       lead_dict['radar'] = True

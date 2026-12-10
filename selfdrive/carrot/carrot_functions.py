@@ -1,6 +1,6 @@
 import time
 from enum import Enum
-import os 
+import os
 
 from cereal import log
 from openpilot.common.params import Params
@@ -167,7 +167,7 @@ class CarrotPlanner:
 
     self.eco_over_speed = 2
     self.eco_target_speed = 0
-    
+
     self.autoNaviSpeedDecelRate = 1.5
 
     self.desireState = 0.0
@@ -193,7 +193,7 @@ class CarrotPlanner:
       if myDrivingMode != self.myDrivingMode_last:
         self.myDrivingMode_disable_auto = True
       self.myDrivingMode_last = myDrivingMode
-      
+
       self.myDrivingModeAuto = self.params.get_int("MyDrivingModeAuto")
       if self.myDrivingModeAuto > 0 and not self.myDrivingMode_disable_auto:
         self.myDrivingMode = self.drivingModeDetector.get_mode()
@@ -202,10 +202,10 @@ class CarrotPlanner:
 
     if self.params_count == 10:
       self.myHighModeFactor = 1.2 #float(self.params.get_int("MyHighModeFactor")) / 100.
-      
+
       # 당근맨 앱에 설정된 TrafficLightDetectMode 값을 먼저 읽어옵니다.
-      app_traffic_mode = self.params.get_int("TrafficLightDetectMode") 
-      
+      app_traffic_mode = self.params.get_int("TrafficLightDetectMode")
+
       # 현재 주행 모드에 따라 신호등 감지 모드를 결정합니다.
       if self.myDrivingMode == DrivingMode.Normal:
         # 3번 일반모드일 경우 신호등 감지 모드를 0으로 강제합니다.
@@ -409,7 +409,7 @@ class CarrotPlanner:
                   model_x < np.interp(v[0] * 3.6, [60, 80], [120.0, 150]) and
                   ((model_v < 3.0) or (model_v < v[0] * 0.7)) and
                   abs(y[-1]) < 5.0)
-      # 정상주행중 감속하는 경우(카메라 감속등), 오감지가 많음. 
+      # 정상주행중 감속하는 경우(카메라 감속등), 오감지가 많음.
       # 회생감속시:v_cruise=0에는 신호호감지하도록함.
       if v_cruise != 0 and (self.xState == XState.e2eCruise and a_ego < -1.0):
         stopSign = False
@@ -627,7 +627,7 @@ class CarrotPlanner:
     self._update_model_desire(sm)
 
     self.events = Events()
-    
+
     # AUTO(5) -> NORM(3) by gap-button long press: play the existing
     # tici_disengaged.wav through EventName.audio0 -> longDisengaged.
     # Give this transition priority over a pending auto speed-change chime.
@@ -697,7 +697,7 @@ class CarrotPlanner:
 
     v_cruise_kph = self.cruise_eco_control(v_ego_cluster_kph, v_cruise_kph)
     v_cruise_kph, atc_active = self._update_carrot_man(sm, v_ego_kph, v_cruise_kph)
-    
+
     #if atc_active and not self.atc_active and self.xState not in [XState.e2eStop, XState.e2eStopped, XState.lead]:
     #  if self.atcType in ["turn left", "turn right", "atc left", "atc right"]:
     #    self.xState = XState.e2ePrepare
@@ -722,13 +722,13 @@ class CarrotPlanner:
     # [수정] 앞차 최초 인식 + 끼어들기 감지 알림 로직 통합 (심플하고 완벽하게!)
     if lead_detected:
       current_lead_dist = radarstate.leadOne.dRel
-      
+
       # =========================================================
       # 1. 상태 리셋: 새로운 차 인식 OR 거리가 5m 이상 훅 줄어들 때(끼어들기)
       # =========================================================
       is_new_lead = not self.prev_lead_status
       is_cut_in = self.prev_lead_status and (self.prev_lead_dist - current_lead_dist) > 5.0
-      
+
       if is_new_lead or is_cut_in:
         # 잡다한 예외(브레이크 등) 다 지우고, 무조건 타이머와 도장을 초기화!
         self.lead_alerted = False
@@ -744,13 +744,13 @@ class CarrotPlanner:
 
       # 2. 최초 인식/끼어들기 후 0.2초 이내 "감속률 급증" 알림
       if not self.lead_alerted:
-        
+
         # 조건: 크루즈 중 + 🚫내가 브레이크 안 밟음 + 감속(a_ego < -0.5) + 제동이 훅 들어갈 때(jerk < -0.05)
         if is_cruising and not carstate.brakePressed and a_ego < -0.5 and jerk < -0.05 and self.lead_detect_count <= 20:
- 
+
          # self.events.add(EventName.audio9)
           self.lead_alerted = True # 알림 도장 쾅!
-          
+
         # 감속률 증가 없이 0.2초가 평화롭게 지나갔다면 기회 박탈
         elif self.lead_detect_count > 20:
           self.lead_alerted = True
@@ -1002,7 +1002,7 @@ class CarrotPlanner:
       elif self.stopping_count == 0:
         # 1. 일단 파란불이고 좌회전 대기가 아니면 무조건 진입! (모드 1 조건 뺌)
         if self.trafficState == TrafficState.green and not self.carrot_stay_stop and not carstate.leftBlinker:
-          
+
           # 2. ▼ 수정 2: e2e 정지 상태일 때, 방금 전까지 빨간불이었고 기어가 D일 때만 알림!
           if trafficState_last in [TrafficState.off, TrafficState.red] and carstate.gearShifter == "drive":
             self.add_signal_event(EventName.trafficSignChanged, immediate=True)  # 기어가 D일 때만 띵동!
@@ -1029,7 +1029,7 @@ class CarrotPlanner:
           self.comfort_brake = self.comfortBrake * 0.9
           #self.comfort_brake = COMFORT_BRAKE
           self.trafficStopAdjustRatio = np.interp(v_ego_kph, [0, 100], [1.0, 0.7])
-          stop_dist = stop_model_x_rl * np.interp(stop_model_x_rl, [0, 50], [1.0, self.trafficStopAdjustRatio])  ##Ÿ  Ÿ 
+          stop_dist = stop_model_x_rl * np.interp(stop_model_x_rl, [0, 50], [1.0, self.trafficStopAdjustRatio])  ##Ÿ  Ÿ
           if stop_dist > 10.0: ### 10M̻϶, self.actual_stop_distance Ʈ.
             self.actual_stop_distance = stop_dist
           stop_model_x = 0
@@ -1203,7 +1203,7 @@ class DrivingModeDetector:
 
       # ---- 디바운스 로직 ----
       if enter:
-        self.counter += 1  
+        self.counter += 1
       elif exit_:
         self.counter -= 1
 

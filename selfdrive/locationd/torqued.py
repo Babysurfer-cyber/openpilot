@@ -299,7 +299,7 @@ def main(demo=False):
     if sm.frame % 240 == 0:
       msg = estimator.get_msg(valid=ok_all, with_points=True)
       params.put_nonblocking("LiveTorqueParameters", msg.to_bytes())
-      
+
 if __name__ == "__main__":
   import argparse
 

@@ -55,7 +55,7 @@ class CarSpecificEvents:
     if self.frame % 100 == 0:
       self.mute_seatbelt = self.params.get_bool("MuteSeatbelt")
       self.mute_door = self.params.get_bool("MuteDoor")
-    
+
   def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl):
     self.frame += 1
     self.update_params()
@@ -187,7 +187,7 @@ class CarSpecificEvents:
   def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState, extra_gears=None, pcm_enable=True,
                            allow_enable=True, allow_button_cancel=True):
     events = Events()
-    
+
     if CS.doorOpen and not self.mute_door:
       events.add(EventName.doorOpen)
     if CS.seatbeltUnlatched and not self.mute_seatbelt:

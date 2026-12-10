@@ -190,7 +190,7 @@ def manager_thread() -> None:
           pid = p.proc.pid
           rss_kb = read_rss_kb(pid)
           mem_lines.append(f"{p.name}[{pid}]={rss_kb/1024:.1f}MB")
-      print("PROC_MEM " + " | ".join(mem_lines))    
+      print("PROC_MEM " + " | ".join(mem_lines))
 
     running = ' '.join("{}{}\u001b[0m".format("\u001b[32m" if p.proc.is_alive() else "\u001b[31m", p.name)
                        for p in managed_processes.values() if p.proc)

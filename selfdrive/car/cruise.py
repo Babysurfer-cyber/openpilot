@@ -380,7 +380,7 @@ class VCruiseCarrot:
     self._prepare_brake_gas(CS, CC)
     if CC.enabled:
       self._cruise_ready = False
-      
+
     # 버튼 입력을 처리해서 v_cruise_kph를 가져오는 기존 코드
     recovery_user_command = (self.carrot_cmd_index != self.carrot_cmd_index_last
                              and self.carrot_cmd in ("CRUISE", "SPEED"))
@@ -445,8 +445,8 @@ class VCruiseCarrot:
           self.v_cruise_kph = np.clip(v_cruise_kph, 30, self._cruise_speed_max)
           self.v_cruise_cluster_kph = self.v_cruise_kph
     else:
-      self.v_cruise_kph = np.clip(v_cruise_kph, dynamic_min, self._cruise_speed_max) 
-      self.v_cruise_cluster_kph = self.v_cruise_kph 
+      self.v_cruise_kph = np.clip(v_cruise_kph, dynamic_min, self._cruise_speed_max)
+      self.v_cruise_cluster_kph = self.v_cruise_kph
 
     self._update_can_cruise_recovery(CS, CC, sm, driver_command=recovery_user_command)
     self.cruise_state_available_last = CS.cruiseState.available
@@ -564,7 +564,7 @@ class VCruiseCarrot:
       elif not b.pressed and self.button_cnt > 0 and bt == self.button_prev:
         if bt == ButtonType.cancel:
           button_type = bt
-        elif not self.long_pressed:          
+        elif not self.long_pressed:
           if bt == ButtonType.accelCruise:
             unit = SPEED_UP_UNIT if is_metric else SPEED_UP_UNIT * CV.MPH_TO_KPH
             button_kph = math.ceil((button_kph + 0.01) / unit) * unit
@@ -592,13 +592,13 @@ class VCruiseCarrot:
             # [수정] 일반 롱프레스 시에도 무조건 최소 5km/h 방어
             button_kph = max(self._cruise_speed_min, new_kph) if button_kph > 0 else 0
           button_type = bt
-          
+
         # [우회 핵심] 딱 3초(300프레임) 입력되는 순간에만 방어막 뚫고 0 세팅!
         if self.button_cnt == 300 and bt == ButtonType.decelCruise:
           button_kph = 0
           button_type = bt
-          
-      else: 
+
+      else:
         if self.button_cnt == self.button_long_time + 1:
           button_type = bt
 
@@ -634,8 +634,8 @@ class VCruiseCarrot:
           speed_kph = int(self.carrot_arg)
           if 0 < speed_kph < 200:
             v_cruise_kph = speed_kph
-            self._add_log(f"Cruise speed set to {v_cruise_kph} (carrot command)")       
-    
+            self._add_log(f"Cruise speed set to {v_cruise_kph} (carrot command)")
+
     return v_cruise_kph, button_type, long_pressed
 
   def _toggle_atc_enabled(self):
@@ -661,7 +661,7 @@ class VCruiseCarrot:
     carrot_restore_button = False
 
     v_cruise_kph, button_type, long_pressed = self._carrot_command(v_cruise_kph, button_type, long_pressed)
-    
+
     self.button_type_pressed = button_type  # ▼▼▼ [핵심 추가] 오토모드 오프셋 조절을 위해 눌린 버튼 기억 ▼▼▼
 
     # ▼▼▼ [추가] 당근크루즈 상태에서 LFA 버튼을 누르면 '+' 버튼처럼 작동하게 치환 ▼▼▼
@@ -718,17 +718,17 @@ class VCruiseCarrot:
           auto_restore_speed = v_cruise_kph
           v_cruise_kph = self._v_cruise_kph_at_brake
           self._v_cruise_kph_at_brake = 0
-          self.carrot_cruise_active = False  
+          self.carrot_cruise_active = False
         elif self._cruise_ready or not CC.enabled or CS.cruiseState.standstill or self.carrot_cruise_active:
-          
+
           # 최초 작동 시 제한속도 +10 로직
           if not CC.enabled and getattr(self, 'is_first_activation', True):
-            self.is_first_activation = False  
+            self.is_first_activation = False
             if self.nRoadLimitSpeed > 0:
-              v_cruise_kph = self.nRoadLimitSpeed + 10  
+              v_cruise_kph = self.nRoadLimitSpeed + 10
             else:
-              v_cruise_kph = 50  
-          
+              v_cruise_kph = 50
+
           if False:
             road_limit_kph = self.nRoadLimitSpeed * self.autoSpeedUptoRoadSpeedLimit
             if road_limit_kph > 1.0:
@@ -746,8 +746,8 @@ class VCruiseCarrot:
         self._pause_auto_speed_up = True
 
         if self.carrot_cruise_active:
-          self.carrot_cruise_active = False  
-          v_cruise_kph = max(self.v_ego_kph_set, self._cruise_speed_min)  
+          self.carrot_cruise_active = False
+          v_cruise_kph = max(self.v_ego_kph_set, self._cruise_speed_min)
           self._add_log("Carrot Cruise OFF & Set to current speed")
         else:
           if self._soft_hold_active > 0:
@@ -757,7 +757,7 @@ class VCruiseCarrot:
             pass
           elif not CC.enabled:
             v_cruise_kph = max(self.v_ego_kph_set, self._cruise_speed_min)
-            self.is_first_activation = False  
+            self.is_first_activation = False
           elif self.v_ego_kph_set > v_cruise_kph + 2 and self._cruise_button_mode in [2, 3]:
             v_cruise_kph = max(self.v_ego_kph_set, self._cruise_speed_min)
           elif self._cruise_button_mode in [0, 1]:
@@ -768,7 +768,7 @@ class VCruiseCarrot:
             v_cruise_kph = self.v_ego_kph_set
           else:
             self.carrot_cruise_active = True
-            
+
         self._v_cruise_kph_at_brake = 0
 
       elif button_type == ButtonType.gapAdjustCruise:
@@ -785,9 +785,9 @@ class VCruiseCarrot:
         elif self._lfa_button_mode == 2:
           self.carrot_cruise_active = True
         else:
-          if False: 
+          if False:
             self._paddle_decel_active = False
-          else:          
+          else:
             self._paddle_decel_active = True
       elif button_type == ButtonType.cancel:
         self._paddle_decel_active = False
@@ -795,7 +795,7 @@ class VCruiseCarrot:
           self._lat_enabled = False
           self._add_log("Lateral " + "enabled" if self._lat_enabled else "disabled")
         self._cruise_cancel_state = True
-        self.carrot_cruise_active = False  
+        self.carrot_cruise_active = False
     else:
       if button_type == ButtonType.accelCruise:
         v_cruise_kph = button_kph
@@ -825,7 +825,7 @@ class VCruiseCarrot:
         self._cruise_cancel_state = True
         self._lat_enabled = False
         self._paddle_decel_active = False
-        self.carrot_cruise_active = False  
+        self.carrot_cruise_active = False
         self._add_log("Lateral " + "enabled" if self._lat_enabled else "disabled")
 
     if self._paddle_mode > 0 and button_type in [ButtonType.paddleLeft, ButtonType.paddleRight]:
@@ -866,7 +866,7 @@ class VCruiseCarrot:
       self.target_speed_reach_timer = 0
 
     # ==============================================================
-    # ▼ [통합 복귀 로직] 가속 페달, 정지차량 5초, 목표속도 5초 도달 시 
+    # ▼ [통합 복귀 로직] 가속 페달, 정지차량 5초, 목표속도 5초 도달 시
     # 당근크루즈 자동 해제 및 기존 속도(오토모드 완벽 동기화) 복귀
     # ==============================================================
     # ==============================================================
@@ -877,15 +877,17 @@ class VCruiseCarrot:
 
       restore_triggered = False
       restore_reason = ""
-      
-      if not hasattr(self, 'stationary_lead_timer'): self.stationary_lead_timer = 0
-      if not hasattr(self, 'target_speed_reach_timer'): self.target_speed_reach_timer = 0
-      
+
+      if not hasattr(self, 'stationary_lead_timer'):
+        self.stationary_lead_timer = 0
+      if not hasattr(self, 'target_speed_reach_timer'):
+        self.target_speed_reach_timer = 0
+
       # 1. 가속 페달 개입
       if CS.gasPressed:
         restore_triggered = True
         restore_reason = "Gas Override"
-        
+
       # 2. 전방 정지차량 5초 연속 감지
       elif (CC.enabled and getattr(self, "_carrot_lead_fresh", False)
             and 0 < self.d_rel <= 20 and self.v_lead_kph < 3
@@ -898,12 +900,12 @@ class VCruiseCarrot:
           restore_reason = "Stationary 5s"
       else:
         self.stationary_lead_timer = 0
-        
+
       # 3. 오직 'VTRUN' (비전 곡률 감속) 목표 속도 도달 시 즉시 복귀 (1초 대기 없음)
       if not restore_triggered:
         current_source = getattr(self, 'desiredSource', '')
         is_vturn_decel = (current_source == "VTRUN")
-        
+
         if is_vturn_decel and self.desiredSpeed < 70 and self.v_ego_kph_set <= self.desiredSpeed + 1 and self.v_ego_kph_set <= 60:
           restore_triggered = True
           restore_reason = f"VTRUN Speed {self.desiredSpeed} Reached"
@@ -923,7 +925,7 @@ class VCruiseCarrot:
           self.carrot_cruise_active = False
           self.stationary_lead_timer = 0
           self.target_speed_reach_timer = 0
-        
+
           # Restore the OpenPilot setpoint captured before entering Carrot
           # Cruise. Never source it from the live (possibly zero) coast speed.
           saved_speed = self._carrot_cruise_saved_op_speed
@@ -933,7 +935,7 @@ class VCruiseCarrot:
             v_cruise_kph = max(v_cruise_kph, saved_speed)
           self._carrot_cruise_saved_op_speed = None
           self._v_cruise_kph_at_brake = 0
-            
+
           self._add_log(f"Carrot Cruise OFF & Restore ({restore_reason})")
     else:
       self.stationary_lead_timer = 0
@@ -1506,7 +1508,7 @@ class VCruiseCarrot:
         new_road_limit_kph = self.nRoadLimitSpeed * self.autoRoadSpeedAdjust + v_cruise_kph * (1 - self.autoRoadSpeedAdjust)
         self._add_log(f"AutoSpeed change {v_cruise_kph} -> {new_road_limit_kph:.1f}")
         v_cruise_kph = min(v_cruise_kph, new_road_limit_kph)
-        
+
     self.road_limit_kph = road_limit_kph
     self.nRoadLimitSpeed_last = self.nRoadLimitSpeed
     return v_cruise_kph
@@ -1594,7 +1596,7 @@ class VCruiseCarrot:
           if self.xState == 3:  # 감속중
             v_cruise_kph = self.v_ego_kph_set
           self._cruise_control(1, 0, "Cruise on (traffic sign)")
-        elif 0 < self.d_rel < 20: 
+        elif 0 < self.d_rel < 20:
           # v_cruise_kph = self.v_ego_kph_set # 전방에 차가 가까이 있을때, 기존속도 유지
           self._cruise_control(1, -1 if self.v_ego_kph_set < 1 else 0, "Cruise on (lead car)")
 
@@ -1621,7 +1623,7 @@ class VCruiseCarrot:
       elif self._paddle_decel_active:
         if self.xState in [3]:
           self._paddle_decel_active = False
-          v_cruise_kph = self.v_ego_kph_set          
+          v_cruise_kph = self.v_ego_kph_set
 
     if self._gas_pressed_count > self._gas_tok_timer:
       if CS.aEgo < -0.5:
@@ -1642,8 +1644,8 @@ class VCruiseCarrot:
       # 💡 목표 속도(v_cruise_kph)가 현재 속도보다 높으면 안 됨 (가속 차단)
       # 2. 확실한 제동 보장
       # 💡 앞차를 보고 모델이 요구하는 감속 속도(v_cruise_kph)가 현재 속도보다 낮으면 그 값을 그대로 허용!
-      v_cruise_kph = min(v_cruise_kph, self.v_ego_kph_set) 
-      self._pause_auto_speed_up = True                     
+      v_cruise_kph = min(v_cruise_kph, self.v_ego_kph_set)
+      self._pause_auto_speed_up = True
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     return self._auto_speed_up(v_cruise_kph)

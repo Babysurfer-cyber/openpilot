@@ -235,7 +235,7 @@ def ffmpeg_mp4_wrap_process_builder(filename, start_seconds=0.0):
   command_line += ["-c", "copy"]
 
   command_line += ["-bsf:a", "aac_adtstoasc"]
-  
+
   command_line += ["-map", "0"]
   if extension == "hevc":
     command_line += ["-vtag", "hvc1"]
