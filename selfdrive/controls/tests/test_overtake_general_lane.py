@@ -219,12 +219,11 @@ def test_road_with_one_general_lane_is_refused(rig):
   never_arms(rig, 4.0)
 
 
-def test_bus_lane_counts_whatever_its_operating_hours(rig):
-  # Nothing reads a time or day: a blue boundary is a bus-only lane at any hour.
+def test_shadow_mode_excludes_the_bus_lane_at_any_hour(rig):
+  # BusLaneSchedule 0 (default): the schedule is only logged, a blue boundary is a bus-only lane at any hour.
   place(rig, P2, left=BLUE_DASHED)
   rig.step(frames(4.0))
-  assert rig.ovt.lanes.general_lane == 1
-  assert not any("hour" in name.lower() or "time_of_day" in name.lower() for name in vars(ln))
+  assert rig.ovt.lanes.general_lane == 1 and not rig.ovt.lanes.schedule_applied
 
 
 # ───────────────────────── the session ─────────────────────────
@@ -493,12 +492,16 @@ class Feed:
     if right is not None:
       self.cs.rightLaneLine = right
 
+  bus_operation = ln.BusOperation.UNKNOWN
+  apply_schedule = False
+
   def tick(self, seconds=DT_MDL, fsm=LCS.off, direction=log.LaneChangeDirection.none):
     for _ in range(max(1, int(round(seconds / DT_MDL)))):
       self.clock += 50_000_000
       self.md.timestampEof = self.clock
       self.position.update(self.md, self.cs.leftLaneLine)
-      self.lanes.update(self.position, self.md, self.cs, fsm, direction)
+      self.lanes.update(self.position, self.md, self.cs, fsm, direction, bus_operation=self.bus_operation,
+                        apply_schedule=self.apply_schedule)
     return self.lanes
 
   def change(self, direction, road, left=WHITE_DASHED, ego_left_ys=()):

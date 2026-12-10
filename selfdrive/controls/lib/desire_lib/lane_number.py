@@ -1,7 +1,16 @@
 """Lane numbers for auto overtake: physical lane, bus-only lane and general (non-bus) lane.
 
-Korean numbering: lane 1 is the leftmost lane. A general lane number counts only the lanes that are not a bus-only
-lane, whatever the bus lane's operating hours: a lane marked as a bus-only lane is never a general lane.
+Korean numbering: lane 1 is the leftmost lane. A general lane number counts the lanes general traffic may drive in.
+
+Bus-only lane and its operating hours (bus_lane_schedule.BusLaneSchedule, BusLaneSchedule param):
+  * SHADOW (default): a bus-only lane is never a general lane, as before. The number the schedule would give is
+    computed and logged only (scheduled_general_lane).
+  * APPLY: while the lane operates (ACTIVE) it is not a general lane; once it is confirmed closed (INACTIVE: verified
+    Gyeongbu section, cross-checked clock, holiday data) it is one; with the operation UNKNOWN the general lane
+    number is unknown. A lane opened by the schedule is only counted: the blue-line hold still keeps every automatic
+    lane change out of it (lane_position.BusLaneMonitor), and the time alone never lifts a lane restriction.
+  * A general number that changes while ego stays in the same physical lane of the same layout (the schedule turned
+    over) is held off for RENUMBER_HOLD_S: a renumbering alone never starts an automatic lane change.
 
 Sources (vehicle CAN + camera), every one of them display/decision input only:
   * driving model (camera), through LanePosition: the ego lane, one neighbor lane per side and the road edges.
@@ -29,7 +38,8 @@ Bus-only lane:
            within BLUE_HOLD_S.
   UNKNOWN  anything else. A general lane number is then unknown: nothing guesses it.
 
-general lane = physical lane - 1 with the bus-only lane at physical 1, = physical lane without one.
+general lane = physical lane - 1 with an excluded bus-only lane at physical 1, = physical lane without one or with
+an included one.
 
 Confidence: HIGH once the same estimate (physical, general, bus lane, map count) has held for CONFIRM_S with fresh OEM
 line data and no count mismatch; LOW for an estimate that has not; NONE without a general lane number.
@@ -41,6 +51,7 @@ import math
 from cereal import log
 
 from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (BUS_LANE_HOLD_S, LANE_MIN_WIDTH_M, LanePosition,
                                                                        line_is_blue)
@@ -57,6 +68,7 @@ TRACK_GRACE_S = 1.0              # physical 3: geometry dropouts tolerated this 
 ANCHOR_MAX_AGE_S = 1.0           # the estimate a lane change starts from may be this old
 BUS_EVIDENCE_MAX_AGE_S = 300.0   # a tracked bus-only lane is at most this old (a bus-lane section can end)
 MAP_LANE_COUNT_RANGE = (1, 14)
+RENUMBER_HOLD_S = 10.0           # a general number changed by the schedule alone: no start for this long
 
 
 class BusLane(IntEnum):
@@ -69,6 +81,19 @@ class LaneConfidence(IntEnum):
   NONE = 0
   LOW = 1
   HIGH = 2
+
+
+def general_lane_for(physical: int, bus: BusLane, position: int, operation: BusOperation) -> int:
+  """The general lane number of a physical lane, 0 when unknown. operation: of the bus-only lane, as numbered."""
+  if physical <= 0 or bus == BusLane.UNKNOWN:
+    return 0
+  if bus == BusLane.ABSENT:
+    return physical
+  if operation == BusOperation.INACTIVE:
+    return physical
+  if operation == BusOperation.ACTIVE:
+    return physical - 1 if physical > position else 0
+  return 0
 
 
 def line_is_white(raw: int) -> bool:
@@ -148,12 +173,18 @@ class LaneNumber:
 
     self.camera_lane = 0
     self.physical_lane = 0            # 0: unknown
+    self._last_numbered = None        # (physical, bus lane, position, general) of the last numbered frame
     self.physical_lane_source = ""    # "camera" or "tracked"
     self.physical_lane_min = 0        # lower bound when the number itself is unknown (4: four or more)
     self.map_lane_count = 0           # 0x4B4 MAP_LANE_COUNT, 0 when not valid (bus-lane inclusion unverified)
     self.bus_lane = BusLane.UNKNOWN
     self.bus_lane_position = 0
     self.in_bus_lane = False
+    self.bus_operation = BusOperation.UNKNOWN        # from the schedule
+    self.numbering_operation = BusOperation.ACTIVE   # what general_lane counts with (ACTIVE: excluded)
+    self.schedule_applied = False
+    self.scheduled_general_lane = 0   # the number the schedule gives (logged in SHADOW)
+    self.renumber_hold = 0.0
     self.general_lane = 0             # 0: unknown
     self.general_lane_min = 0
     self.general_lane_count = 0       # 0: unknown
@@ -170,7 +201,12 @@ class LaneNumber:
   def summary(self) -> str:
     bus = {BusLane.UNKNOWN: "?", BusLane.ABSENT: "no", BusLane.PRESENT: f"L{self.bus_lane_position}"}[self.bus_lane]
     parts = [f"P{self.physical_lane or '?'}{self.physical_lane_source[:1]}", f"G{self.general_lane or '?'}",
-             f"bus:{bus}", f"map:{self.map_lane_count or '?'}", self.confidence.name, self.mismatch]
+             f"bus:{bus}", f"op:{OPERATION_TEXT[self.bus_operation]}", f"map:{self.map_lane_count or '?'}",
+             self.confidence.name, self.mismatch]
+    if not self.schedule_applied and self.scheduled_general_lane != self.general_lane:
+      parts.append(f"sched:G{self.scheduled_general_lane or '?'}")
+    if self.renumber_hold > 0.0:
+      parts.append("renumbered")
     return " ".join(part for part in parts if part)
 
   def start_block_reason(self) -> str:
@@ -182,9 +218,12 @@ class LaneNumber:
     if self.bus_lane == BusLane.UNKNOWN:
       return "bus lane layout unknown"
     if self.general_lane == 0:
-      return "lane number unknown"
+      return "bus lane operation unknown" if self.bus_lane == BusLane.PRESENT and self.physical_lane else \
+        "lane number unknown"
     if self.mismatch:
       return self.mismatch
+    if self.renumber_hold > 0.0:
+      return "lane renumbered"
     if self.general_lane == 1:
       return "general lane 1"
     if self.general_lane >= 3:
@@ -195,22 +234,31 @@ class LaneNumber:
       return "lane number not confirmed"
     return ""
 
-  def in_lane(self, general_lane: int, physical_lane: int, layout: LaneLayout) -> str:
-    """'' when the estimate puts ego in this general and physical lane of this layout, otherwise why not."""
+  def in_lane(self, general_lane: int, physical_lane: int, layout: LaneLayout, operation: BusOperation) -> str:
+    """'' when the estimate puts ego in this general and physical lane of this layout, otherwise why not.
+
+    operation: how the bus-only lane was numbered when general_lane was recorded. The current estimate is numbered
+    the same way, so a schedule that turns over in the meantime does not move the recorded lane."""
     if layout.changed_to(self.layout):
       return "lane layout changed"
     if self.bus_lane == BusLane.UNKNOWN:
       return "bus lane layout unknown"
     if self.mismatch:
       return self.mismatch
-    if self.general_lane != general_lane or self.physical_lane != physical_lane:
+    general = general_lane_for(self.physical_lane, self.bus_lane, self.bus_lane_position, operation)
+    if general != general_lane or self.physical_lane != physical_lane:
       return f"not general lane {general_lane}"
     return ""
 
   # ───────────────────────── update ─────────────────────────
-  def update(self, lane: LanePosition, modeldata, carstate, fsm_state, fsm_direction) -> None:
-    """lane: the LanePosition already updated with this frame."""
+  def update(self, lane: LanePosition, modeldata, carstate, fsm_state, fsm_direction, *,
+             bus_operation: BusOperation = BusOperation.UNKNOWN, apply_schedule: bool = False) -> None:
+    """lane: the LanePosition already updated with this frame. bus_operation: BusLaneSchedule's answer.
+    apply_schedule: number with it (APPLY); otherwise a bus-only lane is always excluded (SHADOW)."""
     self._t += DT_MDL
+    self.bus_operation = bus_operation
+    self.schedule_applied = apply_schedule
+    self.numbering_operation = bus_operation if apply_schedule else BusOperation.ACTIVE
     left_line = int(getattr(carstate, "leftLaneLine", -1))
     right_line = int(getattr(carstate, "rightLaneLine", -1))
     info_valid = bool(getattr(carstate, "laneLineInfoValid", False))
@@ -251,11 +299,15 @@ class LaneNumber:
     self.physical_lane_min = physical or (camera if camera >= 3 else 0)
     self.bus_lane, self.bus_lane_position, self.in_bus_lane = bus, position, in_bus
 
-    general = 0
-    if bus == BusLane.ABSENT:
-      general = physical
-    elif bus == BusLane.PRESENT and physical > position:
-      general = physical - 1
+    general = general_lane_for(physical, bus, position, self.numbering_operation)
+    self.scheduled_general_lane = general_lane_for(physical, bus, position, bus_operation)
+    self.renumber_hold = max(0.0, self.renumber_hold - DT_MDL)
+    if general:
+      # The same physical lane of the same layout under another number (also across an unknown gap): renumbered.
+      last = self._last_numbered
+      if last is not None and last[:3] == (physical, bus, position) and last[3] != general:
+        self.renumber_hold = RENUMBER_HOLD_S
+      self._last_numbered = (physical, bus, position, general)
     self.general_lane = general
     # Without the bus lane known, physical 4+ is still general 3+ (at most one bus-only lane).
     self.general_lane_min = general or (self.physical_lane_min - 1 if self.physical_lane_min >= 4 else 0)
@@ -344,3 +396,35 @@ class LaneNumber:
       self._track = None
       return False
     return track.confirmed and camera not in (1, 2)
+
+
+class LaneContext:
+  """Physical lane, bus-only lane and its operation for ATC to refer to: updated on every frame on every road.
+
+  Reference only. ATC decides exactly as before (the general-lane-2 rule of the automatic overtake is not applied to
+  it); DesireHelper records this with each ATC lane change it starts."""
+  def __init__(self):
+    self.lane = LanePosition()
+    self.lanes = LaneNumber()
+
+  def update(self, modeldata, carstate, fsm_state, fsm_direction, *, bus_operation: BusOperation,
+             apply_schedule: bool) -> None:
+    self.lane.update(modeldata, carstate.leftLaneLine)
+    self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
+                      apply_schedule=apply_schedule)
+
+  def reset(self):
+    self.lane.reset()
+    self.lanes.reset()
+
+  @property
+  def physical_lane(self) -> int:
+    return self.lanes.physical_lane
+
+  @property
+  def bus_operation(self) -> BusOperation:
+    return self.lanes.bus_operation
+
+  @property
+  def summary(self) -> str:
+    return self.lanes.summary

@@ -21,14 +21,18 @@ a radar track id: the front radar never reports a car behind ego, and the corner
 radar's. If none is measured within 60 s in lane 1, that confirmation is waived. A blue ego left line (bus-only
 lane 1) never starts an overtake.
 
-General lanes (lane_number.LaneNumber; a bus-only lane is never counted, whatever its operating hours):
+General lanes (lane_number.LaneNumber; whether a bus-only lane counts follows the BusLaneSchedule param: SHADOW
+never counts it, APPLY counts it only once bus_lane_schedule confirms it closed):
   * An overtake starts only in general lane 2 with HIGH confidence. General lane 1, general lane 3+, an unknown lane
     number or bus-lane layout, a lane count mismatch and a single general lane are all refused.
-  * The start records an OvertakeSession: general lane 2, its physical lane and the lane layout (bus-only lane, map
-    lane count). The left change must end in general lane 1 = that physical lane - 1 of the same layout; passing and
-    the return run only while the estimate shows exactly that lane.
+  * The start records an OvertakeSession: general lane 2, its physical lane, the lane layout (bus-only lane, map
+    lane count) and the bus-only lane's operation, both as numbered and as scheduled. The left change must end in
+    general lane 1 = that physical lane - 1 of the same layout; passing and the return run only while the estimate
+    shows exactly that lane.
   * A return exists only inside a session that started in general lane 2. Driving in general lane 1 without one
     never creates a return.
+  * The session's lanes keep the numbering of its start: a schedule that turns over during the overtake is logged,
+    and the return still targets the same physical lane. A renumbering alone never starts an overtake.
   * A layout change ends the session at once; an estimate that stays lost for ESTIMATE_LOST_S ends it too. Neither
     picks a new target lane, and no extra lane change is made to fix a lane number: the driver returns.
   * After the return, the estimate must show the session's general lane 2 and physical lane again within
@@ -44,6 +48,7 @@ from openpilot.common.realtime import DT_MDL
 from cereal import log
 
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT
+from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneConfidence, LaneLayout, LaneNumber
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import BusLaneMonitor, LanePosition, line_is_dashed
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import side_bsd_data_valid
@@ -147,6 +152,13 @@ class OvertakeSession:
   start_general: int
   start_physical: int
   layout: LaneLayout
+  operation: BusOperation = BusOperation.ACTIVE        # how the bus-only lane was numbered (ACTIVE: excluded)
+  bus_operation: BusOperation = BusOperation.UNKNOWN   # what the schedule said at the start
+
+  @property
+  def summary(self) -> str:
+    scheduled, numbered = OPERATION_TEXT[self.bus_operation], OPERATION_TEXT[self.operation]
+    return f"session G{self.start_general} P{self.start_physical} op:{scheduled}/num:{numbered}"
 
   @property
   def target_general(self) -> int:
@@ -232,6 +244,7 @@ class AutoOvertake:
     self.lanes = LaneNumber()
     self.bus_lane = BusLaneMonitor()
     self.session: OvertakeSession | None = None
+    self.session_bus_operation = BusOperation.UNKNOWN   # the last scheduled operation seen during the session
     self.lane_lost_timer = 0.0
     self.return_check: OvertakeSession | None = None   # the finished session whose return is being verified
     self.return_check_timer = 0.0
@@ -288,7 +301,8 @@ class AutoOvertake:
 
   @property
   def debug(self) -> str:
-    return f"OVT:{self.state.name}" + (f" {self.reason}" if self.reason else "") + f" | {self.lanes.summary}"
+    session = f" | {self.session.summary}" if self.session is not None else ""
+    return f"OVT:{self.state.name}" + (f" {self.reason}" if self.reason else "") + f" | {self.lanes.summary}" + session
 
   # ───────────────────────── helpers ─────────────────────────
   def _set_state(self, state: OvertakeState, reason: str = ""):
@@ -409,7 +423,7 @@ class AutoOvertake:
     if lane_block:
       return False, lane_block
     if self.session is not None and self.lanes.in_lane(self.session.start_general, self.session.start_physical,
-                                                       self.session.layout):
+                                                       self.session.layout, self.session.operation):
       return False, "lane number changed"
     if self.bus_lane.active:
       return False, "bus lane"
@@ -484,12 +498,22 @@ class AutoOvertake:
     return safe, reason
 
   # ───────────────────────── general lanes ─────────────────────────
+  def _log_session_operation(self):
+    """A schedule that turns over during a session is recorded; the session's target lane does not move."""
+    session = self.session
+    if session is None or self.lanes.bus_operation == self.session_bus_operation:
+      return
+    old, new = OPERATION_TEXT[self.session_bus_operation], OPERATION_TEXT[self.lanes.bus_operation]
+    self.session_bus_operation = self.lanes.bus_operation
+    target = f"G{session.target_general} P{session.target_physical}"
+    self.log_event = f"OVT bus lane operation {old}->{new} during the session: target kept {target} | {self.lanes.summary}"
+
   def _target_lane_reason(self) -> str:
     """'' while the estimate shows the session's general lane 1 (its start lane - 1, same layout)."""
     session = self.session
     if session is None:
       return "no overtake session"
-    return self.lanes.in_lane(session.target_general, session.target_physical, session.layout)
+    return self.lanes.in_lane(session.target_general, session.target_physical, session.layout, session.operation)
 
   def _in_target_lane(self) -> bool:
     return not self._target_lane_reason()
@@ -515,7 +539,7 @@ class AutoOvertake:
     if session is None:
       return
     self.return_check_timer += DT_MDL
-    reason = self.lanes.in_lane(session.start_general, session.start_physical, session.layout)
+    reason = self.lanes.in_lane(session.start_general, session.start_physical, session.layout, session.operation)
     if reason == "lane layout changed":
       self._finish_return_check(reason)
     elif not reason and self.lanes.confidence == LaneConfidence.HIGH:
@@ -583,9 +607,11 @@ class AutoOvertake:
   # ───────────────────────── main ─────────────────────────
   def update(self, *, carstate, modeldata, radarState, carrotMan, lateral_active: bool, enabled: bool,
              need_torque: int, lane_change_delay: float, driver_lever: bool, fsm_state, fsm_direction,
-             crossing_window_open: bool = True):
+             crossing_window_open: bool = True, bus_operation: BusOperation = BusOperation.UNKNOWN,
+             apply_schedule: bool = False):
     """crossing_window_open: DesireHelper can still abort the executing lane change before the line (its BSD abort
-    window). Without it a blue line seen mid-change is the far line of the target lane, never the crossed one."""
+    window). Without it a blue line seen mid-change is the far line of the target lane, never the crossed one.
+    bus_operation / apply_schedule: bus_lane_schedule's answer and whether the general lanes are numbered with it."""
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
     self.log_event = ""
@@ -621,8 +647,10 @@ class AutoOvertake:
 
     self._update_bsd(carstate)
     self.lane.update(modeldata, carstate.leftLaneLine)
-    self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction)
+    self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
+                      apply_schedule=apply_schedule)
     self._update_return_check()
+    self._log_session_operation()
 
     if self.active and (not lateral_active or driver_lever or carstate.brakePressed):
       self.cancel("driver" if lateral_active else "lateral off")
@@ -653,7 +681,10 @@ class AutoOvertake:
       self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
       if self.clear_timer >= SIDE_CLEAR_CONFIRM_S:
         lanes = self.lanes
-        self.session = OvertakeSession(lanes.general_lane, lanes.physical_lane, lanes.layout)
+        self.session = OvertakeSession(lanes.general_lane, lanes.physical_lane, lanes.layout,
+                                       lanes.numbering_operation, lanes.bus_operation)
+        self.session_bus_operation = lanes.bus_operation
+        self.log_event = f"OVT {self.session.summary} | {lanes.summary}"
         self._set_state(OvertakeState.SIGNAL_LEFT, "signal left")
         self.request = self.lamp = BLINKER_LEFT
       elif not safe:

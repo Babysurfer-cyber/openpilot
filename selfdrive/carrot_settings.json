@@ -1010,6 +1010,22 @@
       "cdescr": "0: 不使用, 1: 使用. 仅在 ATC 模式 2 且高速公路上工作: 2车道 -> 1车道 -> 2车道。自动返回会等待角雷达确认右侧车道有车辆位于后方至少20米，最多等待60秒。即使等待结束也需要有效的右后方雷达数据。左侧是蓝线时不驶入公交专用车道。"
     },
     {
+      "group": "조향일반",
+      "name": "BusLaneSchedule",
+      "title": "ATC: 버스전용차로 운영시간 적용(0)",
+      "descr": "0:섀도(기본)\n1:적용\n경부고속도로 버스전용차로 구간(GPS)과 운영시간(평일·주말·공휴일·설/추석)을 판단합니다. 0은 판단 결과를 기록만 하고 자동 추월의 일반 차로 번호는 기존처럼 버스전용차로를 항상 제외합니다. 1은 운영 종료가 확인된 경우에만 버스전용차로를 일반 차로 번호에 포함하고, 운영 상태가 미확인이면 일반 차로 번호를 확정하지 않습니다. 운영 종료여도 파란색 차선으로의 자동 차선 변경은 하지 않습니다. 로그와 섀도 검증 전에는 1로 바꾸지 마세요.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Bus-only lane schedule(0)",
+      "edescr": "0: shadow (default), 1: apply. Judges the Gyeongbu Expressway bus-only lane section (GPS) and its operating hours (weekdays, weekends, public holidays, Seollal/Chuseok). 0 only records the result; the overtake's general lane number keeps excluding the bus-only lane. 1 counts the bus-only lane as a general lane only when it is confirmed closed, and leaves the general lane number unknown while the operation is unknown. A closed bus-only lane is still never entered by an automatic lane change (blue line). Do not set 1 before log and shadow validation.",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 公交专用车道运营时间(0)",
+      "cdescr": "0: 影子模式(默认), 1: 应用. 判断京釜高速公交专用车道区间(GPS)与运营时间(工作日、周末、公休日、春节/中秋)。0 仅记录结果，自动超车的一般车道编号仍始终排除公交专用车道。1 仅在确认运营结束时将其计入一般车道编号，运营状态未知时不确定一般车道编号。即使运营结束也不会自动变道进入蓝线车道。在日志与影子验证前请勿设为1。"
+    },
+    {
       "group": "버튼설정",
       "name": "CruiseButtonMode",
       "title": "크루즈버튼작동모드(0)",
