@@ -159,7 +159,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     if CS.lfa_alt is not None:
       values = copy.copy(CS.lfa_alt)
       rx_counter = values.pop("COUNTER", None)
-      if emergency_steering:      
+      if emergency_steering:
         pass
       else:
         #values = {} #CS.lfa_alt
@@ -196,7 +196,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["HAS_LANE_SAFETY"] = 0
     values["LKA_ACTIVE"] = 0 # NEW_SIGNAL_1
 
-    values["DampingGain"] = 0 if lat_active else 100  
+    values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0
 
     #values["VALUE82_SET256"] = 0
@@ -324,16 +324,16 @@ def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control)
     return []
 
   values["HDA_CntrlModSta"] = 2 if long_active else 0
-  
+
   # ▼▼▼ [수정된 부분] 1차로(좌측 로드엣지) + 80km/h 이상 + 후방 좌/우 중 하나라도 ±1.5m 이내 시 2점등 ▼▼▼
   nav_link_class = getattr(CS.out, 'navLinkClass', 0)
   left_lane_type = getattr(CS.out, 'leftLaneLine', 0) % 10
   v_ego_kph = getattr(CS.out, 'vEgo', 0) * CV.MS_TO_KPH
-  
+
   lr_lat = getattr(CS.out, 'leftRearLatDist', 99.0)
   rr_lat = getattr(CS.out, 'rightRearLatDist', 99.0)
 
-  # Linkclass가 1이고, 좌측이 로드엣지(3)이고, 80km/h 이상이며, 
+  # Linkclass가 1이고, 좌측이 로드엣지(3)이고, 80km/h 이상이며,
   # 좌/우측 후방 레이더 중 "둘다" 가로 거리가 -1.8m ~ 1.8m 사이일 때
   if nav_link_class == 1 and left_lane_type == 3 and v_ego_kph >= 80.0 and \
      ((-1.8 <= lr_lat <= 1.8) or (-1.8 <= rr_lat <= 1.8)):
@@ -402,30 +402,30 @@ def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
     target_dist = lead.dRel
     if not hasattr(_apply_scc_lead, '_filt_dist'):
       _apply_scc_lead._filt_dist = target_dist
-      
+
     # 거리는 반응성이 중요하므로 가로(0.05)보다 높은 0.15 ~ 0.25 사이를 추천합니다.
     alpha_dist = 0.2
     _apply_scc_lead._filt_dist = (alpha_dist * target_dist) + ((1.0 - alpha_dist) * _apply_scc_lead._filt_dist)
-    
+
     values["ACC_ObjDist"] = float(np.clip(_apply_scc_lead._filt_dist, 0.1, 204.5))
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-    
+
     target_lateral = _display_lead_lateral(lead, model_v2) if hud_lateral is None else hud_lateral
-    
+
     # ▼▼▼ [회원님 아이디어] 시각적 오차(탈선 현상)를 줄이기 위한 n% 공간 압축 (Scaling) ▼▼▼
     # 비율을 곱해서 움직임은 부드럽게 유지하되 튀어나가는 폭을 줄임
     target_lateral = target_lateral * 0.8
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-    
+
     if not hasattr(_apply_scc_lead, '_filt_lateral'):
       _apply_scc_lead._filt_lateral = target_lateral
-    
-    # alpha 값 (0.0 ~ 1.0): 작을수록 묵직하고 부드러워짐(대신 반응이 살짝 느림). 
+
+    # alpha 값 (0.0 ~ 1.0): 작을수록 묵직하고 부드러워짐(대신 반응이 살짝 느림).
     # 기본 0.15 추천. 여전히 흔들리면 0.05~0.10으로 낮추시면 됩니다.
-    alpha = 0.1 
+    alpha = 0.1
     _apply_scc_lead._filt_lateral = (alpha * target_lateral) + ((1.0 - alpha) * _apply_scc_lead._filt_lateral)
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-    
+
     values["ACC_ObjLatPos"] = float(np.clip(_apply_scc_lead._filt_lateral, -45.6, 5.5))
     values["ACC_ObjRelSpd"] = float(np.clip(lead.vRel, -170.0, 239.3))
     values["HUD_LEAD_INFO"] = 1 if lead.vRel > 0.3 else 2
@@ -437,7 +437,7 @@ def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
       del _apply_scc_lead._filt_dist
 
 def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control, hyundai_jerk, CS):
-  
+
   if CS.scc_control is None:
     return None
 
@@ -449,21 +449,21 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, g
     CS.paddle_timer += 1
   else:                           # 손을 떼면 즉시 초기화
     CS.paddle_timer = 0
-  
+
   # 약 0.5초~0.8초(40프레임) 이상 유지 시 롱클릭으로 간주
   is_paddle_long_pressed = (CS.paddle_timer > 30)
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
   # ▼▼▼ 2. 롱클릭일 때만 크루즈(방어막)를 해제하여 순정 회생제동이 작동하게 함 ▼▼▼
   enabled = (enabled or CS.softHoldActive > 0) and not is_paddle_long_pressed
-  
+
   acc_mode = 0 if not enabled else (2 if gas_override else 1)
 
   if hyundai_jerk.carrot_cruise == 1:
     acc_mode = 4 if enabled else 0
     enabled = False
     accel = accel_last = 0.5
-   
+
   elif hyundai_jerk.carrot_cruise == 2:
     accel = accel_last = hyundai_jerk.carrot_cruise_accel
 
@@ -487,7 +487,7 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, g
   values["VSetDis"] = set_speed
   values["JerkLowerLimit"] = jerk_l if enabled else 1
   values["JerkUpperLimit"] = 2.0 if stopping or CS.softHoldActive else jerk_u
-  values["DISTANCE_SETTING"] = hud_control.leadDistanceBars 
+  values["DISTANCE_SETTING"] = hud_control.leadDistanceBars
 
   values["DriveMode"] = 0 # 0: Default, 1: Comfort Mode, 2:Normal mode, 3:Dynamic mode, reserved
 
@@ -507,12 +507,16 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, g
   soft_hold_info = 1 if CS.softHoldActive > 1 and enabled else 0
 
   if values["InfoDisplay"] != 5: #5: Front Car Departure Notice
-    values["InfoDisplay"] = 4 if stopping and CS.out.aEgo > -0.3 else 0  # 1: SCC Mode, 2: Convention Cruise Mode, 3: Object disappered at low speed, 4: Available to resume acceleration control, 5: Front vehicle departure notice, 6: Reserved, 7: Invalid
+    # 1: SCC mode, 2: conventional cruise, 3: object disappeared at low speed, 4: resume available
+    # 5: front vehicle departure notice, 6: reserved, 7: invalid
+    values["InfoDisplay"] = 4 if stopping and CS.out.aEgo > -0.3 else 0
 
   values["TakeOverReq"] = 0    # 1: Takeover request, 2: Not used, 3: Error indicator , 이것이 켜지면 가속을 안하는듯함.
-  values["SysFailState"] = 0    # 1: Performance degredation, 2: system temporairy unavailble, 3: SCC Service required , 눈이 묻어 레이더오류시... 2가 됨. 이때 가속을 안함...
+  # 1: performance degradation, 2: temporarily unavailable, 3: SCC service required
+  # 눈으로 레이더가 가려져 2가 되면 가속하지 않습니다.
+  values["SysFailState"] = 0
 
-  values["AccelLimitBandUpper"] = 0.0   # 이값이 1.26일때 가속을 안하는 증상이 보임.. 
+  values["AccelLimitBandUpper"] = 0.0   # 이값이 1.26일때 가속을 안하는 증상이 보임..
   values["AccelLimitBandLower"] = 0.0
 
   values["ZEROS_7"] = 1
@@ -674,7 +678,7 @@ def alt_cruise_buttons(packer, CP, CAN, buttons, cruise_btns_msg, cnt):
   cruise_btns_msg["COUNTER"] = (cruise_btns_msg["COUNTER"] + 1 + cnt) % 256
   bus = CAN.ECAN if CP.flags & HyundaiFlags.CANFD_HDA2 else CAN.CAM
   return packer.make_can_msg("CRUISE_BUTTONS_ALT", bus, cruise_btns_msg)
-  
+
 def hkg_can_fd_checksum(address: int, sig, d: bytearray) -> int:
   crc = 0
   for i in range(2, len(d)):
@@ -706,8 +710,10 @@ def _get_desire_and_lane_changing(md):
     if len(ds) > 4:
       #if ds[1] > 0.9: lane_changing = 1
       #if ds[2] > 0.9: lane_changing = 2
-      if ds[3] > 0.9: lane_changing = 3
-      if ds[4] > 0.9: lane_changing = 4
+      if ds[3] > 0.9:
+        lane_changing = 3
+      if ds[4] > 0.9:
+        lane_changing = 4
     # The OEM hold needs a continuous lane-change state, not a brief >0.9
     # network probability spike. The FSM is authoritative once STARTING.
     # Without this handoff the third stock flash can end while the car moves.
@@ -746,7 +752,7 @@ def _apply_radar_blink(values, radar_pairs, frame, CS, *,
   """
   for det_key, dist_key in radar_pairs:
     dist = values[dist_key]
-    
+
     if dist > max_dist:
       values[det_key] = 0
       continue
@@ -759,7 +765,7 @@ def _apply_radar_blink(values, radar_pairs, frame, CS, *,
     interval = _clip_int(interval, 1, max_interval)
 
     blink = (frame // interval) & 1
-    
+
     # 원래의 안정적인 0 / 1 깜빡임 패턴으로 완벽 원복
     values[det_key] = 1 - blink
     values[dist_key] = min_dist
@@ -771,10 +777,10 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
                      blink_t=1.0):
   if lane_line:
     md = getattr(CS, 'MD', None)
-    
-    lane_reliable = (md is not None and 
-                     len(md.laneLineProbs) > 2 and 
-                     (md.laneLineProbs[1] > 0.5 or md.laneLineProbs[2] > 0.5) and 
+
+    lane_reliable = (md is not None and
+                     len(md.laneLineProbs) > 2 and
+                     (md.laneLineProbs[1] > 0.5 or md.laneLineProbs[2] > 0.5) and
                      len(md.position.x) > 20 and len(md.position.y) > 20)
 
     if lane_reliable:
@@ -786,7 +792,7 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
     if not hasattr(_make_ccnc_values, '_filt_curve'):
       _make_ccnc_values._filt_curve = target_curve
 
-    alpha = 0.4 
+    alpha = 0.4
     _make_ccnc_values._filt_curve = (alpha * target_curve) + ((1.0 - alpha) * _make_ccnc_values._filt_curve)
 
     curvature = int(round(_make_ccnc_values._filt_curve))
@@ -794,7 +800,7 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
     mag = min(abs(curvature), 15)
     curv = mag + (-1 if curvature < 0 else 0)
     direction = 1 if curvature < 0 else 0
-    
+
     values["LANELINE_CURVATURE"] = curv if lat_active else 0
     values["LANELINE_CURVATURE_DIRECTION"] = direction if lat_active else 0
     if desire:
@@ -818,7 +824,7 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
     # ▼▼▼ [최종 하이브리드] 후방은 순정 BSD 연동 무조건 +1, 전방은 가변거리 이내 진입 시 +1 ▼▼▼
     left_bsd = getattr(CS.out, 'leftBlindspot', False)
     right_bsd = getattr(CS.out, 'rightBlindspot', False)
-    
+
     # 1. 속도 조건 (1km/h 이상)
     v_ego_kph = getattr(CS.out, 'vEgo', 0) * CV.MS_TO_KPH
     is_speed_valid = (v_ego_kph >= 1.0)
@@ -849,12 +855,12 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
 
       if danger_mapping[det_key]:
         current_val = values.get(det_key, 0)
-        
+
         # 💡 [후방 레이더: LR, RR] 거리 불문, 순정 BSD가 켜지고 차가 잡히면 무조건 빨간색(+1)
         if det_key in ('LR_DETECT', 'RR_DETECT'):
           if current_val in [0, 1]:
             values[det_key] = current_val + 1
-            
+
         # 💡 [전방 레이더: LF, RF] 상대 속도에 따라 늘어나고 줄어드는 가변 거리(2~10m) 이내일 때만 빨간색(+1)
         elif det_key in ('LF_DETECT', 'RF_DETECT'):
           front_limit = bsd_limits.get(det_key, 5.0)
@@ -886,7 +892,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
       getattr(CP, "openpilotLongitudinalControl", False) and enable_corner_radar > 0
       and CS.scc_control is not None and CS.lfahda_cluster is not None
       and CS.out.canValid and CS.out.gearShifter == "drive"
-      and math.isfinite(CS.out.vEgo) and CS.out.vEgo > 3. and not CS.out.brakePressed 
+      and math.isfinite(CS.out.vEgo) and CS.out.vEgo > 3. and not CS.out.brakePressed
     )
 
     HDA_CntrlModSta = 0
@@ -1025,16 +1031,16 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
       if CS.adrv_0x1ea is not None:
         values = copy.copy(CS.adrv_0x1ea)
         rx_counter = values.pop("COUNTER", None)
-        
+
         # ==========================================================
         # ▼ [차선 변경 불가 알림] 실선 감지(10번) & BSD 장애물 감지(1번)
         # ==========================================================
         alc_msg = 0
         v_ego_kph = CS.out.vEgo * CV.MS_TO_KPH
-        
+
         # 1. 차선 변경 시작 여부 판단 (오픈파일럿 제어 or 모델 예측)
         is_changing_lane = (desire in (3, 4)) or (lane_changing in (3, 4))
-        
+
         # 2. 실선 감지 (계기판 주황색 라인 연동)
         left_raw = getattr(CS.out, 'leftLaneLine', 0)
         right_raw = getattr(CS.out, 'rightLaneLine', 0)
@@ -1049,10 +1055,10 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         # 3. 전측방/후측방 종합 위험 판단 (BSD 감지)
         danger_left = CS.out.leftBlindspot or left_lane_warning
         danger_right = CS.out.rightBlindspot or right_lane_warning
-        
+
         is_only_left_blinker = CS.out.leftBlinker and not CS.out.rightBlinker
         is_only_right_blinker = CS.out.rightBlinker and not CS.out.leftBlinker
-        
+
         # ==========================================================
         # ▼ [깜빡이 세션 관리] (핵심 수정)
         # 차선 변경이 한 번이라도 시작되면, 깜빡이가 꺼질 때까지 경고를 영구 차단!
@@ -1061,9 +1067,9 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
             create_ccnc_messages._blinker_timer = 0
             create_ccnc_messages._lever_max_level = 0
             create_ccnc_messages._lane_changed_this_session = False
-            
+
         current_lever = getattr(CS.out, 'blinkerLever', 0)
-            
+
         if is_only_left_blinker or is_only_right_blinker:
             if is_changing_lane:
                 # 💡 차선 변경이 시작됨 -> 이번 깜빡이 세션에서는 경고 완전 차단 기록
@@ -1071,7 +1077,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
                 create_ccnc_messages._blinker_timer = 0
             elif not create_ccnc_messages._lane_changed_this_session:
                 # 💡 차선 변경 시작 전일 때만 타이머 증가
-                create_ccnc_messages._blinker_timer += 5 
+                create_ccnc_messages._blinker_timer += 5
                 if current_lever > create_ccnc_messages._lever_max_level:
                     create_ccnc_messages._lever_max_level = current_lever
         else:
@@ -1079,13 +1085,13 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
             create_ccnc_messages._blinker_timer = 0
             create_ccnc_messages._lever_max_level = 0
             create_ccnc_messages._lane_changed_this_session = False
-            
-        # 💡 타이머가 30프레임(0.3초) 이상이고, 1단계(살짝 누름)이며, 
+
+        # 💡 타이머가 30프레임(0.3초) 이상이고, 1단계(살짝 누름)이며,
         # "아직 차선 변경을 안 했을 때"만 경고가 유효함!
         blinker_valid = (create_ccnc_messages._blinker_timer >= 30) and \
                         (create_ccnc_messages._lever_max_level == 1) and \
                         not create_ccnc_messages._lane_changed_this_session
-        
+
         # 4. 팝업 및 경고 조건 판단 (25km/h 이상, 조건 충족 시에만)
         if v_ego_kph >= 25.0 and blinker_valid:
             if is_only_left_blinker:
@@ -1111,10 +1117,10 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
 
         # BSD 위험 경고(HDA_MODE2=2) 역시 차선 변경 전 경고 유효 상태에서만 띄움
         bsd_warning_active = blinker_valid and (
-                             (is_only_left_blinker and danger_left) or 
+                             (is_only_left_blinker and danger_left) or
                              (is_only_right_blinker and danger_right)
                              )
-        
+
         if corner_radar_cutin:
           values['HDA_MODE2'] = 4
         elif bsd_warning_active:
