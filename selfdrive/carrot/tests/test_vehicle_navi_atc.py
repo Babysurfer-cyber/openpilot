@@ -31,9 +31,9 @@ VEHICLE_NAVI_KEYS = {
 
 
 class VehicleNaviParams(MemoryParams):
-  ints = {}
-  bools = {}
-  unknown = set()
+  ints: dict[str, int] = {}
+  bools: dict[str, bool] = {}
+  unknown: set[str] = set()
 
   def get_int(self, key):
     if key in self.unknown:

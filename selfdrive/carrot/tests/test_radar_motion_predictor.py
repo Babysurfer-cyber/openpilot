@@ -158,7 +158,7 @@ def update_series(
   *,
   source: str = "frontRadar",
   track_id: int = 10,
-) -> object:
+) -> RadarMotionPrediction:
   prediction = None
   for index, y_rel in enumerate(lateral_values):
     values = predictor.update(
@@ -168,7 +168,7 @@ def update_series(
       v_ego=10.0,
     )
     prediction = values[(source, track_id)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   return prediction
 
 
@@ -184,6 +184,7 @@ def test_dpath_uses_same_frame_model_path_without_lane_or_yaw_correction() -> No
   )[("frontRadar", 10)]
 
   assert model_path_y(path, 50.0) == pytest.approx(-2.0)
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.d_path == pytest.approx(150.0 / (10016.0 ** 0.5))
   assert prediction.current_path_occupancy
 
@@ -219,7 +220,7 @@ def test_radar_velocity_removes_ego_rotation_without_changing_dpath() -> None:
       v_ego=10.0,
       yaw_rate_rad_s=0.02,
     )[("corner235", 1010)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert prediction.d_path == pytest.approx(2.30)
   assert prediction.reported_normal_speed == pytest.approx(0.0, abs=1e-6)
@@ -249,6 +250,7 @@ def test_new_cutin_must_currently_be_within_adjacent_lane_scope() -> None:
   assert prediction is not None
 
   assert CUT_IN_CURRENT_SCOPE_HALF_WIDTH_M == pytest.approx(3.0)
+  assert isinstance(prediction, RadarMotionPrediction)
   assert abs(prediction.d_path) > CUT_IN_CURRENT_SCOPE_HALF_WIDTH_M
   assert prediction.predicted_path_overlap_s >= 0.5
   assert not prediction.cut_in_detection_allowed
@@ -285,7 +287,7 @@ def test_corner_lane_boundary_straddle_requires_directional_radar_agreement(
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("corner235", 1010)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert not prediction.current_path_occupancy
   assert prediction.lane_boundary_directional_entry is expected
@@ -323,7 +325,7 @@ def test_lane_boundary_entry_rejects_sub_35cm_quantized_drift() -> None:
       STRAIGHT_PATH,
       v_ego=20.0,
     )[("corner235", 2516)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert 0.20 <= prediction.directional_inward_displacement_m < 0.35
   assert prediction.directional_consistency >= 0.90
@@ -461,7 +463,9 @@ def test_unmeasured_points_never_create_or_extend_history() -> None:
     0.3, (Point(10, 30.0, 1.6),), STRAIGHT_PATH, v_ego=10.0,
   )[("frontRadar", 10)]
 
+  assert isinstance(first, RadarMotionPrediction)
   assert first.history_count == 1
+  assert isinstance(resumed, RadarMotionPrediction)
   assert resumed.history_count == 2
 
 
@@ -496,7 +500,9 @@ def test_requested_predictions_keep_unselected_front_histories_ready() -> None:
     identity = requested[0]
     assert selective_values[identity] == reference_values[identity]
 
-  assert selective_values[waiting_identity].history_count == 12
+  waiting = selective_values[waiting_identity]
+  assert isinstance(waiting, RadarMotionPrediction)
+  assert waiting.history_count == 12
 
 
 def test_points_beyond_immediate_left_right_lanes_do_not_create_or_extend_history() -> None:
@@ -517,7 +523,9 @@ def test_points_beyond_immediate_left_right_lanes_do_not_create_or_extend_histor
     0.2, (Point(10, 30.0, inside_y - 0.1),), STRAIGHT_PATH, v_ego=10.0,
   )[("frontRadar", 10)]
 
+  assert isinstance(first, RadarMotionPrediction)
   assert first.history_count == 1
+  assert isinstance(resumed, RadarMotionPrediction)
   assert resumed.history_count == 1
 
 
@@ -622,9 +630,11 @@ def test_front_cutin_detection_starts_at_five_metres_without_dropping_occupancy(
 
   assert below_prediction is not None
   assert at_limit_prediction is not None
+  assert isinstance(below_prediction, RadarMotionPrediction)
   assert not below_prediction.cut_in_detection_allowed
   assert below_prediction.cut_in_probability == 0.0
   assert below_prediction.path_entry_probability == 0.0
+  assert isinstance(at_limit_prediction, RadarMotionPrediction)
   assert at_limit_prediction.cut_in_detection_allowed
 
   occupied = below.update(
@@ -640,6 +650,7 @@ def test_front_cutin_detection_starts_at_five_metres_without_dropping_occupancy(
     STRAIGHT_PATH,
     v_ego=10.0,
   )[("frontRadar", 10)]
+  assert isinstance(occupied, RadarMotionPrediction)
   assert occupied.current_path_occupancy
 
 
@@ -957,7 +968,7 @@ def test_tracked_front_out_to_in_crossing_can_start_inside_five_metres() -> None
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("frontRadar", 59)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert prediction.current_path_occupancy
   assert prediction.path_entry_age_s is not None
@@ -990,7 +1001,7 @@ def test_front_point_born_in_path_cannot_use_tracked_close_exception() -> None:
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("frontRadar", 59)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert prediction.current_path_occupancy
   assert prediction.path_entry_age_s is None
@@ -1299,7 +1310,7 @@ def test_occluded_point_keeps_history_but_is_not_exposed_until_visible() -> None
     else:
       prediction = values[("corner235", 2)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.history_count == 13
   assert prediction.current_path_occupancy
   assert prediction.path_entry_age_s == pytest.approx(0.0)
@@ -1333,7 +1344,7 @@ def test_strong_cutin_motion_exposes_point_behind_adjacent_return() -> None:
     )
     prediction = values.get(("corner235", 1010), prediction)
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.directional_inward_displacement_m > 0.7
   assert prediction.cut_in_probability > 0.5
 
@@ -1359,7 +1370,9 @@ def test_near_zero_vlead_is_position_only_and_clears_motion_history() -> None:
     v_ego=10.0,
   )[("frontRadar", 10)]
 
+  assert isinstance(first, RadarMotionPrediction)
   assert first.history_count == 1
+  assert isinstance(resumed, RadarMotionPrediction)
   assert resumed.history_count == 1
   assert resumed.continuity_id != first.continuity_id
 
@@ -1386,7 +1399,7 @@ def test_explicit_low_speed_identity_keeps_measured_motion_history() -> None:
     )
     prediction = values[identity]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.history_count == 6
   assert prediction.directional_inward_displacement_m > 0.4
 
@@ -1400,6 +1413,7 @@ def test_point_above_position_only_speed_builds_motion_history() -> None:
     v_ego=10.0,
   )[("frontRadar", 10)]
 
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.history_count == 1
 
 
@@ -1417,8 +1431,11 @@ def test_short_gap_keeps_continuity_but_reused_track_id_resets_it() -> None:
     v_ego=10.0,
   )[("frontRadar", 10)]
 
+  assert isinstance(first, RadarMotionPrediction)
+  assert isinstance(resumed, RadarMotionPrediction)
   assert resumed.continuity_id == first.continuity_id
   assert resumed.history_count == 2
+  assert isinstance(reused, RadarMotionPrediction)
   assert reused.continuity_id != first.continuity_id
   assert reused.history_count == 1
 
@@ -1456,6 +1473,8 @@ def test_corner_raw_id_handoff_preserves_physical_motion_history() -> None:
     v_ego=10.0,
   )[("corner235", 203)]
 
+  assert isinstance(first, RadarMotionPrediction)
+  assert isinstance(handed_off, RadarMotionPrediction)
   assert handed_off.continuity_id == first.continuity_id
   assert handed_off.history_count == first.history_count + 1
   assert handed_off.directional_inward_displacement_m > 0.4
@@ -1479,8 +1498,13 @@ def test_corner_raw_id_handoff_does_not_merge_a_still_visible_target() -> None:
     v_ego=10.0,
   )
 
-  assert predictions[("corner235", 202)].continuity_id == first.continuity_id
-  assert predictions[("corner235", 203)].continuity_id != first.continuity_id
+  still_visible = predictions[("corner235", 202)]
+  second = predictions[("corner235", 203)]
+  assert isinstance(first, RadarMotionPrediction)
+  assert isinstance(still_visible, RadarMotionPrediction)
+  assert isinstance(second, RadarMotionPrediction)
+  assert still_visible.continuity_id == first.continuity_id
+  assert second.continuity_id != first.continuity_id
 
 
 def test_corner_object_slot_swap_preserves_both_physical_tracks() -> None:
@@ -1504,14 +1528,16 @@ def test_corner_object_slot_swap_preserves_both_physical_tracks() -> None:
     v_ego=10.0,
   )
 
-  assert (
-    swapped[("corner235", 201)].continuity_id
-    == first[("corner235", 202)].continuity_id
-  )
-  assert (
-    swapped[("corner235", 202)].continuity_id
-    == first[("corner235", 201)].continuity_id
-  )
+  first_left = first[("corner235", 201)]
+  first_right = first[("corner235", 202)]
+  swapped_right = swapped[("corner235", 201)]
+  swapped_left = swapped[("corner235", 202)]
+  assert isinstance(first_left, RadarMotionPrediction)
+  assert isinstance(first_right, RadarMotionPrediction)
+  assert isinstance(swapped_left, RadarMotionPrediction)
+  assert isinstance(swapped_right, RadarMotionPrediction)
+  assert swapped_right.continuity_id == first_right.continuity_id
+  assert swapped_left.continuity_id == first_left.continuity_id
 
 
 def test_front_and_corner_histories_are_independent_for_same_track_id() -> None:
@@ -1529,7 +1555,9 @@ def test_front_and_corner_histories_are_independent_for_same_track_id() -> None:
 
   front = predictions[("frontRadar", 10)]
   corner = predictions[("corner235", 10)]
+  assert isinstance(front, RadarMotionPrediction)
   assert front.sensor == "front"
+  assert isinstance(corner, RadarMotionPrediction)
   assert corner.sensor == "corner"
   assert front.continuity_id != corner.continuity_id
   assert front.d_path_rate_short < corner.d_path_rate_short
@@ -1565,7 +1593,7 @@ def test_future_drel_and_dpath_share_each_prediction_horizon() -> None:
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("frontRadar", 10)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   sample = prediction_sample_at(prediction, 1.0)
   assert sample.horizon_s == 1.0
@@ -1620,7 +1648,7 @@ def test_close_directional_corner_entry_survives_long_vehicle_point_passing_ego(
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("corner235", 1003)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert prediction.predicted_path_overlap_s == 0.0
   assert prediction_sample_at(prediction, 1.5).d_rel < 0.0
@@ -1666,7 +1694,7 @@ def test_near_side_entry_rejects_parallel_noise_and_points_beyond_close_range(
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("corner235", 1003)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert not prediction.near_side_directional_entry
 
@@ -1689,7 +1717,7 @@ def test_dpath_change_without_target_path_progress_is_not_extrapolated_as_cutin(
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("frontRadar", 10)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert prediction.cut_in_probability == 0.0
   assert prediction.d_path_rate_long == 0.0
@@ -1708,7 +1736,7 @@ def test_path_vector_history_stabilizes_ego_motion_for_straight_vehicle() -> Non
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("frontRadar", 10)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   assert prediction.history[0].path_x == pytest.approx(26.0)
   assert prediction.history[-1].path_x == pytest.approx(30.0)
@@ -1734,7 +1762,7 @@ def test_future_path_y_uses_target_progress_not_future_relative_distance() -> No
       path,
       v_ego=10.0,
     )[("frontRadar", 10)]
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
 
   sample = prediction_sample_at(prediction, 1.0)
   current_projection = project_to_model_path(path, 30.0, 0.0)
@@ -1790,8 +1818,10 @@ def test_corner_position_drift_requires_reported_lateral_motion_consistency() ->
 
   assert inconsistent_prediction is not None
   assert consistent_prediction is not None
+  assert isinstance(inconsistent_prediction, RadarMotionPrediction)
   assert inconsistent_prediction.motion_consistency < 0.5
   assert inconsistent_prediction.cut_in_probability < 0.5
+  assert isinstance(consistent_prediction, RadarMotionPrediction)
   assert consistent_prediction.motion_consistency > 0.9
   assert consistent_prediction.cut_in_probability > 0.5
 
@@ -1817,7 +1847,7 @@ def test_strong_dpath_history_survives_curved_path_normal_velocity_mismatch() ->
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.d_path_rate_long > 0.9
   assert prediction.reported_normal_speed < -0.5
   assert prediction.directional_inward_displacement_m > 0.7
@@ -1847,7 +1877,7 @@ def test_corner_position_history_override_holds_through_small_directional_jitter
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.directional_consistency >= 0.95
   assert prediction.motion_consistency > 0.9
   assert prediction.cut_in_probability > 0.5
@@ -1868,6 +1898,7 @@ def test_corner_position_history_override_holds_through_small_directional_jitter
     v_ego=10.0,
   )[("corner235", 1010)]
 
+  assert isinstance(jittered, RadarMotionPrediction)
   assert 0.90 <= jittered.directional_consistency < 0.95
   assert jittered.directional_inward_displacement_m >= 0.35
   assert jittered.motion_consistency > 0.9
@@ -1894,7 +1925,7 @@ def test_stronger_same_direction_corner_velocity_supports_position_trend() -> No
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.reported_normal_speed < prediction.d_path_rate_long
   assert prediction.normal_speed_disagreement == pytest.approx(0.0)
   assert prediction.motion_consistency > 0.9
@@ -1921,7 +1952,7 @@ def test_long_horizon_corner_entry_requires_measured_inward_displacement() -> No
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.predicted_path_overlap_start_s == pytest.approx(4.0)
   assert prediction.predicted_path_overlap_s >= 0.5
   assert prediction.directional_inward_displacement_m < 0.30
@@ -1949,8 +1980,10 @@ def test_nearer_horizon_corner_entry_keeps_existing_physical_gate() -> None:
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
-  assert prediction.predicted_path_overlap_start_s < 3.5
+  assert isinstance(prediction, RadarMotionPrediction)
+  overlap_start = prediction.predicted_path_overlap_start_s
+  assert overlap_start is not None
+  assert overlap_start < 3.5
   assert prediction.cut_in_probability > 0.5
 
 
@@ -1991,6 +2024,7 @@ def test_corner_cutin_confidence_drops_when_recent_lateral_motion_stops() -> Non
       v_ego=10.0,
     )[("corner235", 1010)]
 
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.d_path_rate_long < -0.8
   assert prediction.reported_normal_speed == pytest.approx(0.0)
   assert prediction.motion_consistency < 0.1
@@ -2021,7 +2055,7 @@ def test_recent_position_stall_does_not_extend_long_cutin_trend() -> None:
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.d_path_rate_long < -0.2
   assert abs(prediction.d_path_rate_short) < 0.1
   assert prediction.recent_motion_support < 0.5
@@ -2060,6 +2094,7 @@ def test_shared_decision_tracker_confirms_sustained_physical_cutin() -> None:
       STRAIGHT_PATH,
       v_ego=10.0,
     )[("frontRadar", 10)]
+    assert isinstance(prediction, RadarMotionPrediction)
     decision = decision_tracker.update(time_s, (prediction,))
     if decision.confirmed and confirmed_at is None:
       confirmed_at = time_s
@@ -2093,6 +2128,7 @@ def test_path_proximity_without_continuous_overlap_is_not_a_cutin() -> None:
 
   # Uncertainty can approach the corridor, but no two consecutive future
   # samples physically overlap it.
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.time_to_entry_s is None
   assert min(abs(sample.d_path) for sample in prediction.samples) > 1.68
   assert prediction.predicted_path_overlap_s == 0.0
@@ -2329,7 +2365,7 @@ def test_slow_adjacent_drift_below_path_uncertainty_is_not_a_cutin() -> None:
       v_ego=10.0,
     )[("corner235", 1010)]
 
-  assert prediction is not None
+  assert isinstance(prediction, RadarMotionPrediction)
   assert prediction.d_path_rate_long == pytest.approx(-0.07)
   assert prediction.predicted_path_overlap_s == 0.0
   assert prediction.cut_in_probability < 0.5
@@ -8603,7 +8639,7 @@ def test_scc_cannot_reuse_other_vehicle_vision_inside_permissive_range_gate() ->
     Point(39, 12.0, 0.1, v_rel=-7.0),
     Point(0, 12.0, 0.0, v_rel=-7.0, source="scc"),
   ), 7.0)
-  # Five metres would fit the ordinary stopped-vision position gate. Here
+  # Five meters would fit the ordinary stopped-vision position gate. Here
   # camera range/speed are already owned by a distinct moving radar vehicle.
   vision = VisionLead(1.0, 17.0, 0.1, 7.0, 2.0, 0.6, 1.5)
   primary = {"status": True, "radar": True, "modelProb": 1.0, "dRel": 17.0, "vLead": 7.0}

@@ -553,7 +553,7 @@ class CarrotPlanner:
       healthy = (pose.inputsOK and pose.posenetOK and pose.sensorsOK and angular.valid
                  and np.isfinite(values).all() and np.isfinite(std).all() and (std >= 0).all())
       # Norm is independent of mounting/calibration axes. It keeps the turn
-      # exclusion without requiring the colour detector's camera geometry.
+      # exclusion without requiring the color detector's camera geometry.
       return not (healthy and np.linalg.norm(values) <= np.deg2rad(1.5)
                   and np.linalg.norm(std) <= np.deg2rad(2.0))
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -1128,7 +1128,7 @@ class CarrotPlanner:
       if navi is not None and navi.available and assist_mode == 3 and not nav_reference_only:
         from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareDecision
         nav_context = self._navi_prepare_context
-        # This adds only mode 2's bounded preparation cap. A navigation colour
+        # This adds only mode 2's bounded preparation cap. A navigation color
         # is not a measured stop line and must not create a full-stop target.
         active = (navi.confirmed and navi.color in ('red', 'yellow')
                   and nav_context['enabled'] and nav_context['valid'] and nav_context['drive']

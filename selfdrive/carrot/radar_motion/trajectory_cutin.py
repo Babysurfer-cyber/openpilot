@@ -748,7 +748,7 @@ class TrajectoryCutInDetector:
         and cross_sensor_point is not None
         and cross_sensor_point.source == "frontRadar"
         # At close range, both radars can return the outer body of a pickup or
-        # truck rather than its centre. The motion gate in paired_close_entry
+        # truck rather than its center. The motion gate in paired_close_entry
         # still prevents a parallel side reflection from becoming a cut-in.
         and (
           abs(cross_sensor_point.y_rel) <= 2.15

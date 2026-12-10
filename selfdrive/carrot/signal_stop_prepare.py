@@ -11,7 +11,7 @@ import math
 import numpy as np
 
 
-LANE_SIGNAL_MARGIN = 3.5  # metres outside EACH ego-lane boundary; experimental
+LANE_SIGNAL_MARGIN = 3.5  # meters outside EACH ego-lane boundary; experimental
 
 
 def road_corridor(distances, edges, edge_stds, lane_lines=(), lane_probs=(), lane_stds=(), *, lane_margin=LANE_SIGNAL_MARGIN,
@@ -239,7 +239,7 @@ class PrepareDecision:
   support_interval: tuple | None = None
 
 
-PREPARE_LEAD_DISTANCE = 50.0  # metres; fixed near-lead exclusion, not a stop-line estimate
+PREPARE_LEAD_DISTANCE = 50.0  # meters; fixed near-lead exclusion, not a stop-line estimate
 
 
 def prepare_lead_blocked(radar_state):

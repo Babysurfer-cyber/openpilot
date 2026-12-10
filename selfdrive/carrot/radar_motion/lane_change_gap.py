@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 
-BODY_CLEARANCE_M = 2.5  # combined half widths plus uncertainty; not lane centres
+BODY_CLEARANCE_M = 2.5  # combined half widths plus uncertainty; not lane centers
 MAX_CREDIT_S = 0.25
 MAX_CREDIT_M = 4.0
 MIN_RETAINED_RATIO = 0.80
