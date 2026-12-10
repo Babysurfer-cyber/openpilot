@@ -389,6 +389,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.stockFcw: {},
   EventName.actuatorsApiUnavailable: {},
+  EventName.userFlag: {},
 
   # ********** events only containing alerts displayed in all states **********
 

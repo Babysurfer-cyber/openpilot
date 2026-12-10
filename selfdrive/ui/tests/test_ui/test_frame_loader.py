@@ -1,12 +1,13 @@
 """Fixture diagnostics preserve every decoder call and its original failure."""
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from openpilot.selfdrive.ui.tests.test_ui import frame_loader
 
 
-def make_reader(get):
+def make_reader(get, **metadata):
   calls = []
 
   def factory(filename):
@@ -16,16 +17,17 @@ def make_reader(get):
       calls.append(('get', args, kwargs))
       return get()
 
-    return SimpleNamespace(get=read)
+    return SimpleNamespace(get=read, **metadata)
 
   return factory, calls
 
 
-def failing_gop(error):
+def failing_gop(error, decoded=None):
   # Supply a decoder traceback without opening a route or decoding again.
-  scope = {'error': error, 'decoded': SimpleNamespace(shape=(2, 100))}
+  scope = {'error': error, 'decoded': SimpleNamespace(shape=(2, 100)) if decoded is None else decoded}
   exec(compile('''
 def _get_one():
+  num = frame_b = 0
   num_frames = 3
   ret = decoded
   private_route = 'https://private.example/route?lat=37.123'
@@ -123,3 +125,27 @@ def test_diagnostic_output_failure_cannot_mask_the_original_assertion(monkeypatc
   with pytest.raises(AssertionError) as caught:
     frame_loader.load_ui_frame(reader, 'fixture')
   assert caught.value is error
+
+
+
+@pytest.mark.parametrize('agrees', [True, False])
+def test_screenshot_recovers_only_an_independently_verified_first_frame(agrees, monkeypatch):
+  decoded = np.arange(12, dtype=np.uint8).reshape(2, 6)
+  error = AssertionError('partial GOP')
+  reader, calls = make_reader(failing_gop(error, decoded), vid_fmt='hevc', w=2, h=2)
+  checked = []
+
+  def decode_first(filename):
+    checked.append(filename)
+    return decoded[0 if agrees else 1].tobytes()
+
+  monkeypatch.setattr(frame_loader, '_decode_first_nv12', decode_first)
+  if agrees:
+    np.testing.assert_array_equal(frame_loader.load_ui_frame(reader, 'fixture', verify_first_frame=True), decoded[0])
+  else:
+    with pytest.raises(AssertionError) as caught:
+      frame_loader.load_ui_frame(reader, 'fixture', verify_first_frame=True)
+    assert caught.value is error
+
+  assert checked == ['fixture']
+  assert calls == [('factory', 'fixture'), ('get', (0,), {'pix_fmt': 'nv12'})]

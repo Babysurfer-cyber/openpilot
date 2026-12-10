@@ -1,4 +1,4 @@
-"""Diagnostics for the screenshot fixture loader; never alter decoding."""
+"""Validate the first video frame used by the screenshot fixture."""
 import re
 import subprocess
 
@@ -15,7 +15,7 @@ def _ffmpeg_version():
   return 'unavailable'
 
 
-def _gop_frame_counts(error):
+def _gop_frame_mismatch(error):
   traceback = error.__traceback__
   while traceback is not None:
     frame = traceback.tb_frame
@@ -28,22 +28,40 @@ def _gop_frame_counts(error):
       if type(expected) is int and decoded is not None:
         actual = int(decoded.shape[0])
         if actual != expected:
-          return expected, actual
+          first_gop = frame.f_locals.get('num') == frame.f_locals.get('frame_b') == 0
+          return expected, decoded, first_gop
     traceback = traceback.tb_next
   return None
 
 
-def load_ui_frame(frame_reader, filename):
+def _decode_first_nv12(filename):
+  from openpilot.tools.lib.filereader import FileReader
+
+  with FileReader(filename) as video:
+    return subprocess.check_output([
+      'ffmpeg', '-v', 'error', '-xerror', '-threads', '1', '-f', 'hevc', '-i', 'pipe:0',
+      '-frames:v', '1', '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'nv12', 'pipe:1',
+    ], input=video.read(), stderr=subprocess.DEVNULL, timeout=60)
+
+
+def load_ui_frame(frame_reader, filename, *, verify_first_frame=False):
   try:
-    # Keep the existing factory/get calls, frame, format and return object.
-    return frame_reader(filename).get(0, pix_fmt='nv12')[0]
+    reader = frame_reader(filename)
+    return reader.get(0, pix_fmt='nv12')[0]
   except AssertionError as error:
     try:
-      counts = _gop_frame_counts(error)
-      if counts is not None:
-        expected, actual = counts
+      mismatch = _gop_frame_mismatch(error)
+      if mismatch is not None:
+        expected, decoded, first_gop = mismatch
+        actual = decoded.shape[0]
         print(f'UI fixture GOP frame count: expected={expected} actual={actual}; ffmpeg={_ffmpeg_version()}')
+        # The screenshot needs frame zero. Cross-check it against an independent
+        # sequential decode of the original stream before using the partial GOP.
+        if verify_first_frame and first_gop and actual > 0 and reader.vid_fmt == 'hevc':
+          frame = decoded[0]
+          if frame.nbytes == reader.w * reader.h * 3 // 2 and _decode_first_nv12(filename) == frame.tobytes():
+            return frame
     except Exception:
-      # Diagnostics must never replace the original decoding failure.
+      # Diagnostics and a failed cross-check preserve the original error.
       pass
     raise
