@@ -25,8 +25,8 @@ from openpilot.selfdrive.controls.tests.test_overtake_general_lane import (LINES
                                                                            never_arms, place)
 
 
-def kst(*args) -> float:
-  return datetime(*args, tzinfo=bls.KST).timestamp()
+def kst(year: int, month: int, day: int, hour: int, minute: int) -> float:
+  return datetime(year, month, day, hour, minute, tzinfo=bls.KST).timestamp()
 
 
 def op(section, *args):
