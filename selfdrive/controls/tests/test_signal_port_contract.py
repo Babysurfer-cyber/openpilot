@@ -106,7 +106,7 @@ def baseline_module():
   if result.returncode:
     pytest.skip("pre-port comparison commit unavailable in this source archive")
   module = types.ModuleType('pre_signal_carrot_planner')
-  exec(compile(result.stdout, f'{BASELINE}/carrot_functions.py', 'exec'), module.__dict__)
+  exec(compile(result.stdout, f'<carrot_functions.py@{BASELINE}>', 'exec'), module.__dict__)
   return module
 
 

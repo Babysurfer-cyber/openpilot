@@ -129,12 +129,13 @@ def create_controls(settings=None, source=None):
                    LaneChangeState=NS(off=0), LaneChangeDirection=NS(left=1, right=2),
                    car=NS(CarControl=NS(new_message=lambda: NS(actuators=NS())),
                           CarState=NS(GearShifter=NS(neutral="neutral", park="park", reverse="reverse", unknown="unknown"))))
-  helpers = ast.parse((REPO / "selfdrive/controls/lib/drive_helpers.py").read_text())
+  helpers_path = REPO / "selfdrive/controls/lib/drive_helpers.py"
+  helpers = ast.parse(helpers_path.read_text())
   constants = {"MIN_SPEED", "MAX_CURVATURE", "MAX_LATERAL_JERK", "MAX_LATERAL_ACCEL_NO_ROLL", "MAX_LATERAL_ACCEL_NO_ROLL_LOW_SPEED"}
   helpers.body = [node for node in helpers.body if
                   isinstance(node, ast.FunctionDef) and node.name in ("clip_curvature", "clamp") or
                   isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in constants for target in node.targets)]
-  exec(compile(helpers, "drive_helpers.py", "exec"), namespace)
+  exec(compile(helpers, str(helpers_path), "exec"), namespace)
   path = "selfdrive/controls/controlsd.py"
   tree = ast.parse((REPO / path).read_text() if source is None else source)
   cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Controls")
