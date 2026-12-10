@@ -90,6 +90,12 @@ def run_scenarios(scenario, logs):
   return get_select_fields_data(logs), get_select_fields_data(replayed_logs)
 
 
+def assert_yaw_rate_unchanged(recorded: np.ndarray, replayed: np.ndarray) -> None:
+  assert np.allclose(recorded, replayed, atol=np.radians(0.35)), (
+    f"Max yaw-rate difference: {np.degrees(np.max(np.abs(recorded - replayed), initial=0.0)):.3f}°/s across {recorded.size} samples."
+  )
+
+
 class TestLocationdScenarios:
   """
   Test locationd with different scenarios. In all these scenarios, we expect the following:
@@ -109,7 +115,7 @@ class TestLocationdScenarios:
       - roll: unchanged
     """
     orig_data, replayed_data = run_scenarios(Scenario.BASE, self.logs)
-    assert np.allclose(orig_data['yaw_rate'], replayed_data['yaw_rate'], atol=np.radians(0.35))
+    assert_yaw_rate_unchanged(orig_data['yaw_rate'], replayed_data['yaw_rate'])
     assert np.allclose(orig_data['roll'], replayed_data['roll'], atol=np.radians(0.55))
 
   def test_gyro_off(self):
@@ -134,7 +140,7 @@ class TestLocationdScenarios:
       - inputsOK: False for some time after the spike, True for the rest
     """
     orig_data, replayed_data = run_scenarios(Scenario.GYRO_SPIKE_MIDWAY, self.logs)
-    assert np.allclose(orig_data['yaw_rate'], replayed_data['yaw_rate'], atol=np.radians(0.35))
+    assert_yaw_rate_unchanged(orig_data['yaw_rate'], replayed_data['yaw_rate'])
     assert np.allclose(orig_data['roll'], replayed_data['roll'], atol=np.radians(0.55))
     assert np.all(replayed_data['inputs_flag'] == orig_data['inputs_flag'])
     assert np.all(replayed_data['sensors_flag'] == orig_data['sensors_flag'])
@@ -168,7 +174,7 @@ class TestLocationdScenarios:
     Expected Result: Right now, the kalman filter is not robust to small spikes like it is to gyroscope spikes.
     """
     orig_data, replayed_data = run_scenarios(Scenario.ACCEL_SPIKE_MIDWAY, self.logs)
-    assert np.allclose(orig_data['yaw_rate'], replayed_data['yaw_rate'], atol=np.radians(0.35))
+    assert_yaw_rate_unchanged(orig_data['yaw_rate'], replayed_data['yaw_rate'])
     assert np.allclose(orig_data['roll'], replayed_data['roll'], atol=np.radians(0.55))
 
   def test_single_timing_spike(self):
