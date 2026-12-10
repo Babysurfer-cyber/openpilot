@@ -7,15 +7,16 @@ import pytest
 from cereal import car, custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (REAR_CONFIRM_TIMEOUT_S, REAR_NEAR_HOLD_S, AutoOvertake,
-                                                                       OvertakeState)
+                                                                       OvertakeSession, OvertakeState)
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_RIGHT
+from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneLayout
 
 
 @pytest.fixture
 def inputs():
   cs = car.CarState.new_message(canValid=True, vEgo=110. / 3.6, vCruise=110., gearShifter='drive',
                                 navLinkClass=1, navDataValid=True, leftLaneLine=10, rightLaneLine=10,
-                                rightRearRadarValid=True)
+                                rightRearRadarValid=True, laneLineInfoValid=True)
   md = log.ModelDataV2.new_message()
   md.init('laneLines', 4)
   md.init('roadEdges', 2)
@@ -37,6 +38,13 @@ def tick(policy, data, count=1):
     policy.update(carstate=data.cs, modeldata=data.md, radarState=data.radar, carrotMan=data.carrot,
                   lateral_active=True, enabled=True, need_torque=0, lane_change_delay=0., driver_lever=False,
                   fsm_state=log.LaneChangeState.off, fsm_direction=log.LaneChangeDirection.none)
+
+
+def lane1_session(policy, state):
+  """The policy in a lane-1 state of an overtake that started in general lane 2 = physical 2, no bus-only lane."""
+  policy.session = OvertakeSession(2, 2, LaneLayout(BusLane.ABSENT, 0, 0))
+  policy._set_state(state)
+  return policy
 
 
 def observed_rear(data, *, distance=22., lateral=3.5):
@@ -159,7 +167,7 @@ def test_unconfirmed_rear_never_requests_a_right_return(inputs, state):
   inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   inputs.radar.leadOne.status = False
-  policy._set_state(state)
+  lane1_session(policy, state)
   tick(policy, inputs)
   assert policy.state == OvertakeState.RETURN_WAIT
   assert policy.request == policy.lamp == BLINKER_NONE and not policy.start_allowed
@@ -169,7 +177,7 @@ def test_return_signal_requires_rear_clearance_each_frame(inputs):
   inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   observed_rear(inputs)
-  policy._set_state(OvertakeState.RETURN_WAIT)
+  lane1_session(policy, OvertakeState.RETURN_WAIT)
   tick(policy, inputs, 20)
   assert policy.state == OvertakeState.SIGNAL_RIGHT
   assert policy.request == policy.lamp == BLINKER_RIGHT
@@ -184,7 +192,7 @@ def test_reaching_lane1_clears_earlier_rear_evidence(inputs):
   observed_rear(inputs)
   policy._track_rear(inputs.cs)
   assert policy.rear_confirmed
-  policy._set_state(OvertakeState.CHANGING_LEFT)
+  lane1_session(policy, OvertakeState.CHANGING_LEFT)
   policy.seen_finishing = True
   observed_rear(inputs, distance=0.)
   tick(policy, inputs)   # the FSM reports off after finishing: the lane change is done
@@ -196,8 +204,7 @@ def _passing_policy(inputs):
   inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   inputs.radar.leadOne.status = False
-  policy._set_state(OvertakeState.PASSING)
-  return policy
+  return lane1_session(policy, OvertakeState.PASSING)
 
 
 def test_no_rear_observation_waives_the_confirmation_only_after_60s(inputs):
