@@ -2185,25 +2185,24 @@ def test_normal_confirmation_does_not_change_at_25_metres() -> None:
     RadarMotionPredictor(),
     (3.0, 2.8, 2.6, 2.4),
   )
-  common = {
-    "cut_in_probability": 0.8,
-    "path_entry_probability": 0.8,
-    "predicted_path_overlap_s": 1.5,
-    "current_path_occupancy": False,
-  }
+  prediction = replace(
+    prediction,
+    cut_in_probability=0.8,
+    path_entry_probability=0.8,
+    predicted_path_overlap_s=1.5,
+    current_path_occupancy=False,
+  )
   near = replace(
     prediction,
     history=prediction.history[:-1] + (
       replace(prediction.history[-1], d_rel=10.0),
     ),
-    **common,
   )
   far = replace(
     prediction,
     history=prediction.history[:-1] + (
       replace(prediction.history[-1], d_rel=40.0),
     ),
-    **common,
   )
   near_tracker = RadarMotionDecisionTracker(
     threshold=0.5,
