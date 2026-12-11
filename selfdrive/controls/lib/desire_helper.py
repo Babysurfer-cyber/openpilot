@@ -30,6 +30,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LA
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TYPES, AtcTurnTracker
+from openpilot.selfdrive.controls.lib.desire_lib.blinker_owner import SOURCE_ATC, SOURCE_OVERTAKE, BlinkerOwnership
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -145,6 +146,10 @@ class DesireHelper:
     self.atc_type = ""
     self.atc_active = 0  # 0: 없음, 1: ATC 동작, 2: 충돌
     self.atc_blinker = 0  # CanfdBlinkerKick: 0 없음, 1 좌, 2 우 (ATC가 켜려는 방향지시등)
+    # 켜진 램프의 점등 주체(blinker_owner.py). ATC가 직접 켠 램프만 새 ATC 방향과의 충돌에서 제외합니다.
+    self.blinker_owner = BlinkerOwnership()
+    self.atc_owner_event = ""
+    self.atc_owner_switching = False
 
     # auto lane change
     self.auto_lane_change_enable = False
@@ -442,6 +447,10 @@ class DesireHelper:
 
   def _update_atc_blinker(self, carrotMan, driver_blinker_state, atc_type, item_changed=False):
     atc_blinker_state = BLINKER_NONE
+    # 운전자 충돌로 취소된 ATC(atc_active 2)는 그 안내 항목에 한정됩니다: 새로운 독립 안내 지점에서 다시 판단합니다.
+    if item_changed and self.atc_active == 2:
+      self.atc_active = 0
+      self.atc_owner_event = "ATC: new guidance item, previous driver cancel released"
 
     # 유지 카운트는 DesireHelper에서 관리
     if self.carrot_lane_change_count > 0:
@@ -463,10 +472,23 @@ class DesireHelper:
     else:
       self.atc_active = 0
 
-    # 충돌 시 ATC 무효
+    # 충돌 시 ATC 무효. 단, 반대쪽 램프가 ATC 자신의 이전 요청으로 켜진 것으로 확인되면(운전자 입력 없음, 램프 피드백
+    # 유효, 비상깜빡이 아님) 충돌이 아닙니다: 새 방향 요청을 유지하고, 차량 측(blinker_kick)은 기존 램프가 완전히
+    # 꺼진 뒤에만 새 방향을 켭니다.
+    switching = False
     if driver_blinker_state != BLINKER_NONE and atc_blinker_state != BLINKER_NONE and driver_blinker_state != atc_blinker_state:
-      atc_blinker_state = BLINKER_NONE
-      self.atc_active = 2
+      if self.atc_active != 2 and self.blinker_owner.atc_owned(driver_blinker_state):
+        switching = True
+      else:
+        if self.atc_active != 2:
+          self.atc_owner_event = (f"ATC: canceled, {'left' if driver_blinker_state == BLINKER_LEFT else 'right'} lamp" +
+                                  f" owner={self.blinker_owner.name(driver_blinker_state)}")
+        atc_blinker_state = BLINKER_NONE
+        self.atc_active = 2
+    if switching and not self.atc_owner_switching:
+      self.atc_owner_event = (f"ATC: {'left' if driver_blinker_state == BLINKER_LEFT else 'right'} lamp is ATC's own," +
+                              f" switching to {'left' if atc_blinker_state == BLINKER_LEFT else 'right'}")
+    self.atc_owner_switching = switching
 
     atc_desire_enabled = atc_blinker_state in (BLINKER_LEFT, BLINKER_RIGHT)
 
@@ -781,6 +803,11 @@ class DesireHelper:
       self.auto_overtake.cooldown = 10.0
 
     # blinkers
+    self.atc_owner_event = ""
+    self.blinker_owner.update(left_on=bool(carstate.leftBlinker), right_on=bool(carstate.rightBlinker),
+                              feedback_valid=bool(getattr(carstate, 'blinkerLampFeedbackValid', False)),
+                              lever=carstate.blinkerLever, stalk_pressed=left_stalk_changed or right_stalk_changed,
+                              dt=DT_MDL)
     driver_st, driver_changed, driver_enabled = self._update_driver_blinker(carstate)
     # 1단을 실제로 누르는 중에는 램프의 순간 소등과 무관하게 그 방향 입력을 유지합니다.
     if self._one_touch_held(carstate) and driver_st == BLINKER_NONE:
@@ -1352,6 +1379,10 @@ class DesireHelper:
     self.auto_overtake_state = self.auto_overtake.display_state
     if atc_turn_request != self.atc_blinker:
       atc_turn_request = 0  # the overtake lamp took the output
+    # 이번 프레임에 차량에 요청한 램프와 그 주체(다음 점등의 주체 판정용).
+    if self.atc_blinker in (BLINKER_LEFT, BLINKER_RIGHT):
+      overtake_owned = ovt_enabled or self.atc_blinker != (int(atc_st) if atc_lamp else 0)
+      self.blinker_owner.note_request(self.atc_blinker, SOURCE_OVERTAKE if overtake_owned else SOURCE_ATC)
     self.atc_turn_tracker.observe_output(
       request=atc_turn_request, lamp_left=bool(getattr(carstate, 'leftBlinkerLampRaw', False)),
       lamp_right=bool(getattr(carstate, 'rightBlinkerLampRaw', False)),
@@ -1369,6 +1400,8 @@ class DesireHelper:
       # ATC는 일반 2차로 제한 없이 기존대로 동작합니다. 시작 시점의 물리 차로·버스전용차로 운영 상태만 기록합니다.
       direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
       self.desireLog = f"ATC lane change {direction} | {self.lane_context.summary} | {self.bus_lane_schedule.summary}"
+    elif self.atc_owner_event:
+      self.desireLog = self.atc_owner_event
     elif self.atc_turn_tracker.log_event:
       mode = "apply" if self.atcTurnBlinkerOff == 1 else "shadow"
       self.desireLog = f"{self.atc_turn_tracker.log_event} [{mode}]"
