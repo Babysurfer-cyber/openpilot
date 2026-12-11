@@ -24,7 +24,9 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.system.hardware.hw import DEFAULT_DOWNLOAD_CACHE_ROOT
 from openpilot.tools.lib.comma_car_segments import get_url as get_public_log_url
-from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, auto_source, openpilotci_source, internal_source, comma_api_source
+from openpilot.tools.lib.logreader import (
+  LogReader, LogsUnavailable, auto_source, comma_api_source, internal_source, openpilotci_source, openpilotci_source_zst,
+)
 from openpilot.tools.lib.route import SegmentName
 
 SafetyModel = car.CarParams.SafetyModel
@@ -135,7 +137,7 @@ class TestCarModelBase(unittest.TestCase):
             response.raise_for_status()
             lr = sorted(LogReader.from_bytes(response.content), key=lambda event: event.logMonoTime)
         else:
-          sources = [internal_source] if INTERNAL_SEG_LIST else [openpilotci_source, comma_api_source]
+          sources = [internal_source] if INTERNAL_SEG_LIST else [openpilotci_source, comma_api_source, openpilotci_source_zst]
           lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
         return cls.get_testing_data_from_logreader(lr)
       except (LogsUnavailable, AssertionError, requests.RequestException):
