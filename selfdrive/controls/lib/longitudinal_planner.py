@@ -11,7 +11,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, N
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import DANGER_ZONE_COST, LongitudinalMpc, N, blended_follow_danger_cost
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.cutin_predecel import (
   apply_cutin_predecel_accel_limit,
@@ -150,7 +150,8 @@ class LongitudinalPlanner:
     return x, v, a, j, throttle_prob
 
   def update(self, sm, carrot):
-    self.mpc.mode = 'blended' if sm['selfdriveState'].experimentalMode else 'acc'
+    experimental_mode = sm['selfdriveState'].experimentalMode
+    self.mpc.mode = 'blended' if experimental_mode else 'acc'
 
     if len(sm['carControl'].orientationNED) == 3:
       accel_coast = get_coast_accel(sm['carControl'].orientationNED[1])
@@ -279,11 +280,17 @@ class LongitudinalPlanner:
       accel_limits_turns[1], self.a_desired, cutin_predecel_limit,
     )
 
+    blended_danger_cost = DANGER_ZONE_COST
+    if (experimental_mode and self.mpc.mode == 'blended' and radar_state_current
+        and prev_accel_constraint and not force_slow_decel and sm['carControl'].longActive
+        and not (sm['carState'].gasPressed or sm['carState'].brakePressed)):
+      blended_danger_cost = blended_follow_danger_cost(v_ego, sm['radarState'])
     self.mpc.set_weights(
       prev_accel_constraint,
       personality=sm['selfdriveState'].personality,
       jerk_factor=carrot.jerk_factor_apply,
       a_change_cost_starting=carrot.aChangeCostStarting,
+      blended_danger_cost=blended_danger_cost,
     )
     self.mpc.set_accel_limits(accel_limits_turns[0], accel_limits_turns[1])
     self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
