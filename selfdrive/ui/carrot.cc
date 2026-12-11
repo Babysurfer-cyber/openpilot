@@ -1481,9 +1481,10 @@ protected:
         if (!carrot_man.getVehicleNaviAtcActive() || (turn != 1 && turn != 2)) return -1;
         const int dist = std::max(0, carrot_man.getXDistToTurn());
         // "atc left/right" (lane change toward the turn lane) shows the lane change arrow, "turn ..." the turn arrow.
-        const std::string atc_type = carrot_man.getAtcType();
-        const bool canceled = vehicle_navi_hud::atc_canceled(atc_type);
-        const auto icon = vehicle_navi_hud::icon_for(turn, atc_type);
+        // (a local name distinct from the TurnInfoDrawer::atc_type member: the device build uses -Werror -Wshadow)
+        const std::string vnavi_atc_type = carrot_man.getAtcType();
+        const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);
+        const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
         NVGcolor stroke_color = COLOR_WHITE;
