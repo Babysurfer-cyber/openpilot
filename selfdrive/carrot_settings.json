@@ -1026,6 +1026,22 @@
       "cdescr": "0: 影子模式(默认), 1: 应用. 判断京釜高速公交专用车道区间(GPS)与运营时间(工作日、周末、公休日、春节/中秋)。0 仅记录结果，自动超车的一般车道编号仍始终排除公交专用车道。1 仅在确认运营结束时将其计入一般车道编号，运营状态未知时不确定一般车道编号。即使运营结束也不会自动变道进入蓝线车道。在日志与影子验证前请勿设为1。"
     },
     {
+      "group": "조향일반",
+      "name": "AtcTurnBlinkerOff",
+      "title": "ATC: 회전 완료 후 깜빡이 자동 소등(0)",
+      "descr": "0:섀도(기본)\n1:적용\nATC 좌/우회전에서 차량이 실제로 회전(요레이트 누적 방향 변화)한 뒤 조향을 풀고 직진하면 회전 완료로 판단합니다. 0은 판단 결과를 기록만 하고 깜빡이는 기존처럼 내비 안내가 끝날 때까지 유지합니다. 1은 회전 완료 시 ATC 깜빡이 요청을 끝내고, 같은 안내 항목(거리 보정·재수신·내비 전환)으로 다시 켜지 않습니다. 운전자가 켠 깜빡이는 끄지 않습니다. 실차 로그와 섀도 검증 전에는 1로 바꾸지 마세요.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Turn signal off after the turn(0)",
+      "edescr": "0: shadow (default), 1: apply. An ATC left/right turn is complete once the car has rotated toward the turn (integrated yaw rate) and then drives straight with the wheel centered. 0 only records the result; the turn signal stays until the navigation guidance ends, as before. 1 ends the ATC turn signal request at completion and does not light it again for the same guidance item (distance correction, repeated reception, navigation source change). A turn signal lit by the driver is never turned off. Do not set 1 before real-vehicle log and shadow validation.",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 转弯完成后自动关闭转向灯(0)",
+      "cdescr": "0: 影子模式(默认), 1: 应用. ATC 左/右转时，车辆实际转向(累计横摆角)后回正方向盘直行即判定转弯完成。0 仅记录结果，转向灯仍按原来方式保持到导航引导结束。1 在转弯完成时结束 ATC 转向灯请求，同一引导项目(距离修正、重新接收、导航切换)不再重新点亮。不会关闭驾驶员打开的转向灯。在实车日志与影子验证前请勿设为1。"
+    },
+    {
       "group": "버튼설정",
       "name": "CruiseButtonMode",
       "title": "크루즈버튼작동모드(0)",
