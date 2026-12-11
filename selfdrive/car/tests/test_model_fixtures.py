@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from cereal import car
 
@@ -33,8 +34,8 @@ class Unavailable(Exception):
 @pytest.mark.parametrize("segment", [None, 7])
 def test_logreader_uses_source_callback_and_preserves_source_order(internal, segment):
   calls = []
-  public, api, private = object(), object(), object()
-  expected = [private] if internal else [public, api]
+  public, api, public_zst, private = object(), object(), object(), object()
+  expected = [private] if internal else [public, api, public_zst]
 
   def auto_source(segment_range, mode, sources):
     assert sources == expected
@@ -50,8 +51,9 @@ def test_logreader_uses_source_callback_and_preserves_source_order(internal, seg
 
   cls = car_model_fixture(LogReader=logreader, LogsUnavailable=Unavailable, auto_source=auto_source,
                           INTERNAL_SEG_LIST="internal" if internal else "", openpilotci_source=public,
-                          comma_api_source=api, internal_source=private)
-  cls.test_route = SimpleNamespace(route="synthetic", segment=segment)
+                          comma_api_source=api, openpilotci_source_zst=public_zst, internal_source=private,
+                          requests=requests)
+  cls.test_route = SimpleNamespace(route="synthetic", segment=segment, use_public_dataset=False)
   cls.get_testing_data_from_logreader = staticmethod(lambda reader: (reader, "CAN", False))
   if segment is None:
     assert cls.get_testing_data() == ("synthetic_reader", "CAN", False)
