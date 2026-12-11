@@ -93,27 +93,13 @@ class CameraWsHub:
       for camera in self.CAMERA_SERVICE_CANDIDATES
     }
     self._sm_frame_id: dict[str, int] = {}
-    self._last_codec: dict[str, str] = {
-      camera: "" for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
-    self._last_frame_id: dict[str, int] = {
-      camera: -1 for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
-    self._last_frame_at_mono: dict[str, float] = {
-      camera: 0.0 for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
-    self._selected_service: dict[str, str] = {
-      camera: "" for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
-    self._frame_count: dict[str, int] = {
-      camera: 0 for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
-    self._queue_drop_count: dict[str, int] = {
-      camera: 0 for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
-    self._send_drop_count: dict[str, int] = {
-      camera: 0 for camera in self.CAMERA_SERVICE_CANDIDATES
-    }
+    self._last_codec: dict[str, str] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, "")
+    self._last_frame_id: dict[str, int] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, -1)
+    self._last_frame_at_mono: dict[str, float] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, 0.0)
+    self._selected_service: dict[str, str] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, "")
+    self._frame_count: dict[str, int] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, 0)
+    self._queue_drop_count: dict[str, int] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, 0)
+    self._send_drop_count: dict[str, int] = dict.fromkeys(self.CAMERA_SERVICE_CANDIDATES, 0)
     self._ws_send_failures: dict[web.WebSocketResponse, int] = {}
     self._lock = asyncio.Lock()
 

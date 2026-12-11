@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import errno
 import ipaddress
@@ -235,7 +236,7 @@ class CarrotNaviReceiver:
     self._cereal_publish_count = 0
     self._cereal_error: str | None = None
     self._item_log_states: dict[str, tuple] = {}
-    self.item_log = _cloudlog_event  # callable(event, fields); state changes only
+    self.item_log: Callable[[str, dict[str, Any]], None] = _cloudlog_event  # state changes only
 
   def _log_item_locked(self, name: str, record: ItemRecord | None, cause: str, gap_ns: int | None = None) -> None:
     if name not in LOGGED_ITEM_NAMES:
@@ -345,9 +346,10 @@ class CarrotNaviReceiver:
         elif not isinstance(value, dict):
           raise ValueError(f"v2 JSON {name} value must be an object")
       else:
-        reason = envelope.get("reason")
-        if value is not None or not isinstance(reason, str) or not 0 < len(reason) <= 64:
+        absence_reason = envelope.get("reason")
+        if value is not None or not isinstance(absence_reason, str) or not 0 < len(absence_reason) <= 64:
           raise ValueError("absent JSON item must contain value=null and a reason")
+        reason = absence_reason
       key = f"json:{name}"
       previous = self._records.get(key)
       if previous is not None and sequence <= previous.sequence:
@@ -436,14 +438,14 @@ class CarrotNaviReceiver:
     self._state_changed.set()
 
 
-RECEIVER_KEY = web.AppKey("carrot_navi_receiver", CarrotNaviReceiver)
-WEBSOCKETS_KEY = web.AppKey("carrot_navi_websockets", set)
-CONTROL_OWNER_KEY = web.AppKey("carrot_navi_control_owner", object)
-
-
 @dataclass
 class ControlOwner:
   socket: web.WebSocketResponse | None = None
+
+
+RECEIVER_KEY = web.AppKey("carrot_navi_receiver", CarrotNaviReceiver)
+WEBSOCKETS_KEY = web.AppKey("carrot_navi_websockets", set[web.WebSocketResponse])
+CONTROL_OWNER_KEY = web.AppKey("carrot_navi_control_owner", ControlOwner)
 
 
 def _protocol_error(code: str, message: str) -> dict[str, Any]:
@@ -547,14 +549,16 @@ async def traffic_diagnostic(request: web.Request) -> web.Response:
 
 
 async def _close_websockets(app: web.Application) -> None:
+  websockets = app[WEBSOCKETS_KEY]
   await asyncio.gather(*(ws.close(code=1001, message=b"receiver shutdown")
-                         for ws in tuple(app[WEBSOCKETS_KEY])), return_exceptions=True)
+                         for ws in tuple(websockets)), return_exceptions=True)
 
 
 def create_app(receiver: CarrotNaviReceiver | None = None) -> web.Application:
   app = web.Application(client_max_size=MAX_MESSAGE_BYTES)
   app[RECEIVER_KEY] = receiver or CarrotNaviReceiver()
-  app[WEBSOCKETS_KEY] = set()
+  websockets: set[web.WebSocketResponse] = set()
+  app[WEBSOCKETS_KEY] = websockets
   app[CONTROL_OWNER_KEY] = ControlOwner()
   app.router.add_get("/", index)
   app.router.add_get("/health", health)

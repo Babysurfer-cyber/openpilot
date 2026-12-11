@@ -4,14 +4,16 @@ from __future__ import annotations
 import math
 import threading
 import time
-from typing import Any, TYPE_CHECKING
+from typing import Any, Protocol
 
 from openpilot.selfdrive.carrot.route_traffic import extract_route_traffic
 from openpilot.selfdrive.carrot.navi_signal_hud import build_signal_hud
 from openpilot.selfdrive.carrot.navi_signal_legacy import read_legacy_signal_hud
 
-if TYPE_CHECKING:
-  from openpilot.selfdrive.carrot.carrot_navi import CarrotNaviReceiver
+class _NavigationSnapshotSource(Protocol):
+  def cereal_snapshot(self) -> dict[str, Any]: ...
+  def record_cereal_publish(self, error: str | None = None) -> None: ...
+  def wait_for_state_change(self, timeout: float) -> bool: ...
 
 
 SCHEMA_VERSION = 1
@@ -343,9 +345,10 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
 
 
 class CarrotNaviCerealPublisher:
-  def __init__(self, receiver: CarrotNaviReceiver, messaging_module: Any | None = None) -> None:
+  def __init__(self, receiver: _NavigationSnapshotSource, messaging_module: Any | None = None) -> None:
     if messaging_module is None:
-      import cereal.messaging as messaging_module
+      import cereal.messaging
+      messaging_module = cereal.messaging
     self.receiver = receiver
     self.messaging = messaging_module
     self.pm = messaging_module.PubMaster(["carrotNavi"])

@@ -10,8 +10,11 @@ camera is verifiably behind.
 import pytest
 
 from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive as integrated_drive
-from openpilot.selfdrive.car.tests.test_auto_mode_policy import auto_drive as auto_drive
+from openpilot.selfdrive.car.tests import test_auto_mode_policy
 from openpilot.selfdrive.car.tests.test_auto_mode_policy import configure, step, tap
+
+
+auto_drive = test_auto_mode_policy.auto_drive
 
 
 def set_speed(drive, kph):

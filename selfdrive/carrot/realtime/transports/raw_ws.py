@@ -188,8 +188,6 @@ class RawWsHub:
 
         for ws in stale:
           await self.unregister_client(ws, close_code=1011, close_message=b"raw_send_timeout")
-    except asyncio.CancelledError:
-      raise
     finally:
       async with self._lock:
         current = self._tasks.get(service)
