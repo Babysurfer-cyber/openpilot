@@ -44,8 +44,70 @@ static float arrow_right(int turn) {
   return hud::icon_x(turn) + (turn == 1 ? hud::TURN_L_RIGHT : hud::TURN_R_RIGHT) * hud::ICON_SIZE / hud::IMAGE_SIZE;
 }
 
+// Visible arrow of any icon on screen.
+static float icon_arrow_center(hud::Icon icon) {
+  const float scale = float(hud::ICON_SIZE) / hud::IMAGE_SIZE;
+  return hud::icon_x(icon) + (hud::arrow_left(icon) + hud::arrow_right(icon)) / 2.0f * scale;
+}
+
+static void test_icon_selection() {
+  using hud::icon_for;
+  // §8: turn / prepare -> turn arrow, "atc left/right" -> lane change arrow (waiting or executing alike).
+  assert(icon_for(1, "turn left prepare") == hud::TURN_L);
+  assert(icon_for(1, "atc left") == hud::LANE_CHANGE_L);
+  assert(icon_for(1, "turn left") == hud::TURN_L);
+  assert(icon_for(2, "turn right prepare") == hud::TURN_R);
+  assert(icon_for(2, "atc right") == hud::LANE_CHANGE_R);
+  assert(icon_for(2, "turn right") == hud::TURN_R);
+  // Canceled keeps the lane change side (drawn at 35 %).
+  assert(icon_for(1, "atc left canceled") == hud::LANE_CHANGE_L && hud::atc_canceled("atc left canceled"));
+  assert(icon_for(2, " ATC Right Canceled ") == hud::LANE_CHANGE_R && hud::atc_canceled(" ATC Right Canceled "));
+  assert(!hud::atc_canceled("atc right") && !hud::atc_canceled("turn left prepare"));
+  // Unknown types, other maneuvers and a side that disagrees with xTurnInfo: the turn arrow of xTurnInfo.
+  for (const char *t : {"", "none", "fork left", "atc left prepare", "atc leftish", "straight"}) {
+    assert(icon_for(1, t) == hud::TURN_L);
+    assert(icon_for(2, t) == hud::TURN_R);
+  }
+  assert(icon_for(1, "atc right") == hud::TURN_L && icon_for(2, "atc left") == hud::TURN_R);
+  assert(icon_for(1, "turn right") == hud::TURN_L && icon_for(2, "turn left") == hud::TURN_R);
+  // The registered image names (carrot.cc image table).
+  assert(std::string(hud::icon_name(hud::TURN_L)) == "ic_turn_l" && std::string(hud::icon_name(hud::TURN_R)) == "ic_turn_r");
+  assert(std::string(hud::icon_name(hud::LANE_CHANGE_L)) == "ic_lane_change_l");
+  assert(std::string(hud::icon_name(hud::LANE_CHANGE_R)) == "ic_lane_change_r");
+}
+
+static void test_lane_change_icons_centered() {
+  const float slot_center = hud::ICON_SLOT_X + hud::ICON_SIZE / 2.0f;
+  const float scale = float(hud::ICON_SIZE) / hud::IMAGE_SIZE;
+  for (hud::Icon icon : {hud::TURN_L, hud::TURN_R, hud::LANE_CHANGE_L, hud::LANE_CHANGE_R}) {
+    // Every icon's visible arrow on the slot center (within rounding), inside the slot, clear of the text.
+    assert(std::fabs(icon_arrow_center(icon) - slot_center) <= 0.5f);
+    const float left = hud::icon_x(icon) + hud::arrow_left(icon) * scale;
+    const float right = hud::icon_x(icon) + hud::arrow_right(icon) * scale;
+    assert(left >= hud::ICON_SLOT_X && right <= hud::ICON_SLOT_X + hud::ICON_SIZE);
+    assert(hud::TEXT_X - right >= 40.0f);
+  }
+  // Glow (alpha >= 1, right edge exclusive): lane_change_l 142-254, lane_change_r 14-126 of 268.
+  assert(hud::icon_x(hud::LANE_CHANGE_L) + 142.0f * scale >= hud::BOX_X + 16);
+  assert(hud::icon_x(hud::LANE_CHANGE_L) + 254.0f * scale <= hud::TEXT_X - 40);
+  assert(hud::icon_x(hud::LANE_CHANGE_R) + 14.0f * scale >= hud::BOX_X + 16);
+  assert(hud::icon_x(hud::LANE_CHANGE_R) + 126.0f * scale <= hud::TEXT_X - 40);
+  // Switching between the turn and the lane change arrow of a side does not move the visible arrow:
+  // the image lands on the same pixel column (final x: left 5, right 67).
+  assert(hud::icon_x(hud::LANE_CHANGE_L) == hud::icon_x(hud::TURN_L));
+  assert(hud::icon_x(hud::LANE_CHANGE_R) == hud::icon_x(hud::TURN_R));
+  assert(hud::icon_x(hud::TURN_L) == 5 && hud::icon_x(hud::TURN_R) == 67);
+  // All four share one axis (left vs right within 1 px).
+  assert(std::fabs(icon_arrow_center(hud::LANE_CHANGE_L) - icon_arrow_center(hud::LANE_CHANGE_R)) <= 1.0f);
+  // The CarrotNavi HUD's +-60 px at 256 px is reproduced by the lane change arrows' measured centers too.
+  assert(std::fabs(hud::arrow_offset(hud::LANE_CHANGE_L) * 256.0f / hud::ICON_SIZE - 60.0f) < 3.0f);
+  assert(std::fabs(hud::arrow_offset(hud::LANE_CHANGE_R) * 256.0f / hud::ICON_SIZE + 60.0f) < 3.0f);
+}
+
 int main() {
   const float slot_center = hud::ICON_SLOT_X + hud::ICON_SIZE / 2.0f;
+  test_icon_selection();
+  test_lane_change_icons_centered();
 
   // The distance text keeps its original place (box x + 16 + icon 128 + 12), for every distance.
   static_assert(hud::TEXT_X == hud::BOX_X + 16 + hud::ICON_SIZE + 12, "distance text position as before");
@@ -85,7 +147,8 @@ int main() {
   static_assert(hud::ICON_SIZE == 128, "icon size as before");
 
   // The arrow extents are measured on 268 x 268 images.
-  for (const char *path : {"selfdrive/assets/images/turn_l.png", "selfdrive/assets/images/turn_r.png"}) {
+  for (const char *path : {"selfdrive/assets/images/turn_l.png", "selfdrive/assets/images/turn_r.png",
+                           "selfdrive/assets/images/lane_change_l.png", "selfdrive/assets/images/lane_change_r.png"}) {
     unsigned w = 0, h = 0;
     png_size(path, &w, &h);
     assert(w == unsigned(hud::IMAGE_SIZE) && h == unsigned(hud::IMAGE_SIZE));
@@ -97,7 +160,13 @@ int main() {
   const std::string ui = read("selfdrive/ui/carrot.cc");
   assert(count(ui, "drawVehicleNaviTurn(s, ") == 0);
   assert(count(ui, "drawVehicleNaviTurn(s)") == 5);
-  assert(count(ui, "{vehicle_navi_hud::icon_x(turn), y + (h - sz) / 2, sz, sz}") == 1);
+  assert(count(ui, "{vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz}") == 1);
+  assert(count(ui, "vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);") == 1);
+  assert(count(ui, "const auto icon = vehicle_navi_hud::icon_for(turn, atc_type);") == 1);
+  assert(count(ui, "const bool canceled = vehicle_navi_hud::atc_canceled(atc_type);") == 1);
+  // The images are the registered ones, unchanged.
+  assert(count(ui, "{\"ic_lane_change_l\", \"../assets/images/lane_change_l.png\"}") == 1);
+  assert(count(ui, "{\"ic_lane_change_r\", \"../assets/images/lane_change_r.png\"}") == 1);
   assert(count(ui, "ui_draw_text(s, vehicle_navi_hud::TEXT_X, y + h / 2, str, 50, COLOR_WHITE, BOLD);") == 1);
   assert(count(ui, "y = vehicle_navi_hud::SAFE_BAR_Y") == 1);
   assert(count(ui, "off_x = -60; off_y = 0; sz = 256;") == 2);
