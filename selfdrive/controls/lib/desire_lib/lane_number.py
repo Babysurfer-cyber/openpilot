@@ -41,6 +41,15 @@ Bus-only lane:
 general lane = physical lane - 1 with an excluded bus-only lane at physical 1, = physical lane without one or with
 an included one.
 
+ATC lane change gate (atc_lane_gate, "atc left/right" of either navigation): the same estimate decides whether
+an ATC lane change toward a side may be evaluated at all. Lane 1 is the leftmost lane; the map count only bounds.
+  hold    no valid map lane count, a one-lane road (map), ego lane unknown, map and camera disagree, or the
+          estimate has not held CONFIRM_S yet
+  block   left from lane 1, right from the map's last lane (with a camera lane on that side: a merging road,
+          a pocket lane or an unmapped lane is suspected)
+  ""      the existing safety conditions (lines, BSD, lane width, steering, lamp) decide as before
+A hold or block applies at once; only the release waits for CONFIRM_S. Nothing here ever allows a lane change.
+
 Confidence: HIGH once the same estimate (physical, general, bus lane, map count) has held for CONFIRM_S with fresh OEM
 line data and no count mismatch; LOW for an estimate that has not; NONE without a general lane number.
 """
@@ -191,6 +200,7 @@ class LaneNumber:
     self.mismatch = ""
     self.confidence = LaneConfidence.NONE
     self.crossings = 0                # lane-line crossings confirmed during FSM lane changes since the reset
+    self.right_lane_seen = False      # camera: a real lane right of ego (LanePosition)
 
   # ───────────────────────── outputs ─────────────────────────
   @property
@@ -234,6 +244,26 @@ class LaneNumber:
       return "lane number not confirmed"
     return ""
 
+  def atc_lane_gate(self, side: int) -> tuple[str, str]:
+    """("hold" | "block" | "", reason) for an ATC lane change toward side (1 left, 2 right)."""
+    count, physical = self.map_lane_count, self.physical_lane
+    if count == 0:
+      return "hold", "map lane count unavailable"
+    if count == 1:
+      return "hold", "one-lane road (map)" + (", merging space on the right" if self.right_lane_seen else "")
+    if physical == 0:
+      return "hold", "ego lane unknown"
+    if self.mismatch:
+      return "hold", self.mismatch
+    if side == 1 and physical == 1:
+      return "block", "lane 1: no lane on the left"
+    if side == 2 and physical == count:
+      return "block", (f"lane {physical} of {count}: merge/pocket lane suspected on the right" if self.right_lane_seen
+                       else f"lane {physical} of {count}: last lane (map)")
+    if self._stable_timer < CONFIRM_S:
+      return "hold", "lane estimate not confirmed"
+    return "", ""
+
   def in_lane(self, general_lane: int, physical_lane: int, layout: LaneLayout, operation: BusOperation) -> str:
     """'' when the estimate puts ego in this general and physical lane of this layout, otherwise why not.
 
@@ -275,6 +305,7 @@ class LaneNumber:
     self.map_lane_count = count if map_valid else 0
 
     camera = self.camera_lane = _camera_lane(lane)
+    self.right_lane_seen = lane.right_lane_exists
     physical, source, bus, position, in_bus = 0, "", BusLane.UNKNOWN, 0, False
     if camera == 1:
       physical, source = 1, "camera"
