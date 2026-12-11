@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 import math
-from typing import Any
+from typing import Any, TYPE_CHECKING, TypedDict
 
 import numpy as np
 
@@ -93,6 +93,14 @@ class LaneChangeGapPlan:
                  (1.0 - max(MIN_RETAINED_RATIO, ratio)) * t_follow * v_ego) * self.confidence
     return amount * np.clip((horizons - self.clearance_s - 0.35) / 0.5, 0.0, 1.0)
 
+if TYPE_CHECKING:
+  class _PlanInputs(TypedDict):
+    active: bool
+    primary_id: int
+    targets: tuple[GapLead, ...]
+    entry_ids: tuple[int, ...]
+    selected_ids: tuple[int, ...]
+
 
 class LaneChangeGapTracker:
   def __init__(self):
@@ -137,9 +145,9 @@ class LaneChangeGapTracker:
     elif not 0.0 < now - self.last_time <= 0.15:
       self.selection_changed = True
     self.selection_changed |= selected_ids != self.entry_ids
-    base = {'active': True, 'primary_id': self.primary_id, 'targets': targets,
-            'entry_ids': self.entry_ids, 'selected_ids': selected_ids}
-    def inactive(reason):
+    base: _PlanInputs = {'active': True, 'primary_id': self.primary_id, 'targets': targets,
+                         'entry_ids': self.entry_ids, 'selected_ids': selected_ids}
+    def inactive(reason: str) -> LaneChangeGapPlan:
       return LaneChangeGapPlan(**base, reason=reason)
     if not all(math.isfinite(v) for v in (v_ego, yaw_rate)) or not 5.0 <= v_ego <= 35.0 or abs(yaw_rate) > 0.08:
       self.history.clear()

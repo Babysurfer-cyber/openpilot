@@ -37,7 +37,7 @@ class RealtimeBroker:
   ) -> None:
     if messaging is None:
       raise RuntimeError(
-        "realtime broker requires openpilot native messaging artifacts. "
+        "realtime broker requires openpilot native messaging artifacts. " +
         "Build openpilot first so msgq/ipc_pyx.so is available."
       ) from _MESSAGING_IMPORT_ERROR
 

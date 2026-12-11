@@ -534,23 +534,23 @@ def _set_param_value(name: str, value: Any) -> None:
 # -----------------------
 # Web handlers
 # -----------------------
-async def handle_index(request: web.Request) -> web.Response:
+async def handle_index(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(WEB_DIR, "index.html"))
 
 # Legacy direct-file routes kept for backward compatibility.
-async def handle_appjs(request: web.Request) -> web.Response:
+async def handle_appjs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_core.js"))
 
-async def handle_appcss(request: web.Request) -> web.Response:
+async def handle_appcss(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(CSS_DIR, "app.css"))
 
-async def handle_appcorejs(request: web.Request) -> web.Response:
+async def handle_appcorejs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_core.js"))
 
-async def handle_apppagesjs(request: web.Request) -> web.Response:
+async def handle_apppagesjs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_pages.js"))
 
-async def handle_apprealtimejs(request: web.Request) -> web.Response:
+async def handle_apprealtimejs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_realtime.js"))
 
 async def api_settings(request: web.Request) -> web.Response:
@@ -941,13 +941,13 @@ async def _run_tool_job(job: dict[str, Any]) -> None:
       if branch.startswith("origin/"):
         local_branch = branch.replace("origin/", "", 1)
         script = (
-          f"if git rev-parse --verify {shlex.quote(local_branch)} >/dev/null 2>&1; "
-          f"then git switch {shlex.quote(local_branch)}; "
+          f"if git rev-parse --verify {shlex.quote(local_branch)} >/dev/null 2>&1; " +
+          f"then git switch {shlex.quote(local_branch)}; " +
           f"else git switch -c {shlex.quote(local_branch)} --track {shlex.quote(branch)}; fi"
         )
       else:
         script = (
-          f"git switch {shlex.quote(branch)} || "
+          f"git switch {shlex.quote(branch)} || " +
           f"git switch -c {shlex.quote(branch)} --track {shlex.quote(f'origin/{branch}')}"
         )
       rc = await _tool_stream_exec(job, ["bash", "-lc", script], cwd=repo_dir, timeout=180)
@@ -1436,7 +1436,7 @@ async def api_tools(request: web.Request) -> web.Response:
       log_path = "/data/media/tmux.log"
 
       cmd = (
-        "rm -f /data/media/tmux.log && "
+        "rm -f /data/media/tmux.log && " +
         "tmux capture-pane -pq -S-1000 > /data/media/tmux.log"
       )
 
@@ -1887,7 +1887,7 @@ async def ws_terminal(request: web.Request) -> web.WebSocketResponse:
       pass
   return ws
 
-async def handle_download_tmux(request: web.Request) -> web.Response:
+async def handle_download_tmux(request: web.Request) -> web.Response | web.FileResponse:
   path = "/data/media/tmux.log"
   if not os.path.exists(path):
     return web.json_response({"ok": False, "error": "file not found"}, status=404)
@@ -1993,7 +1993,7 @@ def _restore_param_values_from_backup(values: dict[str, Any]) -> dict[str, Any]:
 
   return {"ok_cnt": ok_cnt, "fail_cnt": fail_cnt, "fails": fails[:30]}
 
-async def handle_download_params_backup(request: web.Request) -> web.Response:
+async def handle_download_params_backup(request: web.Request) -> web.Response | web.FileResponse:
   path = PARAMS_BACKUP_PATH
   if not os.path.exists(path):
     return web.json_response({"ok": False, "error": "file not found"}, status=404)
@@ -2185,9 +2185,9 @@ async def api_time_sync(request: web.Request) -> web.Response:
 
   if effective_debug:
     print(
-      f"[time_sync] result ok={result.get('ok')} "
-      f"applied={result.get('applied')} "
-      f"diff_sec={result.get('diff_sec')} "
+      f"[time_sync] result ok={result.get('ok')} " +
+      f"applied={result.get('applied')} " +
+      f"diff_sec={result.get('diff_sec')} " +
       f"message={result.get('message')}"
     )
 

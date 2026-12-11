@@ -275,19 +275,19 @@ def main(demo=False):
       if now - last_fail_print_t > 1.0:
         last_fail_print_t = now
 
-        print(f"\n[liveTorque all_checks FAIL] frame={sm.frame} "
+        print(f"\n[liveTorque all_checks FAIL] frame={sm.frame} " +
               f"alive={ok_alive} freq={ok_freq} valid={ok_valid}")
 
         for s in sm.services:
           recv_age_ms = (now - sm.recv_time[s]) * 1000.0 if sm.recv_time[s] > 0 else -1.0
           print(
-            f"  {s:16s} "
-            f"seen={sm.seen[s]} "
-            f"updated={sm.updated[s]} "
-            f"alive={sm.alive[s]} "
-            f"freq_ok={sm.freq_ok[s]} "
-            f"valid={sm.valid[s]} "
-            f"recv_age_ms={recv_age_ms:7.1f} "
+            f"  {s:16s} " +
+            f"seen={sm.seen[s]} " +
+            f"updated={sm.updated[s]} " +
+            f"alive={sm.alive[s]} " +
+            f"freq_ok={sm.freq_ok[s]} " +
+            f"valid={sm.valid[s]} " +
+            f"recv_age_ms={recv_age_ms:7.1f} " +
             f"logMonoTime={sm.logMonoTime[s]}"
           )
 

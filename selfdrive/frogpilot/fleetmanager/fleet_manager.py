@@ -59,8 +59,8 @@ app = Flask(__name__)
 # Preview generation is bounded and never blocks the Dashcam page response.
 PREVIEW_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fleet-preview")
 PREVIEW_LOCK = threading.Lock()
-PREVIEW_PENDING = set()
-PREVIEW_RETRY_AFTER = {}
+PREVIEW_PENDING: set[str] = set()
+PREVIEW_RETRY_AFTER: dict[str, float] = {}
 PREVIEW_QUEUE_LIMIT = 8
 PREVIEW_FAILURE_COOLDOWN = 180.0
 FOOTAGE_PAGE_SIZE = 20

@@ -2,7 +2,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from cereal import log
 from openpilot.selfdrive.carrot import signal_road_policy as policy
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard

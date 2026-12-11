@@ -220,7 +220,7 @@ class ModelState:
     off_policy_pkl_path = model_paths.get('off_policy_pkl')
     off_policy_meta_path = model_paths.get('off_policy_meta')
     self._models_dir = model_paths['models_dir']
-    cloudlog.warning(f"Model paths resolved: keys={list(model_paths.keys())}, "
+    cloudlog.warning(f"Model paths resolved: keys={list(model_paths.keys())}, " +
                      f"off_policy_pkl={off_policy_pkl_path}, off_policy_meta={off_policy_meta_path}")
 
     with open(vision_meta_path, 'rb') as f:

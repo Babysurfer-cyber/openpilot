@@ -1,5 +1,4 @@
 """Direct navigation observations must remain distinct from display projections."""
-from types import SimpleNamespace as NS
 
 import pytest
 from cereal import log
@@ -404,7 +403,7 @@ def test_optional_runtime_is_lazy_and_never_subscribes_outside_mode_three():
 
 
 def test_optional_runtime_missing_service_returns_unavailable():
-  runtime = NaviSignalRuntime(sm_factory=lambda: {})
+  runtime = NaviSignalRuntime(sm_factory=dict)
   navi, valid, receipt, now = runtime.read(3, 10.)
   assert navi is None and not valid and receipt == 0. and now == 10.
 

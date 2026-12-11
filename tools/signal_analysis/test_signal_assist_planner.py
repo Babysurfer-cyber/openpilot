@@ -1,4 +1,3 @@
-from pathlib import Path
 from types import SimpleNamespace as NS
 
 from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO

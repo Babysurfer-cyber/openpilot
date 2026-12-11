@@ -26,8 +26,7 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan
 from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle_relief
 from openpilot.selfdrive.modeld.constants import ModelConstants, index_function
-from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel, PrepareDecision
-from openpilot.selfdrive.carrot.signal_start_guard import StartDecision
+from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel
 
 
 LIB = Path(__file__).resolve().parents[1] / "lib"

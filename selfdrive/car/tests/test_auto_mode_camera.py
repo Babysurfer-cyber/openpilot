@@ -7,7 +7,11 @@ import pytest
 from cereal import custom
 from opendbc.car.hyundai.carstate import CarState
 from openpilot.selfdrive.car.cruise import AUTO_CAMERA_RELEASE_FRAMES
-from openpilot.selfdrive.car.tests.test_can_cruise_recovery import integrated_drive
+from openpilot.selfdrive.car.tests import test_can_cruise_recovery
+
+
+# Register the shared fixture with pytest in this test module.
+integrated_drive = test_can_cruise_recovery.integrated_drive
 
 
 @pytest.fixture

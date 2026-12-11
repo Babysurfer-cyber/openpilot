@@ -443,7 +443,7 @@ class RadarD:
     self.leadTwo = None
     self.leadCutIn = empty_lead()
 
-    self._corner_hist = {
+    self._corner_hist: dict[str, deque[tuple[float, float]]] = {
       "L": deque(maxlen=14),
       "R": deque(maxlen=14),
     }
@@ -505,10 +505,10 @@ class RadarD:
 
         if not alive or not valid or not freq_ok:
           print(
-            f"  {name}: "
-            f"alive={alive}, "
-            f"valid={valid}, "
-            f"freq_ok={freq_ok}, "
+            f"  {name}: " +
+            f"alive={alive}, " +
+            f"valid={valid}, " +
+            f"freq_ok={freq_ok}, " +
             f"updated={updated}"
           )
 

@@ -7,7 +7,12 @@ from cereal import car, log
 from openpilot.selfdrive.carrot.signal_start_guard import StartDecision
 from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareDecision
 from openpilot.selfdrive.carrot.signal_road_policy import road_category_observation, signal_detection_suspended
-from openpilot.selfdrive.controls.tests.test_motion_longitudinal_integration import mpc_module, planner_module
+from openpilot.selfdrive.controls.tests import test_motion_longitudinal_integration
+
+
+# Register the shared fixtures with pytest in this test module.
+mpc_module = test_motion_longitudinal_integration.mpc_module
+planner_module = test_motion_longitudinal_integration.planner_module
 
 
 def outputs(module):
@@ -128,7 +133,7 @@ def test_published_plan_reports_applied_preparation_and_schema_fields(planner_mo
   carrot.xState = NS(value=6)
   carrot.trafficState = NS(value=1)
   carrot.myDrivingMode = NS(value=3)
-  carrot.events = NS(to_msg=lambda: [])
+  carrot.events = NS(to_msg=list)
   planner.mpc.source = 'cruise'
   planner.mpc.t_follow, planner.mpc.desired_distance = 1.45, 25.
   class SM(dict):
