@@ -108,11 +108,11 @@ def run(root, out, reference, cadence, latency):
     models = {t: (valid, m) for t, valid, m in d['modelV2']}
     log_plans = {t: p for t, valid, p in d['longitudinalPlan']}
 
-    def before(k, t):
-      idx = bisect.bisect_right(ts[k], t) - 1
+    def before(k, t, timestamps=ts, messages=d):
+      idx = bisect.bisect_right(timestamps[k], t) - 1
       if idx < 0:
         return None
-      return d[k][idx]
+      return messages[k][idx]
 
     for r in [r for r in plans if r['segment'] == segment]:
       t = r['t']

@@ -549,7 +549,7 @@ class CarrotPlanner:
 
   @staticmethod
   def _navi_motion_turning(sm, now):
-    """Independent motion gate; a missing camera colour observation is harmless."""
+    """Independent motion gate; a missing camera color observation is harmless."""
     try:
       if not (sm.seen['livePose'] and sm.valid['livePose'] and sm.alive['livePose']
               and 0 <= now-sm.recv_time['livePose'] <= .2):

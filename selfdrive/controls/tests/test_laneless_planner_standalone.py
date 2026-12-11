@@ -208,7 +208,7 @@ class LanelessPlannerStandalone(unittest.TestCase):
             np.testing.assert_array_equal(parameters[:, 0], np.full(33, max(speed, 1.)))
             np.testing.assert_array_equal(sm["modelV2"].position.y, original)
             messages = []
-            planner.publish(sm, NS(send=lambda name, message: messages.append((name, message))), None)
+            planner.publish(sm, NS(send=lambda name, message, output=messages: output.append((name, message))), None)
             name, message = messages[0]
             self.assertEqual(name, "lateralPlan")
             self.assertFalse(hasattr(message.lateralPlan, "useLaneLines"))

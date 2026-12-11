@@ -71,7 +71,7 @@ def test_main_selects_one_pipeline_and_keeps_legacy_subscriptions_when_disabled(
   class EndLoop(Exception):
     pass
 
-  for enabled in (0, 1, 2):
+  def check_pipeline(enabled):
     cp = car_params()
     selected, subscriptions = [], []
 
@@ -110,6 +110,9 @@ def test_main_selects_one_pipeline_and_keeps_legacy_subscriptions_when_disabled(
       radard.main()
     assert selected == (["trajectory"] if enabled else ["legacy"])
     assert ("livePose" in subscriptions) == bool(enabled)
+
+  for enabled in (0, 1, 2):
+    check_pipeline(enabled)
 
 
 @pytest.mark.parametrize("source", ("corner180", "corner235"))

@@ -202,7 +202,9 @@ def test_group_repeats_gaps_session_and_alternating_ids_cannot_accumulate():
 
 def geometry():
   xs=np.linspace(0,200,33)
-  curve=lambda y: NS(x=xs,y=np.full(33,y),z=np.zeros(33))
+  def curve(y):
+    return NS(x=xs, y=np.full(33, y), z=np.zeros(33))
+
   return dict(focal=1141.5,rpy=[0.,0.,0.],edges=[curve(-4),curve(4)],edge_stds=[.2,.2],
               lane_lines=[curve(-5.4),curve(-1.8),curve(1.8),curve(5.4)],lane_probs=[.9]*4,lane_stds=[.2]*4)
 
@@ -310,7 +312,7 @@ def test_lane_margin_does_not_make_taillights_or_far_side_targets_eligible():
 def test_acceleration_ramp_cancellation_and_stronger_brake():
   p=PrepareAccel()
   out=[]
-  for i in range(40):
+  for _ in range(40):
     out.append(p.apply(1.,0.,.05,True))
   assert out[0]==pytest.approx(-.0125) and out[-1]==pytest.approx(-.5)
   assert min(out)>=-.5
@@ -412,7 +414,9 @@ def test_runtime_pose_camera_and_calibration(monkeypatch,yaw,age,calibrated,expe
   pose=log.LivePose.new_message(inputsOK=True,posenetOK=True,sensorsOK=True,
        angularVelocityDevice=dict(valid=True,x=0.,y=0.,z=float(np.deg2rad(yaw)),xStd=.001,yStd=.001,zStd=.001),orientationNED=dict(valid=True))
   g=geometry()
-  curve=lambda c:{k:getattr(c,k).tolist() for k in ('x','y','z')}
+  def curve(c):
+    return {k: getattr(c, k).tolist() for k in ('x', 'y', 'z')}
+
   model=log.ModelDataV2.new_message(roadEdges=[curve(c) for c in g['edges']],roadEdgeStds=[.2,.2],
       laneLines=[curve(c) for c in g['lane_lines']],laneLineProbs=[.9]*4,laneLineStds=[.2]*4)
   assert len(model.position.x)==0  # road/lane geometry does not require a plan

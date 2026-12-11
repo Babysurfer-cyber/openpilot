@@ -12,7 +12,9 @@ from openpilot.selfdrive.carrot.tests.test_radar_motion_predictor import model_w
 
 def sample(t, side=1., curve=False):
   distance = 75. - 15. * t
-  center = lambda x: side * .001 * x * x if curve else 0.
+  def center(x):
+    return side * .001 * x * x if curve else 0.
+
   model = model_with_lead(distance, -center(distance), 0., probability=.9)
   xs = (0., 10., 20., 30., 40., distance - 13., distance - 10.)
   model.position = NS(x=xs, y=tuple(center(x) + (side * 3. if i == 6 else 0.) for i, x in enumerate(xs)))

@@ -1,8 +1,8 @@
 """Read-only bridge from stock CarrotNavi sinf/ssinf to the existing HUD strip.
 
 Legacy TCP/HTTP packets are received in carrot_man, whereas the UI consumes the
-separate carrotNavi cereal publisher.  An atomic, short-lived tmpfs record lets
-the two processes share observations without modifying the APK or controls.
+separate carrotNavi cereal publisher.  An atomic, short-lived tmpfs record allows
+the two processes to share observations without modifying the APK or controls.
 This module NEVER writes carrotMan.trafficState or DETECT commands.
 """
 from __future__ import annotations

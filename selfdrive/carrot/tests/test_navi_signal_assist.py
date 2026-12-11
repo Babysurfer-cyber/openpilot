@@ -334,7 +334,7 @@ def test_apk_json_through_production_payload_and_native_cereal_selects_the_movem
     if left:
       signals.append(dict(direction='LEFT', state=left, group_index=0, signal_index=1))
 
-    def record(value):
+    def record(value, now=now):
       return dict(present=True, value=value, sequence=round(now * 1000),
                   source_timestamp_ms=BASE_WALL_MS + round(now * 1000), received_mono_ns=round(now * 1e9))
 
