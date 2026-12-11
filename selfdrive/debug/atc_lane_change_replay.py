@@ -8,6 +8,9 @@ DesireHelper.update with the receipt freshness modeld would see (log mono times)
 the logged modelV2.meta (the code that drove). Printed: every lane change state / direction / ATC lamp change of
 either side with its context (atcType, xDistToTurn, BSD, lamps, torque), then a summary of the ATC starts and of
 the Gyeongbu bus-only lane schedule (bus_lane_schedule: frames per section and operation, counts only).
+ATC intersection turns (atc_turn_tracker): every tracker event with its time (approach, turning, completed, guidance
+end, request end, lamp off / still on after the request, relight blocked) and their counts. With the default
+AtcTurnBlinkerOff=0 the completion is shadow only; --param AtcTurnBlinkerOff=1 replays the request ending at it.
 The comma GNSS (gpsLocationExternal / gpsLocation) goes in as modeld would pass it, and the system clock of the
 drive is rebuilt from the log's clocks/initData wall time (no wall time: the schedule sees an invalid clock).
 
@@ -196,6 +199,15 @@ def replay(paths, overrides, print_all=False, out=sys.stdout):
       stats[f'bus_reason_{schedule.reason or "none"}'] += 1
       stats['bus_clock_verified'] += schedule.clock_ok
       stats['bus_gps_fresh'] += inputs['gps_fresh']
+    tracker = getattr(helper, 'atc_turn_tracker', None)
+    if tracker is not None:
+      for entry in tracker.events:
+        print(f"t={(now - t0) * 1e-9:8.2f} {entry} | v={car_state.vEgo * 3.6:.0f} steer={car_state.steeringAngleDeg:.0f}" +
+              f" log_lamp={int(model.meta.atcBlinker)}", file=out)
+        kind = entry.removeprefix("ATC turn: ").split(" ")[0]
+        stats[f'turn_{kind}'] += 1
+        for key in ("relight blocked", "not confirmed", "still on"):
+          stats[f'turn_{key.replace(" ", "_")}'] += key in entry
     prev_replay, prev_logged = replayed, logged
 
   print("summary:", ", ".join(f"{k}={v}" for k, v in sorted(stats.items())), file=out)

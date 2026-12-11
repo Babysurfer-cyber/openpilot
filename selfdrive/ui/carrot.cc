@@ -1480,14 +1480,17 @@ protected:
         const int turn = carrot_man.getXTurnInfo();
         if (!carrot_man.getVehicleNaviAtcActive() || (turn != 1 && turn != 2)) return -1;
         const int dist = std::max(0, carrot_man.getXDistToTurn());
-        const bool canceled = QString::fromStdString(carrot_man.getAtcType()).trimmed()
-                                  .endsWith(" canceled", Qt::CaseInsensitive);
+        // "atc left/right" (lane change toward the turn lane) shows the lane change arrow, "turn ..." the turn arrow.
+        // (a local name distinct from the TurnInfoDrawer::atc_type member: the device build uses -Werror -Wshadow)
+        const std::string vnavi_atc_type = carrot_man.getAtcType();
+        const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);
+        const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
         NVGcolor stroke_color = COLOR_WHITE;
         ui_fill_rect(s->vg, {x, y, w, h}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
-        ui_draw_image(s, {vehicle_navi_hud::icon_x(turn), y + (h - sz) / 2, sz, sz},
-                      turn == 1 ? "ic_turn_l" : "ic_turn_r", canceled ? 0.35f : 1.0f);
+        ui_draw_image(s, {vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz},
+                      vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);
         char str[64];
         if (s->scene.is_metric) {
             if (dist < 1000) snprintf(str, sizeof(str), "%d m", dist);

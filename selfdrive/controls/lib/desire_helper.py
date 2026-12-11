@@ -29,6 +29,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
+from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TYPES, AtcTurnTracker
 
 
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
@@ -238,6 +239,10 @@ class DesireHelper:
     self.bus_lane_schedule = BusLaneSchedule()
     self.bus_operation = BusOperation.UNKNOWN
     self.lane_context = LaneContext()
+    # ATC 교차로 회전의 실제 완료(atc_turn_tracker.py). AtcTurnBlinkerOff 0: 섀도(기록만, 기본), 1: 완료된 회전의
+    # 깜빡이 요청을 안내 종료 전에 끝내고, 같은 안내 항목으로 다시 켜지 않습니다.
+    self.atcTurnBlinkerOff = 0
+    self.atc_turn_tracker = AtcTurnTracker()
     self.autoTurnControl = 0
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
@@ -399,6 +404,7 @@ class DesireHelper:
       self.autoTurnControlEnabled = self._param_bool("AutoTurnControlEnabled")
       self.atcPreLaneChange = self._param_bool("AtcPreLaneChange")
       self.busLaneSchedule = self.params.get_int("BusLaneSchedule")
+      self.atcTurnBlinkerOff = self.params.get_int("AtcTurnBlinkerOff")
 
   def _make_model_turn_speed(self, modeldata):
     if self.modelTurnSpeedFactor > 0:
@@ -787,6 +793,22 @@ class DesireHelper:
     # A type change ("fork right" <-> "... prepare", "atc right" -> "turn right") is not a new maneuver:
     # the guidance item whose ATC change was canceled stays canceled (no lamp, no request).
     if self.atc_canceled.update(self.atc_item_now, self.odometer) and self.carrot_lane_change_count == 0:
+      atc_st, atc_enabled = BLINKER_NONE, False
+
+    # ATC 회전의 실제 완료 추적. 예외가 FSM을 멈추지 않도록 추적만 초기화합니다(완료 기록이 없으면 기존 동작).
+    try:
+      yaw_z = modeldata.orientationRate.z
+      self.atc_turn_tracker.update(
+        atc_type=atc_type_now, item=self.atc_item_now, vehicle_navi=bool(getattr(carrotMan, "vehicleNaviAtcActive", False)),
+        odometer=self.odometer, v_ego=carstate.vEgo, steering_deg=carstate.steeringAngleDeg,
+        yaw_rate=float(yaw_z[0]) if len(yaw_z) else math.nan, dt=DT_MDL)
+    except Exception:
+      traceback.print_exc()
+      self.atc_turn_tracker = AtcTurnTracker()
+    # 완료된 회전의 안내(같은 항목)는 회전/차선변경 요청과 깜빡이를 다시 만들지 않습니다(적용 모드만).
+    atc_turn_done = (self.atcTurnBlinkerOff == 1 and self.atc_turn_tracker.suppress
+                     and self.carrot_lane_change_count == 0 and not atc_executing)
+    if atc_turn_done:
       atc_st, atc_enabled = BLINKER_NONE, False
 
     # blinker_ignore만으로는 운전자 원터치 입력을 차단할 수 없습니다.
@@ -1322,6 +1344,7 @@ class DesireHelper:
     atc_lamp = (atc_st in (BLINKER_LEFT, BLINKER_RIGHT) and not driver_enabled and not self.bsd_cancelled
                 and blinker_state == atc_st and not (ovt_enabled and overtake_aborted))
     self.atc_blinker = int(atc_st) if atc_lamp else 0
+    atc_turn_request = self.atc_blinker if (atc_lamp and self.atc_type in TURN_TYPES and not ovt_enabled) else 0
 
     # 자동 추월/복귀 깜빡이도 같은 CanfdBlinkerKick 경로로 켭니다. 운전자 입력이나 실제 ATC 요청이 있으면 양보합니다.
     ovt_lamp = self.auto_overtake.lamp
@@ -1329,6 +1352,15 @@ class DesireHelper:
         and not driver_enabled and (ovt_enabled or not atc_lamp)):
       self.atc_blinker = int(ovt_lamp)
     self.auto_overtake_state = self.auto_overtake.display_state
+    if atc_turn_request != self.atc_blinker:
+      atc_turn_request = 0  # the overtake lamp took the output
+    self.atc_turn_tracker.observe_output(
+      request=atc_turn_request, lamp_left=bool(getattr(carstate, 'leftBlinkerLampRaw', False)),
+      lamp_right=bool(getattr(carstate, 'rightBlinkerLampRaw', False)),
+      feedback_valid=bool(getattr(carstate, 'blinkerLampFeedbackValid', False)), lever=carstate.blinkerLever,
+      v_ego=carstate.vEgo, steering_deg=carstate.steeringAngleDeg,
+      reason=("turn completed" if atc_turn_done else "guidance end" if atc_type_now not in TURN_TYPES
+              else "driver/BSD/conflict"), dt=DT_MDL)
     if self.auto_overtake.log_event:
       self.desireLog = self.auto_overtake.log_event
     elif self.auto_overtake.active and not overtake_aborted:
@@ -1339,4 +1371,7 @@ class DesireHelper:
       # ATC는 일반 2차로 제한 없이 기존대로 동작합니다. 시작 시점의 물리 차로·버스전용차로 운영 상태만 기록합니다.
       direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
       self.desireLog = f"ATC lane change {direction} | {self.lane_context.summary} | {self.bus_lane_schedule.summary}"
+    elif self.atc_turn_tracker.log_event:
+      mode = "apply" if self.atcTurnBlinkerOff == 1 else "shadow"
+      self.desireLog = f"{self.atc_turn_tracker.log_event} [{mode}]"
     return self.desire
