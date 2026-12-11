@@ -17,6 +17,8 @@ on:
       - 'selfdrive/ui/tests/test_vehicle_navi_hud.cc'
       - 'selfdrive/assets/images/turn_l.png'
       - 'selfdrive/assets/images/turn_r.png'
+      - 'selfdrive/assets/images/lane_change_l.png'
+      - 'selfdrive/assets/images/lane_change_r.png'
   workflow_dispatch:
 
 permissions:
