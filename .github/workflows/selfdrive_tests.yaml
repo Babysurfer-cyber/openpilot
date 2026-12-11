@@ -181,6 +181,7 @@ jobs:
                         selfdrive/controls/tests/test_bus_lane_schedule.py \
                         selfdrive/controls/tests/test_atc_turn_tracker.py \
                         selfdrive/controls/tests/test_atc_blinker_owner.py \
+                        selfdrive/controls/tests/test_atc_lane_gate.py \
                         selfdrive/controls/tests/test_pre_lane_change_blocked.py \
                         selfdrive/controls/tests/test_one_touch_lamp_guard.py \
                         selfdrive/controls/tests/test_lane_crossing.py \

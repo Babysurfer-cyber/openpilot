@@ -1042,6 +1042,22 @@
       "cdescr": "0: 影子模式(默认), 1: 应用. ATC 左/右转时，车辆实际转向(累计横摆角)后回正方向盘直行即判定转弯完成。0 仅记录结果，转向灯仍按原来方式保持到导航引导结束。1 在转弯完成时结束 ATC 转向灯请求，同一引导项目(距离修正、重新接收、导航切换)不再重新点亮。不会关闭驾驶员打开的转向灯。在实车日志与影子验证前请勿设为1。"
     },
     {
+      "group": "조향일반",
+      "name": "AtcLaneCountGate",
+      "title": "ATC: 차로수 판단 후 차선변경(0)",
+      "descr": "0:섀도(기본)\n1:적용\nATC 좌/우 차선변경(atc left/right 및 회전 안내 중 차선변경, 순정·당근내비 공통)을 순정내비 차로수(0x4B4)와 카메라 차로 판단으로 먼저 확인합니다. 차로수 없음, 1차로 도로, 현재 차로 불명, 지도·카메라 불일치, 판단 3초 미확정이면 보류하고, 1차로에서 좌측·마지막 차로에서 우측(합류·포켓 의심 포함)은 차단합니다. 일반도로는 차로폭 2.9m 이상, 고속도로·IC·JC는 3.4m 이상을 차로로 봅니다. 0은 판단 결과를 기록만 하고 기존처럼 동작합니다. 1은 보류·차단 동안 그 차선변경 요청과 깜빡이를 내지 않습니다(내비 안내는 유지, 매 프레임 재판단). 회전 안내(turn left/right)는 회전 깜빡이와 회전은 그대로 두고, 그 방향 차선변경 시작만 보류합니다. 실차 로그와 섀도 검증 전에는 1로 바꾸지 마세요.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Lane count check before a lane change(0)",
+      "edescr": "0: shadow (default), 1: apply. An ATC left/right lane change (atc left/right, stock and carrot navigation) is first checked against the stock navigation lane count (0x4B4) and the camera's ego lane. No lane count, a one-lane road, an unknown ego lane, a map/camera mismatch or an estimate not confirmed for 3 s holds it; left from lane 1 and right from the last lane (merge/pocket lane suspected included) block it. A real lane is 2.9 m wide on general roads and 3.4 m on highway/IC/JC links. 0 only records the result and drives as before. 1 sends neither that lane change request nor its turn signal while held or blocked (the guidance stays, re-judged every frame). During turn guidance (turn left/right) the turn signal and the turn stay; only a lane change toward that side is held. Do not set 1 before real-vehicle log and shadow validation.",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 车道数判断后变道(0)",
+      "cdescr": "0: 影子模式(默认), 1: 应用. ATC 左/右变道(atc left/right，原厂与胡萝卜导航通用)先用原厂导航车道数(0x4B4)与摄像头车道判断确认。无车道数、单车道道路、当前车道未知、地图与摄像头不一致或判断未确认3秒则暂缓；在1车道向左、在最后车道向右(含疑似汇入/口袋车道)则禁止。普通道路车道宽2.9m以上、高速公路/IC/JC 3.4m以上视为车道。0 仅记录结果，按原方式运行。1 在暂缓或禁止期间不发出该变道请求与转向灯(导航引导保留，每帧重新判断)。转弯引导(turn left/right)时保留转向灯与转弯，仅暂缓向该方向的变道。在实车日志与影子验证前请勿设为1。"
+    },
+    {
       "group": "버튼설정",
       "name": "CruiseButtonMode",
       "title": "크루즈버튼작동모드(0)",

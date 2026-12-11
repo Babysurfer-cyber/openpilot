@@ -28,6 +28,11 @@ ATC_ROUTE_DIST_MAX_M = 1_000_000.0
 ATC_LANE_CHANGE_TYPES = ("fork left", "fork right", "atc left", "atc right")
 ATC_REQUEST_TYPES = ("turn left", "turn right") + ATC_LANE_CHANGE_TYPES
 
+# Cancels of an ATC lane change for the rear side (BSD, BSD data lost before crossing): the lane change stays canceled,
+# but the turn of the same item is a different maneuver whose turn signal is judged on its own (DesireHelper).
+ATC_BSD_CANCEL_REASONS = ("BSD: lane change cancelled before crossing",  # codespell:ignore cancelled
+                          "ATC BSD data lost before crossing")
+
 # carrotMan.atcHoldReason (selfdrive/carrot/atc_guidance.py)
 ATC_HOLD_NONE = 0
 
@@ -109,6 +114,11 @@ class CanceledAtcRequest:
   @property
   def active(self) -> bool:
     return self.item is not None
+
+  @property
+  def bsd(self) -> bool:
+    """The lane change was canceled for the rear side (BSD or its data), not by the driver."""
+    return self.item is not None and self.reason in ATC_BSD_CANCEL_REASONS
 
   def record(self, item: AtcItem, direction, odometer: float, reason: str):
     self.item, self.direction, self.odometer, self.reason = item, direction, odometer, reason
