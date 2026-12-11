@@ -23,6 +23,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 LANE_MIN_WIDTH_M = 3.4          # a real highway lane is about 3.4 .. 3.6 m
+GENERAL_ROAD_LANE_MIN_WIDTH_M = 2.9  # a general (non-highway) road lane: about 2.75 .. 3.5 m (ATC lane judgment only)
 LANE_LINE_MIN_PROB = 0.5
 LANE_AVERAGE_S = 1.0
 LANE2_CONFIRM_S = 3.0
@@ -96,6 +97,7 @@ class LanePosition:
     self._ego_left_space = _Average(LANE_AVERAGE_S)    # space between ego left line and the left road edge
     self._right_width = _Average(LANE_AVERAGE_S)
     self._lane2_timer = 0.0
+    self.min_width = LANE_MIN_WIDTH_M
 
     self.left_lane_width = 0.0
     self.left_outer_space = 0.0
@@ -108,7 +110,9 @@ class LanePosition:
     self.in_lane2 = False
     self.lane2_confirmed = False
 
-  def update(self, modeldata, left_lane_line: int) -> None:
+  def update(self, modeldata, left_lane_line: int, min_width: float = LANE_MIN_WIDTH_M) -> None:
+    """min_width: the narrowest real lane. Auto overtake (highway) keeps LANE_MIN_WIDTH_M."""
+    self.min_width = min_width
     lines = getattr(modeldata, "laneLines", ())
     probs = getattr(modeldata, "laneLineProbs", ())
     edges = getattr(modeldata, "roadEdges", ())
@@ -137,14 +141,14 @@ class LanePosition:
     self.ego_left_space = (self._ego_left_space.update(ego_left_space) if math.isfinite(ego_left_space)
                            else self._reset_ego_left_space())
 
-    self.left_lane_exists = self.left_lane_width >= LANE_MIN_WIDTH_M
-    self.right_lane_exists = self.right_lane_width >= LANE_MIN_WIDTH_M
+    self.left_lane_exists = self.left_lane_width >= min_width
+    self.right_lane_exists = self.right_lane_width >= min_width
 
     oem_lane1 = line_is_lane1_boundary(left_lane_line)
-    vision_lane1 = self.ego_left_space < LANE_MIN_WIDTH_M
+    vision_lane1 = self.ego_left_space < min_width
     self.in_lane1 = oem_lane1 or vision_lane1
 
-    no_lane_beyond_lane1 = self.left_outer_space < LANE_MIN_WIDTH_M
+    no_lane_beyond_lane1 = self.left_outer_space < min_width
     self.in_lane2 = self.left_lane_exists and no_lane_beyond_lane1 and not self.in_lane1
 
     self._lane2_timer = self._lane2_timer + DT_MDL if self.in_lane2 else 0.0
