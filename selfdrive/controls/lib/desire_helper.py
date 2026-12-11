@@ -230,7 +230,7 @@ class DesireHelper:
     self.lane_change_atc_request = False
     self.atc_bsd_wait_direction = BLINKER_NONE
 
-    # 자동 추월 (ATC 모드 2 + 고속도로에서만 동작)
+    # 자동 추월 (ATC 설정값과 무관, LFA ATC 토글 ON + 고속도로에서만 동작)
     self.auto_overtake = AutoOvertake()
     self.autoOvertake = 0
     # 경부고속도로 버스전용차로 구간·운영시간(bus_lane_schedule.py). BusLaneSchedule 0: 섀도(기록만, 기본), 1: 일반 차로
@@ -243,7 +243,6 @@ class DesireHelper:
     # 깜빡이 요청을 안내 종료 전에 끝내고, 같은 안내 항목으로 다시 켜지 않습니다.
     self.atcTurnBlinkerOff = 0
     self.atc_turn_tracker = AtcTurnTracker()
-    self.autoTurnControl = 0
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
 
@@ -400,7 +399,6 @@ class DesireHelper:
     # LFA 롱클릭 ATC 토글이 1초 안에 추월을 멈추도록 자주 읽습니다.
     if self.frame % 20 == 0:
       self.autoOvertake = self.params.get_int("AutoOvertake")
-      self.autoTurnControl = self.params.get_int("AutoTurnControl")
       self.autoTurnControlEnabled = self._param_bool("AutoTurnControlEnabled")
       self.atcPreLaneChange = self._param_bool("AtcPreLaneChange")
       self.busLaneSchedule = self.params.get_int("BusLaneSchedule")
@@ -769,7 +767,7 @@ class DesireHelper:
         carstate=carstate, modeldata=modeldata, radarState=radarState, carrotMan=carrotMan,
         lateral_active=lateral_active,
         enabled=bool(overtake_inputs_valid and self.autoOvertake > 0
-                     and self.autoTurnControl == 2 and self.autoTurnControlEnabled),
+                     and self.autoTurnControlEnabled),
         need_torque=self.laneChangeNeedTorque, lane_change_delay=self.laneChangeDelay,
         driver_lever=left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0,
         fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,

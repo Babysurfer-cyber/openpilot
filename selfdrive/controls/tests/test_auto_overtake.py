@@ -1,4 +1,4 @@
-"""Auto overtake (ATC mode 2, highway): lane 2 -> lane 1 -> lane 2 through the real DesireHelper FSM."""
+"""Auto overtake (LFA ATC master toggle on, highway): lane 2 -> lane 1 -> lane 2 through the real DesireHelper FSM."""
 from types import SimpleNamespace
 
 import pytest
@@ -211,7 +211,9 @@ def test_blue_line_helper():
 
 # ───────────────────────── full sequence ─────────────────────────
 
-def test_full_overtake_and_return(rig, capsys):
+@pytest.mark.parametrize("mode", [0, 1, 2, 3])
+def test_full_overtake_and_return(monkeypatch, capsys, mode):
+  rig = Rig(monkeypatch, AutoTurnControl=mode)
   rig.to_signal_left()
   assert rig.helper.auto_overtake_state == 2
   assert rig.helper.atc_blinker == 1
@@ -266,13 +268,12 @@ def test_overtake_error_resets_only_the_overtake(rig, monkeypatch, capsys):
 
 @pytest.mark.parametrize("params", [
   {"AutoOvertake": 0},
-  {"AutoTurnControl": 3},
-  {"AutoTurnControl": 1},
   {"AutoTurnControlEnabled": False},
   {"LaneChangeNeedTorque": -1},
 ])
-def test_gates_keep_overtake_idle(monkeypatch, params):
-  rig = Rig(monkeypatch, **params)
+@pytest.mark.parametrize("mode", [0, 1, 2, 3])
+def test_gates_keep_overtake_idle(monkeypatch, params, mode):
+  rig = Rig(monkeypatch, AutoTurnControl=mode, **params)
   assert not rig.run_until(S.ARMED, 10.0)
 
 
@@ -594,10 +595,23 @@ def test_opposite_steering_cancels_signal(rig):
   assert rig.ovt.reason == "driver steering"
 
 
-def test_atc_off_cancels(rig):
+@pytest.mark.parametrize("mode", [0, 1, 2, 3])
+def test_atc_off_cancels(monkeypatch, mode):
+  rig = Rig(monkeypatch, AutoTurnControl=mode)
   rig.to_passing()
   MemoryParams.values["AutoTurnControlEnabled"] = False
   assert rig.run_until(S.IDLE, 1.5)
+  assert rig.helper.atc_blinker == 0
+  assert not rig.run_until(S.RETURN_WAIT, 15.0)
+
+
+def test_changing_atc_mode_does_not_cancel_overtake(rig):
+  rig.to_passing()
+  for mode in (0, 1, 3, 2):
+    MemoryParams.values["AutoTurnControl"] = mode
+    rig.step(frames(1.0))
+    assert rig.ovt.state == S.PASSING
+  assert rig.run_until(S.RETURN_WAIT, 15.0)
 
 
 # ───────────────────────── return ─────────────────────────

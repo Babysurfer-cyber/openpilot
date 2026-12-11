@@ -1,4 +1,4 @@
-"""Auto overtake: general lane 2 -> general lane 1 -> general lane 2 on a highway, only while ATC mode 2 is enabled.
+"""Auto overtake: general lane 2 -> general lane 1 -> general lane 2 on a highway, while the LFA ATC master toggle is on, regardless of the configured ATC mode.
 
 This module only decides *when* to ask for a lane change and which turn signal to light. The lane change itself
 runs through DesireHelper's existing FSM with the driver's own lane-change settings (LaneChangeNeedTorque,
@@ -623,7 +623,7 @@ class AutoOvertake:
 
     link_ok = int(getattr(carstate, "navLinkClass", 0)) == 1 and bool(getattr(carstate, "navDataValid", False))
     if not enabled or not link_ok or need_torque < 0:
-      # Nothing runs off a highway link or while the feature/ATC mode 2/auto lane change is off.
+      # Nothing runs off a highway link or while the feature/LFA ATC master toggle/auto lane change is off.
       self.trigger_timer = 0.0
       if self.active:
         self.cancel("disabled" if link_ok else "not highway")
