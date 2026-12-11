@@ -521,6 +521,9 @@ def _put_typed(params: "Params", key: str, value: Any) -> None:
     pass
 
 
+FIXED_BLINKER_PROFILE_KEYS = frozenset(("CanfdBlinkerKickMode", "CanfdBlinkerKickHoldMode", "CanfdBlinkerKickSpas2Only"))
+
+
 def _set_param_value(name: str, value: Any) -> None:
   if not HAS_PARAMS:
     _mem_store[name] = str(value)
@@ -602,6 +605,9 @@ async def api_param_set(request: web.Request) -> web.Response:
 
   if not name:
     return web.json_response({"ok": False, "error": "missing name"}, status=400)
+
+  if name in FIXED_BLINKER_PROFILE_KEYS:
+    return web.json_response({"ok": False, "error": "fixed blinker profile"}, status=400)
 
   # clamp using settings if numeric
   p = None
@@ -1958,6 +1964,9 @@ def _restore_param_values_from_backup(values: Dict[str, Any]) -> Dict[str, Any]:
   fails = []
 
   for key, value in values.items():
+    # Older backups may contain removed options; do not restore them.
+    if key in FIXED_BLINKER_PROFILE_KEYS:
+      continue
     try:
       t = params.get_type(key)
 

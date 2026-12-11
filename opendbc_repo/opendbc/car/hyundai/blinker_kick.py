@@ -6,6 +6,7 @@ Ported for this branch from ajouatom/openpilot bin9208/carrot-rust-dev
   opendbc/safety/safety/safety_hyundai_canfd.h  CANFD_BLINKER_KICK, piggyback rx_tx hook
 and its Python ancestor carrot-wip (opendbc/car/hyundai/spas.py, carcontroller.aprk_blinkers).
 The test (CanfdBlinkerKickTest) runs here in P or in D, with the car stopped.
+Production uses the fixed auto / continuous / SPAS2-only profile; the alternative paths below are retained for regression testing.
 
 How the lamp is lit (2022 EV6 HDA2: the parking ECU answers 10 03 but refuses 28 83 01 with 7F 28 22 and keeps
 its own SPAS1/SPAS2 stream running):
@@ -252,15 +253,15 @@ class BlinkerKick:
     self.driver_direction: int | None = None
     self.driver_stamp = -math.inf
     self.driver_pressed_at = -math.inf
-    # settings
+    # Fixed production profile (auto / continuous / SPAS2 only). Legacy Params are log metadata only.
     self.settings_at = -math.inf
     self.setting = False
     self.mode = MODE_AUTO
     self.session_mode = MODE_AUTO
     self.hold_mode = HOLD_CONTINUOUS
     self.per_flash = False   # HOLD_PER_FLASH selected
-    self.spas2_only = False  # CanfdBlinkerKickSpas2Only: no SPAS1 frames
-    self.session_spas2_only = False  # the value the running request started with
+    self.spas2_only = True  # fixed production profile: SPAS2 only
+    self.session_spas2_only = True  # the value the running request started with
     self.test_setting = 0
     self.test_seen = False   # the first read of the test setting: a value left from before startup is never run
     self.test_armed = False
@@ -357,16 +358,9 @@ class BlinkerKick:
     self.settings_at = now
     try:
       self.setting = self.params.get_int(KICK_PARAM) > 0
-      self.mode = self.params.get_int(MODE_PARAM)
-      self.hold_mode = self.params.get_int(HOLD_PARAM)
-      self.spas2_only = self.params.get_int(SPAS2_ONLY_PARAM) == 1
       self.test_setting = self.params.get_int(TEST_PARAM)
     except Exception:
       self.setting = False
-    if self.mode not in (MODE_ACK_ONLY, MODE_AUTO, MODE_PIGGYBACK):
-      self.mode = MODE_AUTO
-    if self.hold_mode not in (HOLD_CONTINUOUS, HOLD_PER_FLASH):
-      self.hold_mode = HOLD_CONTINUOUS
 
   # ---------------------------------------------------------------- state
   @property
