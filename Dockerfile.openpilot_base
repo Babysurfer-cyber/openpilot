@@ -85,8 +85,15 @@ COPY --chown=$USER tools/install_python_dependencies.sh tools/ci-extra-requireme
 
 ENV VIRTUAL_ENV=/home/$USER/.venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
-RUN cd /home/$USER && \
-    tools/install_python_dependencies.sh && \
+RUN --mount=type=bind,source=tools/ci_deps,target=/tmp/ci-deps,readonly \
+    cd /home/$USER && \
+    if [ "$(uname -m)" != aarch64 ] && [ -d /tmp/ci-deps/wheels ]; then \
+      requirements=$(python3 /tmp/ci-deps/cache_metadrive.py requirements) && \
+      tools/install_python_dependencies.sh --no-install-package metadrive-simulator && \
+      printf '%s\n' "$requirements" | PATH="$HOME/.local/bin:$PATH" uv pip install --no-deps --require-hashes -r -; \
+    else \
+      tools/install_python_dependencies.sh; \
+    fi && \
     PATH="$HOME/.local/bin:$PATH" uv pip install --python "$VIRTUAL_ENV/bin/python" --require-hashes --only-binary :all: --no-deps -r tools/ci-extra-requirements.txt && \
     python -c 'import cffi, xattr' && \
     rm -rf tools/ pyproject.toml uv.lock .cache

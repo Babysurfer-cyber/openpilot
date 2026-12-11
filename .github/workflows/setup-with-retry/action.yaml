@@ -13,6 +13,23 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - id: metadrive-wheel-cache
+      if: runner.os == 'Linux' && runner.arch == 'X64'
+      uses: actions/cache/restore@v4
+      continue-on-error: true
+      with:
+        path: tools/ci_deps/wheels
+        key: metadrive-wheel-${{ hashFiles('uv.lock') }}
+    - name: Verify the locked MetaDrive wheel
+      if: runner.os == 'Linux' && runner.arch == 'X64'
+      shell: bash
+      run: python3 tools/ci_deps/cache_metadrive.py prepare
+    - if: runner.os == 'Linux' && runner.arch == 'X64' && steps.metadrive-wheel-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: tools/ci_deps/wheels
+        key: metadrive-wheel-${{ hashFiles('uv.lock') }}
     - id: setup1
       uses: ./.github/workflows/setup
       continue-on-error: true

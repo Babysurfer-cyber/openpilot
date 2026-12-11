@@ -125,3 +125,6 @@ docs/MODEL_SELECTOR_FEATURE.md
 
 # Exact build-generated outputs; tracked sources remain checked.
 /selfdrive/ui/tests/test_signal_display
+
+# Verified CI dependency cache
+tools/ci_deps/wheels/
