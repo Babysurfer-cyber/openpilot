@@ -643,7 +643,10 @@ class VCruiseCarrot:
     self._atc_toggle_enabled = not self._atc_toggle_enabled
     self.params.put_bool_nonblocking("AutoTurnControlEnabled", self._atc_toggle_enabled)
     configured_mode = self.params.get_int("AutoTurnControl")
-    self._add_log(f"ATC {'ON' if self._atc_toggle_enabled and configured_mode > 0 else 'OFF'}")
+    if self._atc_toggle_enabled and configured_mode == 0 and self.params.get_int("AutoOvertake") > 0:
+      self._add_log("ATC OFF / OVT ON")
+    else:
+      self._add_log(f"ATC {'ON' if self._atc_toggle_enabled and configured_mode > 0 else 'OFF'}")
 
   def _update_cruise_buttons(self, CS, CC, v_cruise_kph):
     if self.frame % 10 == 0:

@@ -103,6 +103,22 @@ class LanelessAtcStandalone(unittest.TestCase):
         self.assertEqual(obj.params.writes[-1], ("AutoTurnControlEnabled", True))
         self.assertEqual(logs[-1], "ATC ON" if mode else "ATC OFF")
 
+  def test_mode_zero_overtake_toggle_feedback(self):
+    impl = load_real_methods("selfdrive/car/cruise.py", "VCruiseCarrot", {"_toggle_atc_enabled"})
+    obj = impl()
+    obj.params = FakeParams(mode=0, enabled=False)
+    obj.params.values["AutoOvertake"] = 1
+    obj._atc_toggle_enabled = False
+    logs = []
+    obj._add_log = logs.append
+    obj._toggle_atc_enabled()
+    self.assertTrue(obj.params.get_bool("AutoTurnControlEnabled"))
+    self.assertEqual(logs[-1], "ATC OFF / OVT ON")
+    obj._toggle_atc_enabled()
+    self.assertFalse(obj.params.get_bool("AutoTurnControlEnabled"))
+    self.assertEqual(logs[-1], "ATC OFF")
+    self.assertEqual(obj.params.get_int("AutoTurnControl"), 0)
+
   def test_lfa_press_emits_one_long_event_and_no_release_short_event(self):
     impl = load_real_methods("selfdrive/car/cruise.py", "VCruiseCarrot", {"_prepare_buttons"})
     obj = impl()

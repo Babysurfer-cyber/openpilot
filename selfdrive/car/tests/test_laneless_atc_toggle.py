@@ -34,9 +34,11 @@ class FakeParams:
 
 
 @pytest.mark.parametrize("mode", [0, 1, 2, 3])
-def test_long_lfa_toggles_atc_but_preserves_configured_mode(mode):
+@pytest.mark.parametrize("overtake", [0, 1])
+def test_long_lfa_toggles_atc_but_preserves_configured_mode(mode, overtake):
   ctrl = VCruiseCarrot.__new__(VCruiseCarrot)
   ctrl.params = FakeParams(mode=mode, enabled=True)
+  ctrl.params.values["AutoOvertake"] = overtake
   ctrl._atc_toggle_enabled = True
   logs = []
   ctrl._add_log = logs.append
@@ -51,7 +53,7 @@ def test_long_lfa_toggles_atc_but_preserves_configured_mode(mode):
   assert ctrl._atc_toggle_enabled is True
   assert ctrl.params.values["AutoTurnControl"] == mode
   assert ctrl.params.writes[-1] == ("AutoTurnControlEnabled", True)
-  assert logs[-1] == ("ATC ON" if mode > 0 else "ATC OFF")
+  assert logs[-1] == ("ATC ON" if mode > 0 else "ATC OFF / OVT ON" if overtake else "ATC OFF")
 
 
 @pytest.mark.parametrize("mode", [0, 1, 2, 3])
