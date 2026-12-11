@@ -162,8 +162,10 @@ int main() {
   assert(count(ui, "drawVehicleNaviTurn(s)") == 5);
   assert(count(ui, "{vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz}") == 1);
   assert(count(ui, "vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);") == 1);
-  assert(count(ui, "const auto icon = vehicle_navi_hud::icon_for(turn, atc_type);") == 1);
-  assert(count(ui, "const bool canceled = vehicle_navi_hud::atc_canceled(atc_type);") == 1);
+  assert(count(ui, "const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);") == 1);
+  assert(count(ui, "const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);") == 1);
+  // TurnInfoDrawer has a QString atc_type member: a local of that name fails the device build (-Wshadow).
+  assert(count(ui, "const std::string atc_type") == 0);
   // The images are the registered ones, unchanged.
   assert(count(ui, "{\"ic_lane_change_l\", \"../assets/images/lane_change_l.png\"}") == 1);
   assert(count(ui, "{\"ic_lane_change_r\", \"../assets/images/lane_change_r.png\"}") == 1);
