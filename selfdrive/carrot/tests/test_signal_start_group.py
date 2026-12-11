@@ -3,7 +3,7 @@ import pytest
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 
 
-# A small extra red near the optical centre used to pin the sole stop anchor.
+# A small extra red near the optical center used to pin the sole stop anchor.
 SMALL = [670, 280, 682, 286]
 LEFT = [590, 286, 626, 304]
 RIGHT = [666, 288, 706, 308]

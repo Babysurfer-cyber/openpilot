@@ -662,7 +662,7 @@ def _radar_path(
   return _path_geometry(_path_key(path))[0]
 
 
-# Stopping trajectories pack their final time samples into centimetres. Their
+# Stopping trajectories pack their final time samples into centimeters. Their
 # individual headings cannot define the lateral offset of a point beyond the
 # observed path. Use a spatial chord there, without extending the search path.
 TERMINAL_PATH_TANGENT_SPAN_M = 2.0

@@ -25,7 +25,7 @@ def cutout_obstacle_relief(lead: Any, v_ego: float, horizons: np.ndarray,
   if remaining_gap <= max(6.0, stop_distance):
     return relief
   # Keep every pre-clearance obstacle intact. Afterwards relax at most half
-  # the configured time gap, capped at 0.5 seconds / 8 metres. This does not
+  # the configured time gap, capped at 0.5 seconds / 8 meters. This does not
   # delete the obstacle or change the measured range, speed or FCW trajectory.
   credit = min(8.0, min(0.5, 0.5 * t_follow) * v_ego) * confidence
   return credit * np.clip((horizons - clearance_time) / 0.50, 0.0, 1.0)

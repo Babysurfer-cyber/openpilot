@@ -235,6 +235,9 @@ class CarInterface(CarInterfaceBase):
         ret.lateralTuning.pid.kiV = [0.]
         ret.lateralTuning.pid.kf = 1.
 
+    elif candidate in (CAR.BUICK_REGAL, CAR.CADILLAC_ATS, CAR.CHEVROLET_VOLT_CC, CAR.HOLDEN_ASTRA):
+      CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
+
     elif candidate == CAR.GMC_ACADIA:
       ret.minEnableSpeed = -1.  # engage speed is decided by pcm
       ret.steerActuatorDelay = 0.2

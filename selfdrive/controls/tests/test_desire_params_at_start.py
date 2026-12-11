@@ -27,16 +27,19 @@ def fork(rig):
   rig.carrot.atcType = f"fork {rig.side}"
 
 
-def test_settings_are_read_at_construction(monkeypatch):
+@pytest.mark.parametrize("atc_mode", (0, 2))
+@pytest.mark.parametrize("atc_master_enabled", (False, True))
+def test_settings_are_read_at_construction(monkeypatch, atc_mode, atc_master_enabled):
   rig = Rig('right', monkeypatch, LaneChangeBsd=1, LaneChangeNeedTorque=1, LaneChangeDelay=10,
-                 LaneLineCheck=2, AutoTurnControl=2)
+            LaneLineCheck=2, AutoOvertake=1, AutoTurnControl=atc_mode, AutoTurnControlEnabled=atc_master_enabled)
   restart(rig)
   helper = rig.helper
   assert helper.laneChangeBsd == 1
   assert helper.laneChangeNeedTorque == 1
   assert helper.laneChangeDelay == pytest.approx(1.0)
   assert helper.laneLineCheck == 2
-  assert helper.autoTurnControl == 2
+  assert helper.autoOvertake == 1
+  assert helper.autoTurnControlEnabled is atc_master_enabled
 
 
 def test_bsd_setting_holds_right_after_a_restart(monkeypatch, side):

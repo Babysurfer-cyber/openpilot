@@ -7,8 +7,8 @@ import pytest
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare, PrepareAccel, prepare_lead_blocked
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 @pytest.mark.parametrize('index', [0, 1])
@@ -23,7 +23,8 @@ def test_both_leads_use_fixed_boundary(index, distance, blocked):
 @pytest.mark.parametrize('distance,active', [(10., False), (50., False), (50.1, True), (80., True)])
 def test_far_lead_remains_in_mpc_and_close_lead_cancels_preparation(distance, active):
   cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf8'))
-  p = cls(stop_prepare=SignalStopPrepare()); sm = inputs(speed=15., distance=160., lead=True)
+  p = cls(stop_prepare=SignalStopPrepare())
+  sm = inputs(speed=15., distance=160., lead=True)
   sm['radarState'].leadOne.dRel = distance
   for i in range(25):
     t = i*.05
@@ -45,11 +46,14 @@ def test_final_cap_rechecks_current_lead_speed_and_hold(speed, soft, dist, activ
   tree = ast.parse(path.read_text(encoding='utf8'))
   cls = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='LongitudinalPlanner')
   method = next(n for n in cls.body if isinstance(n,ast.FunctionDef) and n.name=='apply_signal_stop_prepare')
-  ns = {}; exec(compile(ast.Module([method],type_ignores=[]),str(path),'exec'),ns)
+  ns = {}
+  exec(compile(ast.Module([method],type_ignores=[]),str(path),'exec'),ns)
   p = NS(output_a_target=1., output_v_target_now=20., output_j_target_now=1., output_should_stop=False,
          mpc=NS(mode='acc'), dt=.05, a_desired=1., coasting_target=70.,
          _signal_prepare_accel=PrepareAccel(), _signal_prepare_time=None, _signal_prepare_previous=None)
-  sm = inputs(speed=speed,lead=True); sm['carState'].softHoldActive=soft; sm['radarState'].leadOne.dRel=dist
+  sm = inputs(speed=speed,lead=True)
+  sm['carState'].softHoldActive=soft
+  sm['radarState'].leadOne.dRel=dist
   ns['apply_signal_stop_prepare'](p,sm,NS(prepare_decision=NS(active=True),prepare_control_active=True),False,now=10.)
   assert (p.output_a_target < 0) is active
   assert not p.output_should_stop
@@ -60,10 +64,12 @@ def test_stopped_modes_have_identical_red_unknown_green_and_departure(lead):
   cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf8'))
   traces=[]
   for mode in (1,2):
-    p=cls(start_guard=SignalStartGuard(),stop_prepare=SignalStopPrepare()); sm=inputs(speed=0.,lead=lead)
+    p=cls(start_guard=SignalStartGuard(),stop_prepare=SignalStopPrepare())
+    sm=inputs(speed=0.,lead=lead)
     trace=[]
     for i in range(70):
-      t=i*.05; color='red' if i<15 else 'unknown' if i<30 else 'green'
+      t=i*.05
+      color='red' if i<15 else 'unknown' if i<30 else 'green'
       start=dict(timestamp=t,frame_id=i,session='same',tracks=[dict(id=1,box=[640,250,680,270],raw=color,seen_red=True)])
       p.update(sm,80.,'acc',start_observation=start,start_context=dict(now=t,enabled=True,valid=True,drive=True),
         prepare_observation=observation(t,color),prepare_context=dict(now=t,enabled=True,valid=True,drive=True,

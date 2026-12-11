@@ -83,7 +83,7 @@ class CompletedTurn:
 
 
 class AtcTurnTracker:
-  def __init__(self):
+  def __init__(self) -> None:
     self.t = 0.0
     self.events: list[str] = []
     self.done: CompletedTurn | None = None
@@ -95,7 +95,7 @@ class AtcTurnTracker:
     self._reset_lamp_watch()
     self.prev_request = BLINKER_NONE
 
-  def _reset_tracking(self):
+  def _reset_tracking(self) -> None:
     self.state = TurnState.IDLE if getattr(self, "done", None) is None else TurnState.COMPLETED
     self.side = BLINKER_NONE
     self.item: AtcItem = NO_ITEM
@@ -137,26 +137,27 @@ class AtcTurnTracker:
     self.events = []
     self._blocking = False
     side = TURN_TYPES.get(atc_type, BLINKER_NONE)
-    has_item = item.turn_info > 0 and item.anchor is not None
+    anchor = item.anchor if item.turn_info > 0 else None
+    has_item = anchor is not None
 
     if self.done is not None:
-      self._update_completed(atc_type, item, vehicle_navi, odometer, has_item)
+      self._update_completed(atc_type, item, vehicle_navi, odometer, done=self.done, anchor=anchor)
     if self.done is not None:
       self.last_guidance_absent = not has_item
       return
 
     if self.state == TurnState.IDLE:
-      if side != BLINKER_NONE and has_item:
-        self._start_approach(side, item, vehicle_navi, odometer)
+      if side != BLINKER_NONE and anchor is not None:
+        self._start_approach(side, item, vehicle_navi, odometer, anchor=anchor)
       return
 
     # APPROACH / TURNING: follow the item and the vehicle
-    if has_item and side != BLINKER_NONE:
+    if anchor is not None and side != BLINKER_NONE:
       if side != self.side or not same_item(item, self.item):
         reason = "opposite side" if side != self.side else "new item"
         self._event(f"{self.state.name.lower()} {_side_name(self.side)} replaced ({reason}, {_source_name(vehicle_navi)})")
         self._reset_tracking()
-        self._start_approach(side, item, vehicle_navi, odometer)
+        self._start_approach(side, item, vehicle_navi, odometer, anchor=anchor)
         return
       if vehicle_navi != self.vehicle_navi:
         self._event(f"source {_source_name(self.vehicle_navi)} -> {_source_name(vehicle_navi)}, same item")
@@ -233,37 +234,39 @@ class AtcTurnTracker:
   def _remaining(self, odometer: float) -> float:
     return self.item.anchor - odometer if self.item.anchor is not None else math.nan
 
-  def _start_approach(self, side: int, item: AtcItem, vehicle_navi: bool, odometer: float):
+  def _start_approach(self, side: int, item: AtcItem, vehicle_navi: bool, odometer: float, *, anchor: float) -> None:
     self._reset_tracking()
     self.state = TurnState.APPROACH
     self.side, self.item, self.vehicle_navi = side, item, vehicle_navi
     self.guidance_seen = True
-    self._event(f"approach {_side_name(side)} src={_source_name(vehicle_navi)} remaining={item.anchor - odometer:.0f}m")
+    self._event(f"approach {_side_name(side)} src={_source_name(vehicle_navi)} remaining={anchor - odometer:.0f}m")
 
-  def _update_completed(self, atc_type: str, item: AtcItem, vehicle_navi: bool, odometer: float, has_item: bool):
-    done = self.done
+  def _update_completed(self, atc_type: str, item: AtcItem, vehicle_navi: bool, odometer: float, *,
+                        done: CompletedTurn, anchor: float | None) -> None:
     travel = odometer - done.odometer
     release = ""
     if travel > RELEASE_TRAVEL_M:
       release = f"after {travel:.0f}m"
-    elif has_item and item.turn_info != done.turn_info:
+    elif anchor is not None and item.turn_info != done.turn_info:
       release = "new maneuver" if atc_type not in TURN_TYPES else "new turn (other side)"
-    elif has_item and done.anchor is not None:
-      remaining = item.anchor - odometer
-      if remaining > NEW_ITEM_MIN_REMAINING_M and item.anchor - done.anchor > NEW_ITEM_GAP_M:
+    elif anchor is not None and done.anchor is not None:
+      remaining = anchor - odometer
+      if remaining > NEW_ITEM_MIN_REMAINING_M and anchor - done.anchor > NEW_ITEM_GAP_M:
         release = "new turn (same side)"
     if release:
       self._event(f"completed {_side_name(done.side)} released: {release}")
       self.done = None
       self._reset_tracking()
       side = TURN_TYPES.get(atc_type, BLINKER_NONE)
-      if side != BLINKER_NONE and has_item:
-        self._start_approach(side, item, vehicle_navi, odometer)
+      if side != BLINKER_NONE and anchor is not None:
+        self._start_approach(side, item, vehicle_navi, odometer, anchor=anchor)
       return
     self.state = TurnState.COMPLETED
-    self._blocking = has_item and atc_type in ATC_REQUEST_TYPES
-    if not has_item:
+    if anchor is None:
+      self._blocking = False
       self.block_why = ""  # the next reception is logged again (repeated reception)
+      return
+    self._blocking = atc_type in ATC_REQUEST_TYPES
     if not self._blocking:
       return
     # One event per kind of block, not per frame.
@@ -272,13 +275,13 @@ class AtcTurnTracker:
       self.block_source = vehicle_navi
     elif self.last_guidance_absent:
       why = detail = "repeated reception"
-    elif done.anchor is not None and abs(item.anchor - done.anchor) > NEW_ITEM_MIN_REMAINING_M:
-      why, detail = "distance correction", f"distance correction {item.anchor - done.anchor:+.0f}m"
+    elif done.anchor is not None and abs(anchor - done.anchor) > NEW_ITEM_MIN_REMAINING_M:
+      why, detail = "distance correction", f"distance correction {anchor - done.anchor:+.0f}m"
     else:
       why = detail = "same item"
     if why != self.block_why and not (why == "same item" and self.block_why):
       self.block_why = why
-      self._event(f"{atc_type} relight blocked ({detail}, remaining={item.anchor - odometer:.0f}m)")
+      self._event(f"{atc_type} relight blocked ({detail}, remaining={anchor - odometer:.0f}m)")
 
   # ─────────────────────────────────────────────
   def observe_output(self, *, request: int, lamp_left: bool, lamp_right: bool, feedback_valid: bool, lever: int,

@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from cereal import car
 
@@ -33,33 +34,67 @@ class Unavailable(Exception):
 @pytest.mark.parametrize("segment", [None, 7])
 def test_logreader_uses_source_callback_and_preserves_source_order(internal, segment):
   calls = []
-  public, api, private = object(), object(), object()
+  source_calls = []
+  public, api, public_zst, private = object(), object(), object(), object()
   expected = [private] if internal else [public, api]
 
   def auto_source(segment_range, mode, sources):
-    assert sources == expected
+    source_calls.append(sources)
     return [segment_range, mode]
 
   def logreader(identifier, *, source, sort_by_time):
     assert sort_by_time is True
     assert source("synthetic_range", "rlog") == ["synthetic_range", "rlog"]
     calls.append(identifier)
-    if len(calls) == 1:
+    if len(calls) == 1 or segment is not None:
       raise Unavailable("synthetic unavailable segment")
     return "synthetic_reader"
 
   cls = car_model_fixture(LogReader=logreader, LogsUnavailable=Unavailable, auto_source=auto_source,
                           INTERNAL_SEG_LIST="internal" if internal else "", openpilotci_source=public,
-                          comma_api_source=api, internal_source=private)
-  cls.test_route = SimpleNamespace(route="synthetic", segment=segment)
+                          comma_api_source=api, openpilotci_source_zst=public_zst, internal_source=private,
+                          requests=requests)
+  cls.test_route = SimpleNamespace(route="synthetic", segment=segment, use_public_dataset=False)
   cls.get_testing_data_from_logreader = staticmethod(lambda reader: (reader, "CAN", False))
   if segment is None:
     assert cls.get_testing_data() == ("synthetic_reader", "CAN", False)
     assert calls == ["synthetic/2", "synthetic/1"]
+    assert source_calls == [expected, expected]
   else:
     with pytest.raises(Exception, match="not found or no CAN msgs found"):
       cls.get_testing_data()
-    assert calls == ["synthetic/7"]
+    assert calls == ["synthetic/7"] * (1 if internal else 2)
+    assert source_calls == ([expected] if internal else [expected, [public_zst]])
+
+
+def test_logreader_tries_zstd_only_after_all_existing_segment_candidates():
+  calls = []
+  public, api, public_zst = object(), object(), object()
+
+  def auto_source(segment_range, mode, sources):
+    assert mode == "rlog"
+    calls.append((segment_range, sources))
+    if sources != [public_zst] or segment_range != "synthetic/1":
+      raise Unavailable("synthetic unavailable segment")
+    return "synthetic_reader"
+
+  def logreader(identifier, *, source, sort_by_time):
+    assert sort_by_time is True
+    return source(identifier, "rlog")
+
+  cls = car_model_fixture(LogReader=logreader, LogsUnavailable=Unavailable, auto_source=auto_source,
+                          INTERNAL_SEG_LIST="", openpilotci_source=public,
+                          comma_api_source=api, openpilotci_source_zst=public_zst, requests=requests)
+  cls.test_route = SimpleNamespace(route="synthetic", segment=None, use_public_dataset=False)
+  cls.get_testing_data_from_logreader = staticmethod(lambda reader: (reader, "CAN", False))
+  assert cls.get_testing_data() == ("synthetic_reader", "CAN", False)
+  assert calls == [
+    ("synthetic/2", [public, api]),
+    ("synthetic/1", [public, api]),
+    ("synthetic/0", [public, api]),
+    ("synthetic/2", [public_zst]),
+    ("synthetic/1", [public_zst]),
+  ]
 
 
 def controller_fixture(*, reject=False, silent=False):

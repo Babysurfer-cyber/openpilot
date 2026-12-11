@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-import os, time, argparse
+import argparse
+import os
+import time
 import av
 from PIL import Image
 

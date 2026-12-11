@@ -185,8 +185,10 @@ class SignalDisplayReader:
       value = dict(display_revision=4, timestamp=now, boxes_drawn=count, held_boxes=self.held_count, camera_frame=camera_frame,
                    observation_frame=record.get('frame_id'), engine=record.get('engine'),
                    observation_timestamp=record.get('timestamp'))
-      path = Path(path); temp = path.with_suffix('.tmp')
-      temp.write_text(json.dumps(value, allow_nan=False)); temp.replace(path)
+      path = Path(path)
+      temp = path.with_suffix('.tmp')
+      temp.write_text(json.dumps(value, allow_nan=False))
+      temp.replace(path)
     except (OSError, ValueError, TypeError):
       pass
 

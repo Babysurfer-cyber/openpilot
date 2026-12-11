@@ -1,7 +1,7 @@
 """Mode-3 navigation assistance plus mode-3/4 distance-independent signal reference.
 
 This consumes the direct custom navigation observation, not the HUD's selected
-countdown or its colour priority. The helper never grants departure permission.
+countdown or its color priority. The helper never grants departure permission.
 The weighted vote can change a model-red classification only when its caller
 independently permits a bounded rolling release.
 """

@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from tools.signal_analysis import replay_color_experiment as replay
+from openpilot.tools.signal_analysis import replay_color_experiment as replay
 
 
 @pytest.mark.parametrize('motion', [False, True])
@@ -24,7 +24,11 @@ def test_delayed_result_joins_previous_segments_exact_encoded_frame(tmp_path, mo
     data = dict(roadEncodeIdx=[[0, dict(frameId=f, segmentId=i)] for i, f in enumerate(ids)],
                 daytime=[[0, dict(frame_id=f, timestamp_eof=int((1+f*.2)*1e9), session='camera', result_age_ms=100)] for f in frames])
     (path/'decoded.json.gz').write_bytes(gzip.compress(json.dumps(data).encode()))
-    samples = [dict(timestamp=.4+i*.1, angle=0., rate=0., speed=5., valid=True) for i in range(10)] if number == 0 else [dict(timestamp=1.4, angle=30., rate=0., speed=5., valid=True)]
+    samples = (
+      [dict(timestamp=0.4 + i * 0.1, angle=0.0, rate=0.0, speed=5.0, valid=True) for i in range(10)]
+      if number == 0
+      else [dict(timestamp=1.4, angle=30.0, rate=0.0, speed=5.0, valid=True)]
+    )
     (motion_dir/(path.name+'.json.gz')).write_bytes(gzip.compress(json.dumps(samples).encode()))
     poses = [dict(timestamp=s['timestamp'], sample_time=s['timestamp']-.02, yaw=0. if s['angle']==0 else 3.2, yaw_std=.8, valid=True) for s in samples]
     (pose_dir/(path.name+'.json.gz')).write_bytes(gzip.compress(json.dumps(poses).encode()))

@@ -101,12 +101,12 @@ class _Model:
   @classmethod
   def capture(cls, model: Any, receipt_s: float) -> _Model:
     meta = model.meta
-    lanes = []
+    lanes: list[tuple[tuple[float, ...], tuple[float, ...]]] = []
     for line in getattr(model, "laneLines", ()):
       xs = tuple(float(x) for x in line.x)
       ys = tuple(float(y) for y in line.y)
       if (len(xs) < 2 or len(xs) != len(ys) or not all(math.isfinite(x) for x in xs + ys)
-          or any(b <= a for a, b in zip(xs, xs[1:]))):
+          or any(b <= a for a, b in zip(xs, xs[1:], strict=False))):
         lanes = []
         break
       lanes.append((xs, ys))

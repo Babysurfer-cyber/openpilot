@@ -13,8 +13,8 @@ from openpilot.selfdrive.carrot.tests.test_navi_signal_assist import (packet, ca
   ROUTE_GUIDANCE, SAFE_DRIVING)
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import observation as start_observation
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation as prepare_observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 def setup(monkeypatch, *, mode=3, speed=15., distance=160.):
@@ -226,13 +226,20 @@ def test_both_existing_front_lead_boundaries_remain_in_force(monkeypatch, which,
 def test_mode_two_driver_turn_and_motion_gates_still_block_navigation_preparation(monkeypatch, gate):
   planner, sm, _, namespace = setup(monkeypatch)
   context_changes = {}
-  if gate == 'gas': sm['carState'].gasPressed = True
-  elif gate == 'brake': sm['carState'].brakePressed = True
-  elif gate == 'left_blinker': sm['carState'].leftBlinker = True
-  elif gate == 'steering': sm['carState'].steeringAngleDeg = 20.01
-  elif gate == 'high_mode': planner.myDrivingMode = namespace['DrivingMode'].High
-  elif gate == 'traffic_off': planner.trafficLightDetectMode = 0
-  elif gate == 'nav_motion_invalid': context_changes['turning'] = True
+  if gate == 'gas':
+    sm['carState'].gasPressed = True
+  elif gate == 'brake':
+    sm['carState'].brakePressed = True
+  elif gate == 'left_blinker':
+    sm['carState'].leftBlinker = True
+  elif gate == 'steering':
+    sm['carState'].steeringAngleDeg = 20.01
+  elif gate == 'high_mode':
+    planner.myDrivingMode = namespace['DrivingMode'].High
+  elif gate == 'traffic_off':
+    planner.trafficLightDetectMode = 0
+  elif gate == 'nav_motion_invalid':
+    context_changes['turning'] = True
   acquire(planner, sm, context_changes=context_changes)
   assert not planner.prepare_control_active
 
@@ -258,14 +265,22 @@ def test_independent_navigation_motion_gate_rejects_turns_or_unhealthy_native_po
     recv_time = {'livePose': 10.}
 
   sm = PoseInputs(livePose=pose.as_reader())
-  if case == 'rotation': pose.angularVelocityDevice.z = .027  # Greater than 1.5 degrees/second.
-  elif case == 'combined_rotation': pose.angularVelocityDevice.x = pose.angularVelocityDevice.y = .021
-  elif case == 'uncertain': pose.angularVelocityDevice.zStd = .036  # Greater than 2 degrees/second.
-  elif case == 'stale': sm.recv_time = {'livePose': 9.799}
-  elif case == 'not_seen': sm.seen = {'livePose': False}
-  elif case == 'invalid': sm.valid = {'livePose': False}
-  elif case == 'degraded': pose.sensorsOK = False
-  elif case == 'nonfinite': pose.angularVelocityDevice.z = float('nan')
+  if case == 'rotation':
+    pose.angularVelocityDevice.z = .027  # Greater than 1.5 degrees/second.
+  elif case == 'combined_rotation':
+    pose.angularVelocityDevice.x = pose.angularVelocityDevice.y = .021
+  elif case == 'uncertain':
+    pose.angularVelocityDevice.zStd = .036  # Greater than 2 degrees/second.
+  elif case == 'stale':
+    sm.recv_time = {'livePose': 9.799}
+  elif case == 'not_seen':
+    sm.seen = {'livePose': False}
+  elif case == 'invalid':
+    sm.valid = {'livePose': False}
+  elif case == 'degraded':
+    pose.sensorsOK = False
+  elif case == 'nonfinite':
+    pose.angularVelocityDevice.z = float('nan')
   assert planner._navi_motion_turning(sm, 10.) is turning
 
 
@@ -283,13 +298,18 @@ def test_optional_navigation_runtime_does_not_bypass_fresh_vehicle_context(monke
   sm['selfdriveState'].enabled = True
   sm['carState'].canValid = True
   services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
-  sm.seen, sm.valid, sm.alive = ({service: True for service in services} for _ in range(3))
-  sm.recv_time = {service: 9.75 for service in services}
-  if case in services: sm.recv_time[case] = 9.749
-  elif case == 'can_invalid': sm['carState'].canValid = False
-  elif case == 'disabled': sm['selfdriveState'].enabled = False
-  elif case == 'long_inactive': sm['carControl'].longActive = False
-  elif case == 'not_drive': sm['carState'].gearShifter = 'park'
+  sm.seen, sm.valid, sm.alive = (dict.fromkeys(services, True) for _ in range(3))
+  sm.recv_time = dict.fromkeys(services, 9.75)
+  if case in services:
+    sm.recv_time[case] = 9.749
+  elif case == 'can_invalid':
+    sm['carState'].canValid = False
+  elif case == 'disabled':
+    sm['selfdriveState'].enabled = False
+  elif case == 'long_inactive':
+    sm['carControl'].longActive = False
+  elif case == 'not_drive':
+    sm['carState'].gearShifter = 'park'
   planner._navi_signal_assist = NaviSignalAssist()
   planner._navi_signal_runtime = NS(read=lambda _mode: (packet(10.), True, 10., 10.))
   result = planner._update_navi_signal(sm, 3, True, False, False, None, None)
@@ -306,9 +326,12 @@ def test_missing_or_unusable_navigation_returns_to_normal_mode_two_camera_prepar
   for frame in range(30):
     now = 10. + frame * .05
     nav, valid, source_age, replacement = 'GREEN', True, 0., None
-    if loss == 'missing': nav = None
-    elif loss == 'invalid': valid = False
-    elif loss == 'stale': source_age = 2.
+    if loss == 'missing':
+      nav = None
+    elif loss == 'invalid':
+      valid = False
+    elif loss == 'stale':
+      source_age = 2.
     elif loss == 'no_straight':
       replacement = packet(now)
       replacement.signalHud.candidates[0].direction = 'LEFT'
@@ -351,9 +374,12 @@ def test_retiring_navigation_ownership_cannot_cancel_driver_stops(monkeypatch, d
   planner, sm, selected, _ = setup(monkeypatch, speed=0.)
   acquire(planner, sm)
   assert planner._navi_stop_owned
-  if driver_hold == 'soft': sm['carState'].softHoldActive = 1
-  elif driver_hold == 'user': planner.user_stop_distance = 0.
-  else: planner.carrot_stay_stop = True
+  if driver_hold == 'soft':
+    sm['carState'].softHoldActive = 1
+  elif driver_hold == 'user':
+    planner.user_stop_distance = 0.
+  else:
+    planner.carrot_stay_stop = True
   selected[0] = 2
   update(planner, sm, 11.3, nav=None)
   assert planner.xState.name == 'e2eStopped'
@@ -606,14 +632,22 @@ def test_mode_four_green_never_releases_rolling_red_when_blocked(monkeypatch, bl
   planner, sm, _, ns = setup(monkeypatch, mode=4, speed=4., distance=30.)
   enum = ns['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
-  if blocked == 'brake': sm['carState'].brakePressed = True
-  elif blocked == 'gas': sm['carState'].gasPressed = True
-  elif blocked == 'front_lead': sm['radarState'].leadOne.status = True
-  elif blocked == 'second_lead': sm['radarState'].leadTwo.status = True
-  elif blocked == 'soft_hold': sm['carState'].softHoldActive = 1
-  elif blocked == 'manual_hold': planner.user_stop_distance = 60.
-  elif blocked == 'left_signal': sm['carState'].leftBlinker = True
-  elif blocked == 'model_distance_mismatch': sm['modelV2'].position.x = [5. * i / 32 for i in range(33)]
+  if blocked == 'brake':
+    sm['carState'].brakePressed = True
+  elif blocked == 'gas':
+    sm['carState'].gasPressed = True
+  elif blocked == 'front_lead':
+    sm['radarState'].leadOne.status = True
+  elif blocked == 'second_lead':
+    sm['radarState'].leadTwo.status = True
+  elif blocked == 'soft_hold':
+    sm['carState'].softHoldActive = 1
+  elif blocked == 'manual_hold':
+    planner.user_stop_distance = 60.
+  elif blocked == 'left_signal':
+    sm['carState'].leftBlinker = True
+  elif blocked == 'model_distance_mismatch':
+    sm['modelV2'].position.x = [5. * i / 32 for i in range(33)]
   acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=True)
   assert planner.navi_signal_decision.available
   assert planner.navi_signal_decision.confirmed or blocked == 'left_signal'
@@ -697,9 +731,12 @@ def test_mode_three_nav_green_cannot_release_guarded_red(monkeypatch, blocked):
   planner, sm, _, ns = setup(monkeypatch, mode=3, speed=speed, distance=30.)
   enum = ns['TrafficState']
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
-  if blocked == 'front_lead': sm['radarState'].leadOne.status = True
-  elif blocked == 'brake': sm['carState'].brakePressed = True
-  elif blocked == 'soft_hold': sm['carState'].softHoldActive = 1
+  if blocked == 'front_lead':
+    sm['radarState'].leadOne.status = True
+  elif blocked == 'brake':
+    sm['carState'].brakePressed = True
+  elif blocked == 'soft_hold':
+    sm['carState'].softHoldActive = 1
   elif blocked == 'distance_mismatch':
     sm['modelV2'].position.x = [5. * i / 32. for i in range(33)]
   acquire(planner, sm, nav='GREEN', distance_m=30, direction_verified=True)
@@ -740,7 +777,7 @@ def test_weighted_green_release_requires_healthy_motion_but_preserves_navigation
   sm['carControl'] = NS(longActive=True)
   sm['selfdriveState'].enabled = True
   services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl', 'livePose')
-  sm.seen, sm.valid, sm.alive = ({service: True for service in services} for _ in range(3))
+  sm.seen, sm.valid, sm.alive = (dict.fromkeys(services, True) for _ in range(3))
 
   event = log.Event.new_message()
   pose = event.init('livePose')
@@ -765,7 +802,7 @@ def test_weighted_green_release_requires_healthy_motion_but_preserves_navigation
   planner._navi_signal_runtime = NS(read=read_navigation)
   for frame in range(26):
     now = clock[0] = 10. + .05 * frame
-    sm.recv_time = {service: now for service in services}
+    sm.recv_time = dict.fromkeys(services, now)
     if motion == 'stale':
       sm.recv_time['livePose'] = now - .201
     ctx = dict(now=now, enabled=True, valid=True, drive=True)
@@ -823,12 +860,16 @@ def test_latched_left_green_requires_matching_movement_and_rolling_safety(monkey
   planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', enum.red)
   sm['carState'].leftBlinker = True
   sm['carState'].blinkerLever = 1 if blocked == 'tap' else 2
-  if blocked == 'brake': sm['carState'].brakePressed = True
-  elif blocked == 'front_lead': sm['radarState'].leadOne.status = True
-  elif blocked == 'soft_hold': sm['carState'].softHoldActive = 1
+  if blocked == 'brake':
+    sm['carState'].brakePressed = True
+  elif blocked == 'front_lead':
+    sm['radarState'].leadOne.status = True
+  elif blocked == 'soft_hold':
+    sm['carState'].softHoldActive = 1
   elif blocked == 'distance_mismatch':
     sm['modelV2'].position.x = [5. * i / 32. for i in range(33)]
-  if blocked == 'standstill': planner.xState = ns['XState'].e2eStopped
+  if blocked == 'standstill':
+    planner.xState = ns['XState'].e2eStopped
   for frame in range(25):
     now = 10. + frame * .05
     candidates = ([candidate('STRAIGHT', 'GREEN')] if blocked == 'straight_only'

@@ -10,7 +10,7 @@ import struct
 import threading
 import time
 import traceback
-from typing import Dict, Any, List, Tuple
+from typing import Any
 
 import numpy as np
 import cereal.messaging as messaging
@@ -89,8 +89,8 @@ class XiaogeDataBroadcaster:
 
         # 历史数据缓存：用于计算横向速度（yvRel）和滤波器初始化
         # 存储最近几帧的 yRel 和 dRel，用于计算横向速度
-        self.lead_left_history: List[Dict[str, float]] = []  # 存储 {'yRel': float, 'dRel': float, 'timestamp': float}
-        self.lead_right_history: List[Dict[str, float]] = []
+        self.lead_left_history: list[dict[str, float]] = []  # 存储 {'yRel': float, 'dRel': float, 'timestamp': float}
+        self.lead_right_history: list[dict[str, float]] = []
 
         # 车道线数据缓存：避免重复计算
         # 修复：添加 position_valid 字段，缓存规划路径单调性验证结果
@@ -137,7 +137,7 @@ class XiaogeDataBroadcaster:
             # 再发送实际数据
             conn.sendall(packet)
             return True
-        except (socket.error, OSError):
+        except OSError:
             # 杩炴帴宸叉柇寮€鎴栧彂閫佸け璐�
             return False
 
@@ -169,7 +169,7 @@ class XiaogeDataBroadcaster:
                     # 响应心跳：发送大小为0的数据包
                     try:
                         conn.sendall(struct.pack('!I', 0))
-                    except (socket.error, OSError):
+                    except OSError:
                         break
                 # 可以扩展其他命令，例如请求特定数据
         except Exception as e:
@@ -213,7 +213,7 @@ class XiaogeDataBroadcaster:
                         daemon=True  # 设置为守护线程，主程序退出时自动结束
                     )
                     client_thread.start()
-                except socket.error as e:
+                except OSError as e:
                     if self.server_running:
                         print(f"Error accepting connection: {e}")
                     break
@@ -292,7 +292,7 @@ class XiaogeDataBroadcaster:
 
         print("TCP server shutdown complete")
 
-    def collect_car_state(self, carState) -> Dict[str, Any]:
+    def collect_car_state(self, carState) -> dict[str, Any]:
         """收集本车状态数据 - 简化版（只保留超车决策必需字段）
         """
         # 数据验证：确保 vEgo 为有效值
@@ -376,7 +376,7 @@ class XiaogeDataBroadcaster:
             # 修复：使用具体的异常类型
             self._lane_cache['cache_valid'] = False
 
-    def _calculate_dpath(self, dRel: float, yRel: float, yvRel: float = 0.0, vLead: float = 0.0) -> Tuple[float, float, float]:
+    def _calculate_dpath(self, dRel: float, yRel: float, yvRel: float = 0.0, vLead: float = 0.0) -> tuple[float, float, float]:
         """
         计算车辆相对于规划路径的横向偏移 (dPath) 和车道内概率 (in_lane_prob)
         参考 radard.py:74-87 的 d_path() 方法
@@ -402,7 +402,7 @@ class XiaogeDataBroadcaster:
             left_ys = self._lane_cache['left_ys']
             right_ys = self._lane_cache['right_ys']
 
-            def d_path_interp(dRel_val: float, yRel_val: float) -> Tuple[float, float]:
+            def d_path_interp(dRel_val: float, yRel_val: float) -> tuple[float, float]:
                 """内部函数：计算指定距离处的 dPath 和 in_lane_prob"""
                 # 在距离 dRel_val 处插值计算左右车道线的横向位置
                 left_lane_y = np.interp(dRel_val, lane_xs, left_ys)
@@ -456,7 +456,7 @@ class XiaogeDataBroadcaster:
             # print(f"Error in _calculate_dpath: {e}")
             return 0.0, 0.0, 0.0
 
-    def _estimate_lateral_velocity(self, current_yRel: float, current_dRel: float, history: List[Dict[str, float]]) -> float:
+    def _estimate_lateral_velocity(self, current_yRel: float, current_dRel: float, history: list[dict[str, float]]) -> float:
         """
         估计横向速度（yvRel）
         通过历史数据计算 yRel 的变化率
@@ -563,7 +563,7 @@ class XiaogeDataBroadcaster:
 
         return 0.0
 
-    def collect_model_data(self, modelV2, carState=None) -> Dict[str, Any]:
+    def collect_model_data(self, modelV2, carState=None) -> dict[str, Any]:
         """
         收集模型数据 - 优化版本
         通过 modelV2 数据间接推断侧方车辆情况，替代 radarState
@@ -589,9 +589,9 @@ class XiaogeDataBroadcaster:
         current_time = time.time()
 
         # 分类所有检测到的车辆（左/右/中车道）
-        left_vehicles: List[Dict[str, Any]] = []
-        right_vehicles: List[Dict[str, Any]] = []
-        center_vehicles: List[Dict[str, Any]] = []
+        left_vehicles: list[dict[str, Any]] = []
+        right_vehicles: list[dict[str, Any]] = []
+        center_vehicles: list[dict[str, Any]] = []
 
         # 遍历所有检测车辆
         for i, lead in enumerate(modelV2.leadsV3):
@@ -767,7 +767,7 @@ class XiaogeDataBroadcaster:
 
         return data
 
-    def collect_system_state(self, selfdriveState) -> Dict[str, Any]:
+    def collect_system_state(self, selfdriveState) -> dict[str, Any]:
         """收集系统状态"""
         return {
             'enabled': bool(selfdriveState.enabled) if selfdriveState else False,
@@ -777,7 +777,7 @@ class XiaogeDataBroadcaster:
     # 移除 collect_carrot_data() - CarrotMan 数据已不再需要
     # 移除 collect_blindspot_data() - 盲区数据已直接 from carState 获取
 
-    def create_packet(self, data: Dict[str, Any]) -> bytes:
+    def create_packet(self, data: dict[str, Any]) -> bytes:
         """
         创建数据包
         返回: UTF-8 编码的 JSON 字节串

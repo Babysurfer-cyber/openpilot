@@ -26,8 +26,7 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan
 from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle_relief
 from openpilot.selfdrive.modeld.constants import ModelConstants, index_function
-from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel, PrepareDecision
-from openpilot.selfdrive.carrot.signal_start_guard import StartDecision
+from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel
 
 
 LIB = Path(__file__).resolve().parents[1] / "lib"
@@ -75,7 +74,7 @@ def production_definitions(path, namespace):
 def mpc_module():
   path = LIB / "longitudinal_mpc_lib/long_mpc.py"
   return production_definitions(path, {
-    "__file__": str(path), "os": os, "time": time, "np": np, "log": log,
+    "__file__": str(path), "os": os, "math": math, "time": time, "np": np, "log": log,
     "ACCEL_MIN": ACCEL_MIN, "DT_MDL": 0.05, "_LEAD_ACCEL_TAU": 1.5,
     "index_function": index_function, "cutout_obstacle_relief": cutout_obstacle_relief,
     "AcadosOcpSolverCython": RecordingSolver,
@@ -159,8 +158,8 @@ class PlannerMpc:
     self.j_solution = np.zeros(12)
     self.crash_cnt = 0
 
-  def set_weights(self, *_args, **_kwargs):
-    pass
+  def set_weights(self, *_args, **kwargs):
+    self.blended_danger_cost = kwargs["blended_danger_cost"]
 
   def set_accel_limits(self, minimum, maximum):
     self.accel_limits = minimum, maximum
@@ -183,6 +182,8 @@ def planner_module(mpc_module):
     "CONTROL_N": CONTROL_N, "ModelConstants": ModelConstants,
     "FirstOrderFilter": FirstOrderFilter, "LongitudinalMpc": PlannerMpc,
     "N": mpc_module["N"], "T_IDXS_MPC": mpc_module["T_IDXS"],
+    "DANGER_ZONE_COST": mpc_module["DANGER_ZONE_COST"],
+    "blended_follow_danger_cost": mpc_module["blended_follow_danger_cost"],
     "LongCtrlState": car.CarControl.Actuators.LongControlState,
     "V_CRUISE_MAX": 145.0, "V_CRUISE_UNSET": 255.0, "Params": TestParams,
     "get_accel_from_plan": get_accel_from_plan,
@@ -221,13 +222,16 @@ class PlannerInputs(dict):
     return self.fresh
 
 
-def run_planner(module, *, stop=False, carrot_lane_change=False, **inputs):
+def run_planner(module, *, stop=False, carrot_lane_change=False, sm=None, **inputs):
+  if sm is None:
+    sm = PlannerInputs(**inputs)
   planner = module["LongitudinalPlanner"](NS(openpilotLongitudinalControl=True), init_v=15.0)
   planner.output_should_stop = stop
-  carrot = NS(mode="acc", soft_hold_active=False, jerk_factor_apply=1.0,
+  mode = "blended" if sm["selfdriveState"].experimentalMode else "acc"
+  carrot = NS(mode=mode, soft_hold_active=False, jerk_factor_apply=1.0,
               aChangeCostStarting=10.0, lane_change_active=carrot_lane_change,
               update=lambda *_: 72.0, get_carrot_accel=lambda _: 1.0)
-  planner.update(PlannerInputs(**inputs), carrot)
+  planner.update(sm, carrot)
   return planner
 
 
@@ -254,3 +258,27 @@ def test_production_planner_ignores_stale_or_overridden_risk(planner_module, cha
 ])
 def test_production_planner_vetoes_cutout_during_stop_or_lane_change(planner_module, changes):
   assert not run_planner(planner_module, **changes).mpc.cutout_enabled
+
+
+@pytest.mark.parametrize(("input_changes", "experimental", "long_active", "brake", "multiplier"), [
+  ({}, True, True, False, 2),
+  ({}, False, True, False, 1),
+  ({"fresh": False}, True, True, False, 1),
+  ({"reset": True}, True, True, False, 1),
+  ({"force": True}, True, True, False, 1),
+  ({"gas": True}, True, True, False, 1),
+  ({}, True, True, True, 1),
+  ({}, True, False, False, 1),
+])
+def test_planner_uses_high_speed_follow_cost_only_while_controlling(
+  planner_module, input_changes, experimental, long_active, brake, multiplier,
+):
+  sm = PlannerInputs(risk=False, **input_changes)
+  sm["selfdriveState"].experimentalMode = experimental
+  sm["carControl"].longActive = long_active
+  sm["carState"].brakePressed = brake
+  sm["carState"].vEgo = 35.0
+  sm["radarState"].leadOne = lead_message(distance=60.0)
+  sm["radarState"].leadOne.vLead = 35.0
+  planner = run_planner(planner_module, sm=sm)
+  assert planner.mpc.blended_danger_cost == planner_module["DANGER_ZONE_COST"] * multiplier

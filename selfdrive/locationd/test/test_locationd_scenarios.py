@@ -37,13 +37,15 @@ def get_select_fields_data(logs):
     for key in keys:
       val = getattr(msg if val is None else val, key) if isinstance(key, str) else val[key]
     return val
-  lp = [x.livePose for x in logs if x.which() == 'livePose']
+  poses = [x for x in logs if x.which() == 'livePose']
   data = defaultdict(list)
-  for msg in lp:
+  for event in poses:
+    msg = event.livePose
     for key, fields in SELECT_COMPARE_FIELDS.items():
       data[key].append(get_nested_keys(msg, fields))
   for key in data:
     data[key] = np.array(data[key][JUNK_IDX:], dtype=float)
+  data['logMonoTime'] = np.array([event.logMonoTime for event in poses[JUNK_IDX:]], dtype=np.uint64)
   return data
 
 
@@ -90,6 +92,23 @@ def run_scenarios(scenario, logs):
   return get_select_fields_data(logs), get_select_fields_data(replayed_logs)
 
 
+def yaw_rate_difference(recorded: dict[str, np.ndarray], replayed: dict[str, np.ndarray], tolerance: float) -> str:
+  recorded_rate, replayed_rate = recorded['yaw_rate'], replayed['yaw_rate']
+  differences = np.abs(recorded_rate - replayed_rate)
+  worst = int(np.argmax(differences))
+  failing = np.count_nonzero(~np.isclose(recorded_rate, replayed_rate, atol=tolerance))
+  offset_ms = (int(replayed['logMonoTime'][worst]) - int(recorded['logMonoTime'][worst])) * 1e-6
+  return (f"Max yaw-rate difference: {np.degrees(differences[worst]):.3f}°/s at sample {worst}. " +
+          f"{failing}/{recorded_rate.size} samples exceeded tolerance. " +
+          f"Recorded/replayed yaw rate: {np.degrees(recorded_rate[worst]):.3f}/{np.degrees(replayed_rate[worst]):.3f}°/s. " +
+          f"Replay timestamp offset: {offset_ms:.3f} ms.")
+
+
+def assert_yaw_rate_unchanged(recorded: dict[str, np.ndarray], replayed: dict[str, np.ndarray]) -> None:
+  tolerance = np.radians(0.35)
+  assert np.allclose(recorded['yaw_rate'], replayed['yaw_rate'], atol=tolerance), yaw_rate_difference(recorded, replayed, tolerance)
+
+
 class TestLocationdScenarios:
   """
   Test locationd with different scenarios. In all these scenarios, we expect the following:
@@ -109,7 +128,7 @@ class TestLocationdScenarios:
       - roll: unchanged
     """
     orig_data, replayed_data = run_scenarios(Scenario.BASE, self.logs)
-    assert np.allclose(orig_data['yaw_rate'], replayed_data['yaw_rate'], atol=np.radians(0.35))
+    assert_yaw_rate_unchanged(orig_data, replayed_data)
     assert np.allclose(orig_data['roll'], replayed_data['roll'], atol=np.radians(0.55))
 
   def test_gyro_off(self):
@@ -134,7 +153,7 @@ class TestLocationdScenarios:
       - inputsOK: False for some time after the spike, True for the rest
     """
     orig_data, replayed_data = run_scenarios(Scenario.GYRO_SPIKE_MIDWAY, self.logs)
-    assert np.allclose(orig_data['yaw_rate'], replayed_data['yaw_rate'], atol=np.radians(0.35))
+    assert_yaw_rate_unchanged(orig_data, replayed_data)
     assert np.allclose(orig_data['roll'], replayed_data['roll'], atol=np.radians(0.55))
     assert np.all(replayed_data['inputs_flag'] == orig_data['inputs_flag'])
     assert np.all(replayed_data['sensors_flag'] == orig_data['sensors_flag'])
@@ -168,7 +187,7 @@ class TestLocationdScenarios:
     Expected Result: Right now, the kalman filter is not robust to small spikes like it is to gyroscope spikes.
     """
     orig_data, replayed_data = run_scenarios(Scenario.ACCEL_SPIKE_MIDWAY, self.logs)
-    assert np.allclose(orig_data['yaw_rate'], replayed_data['yaw_rate'], atol=np.radians(0.35))
+    assert_yaw_rate_unchanged(orig_data, replayed_data)
     assert np.allclose(orig_data['roll'], replayed_data['roll'], atol=np.radians(0.55))
 
   def test_single_timing_spike(self):

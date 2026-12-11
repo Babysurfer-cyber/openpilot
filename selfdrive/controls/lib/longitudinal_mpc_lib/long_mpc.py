@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 import time
 import numpy as np
@@ -42,6 +43,8 @@ J_EGO_COST = 5.0
 A_CHANGE_COST = 200.
 A_CHANGE_COST_STARTING = 10. #30.
 DANGER_ZONE_COST = 100.
+BLENDED_FOLLOW_SPEED_BP = (25.0, 35.0)  # m/s (90–126 km/h)
+BLENDED_FOLLOW_DANGER_COST = (DANGER_ZONE_COST, 2.0 * DANGER_ZONE_COST)
 CRASH_DISTANCE = .25
 LEAD_DANGER_FACTOR = 0.8 # 0.75
 LIMIT_COST = 1e6
@@ -59,6 +62,25 @@ FCW_IDXS = T_IDXS < 5.0
 T_DIFFS = np.diff(T_IDXS, prepend=[0.])
 COMFORT_BRAKE = 2.5
 STOP_DISTANCE = 6.0
+
+
+def blended_follow_danger_cost(v_ego: float, radarstate) -> float:
+  """Penalize closing below the configured gap when both vehicles are at highway speeds."""
+  if not math.isfinite(v_ego) or v_ego <= BLENDED_FOLLOW_SPEED_BP[0] or not radarstate.leadOne.status:
+    return DANGER_ZONE_COST
+
+  # The MPC uses the closer predicted obstacle from either lead. Keep the
+  # original cost if either active candidate is unreliable or slow.
+  speed = v_ego
+  for lead in (radarstate.leadOne, radarstate.leadTwo):
+    if not lead.status:
+      continue
+    if (not (lead.radar or 0.5 <= lead.modelProb <= 1.0)
+        or not math.isfinite(lead.dRel) or lead.dRel <= 0.0 or not math.isfinite(lead.vLead)):
+      return DANGER_ZONE_COST
+    speed = min(speed, lead.vLead)
+
+  return float(np.interp(speed, BLENDED_FOLLOW_SPEED_BP, BLENDED_FOLLOW_DANGER_COST))
 
 
 def valid_lane_change_lead(lead, radarstate):
@@ -321,7 +343,10 @@ class LongitudinalMpc:
     for i in range(N):
       self.solver.cost_set(i, 'Zl', Zl)
 
-  def set_weights(self, prev_accel_constraint=True, personality=log.LongitudinalPersonality.standard, jerk_factor=1.0, a_change_cost_starting=A_CHANGE_COST_STARTING):
+  def set_weights(
+    self, prev_accel_constraint=True, personality=log.LongitudinalPersonality.standard, jerk_factor=1.0,
+    a_change_cost_starting=A_CHANGE_COST_STARTING, *, blended_danger_cost=DANGER_ZONE_COST,
+  ):
     #jerk_factor = get_jerk_factor(personality)
     if self.mode == 'acc':
       a_change_cost = self.a_change_cost if prev_accel_constraint else a_change_cost_starting
@@ -330,7 +355,7 @@ class LongitudinalMpc:
     elif self.mode == 'blended':
       a_change_cost = 40.0 if prev_accel_constraint else 0
       cost_weights = [0., 0.1, 0.2, 5.0, a_change_cost, 1.0]
-      constraint_cost_weights = [LIMIT_COST, LIMIT_COST, LIMIT_COST, DANGER_ZONE_COST]
+      constraint_cost_weights = [LIMIT_COST, LIMIT_COST, LIMIT_COST, blended_danger_cost]
     else:
       raise NotImplementedError(f'Planner mode {self.mode} not recognized in planner cost set')
     self.set_cost_weights(cost_weights, constraint_cost_weights)
@@ -352,7 +377,7 @@ class LongitudinalMpc:
     x_lead_traj = x_lead + np.cumsum(T_DIFFS * v_lead_traj)
     lead_xv = np.column_stack((x_lead_traj, v_lead_traj))
     return lead_xv
-  
+
   def process_lead(self, lead, j_lead):
     v_ego = self.x0[1]
     if lead is not None and lead.status:
@@ -410,7 +435,7 @@ class LongitudinalMpc:
     mode = self.mode
     comfort_brake = carrot.comfort_brake
     stop_distance = carrot.stop_distance
-    
+
     if mode == 'blended':
       stop_x = 1000.0
     else:
@@ -423,7 +448,7 @@ class LongitudinalMpc:
     # and then treat that as a stopped car/obstacle at this new distance.
     lead_0_obstacle = lead_xv_0[:,0] + get_stopped_equivalence_factor(lead_xv_0[:,1])
     lead_1_obstacle = lead_xv_1[:,0] + get_stopped_equivalence_factor(lead_xv_1[:,1])
-    
+
     self.desired_distance = desired_follow_distance(v_ego, lead_v_0, comfort_brake, stop_distance, t_follow)
 
     self.params[:,0] = ACCEL_MIN if not reset_state else a_ego
@@ -481,9 +506,11 @@ class LongitudinalMpc:
         self.a_change_cost = A_CHANGE_COST
 
       #safe_distance = lead_0_obstacle[0] - get_safe_obstacle_distance(v_ego, comfort_brake, stop_distance)
-      self.lead_danger_factor = LEAD_DANGER_FACTOR #np.interp(safe_distance, [-30.0, 0.0], [0.9, LEAD_DANGER_FACTOR]) # 이걸적용하니, 사고방지턱 감속시 너무 급정거하는것 같음.
+      self.lead_danger_factor = (
+        LEAD_DANGER_FACTOR  # np.interp(safe_distance, [-30.0, 0.0], [0.9, LEAD_DANGER_FACTOR]) # 이걸적용하니, 사고방지턱 감속시 너무 급정거하는것 같음.
+      )
       self.params[:,5] = self.lead_danger_factor
-      
+
     elif mode == 'blended':
       self.params[:,5] = 1.0
 

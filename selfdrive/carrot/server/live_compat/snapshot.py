@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 import time
 from typing import Any
 
@@ -176,7 +177,7 @@ def _update_alive_map(sm: Any, target: dict[str, bool]) -> None:
     target[name] = _service_alive(sm, name)
 
 
-def _update_alive_subset(source: dict[str, bool], names: list[str] | tuple[str, ...], target: dict[str, bool]) -> None:
+def _update_alive_subset(source: dict[str, bool], names: Sequence[str], target: dict[str, bool]) -> None:
   target.clear()
   for name in names:
     target[name] = bool(source.get(name, False))
@@ -472,7 +473,7 @@ def _build_car_control(service: Any, previous: dict[str, Any] | None = None) -> 
   return p
 
 
-_SERVICE_BUILDERS: dict[str, Any] = {
+_SERVICE_BUILDERS: dict[str, Callable[[Any, dict[str, Any] | None], dict[str, Any]]] = {
   "selfdriveState": _build_selfdrive_state,
   "carState": _build_car_state,
   "controlsState": _build_controls_state,

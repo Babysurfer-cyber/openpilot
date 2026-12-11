@@ -834,7 +834,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>0:off, 1:on. Works only with ATC mode 2 enabled on a highway: lane 2 -&gt; lane 1 -&gt; lane 2. Automatic return waits for the corner radar to measure a car in lane 2 at least 20 m behind (at most 60 s). Fresh rear radar data is required even after the wait. Never overtakes into a bus-only lane (blue line).</source>
+        <source>0:off, 1:on. Works on highways with the LFA long-press ATC master toggle ON, regardless of the configured ATC mode: lane 2 -&gt; lane 1 -&gt; lane 2. Automatic return waits for the corner radar to measure a car in lane 2 at least 20 m behind (at most 60 s). Fresh rear radar data is required even after the wait. Never overtakes into a bus-only lane (blue line).</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

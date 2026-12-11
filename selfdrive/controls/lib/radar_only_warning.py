@@ -6,7 +6,7 @@ The detector never changes radar selection, longitudinal targets or FCW.
 import math
 from typing import Any
 
-from openpilot.selfdrive.carrot.radar_motion.primary import snapshot_live_radar_points
+from openpilot.selfdrive.carrot.radar_motion.primary import RadarPointSnapshot, snapshot_live_radar_points
 from openpilot.selfdrive.carrot.radar_motion.stationary_lane import confident_ego_lane
 from openpilot.selfdrive.carrot.radar_motion.controller import CORNER_RADAR_MEASUREMENT_DELAY_S
 
@@ -14,18 +14,18 @@ from openpilot.selfdrive.carrot.radar_motion.controller import CORNER_RADAR_MEAS
 class RadarOnlyWarning:
   def __init__(self, front_delay_s: float = 0.0):
     self.front_delay_s = front_delay_s
-    self.previous = None
-    self.since = None
-    self.last_sample = None
-    self.last_pair_time = None
+    self.previous: tuple[RadarPointSnapshot, RadarPointSnapshot] | None = None
+    self.since: float | None = None
+    self.last_sample: float | None = None
+    self.last_pair_time: float | None = None
     self.last_alert = -math.inf
     self.armed = True
-    self.last_radar_time = None
+    self.last_radar_time: float | None = None
 
   def clear_confirmation(self):
     self.previous = self.since = self.last_sample = None
 
-  def update(self, now: float, v_ego: float, model: Any, points: tuple,
+  def update(self, now: float, v_ego: float, model: Any, points: tuple[RadarPointSnapshot, ...],
              *, enabled: bool, selected_lead: bool = False) -> bool:
     if not math.isfinite(now):
       self.clear_confirmation()
@@ -63,7 +63,7 @@ class RadarOnlyWarning:
       and abs(p.d_rel - old.d_rel - old.v_rel * dt) <= 1.0
       and abs(p.y_rel - old.y_rel - old.yv_rel * dt) <= .3
       and abs(p.v_lead - old.v_lead) <= 1.5
-      for p, old in zip(pair, self.previous))
+      for p, old in zip(pair, self.previous, strict=False))
     if not continuous:
       self.since = now
     self.previous, self.last_sample = pair, now

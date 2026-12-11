@@ -1,7 +1,7 @@
 """Offline reference-point ranking. Not signal classification or control permission.
 
 Project an assumed overhead point and rank image candidates relative to it.
-Offsets in metres live on the ASSUMED reference plane, not at a measured signal
+Offsets in meters live on the ASSUMED reference plane, not at a measured signal
 range. Low-confidence road predictions remain explicitly diagnostic only.
 """
 from dataclasses import dataclass

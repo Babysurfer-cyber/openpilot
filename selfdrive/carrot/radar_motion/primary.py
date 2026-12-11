@@ -2799,7 +2799,7 @@ class VisionRadarMatcher:
       if radar_only_pending_discontinuous:
         # A persistent raw corner ID is not sufficient evidence by itself.
         # Roadside reflections can keep the ID while their range jumps by
-        # several metres. Radar-only stationary acquisition must therefore
+        # several meters. Radar-only stationary acquisition must therefore
         # maintain the same kinematic continuity as a held lead throughout
         # its confirmation dwell.
         self._reset_stationary()

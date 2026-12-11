@@ -2,15 +2,14 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from cereal import log
 from openpilot.selfdrive.carrot import signal_road_policy as policy
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import observation as start_observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 class SM(dict):
@@ -32,21 +31,37 @@ def test_explicit_road_class(category, expected):
 @pytest.mark.parametrize('bad', ['unseen', 'invalid', 'dead', 'disconnected', 'session', 'version', 'offroute',
   'absent', 'missing_category', 'stale_message', 'future_message', 'stale_item', 'future_item', 'zero_time'])
 def test_unknown_data_never_means_highway(bad):
-  sm = SM(); navi = sm['carrotNavi']; lane = navi.laneCurrent
-  if bad == 'unseen': sm.seen = {'carrotNavi': False}
-  if bad == 'invalid': sm.valid = {'carrotNavi': False}
-  if bad == 'dead': sm.alive = {'carrotNavi': False}
-  if bad == 'disconnected': navi.connected = False
-  if bad == 'session': navi.sessionId = ''
-  if bad == 'version': navi.schemaVersion = 0
-  if bad == 'offroute': navi.navigationStatus.offRoute = True
-  if bad == 'absent': lane.meta.present = False
-  if bad == 'missing_category': lane.roadCategoryValid = False
-  if bad == 'stale_message': sm.recv_time['carrotNavi'] = 97.
-  if bad == 'future_message': sm.recv_time['carrotNavi'] = 101.
-  if bad == 'stale_item': lane.meta.receivedMonoTimeNanos = 89_000_000_000
-  if bad == 'future_item': lane.meta.receivedMonoTimeNanos = 101_000_000_000
-  if bad == 'zero_time': lane.meta.receivedMonoTimeNanos = 0
+  sm = SM()
+  navi = sm['carrotNavi']
+  lane = navi.laneCurrent
+  if bad == 'unseen':
+    sm.seen = {'carrotNavi': False}
+  if bad == 'invalid':
+    sm.valid = {'carrotNavi': False}
+  if bad == 'dead':
+    sm.alive = {'carrotNavi': False}
+  if bad == 'disconnected':
+    navi.connected = False
+  if bad == 'session':
+    navi.sessionId = ''
+  if bad == 'version':
+    navi.schemaVersion = 0
+  if bad == 'offroute':
+    navi.navigationStatus.offRoute = True
+  if bad == 'absent':
+    lane.meta.present = False
+  if bad == 'missing_category':
+    lane.roadCategoryValid = False
+  if bad == 'stale_message':
+    sm.recv_time['carrotNavi'] = 97.
+  if bad == 'future_message':
+    sm.recv_time['carrotNavi'] = 101.
+  if bad == 'stale_item':
+    lane.meta.receivedMonoTimeNanos = 89_000_000_000
+  if bad == 'future_item':
+    lane.meta.receivedMonoTimeNanos = 101_000_000_000
+  if bad == 'zero_time':
+    lane.meta.receivedMonoTimeNanos = 0
   assert not policy.signal_detection_suspended(sm, 100.)
 
 
@@ -70,9 +85,11 @@ def update(p, sm, t=100., red=False):
 
 @pytest.mark.parametrize('category', [0, 1, 8])
 def test_incident_model_outputs_stop_only_off_highway(monkeypatch, category):
-  p, _ = make_planner(monkeypatch); sm = SM(category)
+  p, _ = make_planner(monkeypatch)
+  sm = SM(category)
   sm['modelV2'].velocity.x = [21.02] + [2.039] * 32
-  for i in range(20): update(p, sm, 100.+i*.05, red=True)
+  for i in range(20):
+    update(p, sm, 100.+i*.05, red=True)
   assert p.signal_detection_suspended == (category in (0, 1))
   if category in (0, 1):
     assert p.trafficState.value == 0 and p.xState.name == 'e2eCruise'
@@ -85,35 +102,44 @@ def test_incident_model_outputs_stop_only_off_highway(monkeypatch, category):
 
 
 def test_road_exit_resumes_detection_without_changing_user_mode(monkeypatch):
-  p, _ = make_planner(monkeypatch); sm = SM()
+  p, _ = make_planner(monkeypatch)
+  sm = SM()
   sm['modelV2'].velocity.x = [21.] + [2.] * 32
-  update(p, sm); assert p.xState.name == 'e2eCruise'
+  update(p, sm)
+  assert p.xState.name == 'e2eCruise'
   sm['carrotNavi'].laneCurrent.roadCategory = 8
-  update(p, sm); assert p.xState.name == 'e2eStop'
+  update(p, sm)
+  assert p.xState.name == 'e2eStop'
   assert p.trafficLightDetectMode == 2
 
 
 @pytest.mark.parametrize('state', ['e2eStop', 'e2eStopped', 'e2ePrepare', 'e2eStopPrepare'])
 def test_highway_clears_signal_state_and_keeps_lead_priority(monkeypatch, state):
-  p, ns = make_planner(monkeypatch); sm = SM(lead=True)
-  p.xState = ns['XState'][state]; p.actual_stop_distance = 5.
+  p, ns = make_planner(monkeypatch)
+  sm = SM(lead=True)
+  p.xState = ns['XState'][state]
+  p.actual_stop_distance = 5.
   update(p, sm)
   assert p.xState.name == 'lead' and p.stop_dist == 1000.
 
 
 def test_highway_preserves_user_stop_and_soft_hold(monkeypatch):
-  p, _ = make_planner(monkeypatch); sm = SM(speed=10.)
+  p, _ = make_planner(monkeypatch)
+  sm = SM(speed=10.)
   p.user_stop_distance = 25.
   update(p, sm)
   assert p.xState.name == 'e2eStop' and 23. < p.stop_dist < 25.
-  p.user_stop_distance = -1; sm['carState'].softHoldActive = 1
+  p.user_stop_distance = -1
+  sm['carState'].softHoldActive = 1
   update(p, sm)
   assert p.xState.name == 'e2eStopped'
 
 
 def test_highway_clears_acquired_red_veto_without_green_event(monkeypatch):
-  p, _ = make_planner(monkeypatch); sm = SM(8, speed=0.)
-  for i in range(6): update(p, sm, 100.+i*.1, red=True)
+  p, _ = make_planner(monkeypatch)
+  sm = SM(8, speed=0.)
+  for i in range(6):
+    update(p, sm, 100.+i*.1, red=True)
   assert p.start_decision.hold
   sm['carrotNavi'].laneCurrent.roadCategory = 0
   update(p, sm, 100.7, red=True)
@@ -122,7 +148,8 @@ def test_highway_clears_acquired_red_veto_without_green_event(monkeypatch):
 
 
 def test_highway_ignores_external_signal_transition_but_keeps_speed_cap(monkeypatch):
-  p, ns = make_planner(monkeypatch); sm = SM(speed=0.)
+  p, ns = make_planner(monkeypatch)
+  sm = SM(speed=0.)
   sm['carState'].softHoldActive = 1
   p.trafficState_carrot = 1
   ns['get_carrot_man'] = lambda sm: NS(trafficState=2, atcType='', activeCarrot=2,
@@ -133,8 +160,10 @@ def test_highway_ignores_external_signal_transition_but_keeps_speed_cap(monkeypa
 
 
 def test_highway_cancels_already_active_preparation(monkeypatch):
-  p, _ = make_planner(monkeypatch); sm = SM(8, speed=15., distance=160.)
-  for i in range(25): update(p, sm, 100.+i*.05, red=True)
+  p, _ = make_planner(monkeypatch)
+  sm = SM(8, speed=15., distance=160.)
+  for i in range(25):
+    update(p, sm, 100.+i*.05, red=True)
   assert p.prepare_control_active
   sm['carrotNavi'].laneCurrent.roadCategory = 1
   update(p, sm, 101.3, red=True)

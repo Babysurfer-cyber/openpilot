@@ -8,7 +8,7 @@ estimates and turns them into two independent decisions:
 * LIMIT: the object is likely enough to enter that acceleration should stop.
 * LEAD: the object is committed enough to become a control lead.
 
-Keeping these decisions separate lets early evidence produce a bounded response
+Keeping these decisions separate allows early evidence to produce a bounded response
 without making every adjacent-lane drift a braking target.
 """
 

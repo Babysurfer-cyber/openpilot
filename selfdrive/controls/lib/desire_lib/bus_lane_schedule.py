@@ -375,10 +375,10 @@ def scheduled_operation(section: Section, unix_s: float) -> tuple[BusOperation, 
 
 class GyeongbuSection:
   """The section ego drives along, with entry/exit confirmation and a hold over short GNSS gaps."""
-  def __init__(self):
+  def __init__(self) -> None:
     self.reset()
 
-  def reset(self):
+  def reset(self) -> None:
     self.section = Section.UNKNOWN
     self.reason = "no GPS"
     self.source = ""
@@ -413,11 +413,11 @@ class GyeongbuSection:
 
 class BusLaneSchedule:
   """Section + clock + schedule -> BusOperation, updated every model frame."""
-  def __init__(self):
+  def __init__(self) -> None:
     self.section = GyeongbuSection()
     self.reset()
 
-  def reset(self):
+  def reset(self) -> None:
     self.section.reset()
     self.operation = BusOperation.UNKNOWN
     self.reason = "no GPS"

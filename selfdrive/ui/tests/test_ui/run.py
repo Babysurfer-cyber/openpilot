@@ -57,7 +57,7 @@ def setup_settings_firehose(click, pm: PubMaster):
 
 def setup_settings_developer(click, pm: PubMaster):
   CP = car.CarParams()
-  CP.experimentalLongitudinalAvailable = True
+  CP.alphaLongitudinalAvailable = True
   Params().put("CarParamsPersistent", CP.to_bytes())
 
   setup_settings_device(click, pm)
@@ -178,9 +178,9 @@ def setup_offroad_alert(click, pm: PubMaster):
 def setup_update_available(click, pm: PubMaster):
   Params().put_bool("UpdateAvailable", True)
   release_notes_path = os.path.join(BASEDIR, "RELEASES.md")
-  with open(release_notes_path) as file:
+  with open(release_notes_path, encoding="utf-8") as file:
     release_notes = file.read().split('\n\n', 1)[0]
-  Params().put("UpdaterNewReleaseNotes", release_notes + "\n")
+  Params().put("UpdaterNewReleaseNotes", (release_notes + "\n").encode("utf-8"))
 
   setup_settings_device(click, pm)
   click(240, 216)
@@ -276,18 +276,16 @@ def create_screenshots():
   cam = DEVICE_CAMERAS[("tici", "ar0231")]
 
   frames_cache = f'{DEFAULT_CACHE_DIR}/ui_frames'
-  if os.path.isfile(frames_cache):
+  if os.path.isfile(frames_cache) and os.path.getsize(frames_cache) > 0:
     with open(frames_cache, 'rb') as f:
-      frames = pickle.load(f)
-      road_img = frames[0]
-      wide_road_img = frames[1]
-      driver_img = frames[2]
+      road_img, wide_road_img, driver_img = pickle.load(f)
   else:
-    with open(frames_cache, 'wb') as f:
-      road_img = load_ui_frame(FrameReader, route.camera_paths()[segnum])
-      wide_road_img = load_ui_frame(FrameReader, route.ecamera_paths()[segnum])
-      driver_img = load_ui_frame(FrameReader, route.dcamera_paths()[segnum])
+    road_img = load_ui_frame(FrameReader, route.camera_paths()[segnum], verify_first_frame=True)
+    wide_road_img = load_ui_frame(FrameReader, route.ecamera_paths()[segnum], verify_first_frame=True)
+    driver_img = load_ui_frame(FrameReader, route.dcamera_paths()[segnum], verify_first_frame=True)
+    with open(frames_cache + '.tmp', 'wb') as f:
       pickle.dump([road_img, wide_road_img, driver_img], f)
+    os.replace(frames_cache + '.tmp', frames_cache)
 
   STREAMS.append((VisionStreamType.VISION_STREAM_ROAD, cam.fcam, road_img.flatten().tobytes()))
   STREAMS.append((VisionStreamType.VISION_STREAM_WIDE_ROAD, cam.ecam, wide_road_img.flatten().tobytes()))
@@ -300,7 +298,7 @@ def create_screenshots():
       params = Params()
       params.put("DongleId", "123456789012345")
       if name == 'prime':
-        params.put('PrimeType', '1')
+        params.put('PrimeType', 1)
       elif name == 'pair_device':
         params.put('ApiCache_Device', '{"is_paired":0, "prime_type":-1}')
 

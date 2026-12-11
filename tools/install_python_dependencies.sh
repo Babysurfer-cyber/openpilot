@@ -20,7 +20,7 @@ echo "updating uv..."
 uv self update || true
 
 echo "installing python packages..."
-uv sync --frozen --all-extras
+uv sync --frozen --all-extras "$@"
 source .venv/bin/activate
 
 echo "PYTHONPATH=${PWD}" > "$ROOT"/.env

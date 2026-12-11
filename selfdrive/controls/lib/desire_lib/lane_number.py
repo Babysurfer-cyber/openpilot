@@ -167,25 +167,25 @@ def _camera_lane(lane: LanePosition) -> int:
 
 
 class LaneNumber:
-  def __init__(self):
+  def __init__(self) -> None:
     self._crossing = LaneChangeCrossing()
     self.reset()
 
-  def reset(self):
+  def reset(self) -> None:
     self._t = 0.0
     self._left_blue_hold = 0.0
     self._right_blue_hold = 0.0
     self._bus_seen_t = -math.inf      # last frame with physical 2 and a blue ego-left line
     self._stable_timer = 0.0
-    self._last_key = None
-    self._last_valid = None           # (t, physical, bus lane, position, bus_seen_t, map count)
+    self._last_key: tuple[int, int, BusLane, int, int] | None = None
+    self._last_valid: tuple[float, int, BusLane, int, float, int] | None = None           # (t, physical, bus lane, position, bus_seen_t, map count)
     self._track: _Track | None = None
     self._change: _Change | None = None
     self._crossing.reset()
 
     self.camera_lane = 0
     self.physical_lane = 0            # 0: unknown
-    self._last_numbered = None        # (physical, bus lane, position, general) of the last numbered frame
+    self._last_numbered: tuple[int, BusLane, int, int] | None = None        # (physical, bus lane, position, general) of the last numbered frame
     self.physical_lane_source = ""    # "camera" or "tracked"
     self.physical_lane_min = 0        # lower bound when the number itself is unknown (4: four or more)
     self.map_lane_count = 0           # 0x4B4 MAP_LANE_COUNT, 0 when not valid (bus-lane inclusion unverified)
@@ -445,7 +445,7 @@ class LaneContext:
 
   The ATC lane gate (LaneNumber.atc_lane_gate) judges with it; the general-lane-2 rule of the automatic overtake is
   not applied to ATC. Its own LanePosition uses lane_min_width(): 2.9 m off the highway (the overtake's stays 3.4 m)."""
-  def __init__(self):
+  def __init__(self) -> None:
     self.lane = LanePosition()
     self.lanes = LaneNumber()
 
@@ -455,7 +455,7 @@ class LaneContext:
     self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
                       apply_schedule=apply_schedule)
 
-  def reset(self):
+  def reset(self) -> None:
     self.lane.reset()
     self.lanes.reset()
 

@@ -220,7 +220,7 @@ class ModelState:
     off_policy_pkl_path = model_paths.get('off_policy_pkl')
     off_policy_meta_path = model_paths.get('off_policy_meta')
     self._models_dir = model_paths['models_dir']
-    cloudlog.warning(f"Model paths resolved: keys={list(model_paths.keys())}, "
+    cloudlog.warning(f"Model paths resolved: keys={list(model_paths.keys())}, " +
                      f"off_policy_pkl={off_policy_pkl_path}, off_policy_meta={off_policy_meta_path}")
 
     with open(vision_meta_path, 'rb') as f:
@@ -457,7 +457,7 @@ def main(demo=False):
       long_delay = params.get_float("LongActuatorDelay")*0.01
       vEgoStopping = params.get_float("VEgoStopping") * 0.01
       camera_yaw_trim_deg = params.get_float("CameraYawTrimDeg") * 0.01
-      
+
     if custom_lat_delay > 0.0:
       lat_delay = custom_lat_delay + lat_smooth_seconds
     else:
@@ -509,7 +509,7 @@ def main(demo=False):
 
       if applied_yaw_trim_deg != 0.0:
         device_from_calib_euler[2] -= np.radians(applied_yaw_trim_deg)
-        
+
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['roadCameraState'].sensor))]
       model_transform_main = get_warp_matrix(device_from_calib_euler, dc.ecam.intrinsics if main_wide_camera else dc.fcam.intrinsics, False).astype(np.float32)
       model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.ecam.intrinsics, True).astype(np.float32)

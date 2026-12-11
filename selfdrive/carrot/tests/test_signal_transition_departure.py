@@ -6,8 +6,8 @@ import pytest
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard, observation_color
 from openpilot.selfdrive.carrot.tests.test_signal_start_group import step
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import held, observation
-from tools.signal_analysis.replay_signal_assist import planner_class, REPO
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import planner_class, REPO
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 @pytest.mark.parametrize('identity,history,box,release', [
@@ -70,13 +70,20 @@ def test_green_input_expires_on_lost_evidence_context_or_completed_launch(failur
     d = guard.update(t+.35, observation(t, 'green'), **kw)
   assert d.green_confirmed
   obs = observation(1.8, 'green')
-  if failure == 'unknown':obs['tracks'][0]['raw'] = 'unknown'
-  if failure == 'missing':obs = None
-  if failure == 'invalid':kw['valid'] = False
-  if failure == 'restart':obs['session'] = 'new'
-  if failure == 'stale':obs['timestamp'] = 1.
-  if failure == 'red':obs['tracks'][0]['raw'] = 'red'
-  if failure == 'moving':kw['speed'] = 5/3.6
+  if failure == 'unknown':
+    obs['tracks'][0]['raw'] = 'unknown'
+  if failure == 'missing':
+    obs = None
+  if failure == 'invalid':
+    kw['valid'] = False
+  if failure == 'restart':
+    obs['session'] = 'new'
+  if failure == 'stale':
+    obs['timestamp'] = 1.
+  if failure == 'red':
+    obs['tracks'][0]['raw'] = 'red'
+  if failure == 'moving':
+    kw['speed'] = 5/3.6
   assert not guard.update(2., obs, **kw).green_confirmed
   if failure == 'invalid':
     # Repeating the previous green after an invalid context cannot restore it.
@@ -92,13 +99,18 @@ def test_transition_cannot_override_driver_stop_or_disabled_native_departure(inh
   sm['modelV2'].velocity.x = [0.]*33
   for i in range(70):
     if i >= 20:
-      if inhibit == 'brake':sm['carState'].brakePressed = True
-      if inhibit == 'right_blinker':sm['carState'].rightBlinker = True
+      if inhibit == 'brake':
+        sm['carState'].brakePressed = True
+      if inhibit == 'right_blinker':
+        sm['carState'].rightBlinker = True
       if inhibit == 'stay':
         ns['get_carrot_man'] = lambda sm: NS(trafficState=2, atcType='turn left', activeCarrot=1, xDistToTurn=0., desiredSpeed=80.)
-      if inhibit == 'user_stop':p.user_stop_distance = 0.
-      if inhibit == 'high':p.myDrivingMode = ns['DrivingMode'].High
-      if inhibit == 'mode0':p.trafficLightDetectMode = 0
+      if inhibit == 'user_stop':
+        p.user_stop_distance = 0.
+      if inhibit == 'high':
+        p.myDrivingMode = ns['DrivingMode'].High
+      if inhibit == 'mode0':
+        p.trafficLightDetectMode = 0
     t = i*.05
     p.update(sm, 80., 'acc', start_observation=observation(t, 'red' if i < 20 else 'green'),
              start_context=dict(now=t, enabled=True, valid=True, drive=True))

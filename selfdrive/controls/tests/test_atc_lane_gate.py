@@ -2,8 +2,9 @@
 
 The estimate is the one auto overtake uses (lane_number.py): stock navigation 0x4B4 MAP_LANE_COUNT bounds the road,
 the camera numbers ego's lane from the left (lane 1: yellow ego-left line or the left road edge within one lane;
-lane 2: exactly one lane on the left; a real lane is 2.9 m off the highway, 3.4 m on highway/IC/JC links). Log 00000dbd (06:31, stock navigation): "atc right" on a road whose map count
-was 1; the ATC lane change toward the right started and BSD canceled it.
+lane 2: exactly one lane on the left; a real lane is 2.9 m off the highway, 3.4 m on highway/IC/JC links).
+Log 00000dbd (06:31, stock navigation): "atc right" on a road whose map count was 1; the ATC lane change toward the
+right started and BSD canceled it.
 
 Roads are the model's four lane lines and two road edges, lanes 3.5 m wide, ego centered.
 """

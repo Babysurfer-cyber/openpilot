@@ -235,7 +235,7 @@ def ffmpeg_mp4_wrap_process_builder(filename, start_seconds=0.0):
   command_line += ["-c", "copy"]
 
   command_line += ["-bsf:a", "aac_adtstoasc"]
-  
+
   command_line += ["-map", "0"]
   if extension == "hevc":
     command_line += ["-vtag", "hvc1"]
@@ -336,42 +336,40 @@ def parse_addr(postvars, lon, lat, valid_addr, token):
   return (real_addr, lon, lat, real_addr is not None, token)
 
 def search_addr(postvars, lon, lat, valid_addr, token):
-  if "addr_val" in postvars:
-    addr = postvars.get("addr_val")
-    if addr != "":
-      # Properly encode the address to handle spaces
-      addr_encoded = quote(addr)
-      query = f"https://api.mapbox.com/geocoding/v5/mapbox.places/{addr_encoded}.json?access_token={token}&limit=1"
-      # focus on place around last gps position
-      lngi, lati = get_last_lon_lat()
-      query += f"&proximity={lngi},{lati}"
-      r = requests.get(query)
-      if r.status_code != 200:
-        return (addr, lon, lat, valid_addr, token)
-      j = json.loads(r.text)
-      if not j["features"]:
-        return (addr, lon, lat, valid_addr, token)
-      lon, lat = j["features"][0]["geometry"]["coordinates"]
-      valid_addr = True
-  return (addr, lon, lat, valid_addr, token)
+  addr = postvars.get("addr_val", "")
+  if not isinstance(addr, str) or not addr.strip():
+    return addr, lon, lat, valid_addr, token
 
-def set_destination(postvars, valid_addr):
-  if postvars.get("latitude") is not None and postvars.get("longitude") is not None:
-    postvars["lat"] = postvars.get("latitude")
-    postvars["lon"] = postvars.get("longitude")
-    postvars["save_type"] = "recent"
-    nav_confirmed(postvars)
-    valid_addr = True
-  else:
-    addr = postvars.get("place_name")
-    token = get_public_token()
-    data, lon, lat, valid_addr, token = search_addr(addr, lon, lat, valid_addr, token)
-    postvars["lat"] = lat
-    postvars["lon"] = lon
-    postvars["save_type"] = "recent"
-    nav_confirmed(postvars)
-    valid_addr= True
-  return postvars, valid_addr
+  addr_encoded = quote(addr)
+  query = f"https://api.mapbox.com/geocoding/v5/mapbox.places/{addr_encoded}.json?access_token={token}&limit=1"
+  lngi, lati = get_last_lon_lat()
+  query += f"&proximity={lngi},{lati}"
+  r = requests.get(query)
+  if r.status_code != 200:
+    return addr, lon, lat, valid_addr, token
+  features = r.json().get("features")
+  if not features:
+    return addr, lon, lat, valid_addr, token
+  lon, lat = features[0]["geometry"]["coordinates"]
+  return addr, lon, lat, True, token
+
+
+def set_destination(postvars, _valid_addr):
+  lat = postvars.get("latitude")
+  lon = postvars.get("longitude")
+  if lat is None or lon is None:
+    name = postvars.get("place_name")
+    if not isinstance(name, str) or not name.strip():
+      return postvars, False
+
+    _, lon, lat, valid_addr, _ = search_addr({"addr_val": name}, None, None, False, get_public_token())
+    if not valid_addr:
+      return postvars, False
+
+  postvars.update(lat=lat, lon=lon, save_type="recent")
+  nav_confirmed(postvars)
+  return postvars, True
+
 
 def nav_confirmed(postvars):
   print(f"nav_confirmed {postvars}")

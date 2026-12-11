@@ -12,7 +12,9 @@ from openpilot.selfdrive.carrot.tests.test_radar_motion_predictor import model_w
 
 def sample(t, side=1., curve=False):
   distance = 75. - 15. * t
-  center = lambda x: side * .001 * x * x if curve else 0.
+  def center(x):
+    return side * .001 * x * x if curve else 0.
+
   model = model_with_lead(distance, -center(distance), 0., probability=.9)
   xs = (0., 10., 20., 30., 40., distance - 13., distance - 10.)
   model.position = NS(x=xs, y=tuple(center(x) + (side * 3. if i == 6 else 0.) for i, x in enumerate(xs)))
@@ -61,36 +63,62 @@ def test_unqualified_or_inconsistent_evidence_never_promotes(change):
   for i in range(15):
     t = i * .05
     model, point = sample(t)
-    if change == 'no_vision': model.leadsV3 = ()
-    if change == 'low_vision': model.leadsV3[0].prob = .39
-    if change == 'moving_vision': model.leadsV3[0].v = (12.,)
-    if change == 'other_visual_car': model.leadsV3[0].y = (2.,)
-    if change == 'visual_range': model.leadsV3[0].x = (point.d_rel + 12.,)
-    if change == 'unmeasured': point = replace(point, measured=False)
-    if change == 'moving_radar': point = replace(point, v_lead=4.)
-    if change == 'range_jump': point = replace(point, d_rel=point.d_rel + 2. * (i % 2))
-    if change == 'lateral_jump': point = replace(point, y_rel=.5 * (-1)**i)
-    if change == 'speed_jump': point = replace(point, v_lead=1. * (-1)**i)
-    if change == 'new_ids': point = replace(point, track_id=i)
+    if change == 'no_vision':
+      model.leadsV3 = ()
+    if change == 'low_vision':
+      model.leadsV3[0].prob = .39
+    if change == 'moving_vision':
+      model.leadsV3[0].v = (12.,)
+    if change == 'other_visual_car':
+      model.leadsV3[0].y = (2.,)
+    if change == 'visual_range':
+      model.leadsV3[0].x = (point.d_rel + 12.,)
+    if change == 'unmeasured':
+      point = replace(point, measured=False)
+    if change == 'moving_radar':
+      point = replace(point, v_lead=4.)
+    if change == 'range_jump':
+      point = replace(point, d_rel=point.d_rel + 2. * (i % 2))
+    if change == 'lateral_jump':
+      point = replace(point, y_rel=.5 * (-1)**i)
+    if change == 'speed_jump':
+      point = replace(point, v_lead=1. * (-1)**i)
+    if change == 'new_ids':
+      point = replace(point, track_id=i)
     if change == 'adjacent':
       point = replace(point, y_rel=3.5)
       model.leadsV3[0].y = (-3.5,)
-    if change == 'weak_left': model.laneLineProbs = (.9, .89, .98, .9)
-    if change == 'weak_right': model.laneLineProbs = (.9, .98, .89, .9)
-    if change == 'uncertain_lane': model.laneLineStds = (.1, .3, .1, .1)
-    if change == 'crossed_lanes': model.laneLines = (model.laneLines[0], model.laneLines[2], model.laneLines[1], model.laneLines[3])
-    if change == 'wide_lane': model.laneLines[2].y = (4.,) * 11
+    if change == 'weak_left':
+      model.laneLineProbs = (.9, .89, .98, .9)
+    if change == 'weak_right':
+      model.laneLineProbs = (.9, .98, .89, .9)
+    if change == 'uncertain_lane':
+      model.laneLineStds = (.1, .3, .1, .1)
+    if change == 'crossed_lanes':
+      model.laneLines = (model.laneLines[0], model.laneLines[2], model.laneLines[1], model.laneLines[3])
+    if change == 'wide_lane':
+      model.laneLines[2].y = (4.,) * 11
     if change == 'short_lanes':
-      for line in model.laneLines: line.x, line.y = line.x[:6], line.y[:6]
-    if change == 'nan_lane': model.laneLines[1].y = (float('nan'),) * 11
-    if change == 'nonmonotonic_lane': model.laneLines[1].x = (0.,) * 11
-    if change == 'path_disagreement': model.position.y = (3.,) * len(model.position.x)
-    if change == 'nonstopping': model.velocity.x = (15., 15.)
-    if change == 'pre_lane_change': model.meta.laneChangeState = 'preLaneChange'
-    if change == 'lane_change': model.meta.laneChangeState = 'laneChangeStarting'
-    if change == 'unknown_state': model.meta = NS()
-    if change == 'no_lanes': model.laneLines = ()
-    if change == 'invalid_time': t = float('nan')
+      for line in model.laneLines:
+        line.x, line.y = line.x[:6], line.y[:6]
+    if change == 'nan_lane':
+      model.laneLines[1].y = (float('nan'),) * 11
+    if change == 'nonmonotonic_lane':
+      model.laneLines[1].x = (0.,) * 11
+    if change == 'path_disagreement':
+      model.position.y = (3.,) * len(model.position.x)
+    if change == 'nonstopping':
+      model.velocity.x = (15., 15.)
+    if change == 'pre_lane_change':
+      model.meta.laneChangeState = 'preLaneChange'
+    if change == 'lane_change':
+      model.meta.laneChangeState = 'laneChangeStarting'
+    if change == 'unknown_state':
+      model.meta = NS()
+    if change == 'no_lanes':
+      model.laneLines = ()
+    if change == 'invalid_time':
+      t = float('nan')
     result = tracker.update(t, 3. if change == 'slow_ego' else 15., model, (point,), vision_lead_from_model(model))
     assert result is None
 
@@ -105,11 +133,16 @@ def test_active_fallback_withdraws_on_current_evidence_loss(change):
   t = .8 if change == 'gap' else .55 if change == 'repeat' else .6
   model, point = sample(t)
   points = [point]
-  if change == 'missing': points = []
-  if change == 'weak_lane': model.laneLineProbs = (.9, .2, .98, .9)
-  if change == 'lost_vision': model.leadsV3[0].prob = .1
-  if change == 'ambiguous': points += [replace(point, track_id=1200, d_rel=point.d_rel + .3)]
-  if change == 'changed_id': points = [replace(point, track_id=1200)]
+  if change == 'missing':
+    points = []
+  if change == 'weak_lane':
+    model.laneLineProbs = (.9, .2, .98, .9)
+  if change == 'lost_vision':
+    model.leadsV3[0].prob = .1
+  if change == 'ambiguous':
+    points += [replace(point, track_id=1200, d_rel=point.d_rel + .3)]
+  if change == 'changed_id':
+    points = [replace(point, track_id=1200)]
   assert update(tracker, t, model, points) is None
 
 

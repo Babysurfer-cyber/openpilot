@@ -7,7 +7,12 @@ from cereal import car, log
 from openpilot.selfdrive.carrot.signal_start_guard import StartDecision
 from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareDecision
 from openpilot.selfdrive.carrot.signal_road_policy import road_category_observation, signal_detection_suspended
-from openpilot.selfdrive.controls.tests.test_motion_longitudinal_integration import mpc_module, planner_module
+from openpilot.selfdrive.controls.tests import test_motion_longitudinal_integration
+
+
+# Register the shared fixtures with pytest in this test module.
+mpc_module = test_motion_longitudinal_integration.mpc_module
+planner_module = test_motion_longitudinal_integration.planner_module
 
 
 def outputs(module):
@@ -47,19 +52,29 @@ def test_preparation_preserves_stronger_existing_braking(planner_module):
 def test_preparation_final_vetoes_restore_original_target(planner_module, veto):
   planner, sm, carrot = outputs(planner_module)
   reset = veto == 'reset'
-  if veto == 'mode1': carrot.prepare_control_active = False
-  if veto == 'inactive': carrot.prepare_decision = PrepareDecision()
-  if veto == 'gas': sm['carState'].gasPressed = True
-  if veto == 'brake': sm['carState'].brakePressed = True
-  if veto == 'slow': sm['carState'].vEgo = 5 / 3.6
-  if veto == 'fast': sm['carState'].vEgo = 82 / 3.6
-  if veto == 'hold': sm['carState'].softHoldActive = 1
-  if veto == 'stopping': planner.output_should_stop = True
-  if veto == 'blended': planner.mpc.mode = 'blended'
+  if veto == 'mode1':
+    carrot.prepare_control_active = False
+  if veto == 'inactive':
+    carrot.prepare_decision = PrepareDecision()
+  if veto == 'gas':
+    sm['carState'].gasPressed = True
+  if veto == 'brake':
+    sm['carState'].brakePressed = True
+  if veto == 'slow':
+    sm['carState'].vEgo = 5 / 3.6
+  if veto == 'fast':
+    sm['carState'].vEgo = 82 / 3.6
+  if veto == 'hold':
+    sm['carState'].softHoldActive = 1
+  if veto == 'stopping':
+    planner.output_should_stop = True
+  if veto == 'blended':
+    planner.mpc.mode = 'blended'
   if veto in ('leadOne', 'leadTwo', 'bad_lead'):
     lead = getattr(sm['radarState'], 'leadTwo' if veto == 'leadTwo' else 'leadOne')
     lead.status, lead.dRel = True, math.nan if veto == 'bad_lead' else 50.
-  if veto == 'pause': planner._signal_prepare_time = .7
+  if veto == 'pause':
+    planner._signal_prepare_time = .7
   planner.apply_signal_stop_prepare(sm, carrot, reset, now=1.)
   assert planner.output_a_target == 1.
   assert planner.output_v_target_now == 20.
@@ -101,7 +116,8 @@ def test_legacy_road_category_never_infers_highway_from_default(payload, expecte
   message = log.Event.new_message().init('carrotMan')
   message.activeCarrot = 2
   message.roadCategory, message.roadCategoryValid, message.roadCategoryMonoTimeNanos = category, valid, timestamp
-  class SM(dict): pass
+  class SM(dict):
+    pass
   sm = SM(carrotMan=message)
   sm.seen = sm.valid = sm.alive = {'carrotMan': True}
   sm.recv_time = {'carrotMan': 10.}
@@ -117,7 +133,7 @@ def test_published_plan_reports_applied_preparation_and_schema_fields(planner_mo
   carrot.xState = NS(value=6)
   carrot.trafficState = NS(value=1)
   carrot.myDrivingMode = NS(value=3)
-  carrot.events = NS(to_msg=lambda: [])
+  carrot.events = NS(to_msg=list)
   planner.mpc.source = 'cruise'
   planner.mpc.t_follow, planner.mpc.desired_distance = 1.45, 25.
   class SM(dict):

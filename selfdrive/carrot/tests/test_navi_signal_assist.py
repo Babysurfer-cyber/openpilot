@@ -1,5 +1,4 @@
 """Direct navigation observations must remain distinct from display projections."""
-from types import SimpleNamespace as NS
 
 import pytest
 from cereal import log
@@ -144,32 +143,52 @@ def test_array_reordering_does_not_change_the_same_movements_red_to_green_transi
 ])
 def test_unusable_or_ambiguous_source_never_becomes_a_reference(case):
   navi = packet(10.)
-  if case == 'schema': navi.schemaVersion = 0
-  elif case == 'disconnected': navi.connected = False
-  elif case == 'session': navi.sessionId = ''
-  elif case == 'source': navi.trafficSignal.source = 'legacy'
-  elif case == 'direct_absent': navi.trafficSignal.meta.present = False
-  elif case == 'hud_absent': navi.signalHud.meta.present = False
-  elif case == 'receipt_mismatch': navi.signalHud.meta.receivedMonoTimeNanos += 1
-  elif case == 'sequence_mismatch': navi.signalHud.meta.sequence += 1
-  elif case == 'stamp_mismatch': navi.signalHud.meta.sourceTimestampMillis += 1
+  if case == 'schema':
+    navi.schemaVersion = 0
+  elif case == 'disconnected':
+    navi.connected = False
+  elif case == 'session':
+    navi.sessionId = ''
+  elif case == 'source':
+    navi.trafficSignal.source = 'legacy'
+  elif case == 'direct_absent':
+    navi.trafficSignal.meta.present = False
+  elif case == 'hud_absent':
+    navi.signalHud.meta.present = False
+  elif case == 'receipt_mismatch':
+    navi.signalHud.meta.receivedMonoTimeNanos += 1
+  elif case == 'sequence_mismatch':
+    navi.signalHud.meta.sequence += 1
+  elif case == 'stamp_mismatch':
+    navi.signalHud.meta.sourceTimestampMillis += 1
   elif case == 'legacy_global_red':
     navi.trafficSignal.meta.present = False
     navi.signalHud.directionMatchVerified = False
   elif case == 'stock_fallback_hybrid':
     # Retained custom metadata must not make a subsequent stock projection a direct signal.
     navi.trafficSignal.visible = True
-  elif case == 'status_absent': navi.navigationStatus.meta.present = False
-  elif case == 'status_stale': navi.navigationStatus.meta.receivedMonoTimeNanos = 8_000_000_000
-  elif case == 'status_future': navi.navigationStatus.meta.receivedMonoTimeNanos = 10_100_000_000
-  elif case == 'off_route': navi.navigationStatus.offRoute = True
-  elif case == 'inactive_guidance': navi.navigationStatus.guidanceActive = False
-  elif case == 'simulation': navi.navigationStatus.mode = 'simulation'
-  elif case == 'virtual_gps': navi.vehicle.virtualGps = True
-  elif case == 'no_straight': navi.signalHud.candidates = [candidate('LEFT', 'GREEN')]
-  elif case == 'blink': navi.signalHud.candidates[0].state = 'RED_BLINK'
-  elif case == 'duplicate': navi.signalHud.candidates = [candidate('STRAIGHT', 'RED'), candidate('STRAIGHT', 'GREEN', index=1)]
-  elif case == 'mixed_groups': navi.signalHud.candidates = [candidate('STRAIGHT', 'RED'), candidate('LEFT', 'GREEN', index=1, group=1)]
+  elif case == 'status_absent':
+    navi.navigationStatus.meta.present = False
+  elif case == 'status_stale':
+    navi.navigationStatus.meta.receivedMonoTimeNanos = 8_000_000_000
+  elif case == 'status_future':
+    navi.navigationStatus.meta.receivedMonoTimeNanos = 10_100_000_000
+  elif case == 'off_route':
+    navi.navigationStatus.offRoute = True
+  elif case == 'inactive_guidance':
+    navi.navigationStatus.guidanceActive = False
+  elif case == 'simulation':
+    navi.navigationStatus.mode = 'simulation'
+  elif case == 'virtual_gps':
+    navi.vehicle.virtualGps = True
+  elif case == 'no_straight':
+    navi.signalHud.candidates = [candidate('LEFT', 'GREEN')]
+  elif case == 'blink':
+    navi.signalHud.candidates[0].state = 'RED_BLINK'
+  elif case == 'duplicate':
+    navi.signalHud.candidates = [candidate('STRAIGHT', 'RED'), candidate('STRAIGHT', 'GREEN', index=1)]
+  elif case == 'mixed_groups':
+    navi.signalHud.candidates = [candidate('STRAIGHT', 'RED'), candidate('LEFT', 'GREEN', index=1, group=1)]
   result = step(NaviSignalAssist(), 10., navi)
   assert not result.available and not result.confirmed and not result.hold
 
@@ -249,15 +268,21 @@ def test_red_latch_release_uses_distinct_green_observations_and_only_its_own_key
 def test_source_loss_or_new_source_cannot_release_a_latched_red(loss):
   helper, _ = red_hold()
   now, navi, changes = 10.5, packet(10.5, 'GREEN'), {}
-  if loss == 'missing': navi = None
-  elif loss == 'invalid': changes['valid'] = False
-  elif loss == 'stale': navi = packet(8., 'GREEN')
-  elif loss == 'future': navi = packet(10.6, 'GREEN')
+  if loss == 'missing':
+    navi = None
+  elif loss == 'invalid':
+    changes['valid'] = False
+  elif loss == 'stale':
+    navi = packet(8., 'GREEN')
+  elif loss == 'future':
+    navi = packet(10.6, 'GREEN')
   elif loss == 'other_session':
-    for t in (10.5, 11.3): result = step(helper, t, packet(t, 'GREEN', session='new'))
+    for t in (10.5, 11.3):
+      result = step(helper, t, packet(t, 'GREEN', session='new'))
     assert result.available and result.confirmed and result.hold and not result.released
     return
-  elif loss == 'reordered': navi = packet(10.2, 'GREEN')
+  elif loss == 'reordered':
+    navi = packet(10.2, 'GREEN')
   result = step(helper, now, navi, **changes)
   assert result.hold and not result.released
 
@@ -309,7 +334,7 @@ def test_apk_json_through_production_payload_and_native_cereal_selects_the_movem
     if left:
       signals.append(dict(direction='LEFT', state=left, group_index=0, signal_index=1))
 
-    def record(value):
+    def record(value, now=now):
       return dict(present=True, value=value, sequence=round(now * 1000),
                   source_timestamp_ms=BASE_WALL_MS + round(now * 1000), received_mono_ns=round(now * 1e9))
 
@@ -378,7 +403,7 @@ def test_optional_runtime_is_lazy_and_never_subscribes_outside_mode_three():
 
 
 def test_optional_runtime_missing_service_returns_unavailable():
-  runtime = NaviSignalRuntime(sm_factory=lambda: {})
+  runtime = NaviSignalRuntime(sm_factory=dict)
   navi, valid, receipt, now = runtime.read(3, 10.)
   assert navi is None and not valid and receipt == 0. and now == 10.
 

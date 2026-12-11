@@ -1,7 +1,7 @@
 import math
 from types import SimpleNamespace as NS
 import pytest
-from tools.signal_analysis.signal_reference_geometry import project_reference,rank_candidates
+from openpilot.tools.signal_analysis.signal_reference_geometry import project_reference,rank_candidates
 
 
 def model():
@@ -23,23 +23,31 @@ def test_never_extrapolate_or_use_invalid_distance(distance):
 
 
 def test_uncertain_geometry_stays_diagnostic_even_when_a_point_can_be_drawn():
-  m=model();m.laneLineProbs=[.1]*4;m.roadEdgeStds=[3.,3.]
+  m=model()
+  m.laneLineProbs=[.1]*4
+  m.roadEdgeStds=[3.,3.]
   assert not project_reference(m,[0.,0.,0.]).reliable
   assert not project_reference(m,[0.,0.,0.],source='edges').reliable
 
 
 @pytest.mark.parametrize('bad',['nonmonotonic','nan','wrong_shape','crossed'])
 def test_invalid_curves_have_no_reference(bad):
-  m=model();c=m.laneLines[1]
-  if bad=='nonmonotonic':c.x=[0.,70.,30.,100.]
-  if bad=='nan':c.z[2]=math.nan
-  if bad=='wrong_shape':c.y=[0.]
-  if bad=='crossed':c.y=[5.]*4
+  m=model()
+  c=m.laneLines[1]
+  if bad=='nonmonotonic':
+    c.x=[0.,70.,30.,100.]
+  if bad=='nan':
+    c.z[2]=math.nan
+  if bad=='wrong_shape':
+    c.y=[0.]
+  if bad=='crossed':
+    c.y=[5.]*4
   assert project_reference(m,[0.,0.,0.]) is None
 
 
 def test_ranking_excludes_stale_boxes_and_separates_horizon_without_color_permission():
-  p=project_reference(model(),[0.,0.,0.]);x,y=p.pixel
+  p=project_reference(model(),[0.,0.,0.])
+  x,y=p.pixel
   tracks=[dict(id=1,box=[x-10,y-5,x+10,y+5],age=0),
           dict(id=2,box=[662,375,682,385],age=0),
           dict(id=3,box=[x-10,y-5,x+10,y+5],age=.1)]

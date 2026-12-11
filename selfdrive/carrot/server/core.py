@@ -14,18 +14,14 @@
 # Open:
 #   http://<device_ip>:7000/
 
-import argparse
 import json
 import os
-import math
 import time
-from datetime import datetime
 import asyncio
 import glob
 import subprocess
 import traceback
-import numpy as np
-from typing import Dict, Any, Tuple, Optional, List
+from typing import Any
 
 from aiohttp import web, ClientSession, WSMsgType
 from cereal import messaging
@@ -38,7 +34,6 @@ import urllib.error
 import ssl
 import getpass
 import uuid
-from openpilot.common.realtime import set_core_affinity
 from openpilot.system.hardware import HARDWARE
 
 from ..realtime.raw_protocol import build_raw_hello, build_raw_multiplex_hello
@@ -317,7 +312,7 @@ async def on_cleanup(app: web.Application):
       await realtime_raw_hub.stop_all()
     except Exception:
       traceback.print_exc()
-    
+
   t = app.get("hb_task")
   if t:
     t.cancel()
@@ -342,21 +337,23 @@ _settings_cache = {
   "groups_list": None,  # [{group, egroup, count}, ...]
 }
 
-def _read_settings_file(path: str) -> Dict[str, Any]:
-  with open(path, "r", encoding="utf-8") as f:
+def _read_settings_file(path: str) -> dict[str, Any]:
+  with open(path, encoding="utf-8") as f:
     return json.load(f)
 
-def _group_index(settings: Dict[str, Any]) -> Tuple[Dict[str, list], Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
-  groups: Dict[str, list] = {}
-  by_name: Dict[str, Dict[str, Any]] = {}
-  groups_list: List[Dict[str, Any]] = []
+def _group_index(settings: dict[str, Any]) -> tuple[dict[str, list], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+  groups: dict[str, list] = {}
+  by_name: dict[str, dict[str, Any]] = {}
+  groups_list: list[dict[str, Any]] = []
 
   params = settings.get("params", [])
   for p in params:
     g = p.get("group", "기타")
     if g == "기타":
-        if "egroup" not in p: p["egroup"] = "Other"
-        if "cgroup" not in p: p["cgroup"] = "其他"
+        if "egroup" not in p:
+          p["egroup"] = "Other"
+        if "cgroup" not in p:
+          p["cgroup"] = "其他"
 
     groups.setdefault(g, []).append(p)
     n = p.get("name")
@@ -378,7 +375,7 @@ def _group_index(settings: Dict[str, Any]) -> Tuple[Dict[str, list], Dict[str, D
 
   return groups, by_name, groups_list
 
-def _get_settings_cached() -> Tuple[Dict[str, Any], Dict[str, list], Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+def _get_settings_cached() -> tuple[dict[str, Any], dict[str, list], dict[str, dict[str, Any]], list[dict[str, Any]]]:
   path = _settings_cache["path"]
   st = os.stat(path)
   mtime = int(st.st_mtime)
@@ -398,9 +395,9 @@ def _get_settings_cached() -> Tuple[Dict[str, Any], Dict[str, list], Dict[str, D
 # -----------------------
 # Param helpers
 # -----------------------
-_mem_store: Dict[str, str] = {}  # if Params not available
+_mem_store: dict[str, str] = {}  # if Params not available
 
-def _infer_type_from_setting(p: Optional[Dict[str, Any]]) -> str:
+def _infer_type_from_setting(p: dict[str, Any] | None) -> str:
   """
   Fallback when get_type/ParamKeyType unavailable.
   returns one of: "bool","int","float","string","json","time"
@@ -425,7 +422,7 @@ def _infer_type_from_setting(p: Optional[Dict[str, Any]]) -> str:
 
   return "string"
 
-def _clamp_numeric(value: float, p: Optional[Dict[str, Any]]) -> float:
+def _clamp_numeric(value: float, p: dict[str, Any] | None) -> float:
   if not p:
     return value
   mn = p.get("min")
@@ -535,23 +532,23 @@ def _set_param_value(name: str, value: Any) -> None:
 # -----------------------
 # Web handlers
 # -----------------------
-async def handle_index(request: web.Request) -> web.Response:
+async def handle_index(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(WEB_DIR, "index.html"))
 
 # Legacy direct-file routes kept for backward compatibility.
-async def handle_appjs(request: web.Request) -> web.Response:
+async def handle_appjs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_core.js"))
 
-async def handle_appcss(request: web.Request) -> web.Response:
+async def handle_appcss(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(CSS_DIR, "app.css"))
 
-async def handle_appcorejs(request: web.Request) -> web.Response:
+async def handle_appcorejs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_core.js"))
 
-async def handle_apppagesjs(request: web.Request) -> web.Response:
+async def handle_apppagesjs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_pages.js"))
 
-async def handle_apprealtimejs(request: web.Request) -> web.Response:
+async def handle_apprealtimejs(request: web.Request) -> web.FileResponse:
   return web.FileResponse(os.path.join(JS_DIR, "app_realtime.js"))
 
 async def api_settings(request: web.Request) -> web.Response:
@@ -639,13 +636,13 @@ async def api_param_set(request: web.Request) -> web.Response:
 
 SUPPORTED_CAR_GLOB = "/data/params/d/SupportedCars*"
 
-def _load_supported_cars() -> Tuple[List[str], Dict[str, List[str]]]:
+def _load_supported_cars() -> tuple[list[str], dict[str, list[str]]]:
   files = sorted(glob.glob(SUPPORTED_CAR_GLOB))
-  makers: Dict[str, set] = {}
+  makers: dict[str, set] = {}
 
   for fp in files:
     try:
-      with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+      with open(fp, encoding="utf-8", errors="ignore") as f:
         for line in f:
           line = line.strip()
           if not line:
@@ -659,7 +656,7 @@ def _load_supported_cars() -> Tuple[List[str], Dict[str, List[str]]]:
     except Exception:
       continue
 
-  makers_sorted: Dict[str, List[str]] = {}
+  makers_sorted: dict[str, list[str]] = {}
   for mk, s in makers.items():
     makers_sorted[mk] = sorted(s)
 
@@ -693,21 +690,21 @@ async def api_reboot(request: web.Request) -> web.Response:
 
 TOOL_JOB_MAX_LOG_CHARS = 180000
 TOOL_JOB_KEEP_COUNT = 24
-_tool_jobs: Dict[str, Dict[str, Any]] = {}
+_tool_jobs: dict[str, dict[str, Any]] = {}
 
 
-def _tool_job_touch(job: Dict[str, Any]) -> None:
+def _tool_job_touch(job: dict[str, Any]) -> None:
   job["updated_at"] = time.time()
 
 
-def _tool_job_trim_log(job: Dict[str, Any]) -> None:
+def _tool_job_trim_log(job: dict[str, Any]) -> None:
   text = job.get("log") or ""
   if len(text) <= TOOL_JOB_MAX_LOG_CHARS:
     return
   job["log"] = text[-TOOL_JOB_MAX_LOG_CHARS:]
 
 
-def _tool_job_append(job: Dict[str, Any], text: Any) -> None:
+def _tool_job_append(job: dict[str, Any], text: Any) -> None:
   if text is None:
     return
   chunk = str(text).replace("\r\n", "\n").replace("\r", "\n")
@@ -721,9 +718,9 @@ def _tool_job_append(job: Dict[str, Any], text: Any) -> None:
   _tool_job_touch(job)
 
 
-def _tool_job_progress(job: Dict[str, Any], *, message: Optional[str] = None,
-                       current: Optional[int] = None, total: Optional[int] = None,
-                       percent: Optional[int] = None) -> None:
+def _tool_job_progress(job: dict[str, Any], *, message: str | None = None,
+                       current: int | None = None, total: int | None = None,
+                       percent: int | None = None) -> None:
   if message is not None:
     job["message"] = str(message)
   if current is not None:
@@ -739,7 +736,7 @@ def _tool_job_progress(job: Dict[str, Any], *, message: Optional[str] = None,
   _tool_job_touch(job)
 
 
-def _tool_job_snapshot(job: Dict[str, Any]) -> Dict[str, Any]:
+def _tool_job_snapshot(job: dict[str, Any]) -> dict[str, Any]:
   result = job.get("result")
   return {
     "ok": True,
@@ -761,9 +758,9 @@ def _tool_job_snapshot(job: Dict[str, Any]) -> Dict[str, Any]:
   }
 
 
-def _tool_job_finish(job: Dict[str, Any], *, ok: bool, result: Optional[Dict[str, Any]] = None,
-                     error: Optional[str] = None, error_code: Optional[str] = None,
-                     error_detail: Optional[str] = None) -> None:
+def _tool_job_finish(job: dict[str, Any], *, ok: bool, result: dict[str, Any] | None = None,
+                     error: str | None = None, error_code: str | None = None,
+                     error_detail: str | None = None) -> None:
   job["status"] = "done" if ok else "failed"
   job["result"] = result or {"ok": bool(ok)}
   if error is None and result:
@@ -789,8 +786,8 @@ def _tool_job_prune() -> None:
     _tool_jobs.pop(old["id"], None)
 
 
-async def _tool_stream_exec(job: Dict[str, Any], cmd: List[str], *, cwd: Optional[str] = None,
-                            timeout: Optional[float] = None) -> int:
+async def _tool_stream_exec(job: dict[str, Any], cmd: list[str], *, cwd: str | None = None,
+                            timeout: float | None = None) -> int:
   proc = await asyncio.create_subprocess_exec(
     *cmd,
     cwd=cwd,
@@ -811,7 +808,7 @@ async def _tool_stream_exec(job: Dict[str, Any], cmd: List[str], *, cwd: Optiona
     if timeout is not None:
       return await asyncio.wait_for(_consume(), timeout=timeout)
     return await _consume()
-  except asyncio.TimeoutError:
+  except TimeoutError:
     try:
       proc.kill()
     except Exception:
@@ -824,8 +821,8 @@ async def _tool_stream_exec(job: Dict[str, Any], cmd: List[str], *, cwd: Optiona
     raise
 
 
-async def _tool_capture_exec(cmd: List[str], *, cwd: Optional[str] = None,
-                             timeout: Optional[float] = None) -> Tuple[int, str]:
+async def _tool_capture_exec(cmd: list[str], *, cwd: str | None = None,
+                             timeout: float | None = None) -> tuple[int, str]:
   proc = await asyncio.create_subprocess_exec(
     *cmd,
     cwd=cwd,
@@ -834,7 +831,7 @@ async def _tool_capture_exec(cmd: List[str], *, cwd: Optional[str] = None,
   )
   try:
     stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout) if timeout is not None else await proc.communicate()
-  except asyncio.TimeoutError:
+  except TimeoutError:
     try:
       proc.kill()
     except Exception:
@@ -847,7 +844,7 @@ async def _tool_capture_exec(cmd: List[str], *, cwd: Optional[str] = None,
   return proc.returncode, (stdout or b"").decode("utf-8", errors="replace").strip()
 
 
-def _tool_result_from_log(job: Dict[str, Any], rc: int, **extra: Any) -> Dict[str, Any]:
+def _tool_result_from_log(job: dict[str, Any], rc: int, **extra: Any) -> dict[str, Any]:
   out = (job.get("log") or "").strip() or "(no output)"
   return {"ok": rc == 0, "rc": rc, "out": out, **extra}
 
@@ -875,7 +872,7 @@ def _filter_branch_list(branches: list[str]) -> list[str]:
 
   return sorted(set(filtered))
 
-async def _run_tool_job(job: Dict[str, Any]) -> None:
+async def _run_tool_job(job: dict[str, Any]) -> None:
   action = job["action"]
   body = job.get("payload") or {}
   repo_dir = "/data/openpilot"
@@ -945,13 +942,13 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       if branch.startswith("origin/"):
         local_branch = branch.replace("origin/", "", 1)
         script = (
-          f"if git rev-parse --verify {shlex.quote(local_branch)} >/dev/null 2>&1; "
-          f"then git switch {shlex.quote(local_branch)}; "
+          f"if git rev-parse --verify {shlex.quote(local_branch)} >/dev/null 2>&1; " +
+          f"then git switch {shlex.quote(local_branch)}; " +
           f"else git switch -c {shlex.quote(local_branch)} --track {shlex.quote(branch)}; fi"
         )
       else:
         script = (
-          f"git switch {shlex.quote(branch)} || "
+          f"git switch {shlex.quote(branch)} || " +
           f"git switch -c {shlex.quote(branch)} --track {shlex.quote(f'origin/{branch}')}"
         )
       rc = await _tool_stream_exec(job, ["bash", "-lc", script], cwd=repo_dir, timeout=180)
@@ -1082,7 +1079,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
         {"pip": "shapely", "import": "shapely"},
         {"pip": "kaitaistruct", "import": "kaitaistruct"},
       ]
-      results = []
+      results: list[dict[str, str | int]] = []
       installed_any = False
 
       for idx, item in enumerate(packages, start=1):
@@ -1199,7 +1196,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       _tool_job_append(job, f"$ {cmd_str}")
       try:
         rc = await _tool_stream_exec(job, argv, cwd="/data/openpilot", timeout=10)
-      except asyncio.TimeoutError:
+      except TimeoutError:
         _tool_job_finish(
           job,
           ok=False,
@@ -1217,7 +1214,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       return
 
     _tool_job_finish(job, ok=False, result={"ok": False, "error": f"unknown action: {action}"}, error=f"unknown action: {action}")
-  except asyncio.TimeoutError:
+  except TimeoutError:
     _tool_job_finish(
       job,
       ok=False,
@@ -1290,7 +1287,7 @@ async def api_tools(request: web.Request) -> web.Response:
   #if not (ip.startswith("192.168.") or ip.startswith("10.") or ip.startswith("172.16.") or ip.startswith("172.17.") or ip in ("127.0.0.1", "::1")):
   #  return web.json_response({"ok": False, "error": "forbidden"}, status=403)
 
-  def run(cmd: List[str], cwd: Optional[str] = None) -> Tuple[int, str]:
+  def run(cmd: list[str], cwd: str | None = None) -> tuple[int, str]:
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     out = (p.stdout or "") + (("\n" + p.stderr) if p.stderr else "")
     return p.returncode, out.strip()
@@ -1354,7 +1351,7 @@ async def api_tools(request: web.Request) -> web.Response:
         return web.json_response({"ok": rc == 0, "rc": rc, "out": out})
       except Exception as e:
         return web.json_response({"ok": False, "error": str(e)}, status=500)
-  
+
 
     if action == "git_branch_list":
       rc0, out0 = run(["git", "fetch", "--all", "--prune"], cwd=REPO_DIR)
@@ -1393,7 +1390,7 @@ async def api_tools(request: web.Request) -> web.Response:
         "device_type": HARDWARE.get_device_type(),
         "branch_prefix": _get_branch_prefix(),
       })
-    
+
 
     if action == "delete_all_videos":
       # 경로는 환경 맞춰 조정
@@ -1440,7 +1437,7 @@ async def api_tools(request: web.Request) -> web.Response:
       log_path = "/data/media/tmux.log"
 
       cmd = (
-        "rm -f /data/media/tmux.log && "
+        "rm -f /data/media/tmux.log && " +
         "tmux capture-pane -pq -S-1000 > /data/media/tmux.log"
       )
 
@@ -1462,7 +1459,7 @@ async def api_tools(request: web.Request) -> web.Response:
         "out": "tmux log captured",
         "file": "/download/tmux.log"
       })
-    
+
     if action == "server_tmux_log":
       params = Params()
       params.put_nonblocking("CarrotException", "tmux_send")
@@ -1477,7 +1474,7 @@ async def api_tools(request: web.Request) -> web.Response:
         {"pip": "kaitaistruct", "import": "kaitaistruct"},
       ]
 
-      results = []
+      results: list[dict[str, str | int]] = []
       installed_any = False
 
       for item in packages:
@@ -1492,9 +1489,9 @@ async def api_tools(request: web.Request) -> web.Response:
             })
             continue
 
-          cmd = ["pip", "install", pip_name]
-          p = subprocess.run(
-            cmd,
+          install_command = ["pip", "install", pip_name]
+          install_result = subprocess.run(
+            install_command,
             capture_output=True,
             text=True,
             timeout=300
@@ -1502,13 +1499,13 @@ async def api_tools(request: web.Request) -> web.Response:
 
           results.append({
             "package": pip_name,
-            "status": "installed" if p.returncode == 0 else "failed",
-            "returncode": p.returncode,
-            "stdout": (p.stdout or "")[-2000:],
-            "stderr": (p.stderr or "")[-2000:],
+            "status": "installed" if install_result.returncode == 0 else "failed",
+            "returncode": install_result.returncode,
+            "stdout": (install_result.stdout or "")[-2000:],
+            "stderr": (install_result.stderr or "")[-2000:],
           })
 
-          if p.returncode != 0:
+          if install_result.returncode != 0:
             return web.json_response({
               "ok": False,
               "error": f"pip install failed: {pip_name}",
@@ -1539,7 +1536,7 @@ async def api_tools(request: web.Request) -> web.Response:
         "out": "all required packages are already installed.",
         "results": results,
         "need_reboot": False,
-      })    
+      })
     if action == "backup_settings":
       if not HAS_PARAMS or ParamKeyType is None:
         return web.json_response({"ok": False, "error": "Params/ParamKeyType not available"}, status=500)
@@ -1611,7 +1608,7 @@ async def api_tools(request: web.Request) -> web.Response:
       """
       # 실행 (shell=False 유지)
       try:
-        p = subprocess.run(
+        result = subprocess.run(
           argv,
           cwd="/data/openpilot",     # 필요시 조정
           capture_output=True,
@@ -1619,10 +1616,12 @@ async def api_tools(request: web.Request) -> web.Response:
           timeout=10
         )
         out = ""
-        if p.stdout: out += p.stdout
-        if p.stderr: out += ("\n" + p.stderr if out else p.stderr)
+        if result.stdout:
+          out += result.stdout
+        if result.stderr:
+          out += ("\n" + result.stderr if out else result.stderr)
         out = out.strip() or "(no output)"
-        return web.json_response({"ok": True, "out": out, "returncode": p.returncode})
+        return web.json_response({"ok": True, "out": out, "returncode": result.returncode})
       except subprocess.TimeoutExpired:
         return web.json_response({"ok": False, "error": "timeout"}, status=504)
       except Exception as e:
@@ -1690,7 +1689,7 @@ async def ws_camera(request: web.Request) -> web.WebSocketResponse:
     raise web.HTTPServiceUnavailable(text="realtime camera hub unavailable")
   return await hub.ws_camera(request)
 
-def _tmux_run(args: List[str], timeout: float = 5.0, check: bool = False) -> subprocess.CompletedProcess:
+def _tmux_run(args: list[str], timeout: float = 5.0, check: bool = False) -> subprocess.CompletedProcess:
   return subprocess.run(
     args,
     capture_output=True,
@@ -1889,7 +1888,7 @@ async def ws_terminal(request: web.Request) -> web.WebSocketResponse:
       pass
   return ws
 
-async def handle_download_tmux(request: web.Request) -> web.Response:
+async def handle_download_tmux(request: web.Request) -> web.Response | web.FileResponse:
   path = "/data/media/tmux.log"
   if not os.path.exists(path):
     return web.json_response({"ok": False, "error": "file not found"}, status=404)
@@ -1902,12 +1901,12 @@ async def handle_download_tmux(request: web.Request) -> web.Response:
   )
 
 PARAMS_BACKUP_PATH = "/data/media/params_backup.json"
-def _get_all_param_values_for_backup() -> Dict[str, str]:
+def _get_all_param_values_for_backup() -> dict[str, str]:
   if not HAS_PARAMS or ParamKeyType is None:
     raise RuntimeError("Params/ParamKeyType not available")
 
   params = Params()
-  out: Dict[str, str] = {}
+  out: dict[str, str] = {}
 
   for k in params.all_keys():
     # key normalize
@@ -1954,7 +1953,7 @@ def _get_all_param_values_for_backup() -> Dict[str, str]:
 
   return out
 
-def _restore_param_values_from_backup(values: Dict[str, Any]) -> Dict[str, Any]:
+def _restore_param_values_from_backup(values: dict[str, Any]) -> dict[str, Any]:
   if not HAS_PARAMS or ParamKeyType is None:
     raise RuntimeError("Params/ParamKeyType not available")
 
@@ -1998,7 +1997,7 @@ def _restore_param_values_from_backup(values: Dict[str, Any]) -> Dict[str, Any]:
 
   return {"ok_cnt": ok_cnt, "fail_cnt": fail_cnt, "fails": fails[:30]}
 
-async def handle_download_params_backup(request: web.Request) -> web.Response:
+async def handle_download_params_backup(request: web.Request) -> web.Response | web.FileResponse:
   path = PARAMS_BACKUP_PATH
   if not os.path.exists(path):
     return web.json_response({"ok": False, "error": "file not found"}, status=404)
@@ -2190,9 +2189,9 @@ async def api_time_sync(request: web.Request) -> web.Response:
 
   if effective_debug:
     print(
-      f"[time_sync] result ok={result.get('ok')} "
-      f"applied={result.get('applied')} "
-      f"diff_sec={result.get('diff_sec')} "
+      f"[time_sync] result ok={result.get('ok')} " +
+      f"applied={result.get('applied')} " +
+      f"diff_sec={result.get('diff_sec')} " +
       f"message={result.get('message')}"
     )
 

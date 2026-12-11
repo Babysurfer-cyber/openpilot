@@ -2,6 +2,7 @@ import time
 import os
 import pytest
 import random
+import requests
 import unittest # noqa: TID251
 from collections import defaultdict, Counter
 from functools import partial
@@ -9,6 +10,7 @@ import hypothesis.strategies as st
 from hypothesis import Phase, given, settings
 from parameterized import parameterized_class
 
+from opendbc.can.parser import MAX_BAD_COUNTER
 from opendbc.car import DT_CTRL, gen_empty_fingerprint, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import FRAME_FINGERPRINT, interfaces
@@ -20,10 +22,11 @@ from opendbc.car.values import Platform, PLATFORMS
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
-from openpilot.selfdrive.pandad import can_capnp_to_list
-from openpilot.selfdrive.test.helpers import read_segment_list
 from openpilot.system.hardware.hw import DEFAULT_DOWNLOAD_CACHE_ROOT
-from openpilot.tools.lib.logreader import LogReader, LogsUnavailable, auto_source, openpilotci_source, internal_source, comma_api_source
+from openpilot.tools.lib.comma_car_segments import get_url as get_public_log_url
+from openpilot.tools.lib.logreader import (
+  LogReader, LogsUnavailable, auto_source, comma_api_source, internal_source, openpilotci_source, openpilotci_source_zst,
+)
 from openpilot.tools.lib.route import SegmentName
 
 SafetyModel = car.CarParams.SafetyModel
@@ -52,6 +55,8 @@ def get_test_cases() -> list[tuple[str, CarTestRoute | None]]:
         test_cases.extend(sorted((c, r) for r in routes_by_car.get(c, (None,))))
 
   else:
+    from openpilot.selfdrive.test.helpers import read_segment_list
+
     segment_list = read_segment_list(os.path.join(BASEDIR, INTERNAL_SEG_LIST))
     segment_list = random.sample(segment_list, INTERNAL_SEG_CNT or len(segment_list))
     for platform, segment in segment_list:
@@ -83,8 +88,7 @@ class TestCarModelBase(unittest.TestCase):
     alpha_long = False
     for msg in lr:
       if msg.which() == "can":
-        can = can_capnp_to_list((msg.as_builder().to_bytes(),))[0]
-        can_msgs.append((can[0], [CanData(*can) for can in can[1]]))
+        can_msgs.append((msg.logMonoTime, [CanData(frame.address, bytes(frame.dat), frame.src) for frame in msg.can]))
         if len(can_msgs) <= FRAME_FINGERPRINT:
           for m in msg.can:
             if m.src < 64:
@@ -123,15 +127,29 @@ class TestCarModelBase(unittest.TestCase):
     if cls.test_route.segment is not None:
       test_segs = (cls.test_route.segment,)
 
-    for seg in test_segs:
-      segment_range = f"{cls.test_route.route}/{seg}"
+    if INTERNAL_SEG_LIST:
+      source_groups = ([internal_source],)
+    elif cls.test_route.use_public_dataset:
+      source_groups = (None,)
+    else:
+      # Use the existing source and segment order before trying zstd-only logs.
+      source_groups = ([openpilotci_source, comma_api_source], [openpilotci_source_zst])
 
-      try:
-        sources = [internal_source] if len(INTERNAL_SEG_LIST) else [openpilotci_source, comma_api_source]
-        lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
-        return cls.get_testing_data_from_logreader(lr)
-      except (LogsUnavailable, AssertionError):
-        pass
+    for sources in source_groups:
+      for seg in test_segs:
+        segment_range = f"{cls.test_route.route}/{seg}"
+
+        try:
+          if sources is None:
+            url = get_public_log_url(cls.test_route.route, seg, "rlog.zst")
+            with requests.get(url, timeout=30) as response:
+              response.raise_for_status()
+              lr = sorted(LogReader.from_bytes(response.content), key=lambda event: event.logMonoTime)
+          else:
+            lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
+          return cls.get_testing_data_from_logreader(lr)
+        except (LogsUnavailable, AssertionError, requests.RequestException):
+          pass
 
     raise Exception(f"Route: {repr(cls.test_route.route)} with segments: {test_segs} not found or no CAN msgs found. Is it uploaded and public?")
 
@@ -197,6 +215,7 @@ class TestCarModelBase(unittest.TestCase):
   def test_car_interface(self):
     # TODO: also check for checksum violations from can parser
     can_invalid_cnt = 0
+    first_invalid = None
     CC = structs.CarControl().as_reader()
 
     for i, msg in enumerate(self.can_msgs):
@@ -204,10 +223,25 @@ class TestCarModelBase(unittest.TestCase):
       self.CI.apply(CC, msg[0])
 
       # wait max of 2s for low frequency msgs to be seen
-      if i > 250:
-        can_invalid_cnt += not CS.canValid
+      if i > 250 and not CS.canValid:
+        can_invalid_cnt += 1
+        if first_invalid is None:
+          timestamp = msg[0]
+          details = []
+          for parser in self.CI.can_parsers.values():
+            if parser is None:
+              continue
+            bus_timeout = parser.bus_timeout
+            # Reading parser.can_valid again would advance its invalid-frame counter.
+            for state in parser.message_states.values():
+              address = f"bus {parser.bus} {state.name} ({state.address:#x})"
+              if state.counter_fail >= MAX_BAD_COUNTER:
+                details.append(f"{address} invalid counter")
+              elif not state.valid(timestamp, bus_timeout):
+                details.append(f"{address} missing or stale")
+          first_invalid = f"First invalid CAN frame {i} at {timestamp} ns, canTimeout={CS.canTimeout}, parser checks={details}"
 
-    self.assertEqual(can_invalid_cnt, 0)
+    self.assertEqual(can_invalid_cnt, 0, first_invalid)
 
   def test_radar_interface(self):
     RI = self.CarInterface.RadarInterface(self.CP)

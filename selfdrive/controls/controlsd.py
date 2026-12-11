@@ -58,7 +58,7 @@ class Controls:
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
-    
+
     self.side_state = {
         "left":  {"main": {"dRel": None, "lat": None}, "sub": {"dRel": None, "lat": None}},
         "right": {"main": {"dRel": None, "lat": None}, "sub": {"dRel": None, "lat": None}},
@@ -90,20 +90,20 @@ class Controls:
     lp = self.sm['liveParameters']
     x = max(lp.stiffnessFactor, 0.1)
     sr = max(lp.steerRatio, 0.1) * self.params.get_float("SteerRatioRate") / 100.0
-    
+
     custom_sr = self.params.get_float("CustomSR") / 10.0
     custom_sr_local_high = self.params.get_float("CustomSRLocalHigh") / 10.0
-    
+
     # 국도 고속용 값이 0이거나 미설정일 경우 기존 custom_sr을 그대로 사용
     if custom_sr_local_high <= 1.0:
       custom_sr_local_high = custom_sr
 
     if custom_sr > 1.0:
       v_ego_kph = CS.vEgo * CV.MS_TO_KPH
-      
+
       # link_class 안전하게 가져오기 (1: 고속도로, 2: 도시고속, 3: 국도/일반고속 등)
       link_class = getattr(CS, 'navLinkClass', getattr(self.sm['carrotMan'], 'linkClass', 0))
-      
+
       if link_class in [1, 2, 3]:
         # 고속도로(1, 2, 3)인 경우: 속도와 무관하게 무조건 기존 CustomSR 사용
         applied_sr = custom_sr
@@ -111,7 +111,7 @@ class Controls:
         # 일반 국도/시내 도로인 경우: 60~80km/h 구간에서 선형 보간 적용
         # (60 이하: custom_sr 유지, 80 이상: custom_sr_local_high 적용)
         applied_sr = float(np.interp(v_ego_kph, [60.0, 80.0], [custom_sr, custom_sr_local_high]))
-        
+
       sr = max(applied_sr, 0.1)
     else:
       sr = max(sr, 0.1)
@@ -175,7 +175,7 @@ class Controls:
 
     if not CC.latActive:
       new_desired_curvature = self.curvature
-    else:      
+    else:
       new_desired_curvature = smooth_value(model_v2.action.desiredCurvature, self.desired_curvature, 0.1)
 
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)

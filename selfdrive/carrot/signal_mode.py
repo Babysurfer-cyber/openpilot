@@ -1,10 +1,14 @@
 """Single user selection for signal assistance; legacy enable files cannot override it."""
 from pathlib import Path
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+  from openpilot.common.params import Params
 
 DIRECTORY = Path('/data/signal-color-shadow')
 PARAM = 'SignalAssistMode'
-_params = None
+_params: "Params | None" = None
 _mode = 0
 _next_read = 0.
 

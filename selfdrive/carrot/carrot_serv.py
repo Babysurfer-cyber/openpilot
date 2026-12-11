@@ -1,25 +1,14 @@
-import fcntl
-import json
 import math
 import os
-import socket
-import struct
 import subprocess
 import threading
 import time
 import numpy as np
-from datetime import datetime
 
-from ftplib import FTP
-from cereal import log
 import cereal.messaging as messaging
-from openpilot.common.realtime import Ratekeeper
 from openpilot.common.params import Params, UnknownKeyName
-from openpilot.common.filter_simple import MyMovingAverage
-from openpilot.system.hardware import PC, TICI
-from openpilot.selfdrive.navd.helpers import Coordinate
+from openpilot.system.hardware import PC
 from opendbc.car.common.conversions import Conversions as CV
-from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DISCONNECTED, CARROT_NAVI_MODE_GUIDANCE,
                                                              CARROT_NAVI_MODE_REROUTING, CARROT_NAVI_MODE_SAFE,
@@ -258,14 +247,14 @@ class CarrotServ:
     self.ramp_start_v_ego = 0.0
     self.prev_nav_link_class = 0
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-    
+
     # ▼▼▼ [추가] 사용자 정의 TURN 감속 관련 초기 변수 ▼▼▼
     self.manual_turn_decel_active = False
     self.manual_turn_start_time = 0.0
     self.manual_turn_start_v_ego = 0.0
     self.manual_turn_canceled = False    # ◀◀◀ 이 줄 하나만 미리 추가 (초기화)
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
- 
+
     # ▼▼▼ [추가] 차선/차로 폭 검증용 SideState 인스턴스 ▼▼▼
     self.left_side = SideState("left")
     self.right_side = SideState("right")
@@ -282,7 +271,7 @@ class CarrotServ:
     self.autoNaviSpeedCtrlEnd = float(self.params.get_int("AutoNaviSpeedCtrlEnd"))
     self.autoNaviSpeedCtrlMode = self.params.get_int("AutoNaviSpeedCtrlMode")
     self.vehicleNaviCanControl = self.params.get_bool("VehicleNaviCanControl") # <--- 이 줄을 꼭 추가해 주세요!
-        
+
     self.autoNaviSpeedSafetyFactor = float(self.params.get_int("AutoNaviSpeedSafetyFactor")) * 0.01
     self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
 
@@ -793,7 +782,8 @@ class CarrotServ:
         bearing = self.nPosAnglePhone
         self.bearing_offset = 0.0
 
-    #print(f"bearing = {bearing:.1f}, posA=={self.nPosAngle:.1f}, posP=={self.nPosAnglePhone:.1f}, offset={self.bearing_offset:.1f}, {gps_updated_phone}, {gps_updated_navi}")
+    # print(f"bearing = {bearing:.1f}, posA=={self.nPosAngle:.1f}, posP=={self.nPosAnglePhone:.1f}, "
+    #       f"offset={self.bearing_offset:.1f}, {gps_updated_phone}, {gps_updated_navi}")
     gpsDelayTimeAdjust = 0.0
     if gps_updated_navi:
       gpsDelayTimeAdjust = 0 #1.0
@@ -826,7 +816,9 @@ class CarrotServ:
     elif dt == 0:
       self.vpPosPointLat, self.vpPosPointLon = self.vpPosPointLatNavi, self.vpPosPointLonNavi
     else:
-      self.vpPosPointLat, self.vpPosPointLon = self.estimate_position(float(self.vpPosPointLatNavi), float(self.vpPosPointLonNavi), v_ego, bearing_calculated, dt + gpsDelayTimeAdjust)
+      self.vpPosPointLat, self.vpPosPointLon = self.estimate_position(
+        float(self.vpPosPointLatNavi), float(self.vpPosPointLonNavi), v_ego, bearing_calculated, dt + gpsDelayTimeAdjust
+      )
 
     #self.debugText = " {} {:.1f},{:.1f}={:.1f}+{:.1f}".format(self.active_sdi_count, self.nPosAngle, bearing_calculated, bearing, self.bearing_offset)
     #print("nPosAngle = {:.1f},{:.1f} = {:.1f}+{:.1f}".format(self.nPosAngle, bearing_calculated, bearing, self.bearing_offset))
@@ -939,12 +931,12 @@ class CarrotServ:
       #print(f"atc_activate_count: {self.atc_activate_count}")
       if self.atc_activate_count == 2:
         self.carrotCmdIndex += 100
-        self.carrotCmd = "DISPLAY";
-        self.carrotArg = "MAP";
+        self.carrotCmd = "DISPLAY"
+        self.carrotArg = "MAP"
       elif self.atc_activate_count == -50:
         self.carrotCmdIndex += 100
-        self.carrotCmd = "DISPLAY";
-        self.carrotArg = "ROAD";
+        self.carrotCmd = "DISPLAY"
+        self.carrotArg = "ROAD"
 
     if check_steer:
       # The driver's cancel belongs to the guidance item: it ends with the item (passed, replaced, cleared), not when
@@ -990,7 +982,9 @@ class CarrotServ:
           self.xTurnInfo = value[2]
           break
 
-      self.debugText = f"{self.nRoadLimitSpeed if self.is_metric else self.nRoadLimitSpeed * CV.KPH_TO_MPH:.0f},{msg_nav.maneuverType},{msg_nav.maneuverModifier} "
+      self.debugText = (
+        f"{self.nRoadLimitSpeed if self.is_metric else self.nRoadLimitSpeed * CV.KPH_TO_MPH:.0f},{msg_nav.maneuverType},{msg_nav.maneuverModifier} "
+      )
       #print(msg_nav)
       #print(f"navInstruction: {self.xTurnInfo}, {self.xDistToTurn}, {self.szTBTMainText}")
 
@@ -1462,14 +1456,17 @@ class CarrotServ:
     # =========================================================
     my_driving_mode = self.params.get_int("MyDrivingMode")
 
-    if not hasattr(self, 'prev_speed_limit'): self.prev_speed_limit = self.nRoadLimitSpeed
-    if not hasattr(self, 'prev_driving_mode'): self.prev_driving_mode = my_driving_mode
-    if not hasattr(self, 'was_auto_cam_serv'): self.was_auto_cam_serv = False
+    if not hasattr(self, 'prev_speed_limit'):
+      self.prev_speed_limit = self.nRoadLimitSpeed
+    if not hasattr(self, 'prev_driving_mode'):
+      self.prev_driving_mode = my_driving_mode
+    if not hasattr(self, 'was_auto_cam_serv'):
+      self.was_auto_cam_serv = False
 
     is_car_cam = (CS is not None and getattr(CS, 'speedLimit', 0) > 0 and getattr(CS, 'speedLimitDistance', 0) > 0)
     is_app_cam = getattr(self, 'xSpdLimit', 0) > 0 and getattr(self, 'xSpdDist', 0) > 0
     is_cam = is_car_cam or is_app_cam
-    
+
     if is_car_cam:
       raw_limit = CS.speedLimit
     elif is_app_cam:
@@ -1480,7 +1477,7 @@ class CarrotServ:
       raw_limit = self.nRoadLimitSpeed
 
     play_prompt = False
-    
+
     # 💡 모드가 5번으로 방금 막 바뀌었을 때만 여기서 안내음 송출
     if self.prev_driving_mode != 5 and my_driving_mode == 5:
       play_prompt = True
@@ -1495,20 +1492,20 @@ class CarrotServ:
       self.was_auto_cam_serv = False
       if is_cam:
         if self.prev_speed_limit <= 0:
-          current_limit = 0  
+          current_limit = 0
         elif raw_limit > 0 and raw_limit < self.prev_speed_limit:
           current_limit = self.prev_speed_limit
         else:
           current_limit = raw_limit
       else:
         current_limit = raw_limit
-        
+
       if current_limit != self.prev_speed_limit:
         self.prev_speed_limit = current_limit
 
     # 💡 cruise.py에서 생성한 안내음 파일이 있는지 확인하여 파일이 있으면 읽어서 표출
     try:
-      with open("/dev/shm/carrot_prompt_text", "r") as f:
+      with open("/dev/shm/carrot_prompt_text") as f:
         prompt_text = f.read().strip()
         if prompt_text:
           play_prompt = True
@@ -1522,7 +1519,7 @@ class CarrotServ:
         open("/dev/shm/carrot_prompt", "w").close()
       except Exception:
         pass
-        
+
     self.prev_driving_mode = my_driving_mode
     # =========================================================
 
@@ -1545,9 +1542,9 @@ class CarrotServ:
       hda_active = True
       final_xSpdLimit = CS.speedLimit
       final_xSpdDist = CS.speedLimitDistance
-      final_xSpdType = 1  
+      final_xSpdType = 1
       self.active_carrot = max(self.active_carrot, 2)
-      
+
     elif is_app_active:
       # 2순위: 스마트폰 앱 (CarrotMan 등)
       safe_sec = self.autoNaviSpeedBumpTime if self.xSpdType == 22 else self.autoNaviSpeedCtrlEnd
@@ -1557,11 +1554,11 @@ class CarrotServ:
       if self.xSpdType == 4 or (self.xSpdType in [100, 101] and self.xSpdDist <= 0):
         sdi_speed = self.xSpdLimit
         self.active_carrot = 4
-        
+
       final_xSpdLimit = self.xSpdLimit
       final_xSpdDist = self.xSpdDist
       final_xSpdType = self.xSpdType
-      
+
     else:
       final_xSpdLimit = 0
       final_xSpdDist = 0
@@ -1584,13 +1581,13 @@ class CarrotServ:
       # until navigation reroutes (a new current item clears the cancel and judges its next item again).
       atc_desired_next = 250
 
-    vehicle_bump_speed = 250  
-    
+    vehicle_bump_speed = 250
+
     # ▼▼▼ [2/3] RAM 디스크에서 방지턱 거리 읽어와서 속도 계산 ▼▼▼
     if getattr(self, 'vehicleNaviCanControl', False) and self.autoNaviSpeedCtrlMode >= 2:
       bump_dist = 0.0
       try:
-        with open("/dev/shm/speed_bump_dist", "r") as f:
+        with open("/dev/shm/speed_bump_dist") as f:
           bump_dist = float(f.read().strip())
       except Exception:
         pass
@@ -1608,10 +1605,10 @@ class CarrotServ:
                                                           self.autoNaviSpeedBumpTime,
                                                           bump_decel_rate)
         self.active_carrot = 5
-        final_xSpdType = 22  
+        final_xSpdType = 22
         final_xSpdLimit = target_bump_speed
-        final_xSpdDist = fake_bump_dist  
-    
+        final_xSpdDist = fake_bump_dist
+
     atc_mode = self._atc_mode()
     if atc_mode not in [2, 3]:
       atc_desired = atc_desired_next = 250
@@ -1631,7 +1628,7 @@ class CarrotServ:
 
     # IC(2) 또는 JC(3) 진입하는 엣지(Edge) 순간 포착
     if nav_link_class in [2, 3] and self.prev_nav_link_class not in [2, 3]:
-      
+
       # 💡 [핵심1] 모델이 예측하는 전방 최대 거리의 곡률(반경) 계산
       is_straight = True
       if sm.alive['modelV2']:
@@ -1640,10 +1637,10 @@ class CarrotServ:
         if len(model_x) > 0 and len(model_y) > 0:
           last_x = model_x[-1]        # 모델이 보는 가장 먼 거리 (보통 100m 부근)
           last_y = abs(model_y[-1])   # 해당 거리에서의 좌우 편차
-          
+
           # 곡률 반경 계산 (R = X^2 / 2Y)
           radius = (last_x ** 2) / (2 * last_y) if last_y > 0.1 else float('inf')
-          
+
           # 곡률 반경이 800m 미만이면 확실한 커브(램프 구간)로 인식
           if radius < 800.0:
             is_straight = False
@@ -1664,7 +1661,7 @@ class CarrotServ:
       # 💡 [핵심2] 취소 조건: 가속 페달을 밟거나, 크루즈 설정 속도가 사용자에 의해 변경된 경우 즉시 해제
       if CS is not None and (CS.gasPressed or current_cruise_speed != getattr(self, 'ramp_start_cruise_speed', current_cruise_speed)):
         self.ramp_decel_active = False
-        self.szPosRoadName = "RAMP 감속 취소됨" 
+        self.szPosRoadName = "RAMP 감속 취소됨"
         self.debugText += " RAMP Canceled"
       else:
         elapsed_time = current_time - self.ramp_start_time
@@ -1701,7 +1698,7 @@ class CarrotServ:
     blinker_lever = getattr(CS, 'blinkerLever', 0) if CS is not None else 0
     gas_pressed = getattr(CS, 'gasPressed', False) if CS is not None else False
     is_active = getattr(self, 'manual_turn_decel_active', False)
-    
+
     # 💡 깜빡이를 끄거나 1단계로 내리면 '취소 기억' 초기화
     if blinker_lever != 2:
       self.manual_turn_canceled = False
@@ -1715,7 +1712,7 @@ class CarrotServ:
         is_edge_far = getattr(self.left_side, 'edge_far', False)
       elif getattr(CS, 'rightBlinker', False):
         is_edge_far = getattr(self.right_side, 'edge_far', False)
-      
+
     # 💡 엑셀을 밟거나, 스티어링 휠을 70도 이상 돌렸거나, '교차로 진입(edge_far)' 시 영구 취소
     if blinker_lever == 2 and (gas_pressed or abs(steering_angle) >= 70.0 or is_edge_far):
       self.manual_turn_canceled = True
@@ -1734,7 +1731,7 @@ class CarrotServ:
       self.manual_turn_decel_active = True
       self.manual_turn_start_time = current_time
       self.manual_turn_start_v_ego = max(0.0, v_ego - (5.0 / 3.6))
-      
+
     elif not turn_cond_met:
       self.manual_turn_decel_active = False
 
@@ -1748,11 +1745,24 @@ class CarrotServ:
     speed_n_sources = [
       (atc_desired, "atc"),
       (atc_desired_next, "atc2"),
-      (sdi_speed, "HDA" if hda_active else "bump" if final_xSpdType == 22 else "section" if final_xSpdType == 4 else "police" if final_xSpdType == 100 else "waze" if final_xSpdType == 101 else "CAM"),
+      (
+        sdi_speed,
+        "HDA"
+        if hda_active
+        else "bump"
+        if final_xSpdType == 22
+        else "section"
+        if final_xSpdType == 4
+        else "police"
+        if final_xSpdType == 100
+        else "waze"
+        if final_xSpdType == 101
+        else "CAM",
+      ),
       (vehicle_bump_speed, "bump"),
       (limit_speed, "road"),
-      (ramp_target_speed_kph, "RAMP"),  
-      (manual_turn_target_speed_kph, "turn"), # 💡 [추가] 턴 감속을 배열에 넣고 UI 텍스트 "turn" 지정
+      (ramp_target_speed_kph, "RAMP"),
+      (manual_turn_target_speed_kph, "turn"),  # 💡 [추가] 턴 감속을 배열에 넣고 UI 텍스트 "turn" 지정
     ]
 
     if self.turnSpeedControlMode in [1,2]:
@@ -1799,7 +1809,7 @@ class CarrotServ:
     left_spd_sec = 100
     left_tbt_sec = 100
     if self.autoNaviCountDownMode > 0:
-      if final_xSpdType == 22 and self.autoNaviCountDownMode == 1: 
+      if final_xSpdType == 22 and self.autoNaviCountDownMode == 1:
         pass
       else:
         if final_xSpdDist > 0:
@@ -1864,7 +1874,7 @@ class CarrotServ:
     msg.carrotMan.carrotArg = self.carrotArg
     msg.carrotMan.trafficState = self.traffic_state
 
-    msg.carrotMan.xPosSpeed = float(v_ego_kph) 
+    msg.carrotMan.xPosSpeed = float(v_ego_kph)
     msg.carrotMan.xPosAngle = float(self.bearing)
     msg.carrotMan.xPosLat = float(self.vpPosPointLat)
     msg.carrotMan.xPosLon = float(self.vpPosPointLon)
@@ -2103,7 +2113,7 @@ class CarrotServ:
 
         self.nPosAngle = self.nPosAnglePhone
         # self.nPosSpeed = self.ve # TODO speed from v_ego
-        self.last_update_gps_time_phone = self.last_calculate_gps_time = now        
+        self.last_update_gps_time_phone = self.last_calculate_gps_time = now
         self.nPosSpeed = float(json.get("gps_speed", 0))
         print(f"phone gps: {self.vpPosPointLatNavi}, {self.vpPosPointLonNavi}, {self.phone_gps_accuracy}, {self.nPosSpeed}")
 

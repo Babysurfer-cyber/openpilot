@@ -5,8 +5,8 @@ import cv2
 import numpy as np
 import pytest
 
-from tools.signal_analysis import signal_tracker as module
-from tools.signal_analysis import test_signal_tracker as fixtures
+from openpilot.tools.signal_analysis import signal_tracker as module
+from openpilot.tools.signal_analysis import test_signal_tracker as fixtures
 
 
 def lamp(hue):
@@ -40,7 +40,7 @@ def test_white_center_night_halo_survives(color):
 
 def test_day_red_to_green_retains_confirmation():
   tracker = module.SignalTracker(daytime_cores=True, robust_tracking=True, conservative_green=True)
-  for timestamp, color in zip([1., 1.2, 1.4, 1.6, 1.8, 2.], ['red']*3+['green']*3):
+  for timestamp, color in zip([1., 1.2, 1.4, 1.6, 1.8, 2.], ['red']*3+['green']*3, strict=False):
     result = tracker.process(fixtures.TestDayProposals.frame(color), timestamp)
     if timestamp == 1.6:
       assert result['state'] == 'unknown'

@@ -2,7 +2,7 @@
 
 The tracker uses 1344 x 760 coordinates. Comma 3 road frames are uniformly
 scaled to that width and cropped symmetrically vertically. Camera intrinsics
-must use the same scale; the image centre remains (672, 380).
+must use the same scale; the image center remains (672, 380).
 """
 
 REFERENCE_SIZE = (1344, 760)

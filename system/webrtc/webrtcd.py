@@ -203,7 +203,7 @@ class StreamSession:
         self.stream_dict.pop(self.identifier, None)
     except Exception:
       self.logger.exception("Failed removing session from streams in stop()")
-    
+
 
   async def get_answer(self):
     return await self.stream.start()
@@ -246,7 +246,7 @@ class StreamSession:
           self.stream_dict.pop(self.identifier, None)
       except Exception:
         self.logger.exception("Failed removing session from streams")
-      
+
   async def post_run_cleanup(self):
     await self.stream.stop()
     if self.outgoing_bridge is not None:
@@ -326,7 +326,7 @@ def webrtcd_thread(host: str, port: int, debug: bool):
   app.router.add_post("/stream", get_stream)
   app.router.add_get("/schema", get_schema)
   app.router.add_route('OPTIONS', '/{tail:.*}', handle_cors_preflight)
-  
+
   web.run_app(app, host=host, port=port)
 
 

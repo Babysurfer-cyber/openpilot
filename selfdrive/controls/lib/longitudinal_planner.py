@@ -11,7 +11,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, N
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import DANGER_ZONE_COST, LongitudinalMpc, N, blended_follow_danger_cost
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.cutin_predecel import (
   apply_cutin_predecel_accel_limit,
@@ -123,7 +123,7 @@ class LongitudinalPlanner:
     self.vCluRatio = 1.0
     self.reset_decel_timer = 0
     self.reset_decel_start_a = 0.0
-    
+
     self.v_cruise_kph = 0.0
 
     self.params = Params()
@@ -150,7 +150,8 @@ class LongitudinalPlanner:
     return x, v, a, j, throttle_prob
 
   def update(self, sm, carrot):
-    self.mpc.mode = 'blended' if sm['selfdriveState'].experimentalMode else 'acc'
+    experimental_mode = sm['selfdriveState'].experimentalMode
+    self.mpc.mode = 'blended' if experimental_mode else 'acc'
 
     if len(sm['carControl'].orientationNED) == 3:
       accel_coast = get_coast_accel(sm['carControl'].orientationNED[1])
@@ -167,25 +168,25 @@ class LongitudinalPlanner:
     # --- [당근파일럿 V-Turn 완벽 이식: 목표 속도(v_cruise) 강제 제어] ---
     if self.mpc.mode == 'acc':
       TARGET_LAT_A = 1.9  # 당근파일럿 순정 승차감 한계치 (1.9G)
-      
+
       # UI에서 설정한 커브 비율 가져오기
       try:
         curve_factor = self.params.get_int("AutoCurveSpeedFactor") * 0.01
-        if curve_factor <= 0.01: 
+        if curve_factor <= 0.01:
           curve_factor = 1.0
       except:
         curve_factor = 1.0
 
       model_msg = sm['modelV2']
-      
+
       if len(model_msg.orientationRate.z) > 0 and len(model_msg.velocity.x) > 0:
         orientation_rate = np.array(model_msg.orientationRate.z)
         velocity = np.array(model_msg.velocity.x)
-        
+
         # 1. 당근 오리지널 로직: 예상 횡가속도(max_pred_lat_acc)를 먼저 구함
         #    여기에 curve_factor(비율)를 곱해야 수학적으로 완벽히 동일함!
         max_pred_lat_acc = np.amax(np.abs(orientation_rate) * velocity) * curve_factor
-        
+
         # 2. 곡률로 역산 (v_ego 0으로 나누기 방지)
         v_ego_safe = max(v_ego, 0.1)
         max_curve = max_pred_lat_acc / (v_ego_safe**2)
@@ -194,7 +195,7 @@ class LongitudinalPlanner:
         if max_curve > 0.0001:
           # 시속 5km/h(1.38 m/s) 하한선 적용
           turn_speed_ms = max(abs(TARGET_LAT_A / max_curve)**0.5, 5.0 / 3.6)
-          
+
           # 목표 속도(v_cruise)가 안전 속도(turn_speed_ms)보다 높으면 깎아내림
           v_cruise = min(v_cruise, turn_speed_ms)
     # -------------------------------------------------------------------
@@ -222,8 +223,8 @@ class LongitudinalPlanner:
       accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego)]
       steer_angle_without_offset = sm['carState'].steeringAngleDeg - sm['liveParameters'].angleOffsetDeg
       a_lat_max = 3.0
-      
-      # 당근파일럿은 목표 속도에서 이미 감속하므로, 
+
+      # 당근파일럿은 목표 속도에서 이미 감속하므로,
       # 여기는 당장 발밑의 조향 곡률만 체크하는 '최후의 안전 보루'로 남겨둡니다.
       accel_limits_turns = limit_accel_in_turns(v_ego, sm['controlsState'].desiredCurvature, accel_limits, a_lat_max)
     else:
@@ -234,7 +235,7 @@ class LongitudinalPlanner:
       self.v_desired_filter.x = v_ego
       # Clip aEgo to cruise limits to prevent large accelerations when becoming active
       self.a_desired = np.clip(sm['carState'].aEgo, accel_limits[0], accel_limits[1])
-      
+
       self.mpc.prev_a = np.full(N+1, self.a_desired) ## carrot
 
       self.reset_decel_timer = int(RESET_DECEL_RAMP_TIME / self.dt)
@@ -279,7 +280,18 @@ class LongitudinalPlanner:
       accel_limits_turns[1], self.a_desired, cutin_predecel_limit,
     )
 
-    self.mpc.set_weights(prev_accel_constraint, personality=sm['selfdriveState'].personality, jerk_factor = carrot.jerk_factor_apply, a_change_cost_starting = carrot.aChangeCostStarting)
+    blended_danger_cost = DANGER_ZONE_COST
+    if (experimental_mode and self.mpc.mode == 'blended' and radar_state_current
+        and prev_accel_constraint and not force_slow_decel and sm['carControl'].longActive
+        and not (sm['carState'].gasPressed or sm['carState'].brakePressed)):
+      blended_danger_cost = blended_follow_danger_cost(v_ego, sm['radarState'])
+    self.mpc.set_weights(
+      prev_accel_constraint,
+      personality=sm['selfdriveState'].personality,
+      jerk_factor=carrot.jerk_factor_apply,
+      a_change_cost_starting=carrot.aChangeCostStarting,
+      blended_danger_cost=blended_danger_cost,
+    )
     self.mpc.set_accel_limits(accel_limits_turns[0], accel_limits_turns[1])
     self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
     human_lane_changes = self.params.get_bool("HumanLikeLaneChanges")
@@ -331,8 +343,9 @@ class LongitudinalPlanner:
     vEgoStopping = self.params.get_float("VEgoStopping") * 0.01
     action_t =  longitudinalActuatorDelay + DT_MDL
 
-    output_a_target_mpc, output_should_stop_mpc, output_v_target_mpc, _ = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
-                                                                        action_t=action_t, vEgoStopping=vEgoStopping)
+    output_a_target_mpc, output_should_stop_mpc, output_v_target_mpc, _ = get_accel_from_plan(
+      self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX, action_t=action_t, vEgoStopping=vEgoStopping
+    )
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
     output_v_target_now_e2e = sm['modelV2'].action.desiredVelocity
@@ -350,31 +363,31 @@ class LongitudinalPlanner:
     # ▼ [추가] 코너 레이더: 거리 & 상대속도 비례 유동적 감속 로직 ▼
     # ==============================================================
     lead_one = sm['radarState'].leadOne
-    
+
     if lead_one.status and getattr(lead_one, 'radar', False):
       track_id = getattr(lead_one, 'radarTrackId', 0)
-      
+
       # 1. 코너 레이더로 감지한 차량 (track_id == -1)
       # 2. 세로 거리가 2m 이내일 때 (dRel <= 2.0)
       if track_id == -1 and lead_one.dRel <= 2.0:
-        
+
         # 3. 끼어드는 차량이 내 차보다 느리거나, 조금 빠를 때 (vRel <= 1.5 m/s, 약 +5.4km/h 이내)
         # (확 빠르면 알아서 멀어지므로 이 유동적 방어 로직을 무시함)
         if lead_one.vRel <= 1.5:
-          
+
           # [유동적 감속도 계산]
           # (A) 거리에 따른 기본 제동량 (가까울수록 세게 밟음)
           # 딱 2m 경계선일 때는 0.0, 0m 코앞으로 밀고 들어올수록 -1.2까지 점진적 할당
           a_dist = float(np.interp(lead_one.dRel, [0.0, 2.0], [-1.2, -0.0]))
-          
+
           # (B) 상대속도에 따른 추가 제동량 (앞차가 나보다 많이 느릴수록 세게 밟음)
           # 내 차와 속도가 같거나 빠르면(0.0 이상) 추가 제동 없음, 나보다 4m/s(약 14km/h) 더 느리면 -2.8 추가 할당
           a_vrel = float(np.interp(lead_one.vRel, [-4.0, 0.0], [-2.8, 0.0]))
-          
+
           # (C) 최종 강제 제동값 산출 = (A) + (B)
           # 두 값이 합쳐져서 너무 콱 박히는 급브레이크가 걸리지 않도록 최대 한계선을 -4.0으로 방어
           cutin_a_target = max(-4.0, a_dist + a_vrel)
-          
+
           # 모델 계산값(output_a_target)보다 우리가 계산한 유동적 감속값이 더 강할 때만 적용
           if cutin_a_target < output_a_target:
             output_a_target = cutin_a_target

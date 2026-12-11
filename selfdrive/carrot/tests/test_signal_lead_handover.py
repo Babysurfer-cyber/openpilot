@@ -7,8 +7,8 @@ import pytest
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 from openpilot.selfdrive.carrot.tests.test_signal_start_guard import observation
-from tools.signal_analysis.replay_signal_assist import REPO, planner_class
-from tools.signal_analysis.test_signal_assist_planner import inputs
+from openpilot.tools.signal_analysis.replay_signal_assist import REPO, planner_class
+from openpilot.tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 def setup():
@@ -48,7 +48,8 @@ def test_exact_existing_boundary_controls_both_auxiliary_vetoes(distance, allowe
     path = REPO/'selfdrive/controls/lib/longitudinal_planner.py'
     cls = next(n for n in ast.parse(path.read_text(encoding='utf8')).body if isinstance(n, ast.ClassDef) and n.name=='LongitudinalPlanner')
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name=='apply_signal_start_guard')
-    ns = {}; exec(compile(ast.Module([method], type_ignores=[]), str(path), 'exec'), ns)
+    ns = {}
+    exec(compile(ast.Module([method], type_ignores=[]), str(path), 'exec'), ns)
     output = NS(output_should_stop=False, output_v_target_now=1., output_a_target=.2)
     ns['apply_signal_start_guard'](output, p, sm['carState'].vEgo)
     assert not output.output_should_stop and output.output_v_target_now == 1.

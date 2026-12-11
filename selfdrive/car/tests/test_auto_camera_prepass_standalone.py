@@ -3,8 +3,9 @@ import ast
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
-if __package__:
+if TYPE_CHECKING or __package__:
   from openpilot.selfdrive.car.tests.test_laneless_atc_standalone import ButtonType, load_real_methods
 else:
   from test_laneless_atc_standalone import ButtonType, load_real_methods

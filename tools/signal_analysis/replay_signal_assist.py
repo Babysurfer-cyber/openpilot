@@ -55,7 +55,7 @@ def planner_class(source):
             Events=Events, EventName=EventNames(), log=NS(LongitudinalPersonality=NS(standard=1)),
             MyMovingAverage=filters.MyMovingAverage)
   nodes = [n for n in ast.parse(source).body if isinstance(n, (ast.ClassDef, ast.FunctionDef))]
-  exec(compile(ast.Module(nodes, type_ignores=[]), 'carrot_source_replay', 'exec'), ns)
+  exec(compile(ast.Module(nodes, type_ignores=[]), '<carrot_source_replay>', 'exec'), ns)
   cls = ns['CarrotPlanner']
   cls._params_update = lambda self: None
   cls._update_model_desire = lambda self, sm: None
@@ -89,7 +89,10 @@ def run(root, out, reference, cadence, latency):
   planners = [old_cls(), cls(), cls(SignalAssist())]
   plans = [json.loads(s) for s in (root / 'aligned.jsonl').read_text().splitlines()]
   labels = json.loads((root / 'reviewed_intervals.json').read_text())['intervals']
-  trace = []; previous_model = None; disabled_equal = 0; compared = 0
+  trace = []
+  previous_model = None
+  disabled_equal = 0
+  compared = 0
   logged_matches = collections.Counter()
   for segment in dict.fromkeys(r['segment'] for r in plans):
     num = int(segment.rsplit('--', 1)[1])
@@ -105,11 +108,11 @@ def run(root, out, reference, cadence, latency):
     models = {t: (valid, m) for t, valid, m in d['modelV2']}
     log_plans = {t: p for t, valid, p in d['longitudinalPlan']}
 
-    def before(k, t):
-      idx = bisect.bisect_right(ts[k], t) - 1
+    def before(k, t, timestamps=ts, messages=d):
+      idx = bisect.bisect_right(timestamps[k], t) - 1
       if idx < 0:
         return None
-      return d[k][idx]
+      return messages[k][idx]
 
     for r in [r for r in plans if r['segment'] == segment]:
       t = r['t']
@@ -120,8 +123,10 @@ def run(root, out, reference, cadence, latency):
       if any(v is None for v in inputs.values()):
         continue
       mv, m = models[r['model_t']]
-      cs = nested(inputs['carState'][2]); sd = nested(inputs['selfdriveState'][2])
-      radar = nested(inputs['radarState'][2]); control = nested(inputs['carControl'][2])
+      cs = nested(inputs['carState'][2])
+      sd = nested(inputs['selfdriveState'][2])
+      radar = nested(inputs['radarState'][2])
+      control = nested(inputs['carControl'][2])
       sd.personality = getattr(sd, 'personality', 1)
       if isinstance(sd.personality, str):
         sd.personality = {'aggressive': 0, 'standard': 1, 'relaxed': 2, 'moreRelaxed': 3}[sd.personality]
@@ -171,7 +176,9 @@ def run(root, out, reference, cadence, latency):
                  moving_changed_stop_frames=sum(r['base_state'] not in (3, 5) and r['state'] in (3, 5) for r in moving),
                  moving_min_distance=min((r['stop'] for r in moving), default=None),
                  reason_counts=dict(collections.Counter(r['reason'] for r in trace)),
-                 limits='Recorded-input Carrot state machine only. No actuator/MPC/changed camera response. Defaults for saved Params; recorded mode, no carrotMan navigation. Forward ROI is not ego-lane proof. Reused reviewed video.')
+                 limits=('Recorded-input Carrot state machine only. No actuator/MPC/changed camera response. '
+                         + 'Defaults for saved Params; recorded mode, no carrotMan navigation. '
+                         + 'Forward ROI is not ego-lane proof. Reused reviewed video.'))
   stem = f'{cadence}_{round(latency*1000)}'
   (out / (stem+'.json')).write_text(json.dumps(summary, indent=2))
   (out / (stem+'.jsonl')).write_text(''.join(json.dumps(r)+'\n' for r in trace))

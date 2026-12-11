@@ -10,21 +10,17 @@ import numpy as np
 import zmq
 from datetime import datetime
 import traceback
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from aiohttp import web
 import asyncio
 
 from ftplib import FTP
-import urllib.request
-import urllib.error
-import ssl
 
 import cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper, set_core_affinity
 from openpilot.common.params import Params
-from openpilot.system.hardware import PC, TICI
-from opendbc.car.common.conversions import Conversions as CV
+from openpilot.system.hardware import PC
 
 from openpilot.selfdrive.carrot.carrot_serv import CarrotServ
 from openpilot.selfdrive.carrot.carrot_navi_control import get_carrot_navi_control
@@ -295,7 +291,22 @@ class CarrotMan:
     self.params = Params()
     self.params_memory = Params("/dev/shm/params")
     self.gps_location_service = get_gps_location_service(self.params)
-    self.sm = messaging.SubMaster(['deviceState', 'carState', 'controlsState', 'radarState', 'longitudinalPlan', 'modelV2', 'selfdriveState', 'carControl', 'navRouteNavd', self.gps_location_service, 'navInstruction', 'carrotNavi'])
+    self.sm = messaging.SubMaster(
+      [
+        'deviceState',
+        'carState',
+        'controlsState',
+        'radarState',
+        'longitudinalPlan',
+        'modelV2',
+        'selfdriveState',
+        'carControl',
+        'navRouteNavd',
+        self.gps_location_service,
+        'navInstruction',
+        'carrotNavi',
+      ]
+    )
     self.pm = messaging.PubMaster(['carrotMan', "navRoute", "navInstructionCarrot"])
 
     self.carrot_serv = CarrotServ()
@@ -370,7 +381,7 @@ class CarrotMan:
       except OSError:
           return detect_advertise_ip("0.0.0.0")
 
-    
+
   # 브로드캐스트 메시지 전송
   def broadcast_version_info(self):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -429,7 +440,7 @@ class CarrotMan:
         traceback.print_exc()
         time.sleep(1)
 
-  
+
   def _select_navigation_route(self, carrot_navi):
     # Do not mistake last frame's v2 ownership for a live legacy sender when
     # the new control socket has just disconnected.
@@ -963,7 +974,7 @@ class CarrotMan:
     result = curve_speed(sm['modelV2'], CS.vEgo, self.autoCurveSpeedFactor,
                          self.carrot_serv.autoCurveSpeedLowerLimit,
                          speed_ratio=getattr(CS, 'vCluRatio', 1.0), a_ego=CS.aEgo)
-                         
+
     return self.vision_curve_speed.update(result, time.monotonic())
 
   def carrot_navi_thread(self):
@@ -1047,7 +1058,7 @@ class CarrotMan:
 
       self._last_rgdata_timestamp_ms = timestamp_ms
       return False, last_ts
-  
+
   def _dispatch_obj(self, obj: Any):
     if obj is None:
       return
@@ -1076,7 +1087,7 @@ class CarrotMan:
         print(f"[STALE DROP] rgdata ts={timestamp_ms} <= last={last_ts}")
       else:
         self.handle_carrot_state(obj["rgdata"])
-      
+
     if "ssinf" in obj:
       self._write_legacy_signal_hud("ssinf", obj["ssinf"])
 
@@ -1107,7 +1118,7 @@ class CarrotMan:
         while True:
           try:
             line = f.readline()
-          except socket.timeout:
+          except TimeoutError:
             print("TCP timeout: closing connection", addr)
             break
 
@@ -1180,7 +1191,7 @@ class CarrotMan:
         "error": str(e),
         "tmap_version": tmap_version
       }, status=500)
-  
+
   async def carrot_http_health(self, request: web.Request):
     return web.json_response({
       "ok": True,
@@ -1218,7 +1229,7 @@ def main():
   threading.Thread(target=carrot_man.kisa_app_thread).start()
   threading.Thread(target=carrot_man.carrot_navi_thread).start()
   threading.Thread(target=carrot_man.carrot_navi_http_thread).start()
-  
+
   while True:
     try:
       carrot_man.carrot_man_thread()

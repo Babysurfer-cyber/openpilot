@@ -11,7 +11,7 @@ import math
 import numpy as np
 
 
-LANE_SIGNAL_MARGIN = 3.5  # metres outside EACH ego-lane boundary; experimental
+LANE_SIGNAL_MARGIN = 3.5  # meters outside EACH ego-lane boundary; experimental
 
 
 def road_corridor(distances, edges, edge_stds, lane_lines=(), lane_probs=(), lane_stds=(), *, lane_margin=LANE_SIGNAL_MARGIN,
@@ -239,7 +239,7 @@ class PrepareDecision:
   support_interval: tuple | None = None
 
 
-PREPARE_LEAD_DISTANCE = 50.0  # metres; fixed near-lead exclusion, not a stop-line estimate
+PREPARE_LEAD_DISTANCE = 50.0  # meters; fixed near-lead exclusion, not a stop-line estimate
 
 
 def prepare_lead_blocked(radar_state):
@@ -384,7 +384,7 @@ class SignalStopPrepare:
               diameter = anchor[1]
               old_box = anchor[2]
               # Correspondence is not a new object/range measurement. Do not
-              # let a template jump to a neighbour or grow into a large sign.
+              # let a template jump to a neighbor or grow into a large sign.
               if (abs((box[0]+box[2]-old_box[0]-old_box[2])/2) > 2*diameter
                   or abs((box[1]+box[3]-old_box[1]-old_box[3])/2) > 2*diameter
                   or not .8 <= (box[2]-box[0])/(old_box[2]-old_box[0]) <= 1.25

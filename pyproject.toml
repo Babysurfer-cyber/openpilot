@@ -265,5 +265,10 @@ lint.flake8-implicit-str-concat.allow-multiline = false
 [tool.coverage.run]
 concurrency = ["multiprocessing", "thread"]
 
+[tool.coverage.report]
+# OpenCV executes its wheel bootstrap configs using just their basenames.
+# Coverage resolves those two virtual filenames against the repository root.
+omit = ["./config-3.py", "./config.py"]
+
 [tool.ruff.format]
 quote-style = "preserve"

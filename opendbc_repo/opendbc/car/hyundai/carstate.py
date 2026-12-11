@@ -29,6 +29,8 @@ PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125 * CV.KPH_TO_MS
 CAMERA_SCC_STEERING_START_MAX_AGE_NS = 100_000_000
+# Two periods of the EV6's 50 Hz 0x1CF source, for camera forwarding only.
+EV6_CAMERA_CRUISE_BUTTONS_MAX_AGE_NS = 40_000_000
 LANE_LINE_INFO_MESSAGES = ("CAM_0x2a4", "CAM_0x362")
 # Same staleness bound as the BSD inputs (blindspot_inputs.MAX_SAMPLE_AGE_NS).
 LANE_LINE_INFO_MAX_AGE_NS = MAX_SAMPLE_AGE_NS
@@ -107,19 +109,19 @@ class CarState(CarStateBase):
     self.scc14 = None
     self.lkas11 = None
     self.clu11 = None
-    
+
     # for CANFD parsing
-    self.scc_control = None    
-    self.lfa = None    
-    self.lfa_alt = None    
-    self.lfahda_cluster = None    
+    self.scc_control = None
+    self.lfa = None
+    self.lfa_alt = None
+    self.lfahda_cluster = None
     self.adrv_0x161 = None
     self.adrv_0x200 = None
     self.adrv_0x1ea = None
     self.adrv_0x160 = None
-    self.ccnc_0x162 = None    
-    self.hda_info_4a3 = None    
-    
+    self.ccnc_0x162 = None
+    self.hda_info_4a3 = None
+
     # ▼▼▼ [추가] 순정 내비 방지턱 트래킹 초기화 ▼▼▼
     self.navi_segment_4b9 = None
     self.navi_turn = NaviTurn()
@@ -132,7 +134,7 @@ class CarState(CarStateBase):
     self.vehicleNaviCanControl = False
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-    self.tcs = None    
+    self.tcs = None
     self.mdps = None
     self.camera_scc_steering_ready = False
     self.steer_touch_2af = None
@@ -182,7 +184,7 @@ class CarState(CarStateBase):
     if self.CP.openpilotLongitudinalControl and not (self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC):
       ecu_disabled = True
 
-    
+
     self.HAS_LFA_BUTTON = True if 913 in fingerprints[0] else False
     self.CRUISE_BUTTON_ALT = True if 1007 in fingerprints[0] else False
 
@@ -200,11 +202,25 @@ class CarState(CarStateBase):
     self.bsd_reference_ns = 0
     self.bsd_data_monitor_available = CP.carFingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
     self.time_zone = "UTC"
-    
+
     self.cp = None
     self.cp_cam = None
     self.cp_alt = None
     self.controls_ready_count = 0
+
+  def camera_cruise_buttons(self, now_nanos: int) -> dict[str, float] | None:
+    buttons = self.cruise_buttons_msg
+    if buttons is None or self.CP.carFingerprint != CAR.KIA_EV6 or self.cruise_btns_msg_canfd != "CRUISE_BUTTONS":
+      return buttons
+
+    # The parser cache retains the last good frame even when the sender goes
+    # silent. Compare it with control time as well as the newest CAN batch so
+    # an empty batch cannot keep the old counter alive.
+    if self.cp is None:
+      return None
+    received = self.cp.ts_nanos["CRUISE_BUTTONS"]["COUNTER"]
+    now = max(now_nanos, self.cp._last_update_nanos)
+    return buttons if received > 0 and 0 <= now - received <= EV6_CAMERA_CRUISE_BUTTONS_MAX_AGE_NS else None
 
   def monitor_fingerprint(self, can_parsers, canfd):
     if self.controls_ready_count <= READY_COUNT_OK:
@@ -231,7 +247,7 @@ class CarState(CarStateBase):
           setattr(self, attr, parser.vl[name])
           return True
         return False
-      
+
       # ▼▼▼ [핵심 업스트림 기능] 실시간 코너 레이더 동적 감지 로직 추가 ▼▼▼
       def _discover_canfd_camera_tx_messages(parser, attr_mapping):
         for msg_name, attr in attr_mapping:
@@ -255,13 +271,13 @@ class CarState(CarStateBase):
           print("cp_alt.seen_addresses =", self.cp_alt.seen_addresses)
         else:
           print("cp_alt.seen_addresses = None")
-          
+
       if not canfd:
         if self.controls_ready_count == 104:
           if not add_and_cache(self.cp_cam, "FCA11", "fca11"):
             add_and_cache(self.cp, "FCA11", "fca11")
           add_and_cache(self.cp_cam, "LKAS11", "lkas11")
-          add_and_cache(self.cp, "CLU11", "clu11")       
+          add_and_cache(self.cp, "CLU11", "clu11")
         elif self.controls_ready_count == 105:
           cp_cruise = self.cp_cam if self.CP.flags & HyundaiFlags.CAMERA_SCC else self.cp
           add_and_cache(cp_cruise, "SCC11", "scc11")
@@ -282,11 +298,11 @@ class CarState(CarStateBase):
 
         if self.controls_ready_count == 120:
           cp_cruise = self.cp_cam if self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC else self.cp
-          add_and_cache(cp_cruise, "SCC_CONTROL", "scc_control")          
+          add_and_cache(cp_cruise, "SCC_CONTROL", "scc_control")
         elif self.controls_ready_count == 121:
           add_and_cache(self.cp, "TCS", "tcs")
           add_and_cache(self.cp, "MDPS", "mdps")
-        elif self.controls_ready_count == 123:        
+        elif self.controls_ready_count == 123:
           add_and_cache(self.cp, "HDA_INFO_4A3", "hda_info_4a3")
           add_and_cache(self.cp, "NEW_MSG_4B9", "navi_segment_4b9")
           add_and_cache(self.cp, "NEW_MSG_4BE", "navi_profile_4be")
@@ -307,8 +323,8 @@ class CarState(CarStateBase):
           add_and_cache(self.cp, "DOORS_SEATBELTS", "doors_seatbelts")
         elif self.controls_ready_count == 126:
           add_and_cache(self.cp, "CRUISE_BUTTONS_ALT2", "cruise_buttons_alt2", ignore_counter = True)
-               
-    
+
+
   def _update_camera_scc_steering(self, cp, cp_cam):
     if not self.CP.flags & HyundaiFlags.CAMERA_SCC:
       return
@@ -542,7 +558,7 @@ class CarState(CarStateBase):
       self.main_enabled = not self.main_enabled
 
     return ret
-  
+
   # ▼▼▼ [추가] 순정 내비 방지턱 데이터 파싱 및 RAM 디스크 저장 (카메라 무시) ▼▼▼
   def _clear_vehicle_navi_events(self):
     self.vehicleNaviEvents = []
@@ -580,7 +596,7 @@ class CarState(CarStateBase):
   def _classify_vehicle_navi_profile(profile):
     if profile["profile_type"] != 16:
       return None
-      
+
     val = profile["value"]
     offset = profile.get("offset", 0)
 
@@ -609,7 +625,7 @@ class CarState(CarStateBase):
     self.vehicleNaviEvents.sort(key=lambda event: event["target"])
     self.vehicleNaviEvents = self.vehicleNaviEvents[:VEHICLE_NAVI_MAX_EVENTS]
 
-  
+
   def _update_blinker_stalks(self, ret):
     """Turn-signal lever (BLINKER_STALKS): presses (rising edges) into carState.*BlinkerStalkCount, position into blinkerLever."""
     if self.blinker_stalks is not None:
@@ -648,7 +664,7 @@ class CarState(CarStateBase):
       ret.rightBlinkerLampRaw = bool(lamps.get("RIGHT_LAMP", 0) or lamps.get("RIGHT_LAMP_ALT", 0))
       return
 
-  
+
   def _update_vehicle_navi_events(self, cp):
     if not getattr(self, 'vehicleNaviCanControl', False):
       return 0.0, 0.0
@@ -672,27 +688,27 @@ class CarState(CarStateBase):
 
     self.vehicleNaviEvents = [e for e in self.vehicleNaviEvents if e["target"] >= self.totalDistance - VEHICLE_NAVI_PASSED_EVENT_DISTANCE]
     bumps = [e for e in self.vehicleNaviEvents if e["type"] == "bump" and e["target"] > self.totalDistance]
-    
+
     # ▼▼▼ 카메라와 일반구역 데이터 추출 복구 ▼▼▼
     cameras = [e for e in self.vehicleNaviEvents if e["type"] == "camera" and e["target"] > self.totalDistance]
     zones = [e for e in self.vehicleNaviEvents if e["type"] == "speed_limit_zone"]
-    
+
     bump_dist = bumps[0]["target"] - self.totalDistance if bumps else 0.0
     cam_dist = 0.0
     cam_limit = 0.0
-    
+
     # ▼▼▼ [추가] 4BE 카메라 속도별 거리 제한 필터링 ▼▼▼
     valid_cameras = []
     for c in cameras:
       c_dist = c["target"] - self.totalDistance
       c_limit = c["speed"]
-      
+
       # 80 미만은 300m 이하일 때, 80 이상은 600m 이하일 때만 유효한 카메라로 인정!
       if c_limit < 80 and c_dist <= 50:
         valid_cameras.append(c)
       elif c_limit >= 80 and c_dist <= 100:
         valid_cameras.append(c)
-        
+
     if valid_cameras:
       cam_dist = valid_cameras[0]["target"] - self.totalDistance
       cam_limit = valid_cameras[0]["speed"]
@@ -701,7 +717,7 @@ class CarState(CarStateBase):
       cam_dist = 0.0
       cam_limit = zones[-1]["speed"]
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-      
+
     try:
       with open("/dev/shm/speed_bump_dist", "w") as f:
         f.write(str(bump_dist))
@@ -720,7 +736,7 @@ class CarState(CarStateBase):
 
   def update_speed_limit(self, ret, speed_limit_cam):
     self.totalDistance += ret.vEgo * DT_CTRL
-    
+
     # [수정] 엑셀(gasPressed)을 밟아도 카메라 거리를 0으로 날리지 않도록 조건 제거!
     if ret.speedLimit > 0 and speed_limit_cam:
       if self.speedLimitDistance <= self.totalDistance:
@@ -728,7 +744,7 @@ class CarState(CarStateBase):
       self.speedLimitDistance = max(self.totalDistance + 1, self.speedLimitDistance)
     else:
       self.speedLimitDistance = self.totalDistance
-      
+
     ret.speedLimitDistance = self.speedLimitDistance - self.totalDistance
 
   def _update_vehicle_navi_section(self, cp, ret):
@@ -756,10 +772,12 @@ class CarState(CarStateBase):
 
     if self.CP.flags & (HyundaiFlags.EV | HyundaiFlags.HYBRID):
       offset = 255. if self.CP.flags & HyundaiFlags.EV else 1023.
-      ret.gas = cp.vl[self.accelerator_msg_canfd]["ACCELERATOR_PEDAL"] / offset if not self.use_accelerator else 0 if self.accelerator is None else self.accelerator["ACCELERATOR_PEDAL"] / offset
+      ret.gas = (cp.vl[self.accelerator_msg_canfd]["ACCELERATOR_PEDAL"] / offset if not self.use_accelerator
+                 else 0 if self.accelerator is None else self.accelerator["ACCELERATOR_PEDAL"] / offset)
       ret.gasPressed = ret.gas > 1e-5
     else:
-      ret.gasPressed = bool(cp.vl[self.accelerator_msg_canfd]["ACCELERATOR_PEDAL_PRESSED"]) if not self.use_accelerator else False if self.accelerator is None else bool(self.accelerator["ACCELERATOR_PEDAL_PRESSED"])
+      ret.gasPressed = (bool(cp.vl[self.accelerator_msg_canfd]["ACCELERATOR_PEDAL_PRESSED"]) if not self.use_accelerator
+                        else False if self.accelerator is None else bool(self.accelerator["ACCELERATOR_PEDAL_PRESSED"]))
 
     ret.brakePressed = cp.vl["TCS"]["DriverBraking"] == 1
     #print(cp.vl["TCS"], cp.vl_all["TCS"]["DriverBraking"][-10:])
@@ -772,7 +790,7 @@ class CarState(CarStateBase):
         "DRIVER_DOOR", "PASSENGER_DOOR", "DRIVER_REAR_DOOR", "PASSENGER_REAR_DOOR"
       ))
       ret.seatbeltUnlatched = self.doors_seatbelts["DRIVER_SEATBELT"] == 0
-        
+
     gear = cp.vl[self.gear_msg_canfd]["GEAR"] if not self.use_accelerator else 0 if self.accelerator is None else self.accelerator["GEAR"]
     ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(gear))
 
@@ -805,7 +823,7 @@ class CarState(CarStateBase):
       ret.steeringAngleDeg = cp.vl["MDPS"]["STEERING_ANGLE_2"] * -1
     else:
       ret.steeringAngleDeg = cp.vl["STEERING_SENSORS"]["STEERING_ANGLE"] * -1
-    
+
     ret.steeringTorque = cp.vl["MDPS"]["STEERING_COL_TORQUE"]
     ret.steeringTorqueEps = cp.vl["MDPS"]["STEERING_OUT_TORQUE"]
     ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > self.params.STEER_THRESHOLD, 5)
@@ -837,7 +855,7 @@ class CarState(CarStateBase):
       self.MainMode_ACC = cp_cam.vl["SCC_CONTROL"]["MainMode_ACC"] == 1
       self.ACCMode = cp_cam.vl["SCC_CONTROL"]["ACCMode"]
       self.LFA_ICON = cp_cam.vl["LFAHDA_CLUSTER"]["HDA_LFA_SymSta"]
-      
+
     if self.CP.openpilotLongitudinalControl:
       # These are not used for engage/disengage since openpilot keeps track of state using the buttons
       ret.cruiseState.enabled = cp.vl["TCS"]["ACC_REQ"] == 1
@@ -864,7 +882,7 @@ class CarState(CarStateBase):
       if not self.is_metric:
         speedLimit *= CV.MPH_TO_KPH
       ret.speedLimit = speedLimit if speedLimit < 255 else 0
-      
+
       # ▼▼▼ [추가된 핵심 로직] 4BE가 섞이기 전에 순수 4A3 신호만 밖으로 빼냅니다! ▼▼▼
       ret.navSpeedLimit = ret.speedLimit
       ret.mapSource = int(self.hda_info_4a3.get("MapSource", 0))  # 💡 에러 방지 안전장치!
@@ -893,7 +911,9 @@ class CarState(CarStateBase):
     if lane_info is not None:
       left_lane_prob = lane_info["LEFT_LANE_PROB"]
       right_lane_prob = lane_info["RIGHT_LANE_PROB"]
-      left_lane_type = lane_info["LEFT_LANE_TYPE"] # 0: dashed, 1: solid, 2: undecided, 3: road edge, 4: DLM Inner Solid, 5: DLM InnerDashed, 6:DLM Inner Undecided, 7: Botts Dots, 8: Barrier
+      # 0: dashed, 1: solid, 2: undecided, 3: road edge, 4: DLM Inner Solid, 5: DLM Inner Dashed
+      # 6: DLM Inner Undecided, 7: Botts Dots, 8: Barrier
+      left_lane_type = lane_info["LEFT_LANE_TYPE"]
       right_lane_type = lane_info["RIGHT_LANE_TYPE"]
       left_lane_color = lane_info["LEFT_LANE_COLOR"]
       right_lane_color = lane_info["RIGHT_LANE_COLOR"]
@@ -984,7 +1004,7 @@ class CarState(CarStateBase):
     # 4A3 corroboration, including an identical camera speed.
     ret.navCameraDistance = self._matched_vehicle_navi_camera_distance(ret, cam_limit, cam_dist)
     nav_toll_exist = getattr(ret, 'navTollExist', 0)
-    
+
     # ▼▼▼ [추가] 링크 클래스 확인 ▼▼▼
     nav_link_class = getattr(ret, 'navLinkClass', 0)
     is_ic_jc = (nav_link_class in [2, 3])

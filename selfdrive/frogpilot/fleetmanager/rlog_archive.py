@@ -42,7 +42,7 @@ def stream_selected_zip(segment_files, chunk_size=512 * 1024):
         continue
       with source:
         with archive.open(f"{segment}/{filename}", mode="w", force_zip64=True) as member:
-          for data in iter(lambda: source.read(chunk_size), b""):
+          for data in iter(lambda source=source: source.read(chunk_size), b""):
             member.write(data)
             yield from output.drain()
         yield from output.drain()

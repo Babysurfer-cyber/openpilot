@@ -9,6 +9,7 @@ from openpilot.selfdrive.carrot.radar_motion.predictor import (
 from openpilot.selfdrive.carrot.radar_motion.trajectory_cutin import (
   FRONT_LATERAL_CONFIDENCE_MIN,
   TrajectoryCutInDetector,
+  TrajectoryCutInEstimate,
   front_lateral_motion_confidence,
   front_lateral_noise_floor_m,
   prediction_horizon_s,
@@ -51,7 +52,7 @@ def corner_series(
   d_rel: float = 12.0,
   v_ego: float = 10.0,
   v_rel: float = -2.0,
-) -> object:
+) -> TrajectoryCutInEstimate:
   estimate = None
   for index, y_rel in enumerate(lateral_values):
     corner = point(
@@ -91,7 +92,7 @@ def test_low_speed_prediction_looks_farther_ahead() -> None:
 @pytest.mark.parametrize("sensitivity", range(1, 6))
 def test_stationary_outside_pair_does_not_corroborate_corner_position_jump(side, sensitivity) -> None:
   detector = TrajectoryCutInDetector(sensitivity)
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(13):
     time_s = index * 0.05
     corner = point(2302, "corner235", 13.0 - 4.8 * time_s, side * (5.0 - 2.0 * time_s),
@@ -107,7 +108,7 @@ def test_stationary_outside_pair_does_not_corroborate_corner_position_jump(side,
 @pytest.mark.parametrize("evidence", ("corner_velocity", "front_velocity", "front_positions", "overlap", "moving_front", "vision"))
 def test_stationary_pair_veto_preserves_independent_entry_evidence(side, evidence) -> None:
   detector = TrajectoryCutInDetector()
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(21):
     time_s = index * 0.05
     corner_y = 3.0 - 2.0 * time_s if evidence == "overlap" else 5.0 - 2.0 * time_s
@@ -262,7 +263,11 @@ def test_higher_sensitivity_confirms_the_same_trajectory_earlier() -> None:
         return index
     return None
 
-  assert first_detection_index(5) < first_detection_index(1)
+  sensitive_detection = first_detection_index(5)
+  baseline_detection = first_detection_index(1)
+  assert sensitive_detection is not None
+  assert baseline_detection is not None
+  assert sensitive_detection < baseline_detection
 
 
 def test_corner_trajectory_detects_early_and_controls_when_relevant() -> None:
@@ -540,7 +545,7 @@ def test_reversed_unsupported_trajectory_clears_confirmed_hold() -> None:
 @pytest.mark.parametrize("maneuver", ("settle", "return", "continue", "single_sample", "overlap"))
 def test_entry_withdrawal_requires_sustained_motion_loss_outside_path(side, maneuver) -> None:
   detector = TrajectoryCutInDetector()
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(45):
     time_s = index * 0.05
     stop_time = 1.7 if maneuver == "overlap" else 1.0
@@ -569,7 +574,7 @@ def test_entry_withdrawal_requires_sustained_motion_loss_outside_path(side, mane
 @pytest.mark.parametrize("aborts_entry", (False, True))
 def test_confirmed_slow_entry_does_not_flip_parallel_at_velocity_boundary(side, aborts_entry) -> None:
   detector = TrajectoryCutInDetector()
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(41):
     time_s = index * 0.05
     stopped = aborts_entry and time_s >= 1.0
@@ -1142,7 +1147,7 @@ def test_paired_side_pass_is_rejected_on_both_sides_of_two_meters(
   last_distance: float, side: float, sensitivity: int,
 ) -> None:
   detector = TrajectoryCutInDetector(sensitivity)
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(21):
     time_s = index * 0.05
     corner = point(
@@ -1168,7 +1173,7 @@ def test_paired_side_pass_is_rejected_on_both_sides_of_two_meters(
 
 def test_paired_cutin_latch_clears_when_entry_will_be_behind_ego() -> None:
   detector = TrajectoryCutInDetector()
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(21):
     time_s = index * 0.05
     corner = point(
@@ -1254,7 +1259,7 @@ def test_near_outer_body_range_disagreement_cannot_trigger_or_hold_cutin() -> No
 
 def test_front_parallel_drift_stays_clear_until_body_overlap() -> None:
   detector = TrajectoryCutInDetector()
-  estimates = ()
+  estimates: tuple[TrajectoryCutInEstimate, ...] = ()
   for index, y_rel in enumerate((2.70, 2.55, 2.40, 2.25, 2.05)):
     estimates = detector.update(
       index * 0.1,
@@ -1444,7 +1449,7 @@ def test_slow_body_entry_cannot_use_stale_history_or_unrelated_vision(missing) -
 ))
 def test_slow_close_entry_uses_vision_transition_only_with_physical_support(side, missing_evidence) -> None:
   detector = TrajectoryCutInDetector()
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(35):
     time_s = index * 0.05
     v_rel = -4.0 if missing_evidence == "passes_before_entry" else -2.0
@@ -1512,7 +1517,7 @@ def test_curve_pair_resolves_body_offset_only_with_physical_inward_motion(side, 
 def test_near_curve_cutin_before_vision_switch_needs_independent_front_motion(side, front_motion):
   detector = TrajectoryCutInDetector()
   yaw = side * 0.03
-  estimates = []
+  estimates: list[TrajectoryCutInEstimate] = []
   for index in range(32):
     t = index * 0.05
     d_rel = 10.0 - 2.0 * t

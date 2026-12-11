@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Iterable
+from collections.abc import Iterable
 
 _MESSAGING_IMPORT_ERROR: Exception | None = None
 try:
@@ -16,12 +16,12 @@ from .services import build_service_list
 from .snapshot import build_live_payload, empty_live_payload
 
 try:
-  from openpilot.common.params import Params  # type: ignore
+  from openpilot.common.params import Params
 except Exception:
   Params = None
 
 try:
-  import msgpack  # type: ignore
+  import msgpack
 except Exception:
   msgpack = None
 
@@ -37,7 +37,7 @@ class RealtimeBroker:
   ) -> None:
     if messaging is None:
       raise RuntimeError(
-        "realtime broker requires openpilot native messaging artifacts. "
+        "realtime broker requires openpilot native messaging artifacts. " +
         "Build openpilot first so msgq/ipc_pyx.so is available."
       ) from _MESSAGING_IMPORT_ERROR
 
@@ -136,10 +136,13 @@ class RealtimeBroker:
     model = services.get("modelV2") if isinstance(services, dict) else {}
     if not isinstance(model, dict):
       model = {}
-    position = model.get("position") if isinstance(model.get("position"), dict) else {}
-    lane_lines = model.get("laneLines") if isinstance(model.get("laneLines"), list) else []
-    road_edges = model.get("roadEdges") if isinstance(model.get("roadEdges"), list) else []
-    leads = model.get("leadsV3") if isinstance(model.get("leadsV3"), list) else []
+    position = model.get("position")
+    lane_lines = model.get("laneLines")
+    road_edges = model.get("roadEdges")
+    leads = model.get("leadsV3")
+    lane_lines = lane_lines if isinstance(lane_lines, list) else []
+    road_edges = road_edges if isinstance(road_edges, list) else []
+    leads = leads if isinstance(leads, list) else []
 
     lane_points = sum(len(line.get("x", [])) for line in lane_lines if isinstance(line, dict))
     edge_points = sum(len(edge.get("x", [])) for edge in road_edges if isinstance(edge, dict))

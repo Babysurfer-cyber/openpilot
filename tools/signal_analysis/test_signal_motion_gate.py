@@ -2,9 +2,9 @@ from unittest.mock import patch
 
 import pytest
 
-from tools.signal_analysis.signal_motion_gate import GreenMotionGate, GreenPoseGate
-from tools.signal_analysis import signal_tracker as module
-from tools.signal_analysis.test_signal_revalidation import picture
+from openpilot.tools.signal_analysis.signal_motion_gate import GreenMotionGate, GreenPoseGate
+from openpilot.tools.signal_analysis import signal_tracker as module
+from openpilot.tools.signal_analysis.test_signal_revalidation import picture
 from openpilot.selfdrive.carrot.signal_start_guard import SignalStartGuard
 
 
@@ -30,7 +30,8 @@ def test_turn_rejects_immediately_and_requires_new_straight_dwell(angle, rate):
 
 def test_deadband_cannot_reacquire_but_does_not_chatter_after_straight():
   gate = GreenMotionGate()
-  for i in range(30): gate.update(1+i*.05, 10., 0., 5.)
+  for i in range(30):
+    gate.update(1+i*.05, 10., 0., 5.)
   assert not gate.allows_green(2.45)
   gate = straight_gate()
   gate.update(1.55, 10., 0., 5.)
@@ -51,7 +52,8 @@ def test_stale_future_invalid_nonfinite_and_repeated_context_cannot_grant_green(
 
 def test_stationary_turned_wheel_can_observe_but_moving_turn_rejects():
   gate = GreenMotionGate()
-  for i in range(11): gate.update(1+i*.05, -39.5, 0., 0.)
+  for i in range(11):
+    gate.update(1+i*.05, -39.5, 0., 0.)
   assert gate.allows_green(1.5)
   gate.update(1.55, -39.5, 0., 1.)
   assert not gate.allows_green(1.55)
@@ -85,7 +87,8 @@ def test_motion_rejection_removes_confirmed_green_and_never_releases_red_guard()
 
 def stable_pose_gate():
   gate = GreenPoseGate()
-  for i in range(11): gate.update(1.02+i*.05, 1+i*.05, 0., .8)
+  for i in range(11):
+    gate.update(1.02+i*.05, 1+i*.05, 0., .8)
   assert gate.allows_green(1.52)
   return gate
 

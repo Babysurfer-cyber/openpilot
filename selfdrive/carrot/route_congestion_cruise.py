@@ -147,7 +147,7 @@ def _snapshot_reason(sm: Any, now_s: float | None = None) -> tuple[RouteTrafficS
     raw_sections = route.trafficSections
     if not 1 <= len(raw_sections) <= MAX_SECTIONS:
       return None, "no_sections"
-    sections = []
+    sections: list[TrafficSection] = []
     last_end = 0
     for section in raw_sections:
       start, length, code = section.startDistanceM, section.lengthM, section.congestionCode

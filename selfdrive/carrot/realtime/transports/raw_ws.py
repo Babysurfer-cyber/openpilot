@@ -177,7 +177,7 @@ class RawWsHub:
           return_exceptions=True,
         )
         failures = self._send_failures.setdefault(service, {})
-        for ws, result in zip(client_list, results):
+        for ws, result in zip(client_list, results, strict=False):
           if not isinstance(result, Exception):
             failures.pop(ws, None)
             continue
@@ -188,8 +188,6 @@ class RawWsHub:
 
         for ws in stale:
           await self.unregister_client(ws, close_code=1011, close_message=b"raw_send_timeout")
-    except asyncio.CancelledError:
-      raise
     finally:
       async with self._lock:
         current = self._tasks.get(service)
