@@ -192,6 +192,7 @@ class DesireHelper:
     self.odometer = 0.0
     self.atc_item_now = NO_ITEM
     self.atc_canceled = CanceledAtcRequest()
+    self.atc_turn_lamp_state = ""  # the turn signal of a canceled item's turn ("on", "held: ...", "": not judged)
     # 신규 ATC 요청은 현재 수신 중이고 거리가 검증된, 지점 이전의 안내로만 시작합니다(atc_request.atc_guidance_block).
     self.atc_guidance_block = ""
     # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
@@ -506,6 +507,36 @@ class DesireHelper:
 
     return atc_blinker_state, atc_desire_enabled
 
+  def _canceled_item_turn_lamp(self, carstate, atc_type, atc_st):
+    """The turn signal for the turn of a guidance item whose ATC lane change BSD canceled: the side, or NONE.
+
+    Only ATC's own request for that turn (atc_st, after the driver-conflict rules), with valid lamp feedback, no
+    hazard, no lever in use and no lamp lit by anyone but ATC on that side. Transitions go to desireLog."""
+    side = TURN_TYPES.get(atc_type, BLINKER_NONE)
+    state = ""
+    if side == BLINKER_NONE or not self.atc_canceled.bsd:
+      side = BLINKER_NONE
+    elif atc_st != side:
+      side, state = BLINKER_NONE, "held: ATC request withdrawn"
+    elif not getattr(carstate, 'blinkerLampFeedbackValid', False):
+      side, state = BLINKER_NONE, "held: lamp feedback invalid"
+    elif carstate.leftBlinker and carstate.rightBlinker:
+      side, state = BLINKER_NONE, "held: hazard"
+    elif carstate.blinkerLever != 0:
+      side, state = BLINKER_NONE, "held: driver lever"
+    else:
+      lit = BLINKER_LEFT if carstate.leftBlinker else BLINKER_RIGHT if carstate.rightBlinker else BLINKER_NONE
+      if lit != BLINKER_NONE and not (lit == side and self.blinker_owner.atc_owned(lit)):
+        side, state = BLINKER_NONE, f"held: lamp owner={self.blinker_owner.name(lit)}"
+      else:
+        state = "on"
+    if state and state != self.atc_turn_lamp_state:
+      name = 'left' if TURN_TYPES.get(atc_type) == BLINKER_LEFT else 'right'
+      self.atc_owner_event = (f"ATC: lane change canceled ({self.atc_canceled.reason}), turn {name} signal only"
+                              if state == "on" else f"ATC: turn {name} signal after canceled lane change {state}")
+    self.atc_turn_lamp_state = state
+    return side
+
   # ─────────────────────────────────────────────
   # per-side processing (핵심: 좌/우 모두 매 프레임 계산)
   # ─────────────────────────────────────────────
@@ -816,9 +847,13 @@ class DesireHelper:
     atc_st, atc_enabled = self._update_atc_blinker(carrotMan, driver_st, atc_type_now,
                                                    item_changed=atc_item_changed and not atc_executing)
     # A type change ("fork right" <-> "... prepare", "atc right" -> "turn right") is not a new maneuver:
-    # the guidance item whose ATC change was canceled stays canceled (no lamp, no request).
+    # the guidance item whose ATC change was canceled stays canceled (no request). Only its turn signal is judged on
+    # its own once the item becomes a turn after a BSD cancel: lamp only, never a lane change or a turn desire.
     if self.atc_canceled.update(self.atc_item_now, self.odometer) and self.carrot_lane_change_count == 0:
-      atc_st, atc_enabled = BLINKER_NONE, False
+      atc_st = self._canceled_item_turn_lamp(carstate, atc_type_now, atc_st)
+      atc_enabled = False
+    else:
+      self.atc_turn_lamp_state = ""
 
     # ATC 회전의 실제 완료 추적. 예외가 FSM을 멈추지 않도록 추적만 초기화합니다(완료 기록이 없으면 기존 동작).
     try:

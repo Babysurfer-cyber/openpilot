@@ -461,3 +461,124 @@ def test_fork_canceled_in_carrot_serv_drops_the_lamp_and_the_request(monkeypatch
     rig.torque(1 if side == 'left' else 0)
     assert rig.step() == LCS.off
     assert rig.helper.atc_blinker == 0
+
+
+# ───────────── the turn after a BSD-canceled lane change: its turn signal only (log 00000dbd) ─────────────
+# 06:31 "atc right" -> ATC lane change -> BSD cancel before crossing -> 06:41.7 "turn right" of the same guidance
+# item: the item's cancel suppressed the turn signal too. The lane change stays canceled; the turn signal is judged
+# on its own and never brings back a lane change or a turn desire.
+
+class LampRig(Rig):
+  """The car lights what DesireHelper asks for (steady, debounced like carState) unless the driver or hazard leads."""
+
+  def __init__(self, side, monkeypatch, **params):
+    self.hazard = False
+    self.driver_lamp = None  # 'left' / 'right': the stock lever's own lamp
+    super().__init__(side, monkeypatch, lamp_monitor=True, **params)
+    self.route(1 if side == 'left' else 2, 340.)  # a turn item: "atc <side>" first, then "turn <side>"
+
+  def step(self, n=1):
+    for _ in range(n):
+      atc = self.helper.atc_blinker
+      left = self.hazard or (atc == 1 and not self.driver_lamp) or self.driver_lamp == 'left'
+      right = self.hazard or (atc == 2 and not self.driver_lamp) or self.driver_lamp == 'right'
+      self.state.leftBlinker = self.state.leftBlinkerLampRaw = left
+      self.state.rightBlinker = self.state.rightBlinkerLampRaw = right
+      super().step()
+    return self.helper.lane_change_state
+
+
+def own_side(rig):
+  return 1 if rig.side == 'left' else 2
+
+
+def canceled_then_turn(monkeypatch, side, how='bsd', **params):
+  rig = cancel(LampRig(side, monkeypatch, **params), how)
+  rig.run(1.)
+  clear(rig, how)
+  rig.run(2.)
+  assert rig.helper.atc_blinker == 0, "the canceled lane change shows no lamp"
+  rig.carrot.atcType = f"turn {side}"
+  return rig
+
+
+@pytest.mark.parametrize('how', ('bsd', 'data_lost'))
+def test_turn_after_bsd_cancel_gets_its_turn_signal_only(monkeypatch, side, how):
+  rig = canceled_then_turn(monkeypatch, side, how)
+  lit = []
+  for _ in range(frames(4.)):
+    rig.torque(1 if side == 'left' else 0)  # even with torque toward the side: no lane change comes back
+    assert rig.step() == LCS.off
+    assert rig.helper.desire == log.Desire.none and rig.helper.turn_direction == 0
+    lit.append(rig.helper.atc_blinker)
+  assert lit[-1] == own_side(rig) and lit.count(own_side(rig)) >= frames(3.5)
+  assert rig.helper.atc_canceled.active, "the lane change stays canceled"
+  assert any("signal only" in entry[2] for entry in rig.trace)
+
+
+def test_turn_signal_ends_with_the_guidance(monkeypatch, side):
+  rig = canceled_then_turn(monkeypatch, side)
+  rig.run(1.)
+  assert rig.helper.atc_blinker == own_side(rig)
+  rig.carrot.atcType, rig.carrot.xTurnInfo = 'none', -1
+  rig.run(1.)
+  assert rig.helper.atc_blinker == 0
+
+
+def test_driver_cancel_keeps_the_whole_item_canceled(monkeypatch, side):
+  """The driver's opposite torque canceled it: the driver keeps priority, no automatic turn signal for that item."""
+  rig = canceled_then_turn(monkeypatch, side, 'torque')
+  for _ in range(frames(3.)):
+    assert rig.step() == LCS.off
+    assert rig.helper.atc_blinker == 0
+
+
+def test_turn_signal_held_without_lamp_feedback(monkeypatch, side):
+  rig = canceled_then_turn(monkeypatch, side)
+  rig.state.blinkerLampFeedbackValid = False
+  rig.run(2.)
+  assert rig.helper.atc_blinker == 0
+  assert any("lamp feedback invalid" in entry[2] for entry in rig.trace)
+
+
+def test_turn_signal_held_with_hazard(monkeypatch, side):
+  rig = canceled_then_turn(monkeypatch, side)
+  rig.hazard = True
+  rig.run(2.)
+  assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state == LCS.off
+
+
+@pytest.mark.parametrize('level', (1, 2), ids=('one_touch', 'full_lever'))
+def test_driver_opposite_lever_takes_over_the_turn_signal(monkeypatch, side, level):
+  rig = canceled_then_turn(monkeypatch, side)
+  rig.run(1.)
+  assert rig.helper.atc_blinker == own_side(rig)
+  other = 'right' if side == 'left' else 'left'
+  rig.driver_lamp = other
+  rig.state.blinkerLever = level
+  count = other + 'BlinkerStalkCount'
+  setattr(rig.state, count, (getattr(rig.state, count) + 1) % 256)
+  rig.run(1.)
+  assert rig.helper.atc_blinker == 0, "the driver's lever leads"
+  assert rig.helper.lane_change_state != LCS.laneChangeStarting or rig.helper.lane_change_direction != rig.direction
+
+
+def test_bsd_cancel_without_a_turn_stays_dark(monkeypatch, side):
+  """"atc <side>" again (prepare flicker, dropout) is the canceled lane change itself: no lamp, no request."""
+  rig = canceled_then_turn(monkeypatch, side)
+  atc_type(rig)
+  for _ in range(frames(3.)):
+    rig.torque(1 if side == 'left' else 0)
+    assert rig.step() == LCS.off
+    assert rig.helper.atc_blinker == 0
+
+
+def test_canceled_record_knows_a_bsd_cancel():
+  rec = CanceledAtcRequest()
+  assert not rec.bsd
+  rec.record(AtcItem(2, 100.), LaneChangeDirection.right, 0., CANCEL_REASONS['bsd'])
+  assert rec.bsd
+  rec.record(AtcItem(2, 100.), LaneChangeDirection.right, 0., CANCEL_REASONS['data_lost'])
+  assert rec.bsd
+  rec.record(AtcItem(2, 100.), LaneChangeDirection.right, 0., "Driver steering canceled the ATC lane change")
+  assert not rec.bsd
