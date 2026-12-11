@@ -856,12 +856,14 @@ class DesireHelper:
       self.atc_turn_lamp_state = ""
 
     # ATC 회전의 실제 완료 추적. 예외가 FSM을 멈추지 않도록 추적만 초기화합니다(완료 기록이 없으면 기존 동작).
+    # modelV2.orientationRate.z는 우회전이 양수입니다(장치 좌표 z 아래 방향, 실차 로그에서 조향각과 부호 반대 확인).
+    # 추적기는 좌회전 양수(조향각과 같은 부호)를 받습니다.
     try:
       yaw_z = modeldata.orientationRate.z
       self.atc_turn_tracker.update(
         atc_type=atc_type_now, item=self.atc_item_now, vehicle_navi=bool(getattr(carrotMan, "vehicleNaviAtcActive", False)),
         odometer=self.odometer, v_ego=carstate.vEgo, steering_deg=carstate.steeringAngleDeg,
-        yaw_rate=float(yaw_z[0]) if len(yaw_z) else math.nan, dt=DT_MDL)
+        yaw_rate=-float(yaw_z[0]) if len(yaw_z) else math.nan, dt=DT_MDL)
     except Exception:
       traceback.print_exc()
       self.atc_turn_tracker = AtcTurnTracker()

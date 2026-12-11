@@ -407,7 +407,7 @@ class Rig(lamp_timing.Rig):
         self.carrot.vehicleNaviAtcActive = True
         self.state.vEgo = self.state.vEgoCluster = d.v
         self.state.steeringAngleDeg = d.steer
-        self.model.orientationRate.z = [math.radians(d.yaw_dps)] * 33
+        self.model.orientationRate.z = [-math.radians(d.yaw_dps)] * 33  # the model's z: right turn positive
       base_step = super(lamp_timing.Rig, self).step
       base_step()
       if hasattr(self, 'lamp_log'):
