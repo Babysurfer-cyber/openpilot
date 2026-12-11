@@ -2,7 +2,7 @@
 
 The estimate is the one auto overtake uses (lane_number.py): stock navigation 0x4B4 MAP_LANE_COUNT bounds the road,
 the camera numbers ego's lane from the left (lane 1: yellow ego-left line or the left road edge within one lane;
-lane 2: exactly one lane on the left). Log 00000dbd (06:31, stock navigation): "atc right" on a road whose map count
+lane 2: exactly one lane on the left; a real lane is 2.9 m off the highway, 3.4 m on highway/IC/JC links). Log 00000dbd (06:31, stock navigation): "atc right" on a road whose map count
 was 1; the ATC lane change toward the right started and BSD canceled it.
 
 Roads are the model's four lane lines and two road edges, lanes 3.5 m wide, ego centered.
@@ -96,7 +96,8 @@ def test_release_waits_for_confirmation_but_a_hold_is_immediate(make):
   # The road narrows (3 -> 2 -> 1 on the map): no delay on the way to a hold.
   on_road(rig, P2_LAST, 2)
   rig.step()
-  assert gate(rig, BLINKER_RIGHT)[0] == 'block'
+  # The camera's 1 s average still shows the vanishing right lane: a mismatch hold or the last-lane block.
+  assert gate(rig, BLINKER_RIGHT)[0] in ('hold', 'block')
   on_road(rig, P1, 1)
   rig.step()
   assert gate(rig, BLINKER_RIGHT)[0] == 'hold'
@@ -149,13 +150,73 @@ def test_apply_lets_a_judgeable_road_through(make, side):
   assert rig.helper.atc_blinker == (1 if side == 'left' else 2)
 
 
+def turn_with_torque(rig, side, seconds=6.):
+  """"turn <side>" guidance with the driver's torque toward it: the FSM may start a lane change that way."""
+  guide(rig, side, dist=40, atc_type=f"turn {side}")
+  rig.state.steeringPressed, rig.state.steeringTorque = True, (1. if side == 'left' else -1.)
+  seen = set()
+  for _ in range(frames(seconds)):
+    rig.step()
+    seen.add(rig.helper.lane_change_state)
+    assert rig.helper.atc_blinker == (1 if side == 'left' else 2), "the turn signal stays"
+  return seen
+
+
+ONE_LANE_RIGHT_SPACE = ((-3.0, -1.75, 1.75, 5.25), (-2.75, 5.4))   # one-lane road, a merging space on the right
+THREE_LANES_P2 = ((-5.25, -1.75, 1.75, 5.25), (-6.25, 5.4))
+
+
+def test_turn_lane_change_held_but_its_turn_signal_stays(make):
+  rig = make(ONE_LANE_RIGHT_SPACE, 1, apply=1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  seen = turn_with_torque(rig, 'right')
+  assert LCS.laneChangeStarting not in seen
+  assert rig.helper.atc_lane_gate[0] == 'hold'
+  assert rig.helper.desireLog.startswith("ATC turn: right lane change held (one-lane road (map)")
+
+
+def test_turn_lane_change_shadow_unchanged(make):
+  rig = make(ONE_LANE_RIGHT_SPACE, 1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  assert LCS.laneChangeStarting in turn_with_torque(rig, 'right')
+
+
+def test_turn_lane_change_on_a_judgeable_road(make):
+  rig = make(THREE_LANES_P2, 3, apply=1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  assert LCS.laneChangeStarting in turn_with_torque(rig, 'right')
+
+
 @pytest.mark.parametrize('side', ('left', 'right'))
-def test_turns_are_not_gated(make, side):
+def test_turn_without_a_lane_change_keeps_its_turn_desire(make, side):
   rig = make(P1, 1, apply=1)
   guide(rig, side, dist=40, atc_type=f"turn {side}")
   rig.step(frames(1.))
-  assert rig.helper.atc_lane_gate == ("", "")
   assert rig.helper.atc_blinker == (1 if side == 'left' else 2)
+  assert rig.helper.maneuver_type == "turn" or side == 'left'  # the right edge is far: a turn, not a lane change
+
+
+# ───────────────────────── lane width: general road vs highway ─────────────────────────
+
+CITY_P2 = ((-4.65, -1.55, 1.55, 4.65), (-5.65, 12.0))   # 3.1 m lanes, one lane on the left
+
+
+@pytest.mark.parametrize('link, physical', [(0, 2), (1, 0), (2, 0), (3, 0)], ids=('general', 'highway', 'ic', 'jc'))
+def test_general_road_lanes_count_from_2_9_m(make, link, physical):
+  rig = make(CITY_P2, 3)
+  rig.state.navLinkClass, rig.state.navDataValid = link, True
+  rig.step(frames(2.))
+  context = rig.helper.lane_context
+  assert context.lane.min_width == (2.9 if link == 0 else 3.4)
+  assert context.physical_lane == physical
+  assert rig.helper.auto_overtake.lane.min_width == 3.4, "auto overtake keeps the highway width"
+
+
+def test_link_data_missing_is_a_general_road(make):
+  rig = make(CITY_P2, 3)
+  rig.state.navLinkClass, rig.state.navDataValid = 1, False
+  rig.step(frames(2.))
+  assert rig.helper.lane_context.lane.min_width == 2.9
 
 
 def test_a_road_that_turns_unjudgeable_withdraws_the_waiting_request(make):

@@ -41,8 +41,10 @@ Bus-only lane:
 general lane = physical lane - 1 with an excluded bus-only lane at physical 1, = physical lane without one or with
 an included one.
 
-ATC lane change gate (atc_lane_gate, "atc left/right" of either navigation): the same estimate decides whether
-an ATC lane change toward a side may be evaluated at all. Lane 1 is the leftmost lane; the map count only bounds.
+ATC lane change gate (atc_lane_gate, "atc left/right" and the lane changes of "turn left/right", either
+navigation): the same estimate decides whether an ATC lane change toward a side may be evaluated at all. Off the
+highway (0x4A3 navLinkClass not 1..3) the ATC estimate counts a real lane from 2.9 m (lane_min_width). Lane 1 is
+the leftmost lane; the map count only bounds. For a turn only its lane change is held, never its turn signal.
   hold    no valid map lane count, a one-lane road (map), ego lane unknown, map and camera disagree, or the
           estimate has not held CONFIRM_S yet
   block   left from lane 1, right from the map's last lane (with a camera lane on that side: a merging road,
@@ -62,8 +64,8 @@ from cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
-from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (BUS_LANE_HOLD_S, LANE_MIN_WIDTH_M, LanePosition,
-                                                                       line_is_blue)
+from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (BUS_LANE_HOLD_S, GENERAL_ROAD_LANE_MIN_WIDTH_M,
+                                                                       LANE_MIN_WIDTH_M, LanePosition, line_is_blue)
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -155,10 +157,11 @@ def _camera_lane(lane: LanePosition) -> int:
     return 1
   if lane.in_lane2:
     return 2
+  width = getattr(lane, "min_width", LANE_MIN_WIDTH_M)
   if lane.left_lane_exists and math.isfinite(lane.left_outer_space):
-    if LANE_MIN_WIDTH_M <= lane.left_outer_space < 2.0 * LANE_MIN_WIDTH_M:
+    if width <= lane.left_outer_space < 2.0 * width:
       return 3
-    if lane.left_outer_space >= 2.0 * LANE_MIN_WIDTH_M:
+    if lane.left_outer_space >= 2.0 * width:
       return 4
   return 0
 
@@ -429,18 +432,26 @@ class LaneNumber:
     return track.confirmed and camera not in (1, 2)
 
 
+def lane_min_width(carstate) -> float:
+  """The narrowest real lane for ATC's lane judgment: highway / IC / JC links (0x4A3 navLinkClass 1..3, fresh) keep
+  the highway width, every other road (or no link data) uses the general road width."""
+  highway = (int(getattr(carstate, "navLinkClass", 0)) in (1, 2, 3)
+             and bool(getattr(carstate, "navDataValid", False)))
+  return LANE_MIN_WIDTH_M if highway else GENERAL_ROAD_LANE_MIN_WIDTH_M
+
+
 class LaneContext:
   """Physical lane, bus-only lane and its operation for ATC to refer to: updated on every frame on every road.
 
-  Reference only. ATC decides exactly as before (the general-lane-2 rule of the automatic overtake is not applied to
-  it); DesireHelper records this with each ATC lane change it starts."""
+  The ATC lane gate (LaneNumber.atc_lane_gate) judges with it; the general-lane-2 rule of the automatic overtake is
+  not applied to ATC. Its own LanePosition uses lane_min_width(): 2.9 m off the highway (the overtake's stays 3.4 m)."""
   def __init__(self):
     self.lane = LanePosition()
     self.lanes = LaneNumber()
 
   def update(self, modeldata, carstate, fsm_state, fsm_direction, *, bus_operation: BusOperation,
              apply_schedule: bool) -> None:
-    self.lane.update(modeldata, carstate.leftLaneLine)
+    self.lane.update(modeldata, carstate.leftLaneLine, lane_min_width(carstate))
     self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
                       apply_schedule=apply_schedule)
 

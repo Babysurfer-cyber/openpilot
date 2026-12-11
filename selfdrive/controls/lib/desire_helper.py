@@ -886,10 +886,12 @@ class DesireHelper:
       atc_st, atc_enabled = BLINKER_NONE, False
 
     # ATC 차선변경의 차로수·도로 구조 판단. 진행 중인 차선변경과 LANECHANGE 명령은 그대로 둡니다. 안내는 유지하고
-    # 매 프레임 다시 판단하며, 적용 모드에서만 요청과 깜빡이를 보류합니다(회전 "turn left/right"는 대상 아님).
+    # 매 프레임 다시 판단하며, 적용 모드에서만 보류합니다. "atc left/right"는 요청과 깜빡이를, 회전("turn left/right")은
+    # 그 방향 차선변경 시작만 보류합니다(회전 깜빡이와 회전 desire는 유지).
     gate = ("", "")
-    judged = (atc_type_now in ("atc left", "atc right") and atc_st in (BLINKER_LEFT, BLINKER_RIGHT)
-              and not atc_executing and self.carrot_lane_change_count == 0)
+    atc_turn_type = atc_type_now in TURN_TYPES
+    judged = ((atc_type_now in ("atc left", "atc right") or (atc_turn_type and atc_enabled))
+              and atc_st in (BLINKER_LEFT, BLINKER_RIGHT) and not atc_executing and self.carrot_lane_change_count == 0)
     if judged:
       gate = self.lane_context.lanes.atc_lane_gate(atc_st)
       # 같은 안내 항목에서 판단이 허용 -> 보류로 바뀐 횟수. 한도에 이르면 그 항목은 보류로 남겨 무한 재시도하지 않습니다.
@@ -912,7 +914,8 @@ class DesireHelper:
       what = f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
       self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: {what} | {self.lane_context.summary}"
     self.atc_lane_gate = gate
-    if gate[0] and self.atcLaneCountGate == 1:
+    atc_turn_lane_change_held = bool(gate[0] and self.atcLaneCountGate == 1 and atc_turn_type)
+    if gate[0] and self.atcLaneCountGate == 1 and not atc_turn_type:
       atc_st, atc_enabled = BLINKER_NONE, False
 
     # blinker_ignore만으로는 운전자 원터치 입력을 차단할 수 없습니다.
@@ -1224,6 +1227,12 @@ class DesireHelper:
                   and not torque_applied and not pre_lane_right_start):
                 self.lane_change_state = LaneChangeState.preLaneChange
                 self.desireLog = "ATC pre-lane: confirming the right dashed-line admission"
+
+              # 회전 안내 중 ATC가 소유한 차선변경은 차로수 판단이 보류·차단이면 시작하지 않습니다(대기만 유지).
+              if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_turn_lane_change_held
+                  and atc_owns_request):
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.desireLog = f"ATC turn: {side.name} lane change held ({self.atc_lane_gate[1]})"
 
               # 모든 시작 경로 뒤의 마지막 확인: 토크 없는 ATC 차선변경은 그쪽에 실선(어떤 색이든)이 보인 뒤
               # ATC_SOLID_HOLD_S 동안 시작하지 않습니다. 실선 사이 한 프레임의 점선 오인식으로 시작하지 않도록
