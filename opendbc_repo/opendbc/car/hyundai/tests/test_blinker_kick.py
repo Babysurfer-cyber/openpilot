@@ -55,11 +55,24 @@ def lever_frame(direction=0, counter=0):
   return bytes(data)
 
 
+class LegacyProfileTestKick(BlinkerKick):
+  """Exercise the retained alternative paths without exposing them through production Params."""
+
+  def _refresh(self, now: float):
+    previous = self.settings_at
+    super()._refresh(now)
+    if self.settings_at != previous:
+      self.mode = self.params.get_int(bk.MODE_PARAM)
+      self.hold_mode = self.params.get_int(bk.HOLD_PARAM)
+      self.spas2_only = self.params.get_int(bk.SPAS2_ONLY_PARAM) == 1
+
+
 class Sim:
   """ECAN 1 / ACAN 0 (stock HDA2 harness, 2022 EV6 HDA2) unless told otherwise."""
-  def __init__(self, ecan=1, acan=0, kick=True, **params):
+  def __init__(self, ecan=1, acan=0, kick=True, fixed_profile=False, **params):
     self.params = FakeParams(**params)
-    self.kick = BlinkerKick(make_cp(kick), ecan, acan, self.params)
+    kick_cls = BlinkerKick if fixed_profile else LegacyProfileTestKick
+    self.kick = kick_cls(make_cp(kick), ecan, acan, self.params)
     self.ecan, self.acan = ecan, acan
     self.t = 100.
     self.frame = 0
@@ -901,3 +914,25 @@ def test_piggyback_counter_jump_alone_does_not_cancel_a_fresh_stream():
   frames = s.run(0.1, request=LEFT)
   assert not s.kick.stock.stock_ready(s.t) and s.kick.stock.stock_fresh(s.t)
   assert s.kick.side == LEFT and len(spas(frames)) == 10
+
+
+@pytest.mark.parametrize("legacy_mode,legacy_hold,legacy_spas2", [(0, 1, 0), (2, 1, 0), (99, 99, 99), (1, 0, 1)])
+def test_production_profile_ignores_legacy_params(legacy_mode, legacy_hold, legacy_spas2):
+  s = Sim(fixed_profile=True, **{bk.MODE_PARAM: legacy_mode, bk.HOLD_PARAM: legacy_hold, bk.SPAS2_ONLY_PARAM: legacy_spas2})
+  s.run(0.5)
+  assert (s.kick.mode, s.kick.hold_mode, s.kick.spas2_only) == (bk.MODE_AUTO, bk.HOLD_CONTINUOUS, True)
+  out = s.run(1., request=LEFT)
+  assert uds(out) and spas(out) and not spas(out, SPAS1)
+  s.params.values.update({bk.MODE_PARAM: 2, bk.HOLD_PARAM: 1, bk.SPAS2_ONLY_PARAM: 0})
+  out = s.run(1., request=LEFT)
+  assert (s.kick.mode, s.kick.hold_mode, s.kick.spas2_only) == (bk.MODE_AUTO, bk.HOLD_CONTINUOUS, True)
+  assert len(spas(out)) == 100 and not spas(out, SPAS1)
+  s.lever = 2
+  assert not spas(s.run(0.2, request=LEFT))
+  assert s.kick.ended == "driver"
+
+
+def test_production_profile_keeps_enable_switch_off():
+  s = Sim(fixed_profile=True, **{bk.KICK_PARAM: 0, bk.MODE_PARAM: 2, bk.SPAS2_ONLY_PARAM: 0})
+  assert s.run(1., request=LEFT) == []
+  assert s.params.values[bk.STATUS_PARAM] == "off"
