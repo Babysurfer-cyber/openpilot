@@ -10,21 +10,17 @@ import numpy as np
 import zmq
 from datetime import datetime
 import traceback
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from aiohttp import web
 import asyncio
 
 from ftplib import FTP
-import urllib.request
-import urllib.error
-import ssl
 
 import cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper, set_core_affinity
 from openpilot.common.params import Params
-from openpilot.system.hardware import PC, TICI
-from opendbc.car.common.conversions import Conversions as CV
+from openpilot.system.hardware import PC
 
 from openpilot.selfdrive.carrot.carrot_serv import CarrotServ
 from openpilot.selfdrive.carrot.carrot_navi_control import get_carrot_navi_control

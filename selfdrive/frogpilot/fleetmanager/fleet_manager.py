@@ -42,10 +42,8 @@ import traceback
 from ftplib import FTP
 
 from openpilot.common.params import Params
-from cereal import log, messaging
-from cereal import log, messaging
+from cereal import messaging
 import time
-from functools import wraps
 from openpilot.opendbc_repo.opendbc.car.interfaces import CarInterfaceBase
 from openpilot.opendbc_repo.opendbc.car.values import PLATFORMS
 

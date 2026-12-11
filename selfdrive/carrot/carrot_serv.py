@@ -1,25 +1,14 @@
-import fcntl
-import json
 import math
 import os
-import socket
-import struct
 import subprocess
 import threading
 import time
 import numpy as np
-from datetime import datetime
 
-from ftplib import FTP
-from cereal import log
 import cereal.messaging as messaging
-from openpilot.common.realtime import Ratekeeper
 from openpilot.common.params import Params, UnknownKeyName
-from openpilot.common.filter_simple import MyMovingAverage
-from openpilot.system.hardware import PC, TICI
-from openpilot.selfdrive.navd.helpers import Coordinate
+from openpilot.system.hardware import PC
 from opendbc.car.common.conversions import Conversions as CV
-from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DISCONNECTED, CARROT_NAVI_MODE_GUIDANCE,
                                                              CARROT_NAVI_MODE_REROUTING, CARROT_NAVI_MODE_SAFE,

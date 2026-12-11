@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 import json
-import math
 import os
 import threading
-import importlib
 
 import requests
-import numpy as np
 
 import cereal.messaging as messaging
 from cereal import log

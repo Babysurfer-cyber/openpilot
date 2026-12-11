@@ -14,17 +14,13 @@
 # Open:
 #   http://<device_ip>:7000/
 
-import argparse
 import json
 import os
-import math
 import time
-from datetime import datetime
 import asyncio
 import glob
 import subprocess
 import traceback
-import numpy as np
 from typing import Any
 
 from aiohttp import web, ClientSession, WSMsgType
@@ -38,7 +34,6 @@ import urllib.error
 import ssl
 import getpass
 import uuid
-from openpilot.common.realtime import set_core_affinity
 from openpilot.system.hardware import HARDWARE
 
 from ..realtime.raw_protocol import build_raw_hello, build_raw_multiplex_hello
@@ -1078,7 +1073,7 @@ async def _run_tool_job(job: dict[str, Any]) -> None:
         {"pip": "shapely", "import": "shapely"},
         {"pip": "kaitaistruct", "import": "kaitaistruct"},
       ]
-      results = []
+      results: list[dict[str, str | int]] = []
       installed_any = False
 
       for idx, item in enumerate(packages, start=1):
@@ -1473,7 +1468,7 @@ async def api_tools(request: web.Request) -> web.Response:
         {"pip": "kaitaistruct", "import": "kaitaistruct"},
       ]
 
-      results = []
+      results: list[dict[str, str | int]] = []
       installed_any = False
 
       for item in packages:
@@ -1488,9 +1483,9 @@ async def api_tools(request: web.Request) -> web.Response:
             })
             continue
 
-          cmd = ["pip", "install", pip_name]
-          p = subprocess.run(
-            cmd,
+          install_command = ["pip", "install", pip_name]
+          install_result = subprocess.run(
+            install_command,
             capture_output=True,
             text=True,
             timeout=300
@@ -1498,13 +1493,13 @@ async def api_tools(request: web.Request) -> web.Response:
 
           results.append({
             "package": pip_name,
-            "status": "installed" if p.returncode == 0 else "failed",
-            "returncode": p.returncode,
-            "stdout": (p.stdout or "")[-2000:],
-            "stderr": (p.stderr or "")[-2000:],
+            "status": "installed" if install_result.returncode == 0 else "failed",
+            "returncode": install_result.returncode,
+            "stdout": (install_result.stdout or "")[-2000:],
+            "stderr": (install_result.stderr or "")[-2000:],
           })
 
-          if p.returncode != 0:
+          if install_result.returncode != 0:
             return web.json_response({
               "ok": False,
               "error": f"pip install failed: {pip_name}",
@@ -1607,7 +1602,7 @@ async def api_tools(request: web.Request) -> web.Response:
       """
       # 실행 (shell=False 유지)
       try:
-        p = subprocess.run(
+        result = subprocess.run(
           argv,
           cwd="/data/openpilot",     # 필요시 조정
           capture_output=True,
@@ -1615,12 +1610,12 @@ async def api_tools(request: web.Request) -> web.Response:
           timeout=10
         )
         out = ""
-        if p.stdout:
-          out += p.stdout
-        if p.stderr:
-          out += ("\n" + p.stderr if out else p.stderr)
+        if result.stdout:
+          out += result.stdout
+        if result.stderr:
+          out += ("\n" + result.stderr if out else result.stderr)
         out = out.strip() or "(no output)"
-        return web.json_response({"ok": True, "out": out, "returncode": p.returncode})
+        return web.json_response({"ok": True, "out": out, "returncode": result.returncode})
       except subprocess.TimeoutExpired:
         return web.json_response({"ok": False, "error": "timeout"}, status=504)
       except Exception as e:
