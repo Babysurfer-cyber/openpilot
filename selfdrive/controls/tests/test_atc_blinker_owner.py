@@ -172,6 +172,34 @@ def test_direction_change_after_atc_lamp_lights_the_new_side(monkeypatch, first,
   assert any("ATC's own" in entry[3] for entry in rig.log[mark:])
 
 
+def test_log_00000db9_sequence(monkeypatch):
+  """The logged order of events (stock navigation, about 29 km/h, relative times): the right ATC lamp lit, "atc left"
+  53 m ahead while carState's right blinker was still on (62.37 s), "turn left" (63.64 s), the driver latching the
+  lever on the left (65.54 s), then a new "atc left" item 74 m ahead with no lamp on (74.84 s). Before the fix no left
+  request came at 62.37 s and the driver cancel latch (atc_active 2) carried into the 74.84 s item as well."""
+  rig = Rig(monkeypatch, v=8.0)
+  rig.guide(BLINKER_RIGHT, 150.0)
+  rig.step(frames(4.0))
+  assert rig.car.side == BLINKER_RIGHT
+  mark = len(rig.log)
+  rig.guide(BLINKER_LEFT, 53.0, atc_type='atc left')
+  assert rig.state.rightBlinker, "carState still shows the right blinker when the left item arrives"
+  rig.step(frames(1.3))
+  rig.atc_type = None  # "turn left" from here (under 60 m)
+  rig.step(frames(1.9))
+  assert all(active != 2 for _, active, _, _ in rig.log[mark:])
+  assert rig.helper.atc_blinker == BLINKER_LEFT and rig.car.side == BLINKER_LEFT, "left lit before the driver's lever"
+  rig.lever(BLINKER_LEFT, 2)  # the driver's own lever on the same side keeps priority
+  rig.step(frames(2.0))
+  rig.lever_off()
+  rig.step(frames(2.0))
+  mark = len(rig.log)
+  rig.guide(BLINKER_LEFT, 74.0, atc_type='atc left')  # the next independent item
+  rig.step(frames(2.0))
+  assert all(active != 2 for _, active, _, _ in rig.log[mark:])
+  assert rig.helper.atc_blinker == BLINKER_LEFT and rig.car.side == BLINKER_LEFT
+
+
 def test_direction_change_while_stopped_does_not_hold_the_old_side(monkeypatch, first):
   rig = Rig(monkeypatch)
   atc_first(rig, first)
