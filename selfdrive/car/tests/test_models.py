@@ -127,21 +127,29 @@ class TestCarModelBase(unittest.TestCase):
     if cls.test_route.segment is not None:
       test_segs = (cls.test_route.segment,)
 
-    for seg in test_segs:
-      segment_range = f"{cls.test_route.route}/{seg}"
+    if INTERNAL_SEG_LIST:
+      source_groups = ([internal_source],)
+    elif cls.test_route.use_public_dataset:
+      source_groups = (None,)
+    else:
+      # Use the existing source and segment order before trying zstd-only logs.
+      source_groups = ([openpilotci_source, comma_api_source], [openpilotci_source_zst])
 
-      try:
-        if cls.test_route.use_public_dataset and not INTERNAL_SEG_LIST:
-          url = get_public_log_url(cls.test_route.route, seg, "rlog.zst")
-          with requests.get(url, timeout=30) as response:
-            response.raise_for_status()
-            lr = sorted(LogReader.from_bytes(response.content), key=lambda event: event.logMonoTime)
-        else:
-          sources = [internal_source] if INTERNAL_SEG_LIST else [openpilotci_source, comma_api_source, openpilotci_source_zst]
-          lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
-        return cls.get_testing_data_from_logreader(lr)
-      except (LogsUnavailable, AssertionError, requests.RequestException):
-        pass
+    for sources in source_groups:
+      for seg in test_segs:
+        segment_range = f"{cls.test_route.route}/{seg}"
+
+        try:
+          if sources is None:
+            url = get_public_log_url(cls.test_route.route, seg, "rlog.zst")
+            with requests.get(url, timeout=30) as response:
+              response.raise_for_status()
+              lr = sorted(LogReader.from_bytes(response.content), key=lambda event: event.logMonoTime)
+          else:
+            lr = LogReader(segment_range, source=partial(auto_source, sources=sources), sort_by_time=True)
+          return cls.get_testing_data_from_logreader(lr)
+        except (LogsUnavailable, AssertionError, requests.RequestException):
+          pass
 
     raise Exception(f"Route: {repr(cls.test_route.route)} with segments: {test_segs} not found or no CAN msgs found. Is it uploaded and public?")
 
