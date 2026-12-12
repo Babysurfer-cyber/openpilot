@@ -1840,8 +1840,6 @@ public:
         return drawTurnInfoHud(s);
     }
 };
-bool _right_blinker = false;
-bool _left_blinker = false;
 bool _blinker_pulse = false;
 
 class DesireDrawer : ModelDrawer {
@@ -1960,15 +1958,11 @@ public:
             bool left_blinker = car_state.getLeftBlinker() || atc_type=="fork left" || atc_type =="turn left" || atc_type == "atc left";
             bool right_blinker = car_state.getRightBlinker() || atc_type=="fork right" || atc_type =="turn right" || atc_type == "atc right";
 
-            _right_blinker = false;
-            _left_blinker = false;
             if (blinker_timer < 6) {
                 if (right_blinker) {
-                    _right_blinker = true;
                     ui_draw_image(s, { cx - icon_size / 2, cy - icon_size / 2, icon_size, icon_size }, "ic_blinker_r", 1.0f);
                 }
                 if (left_blinker) {
-                    _left_blinker = true;
                     ui_draw_image(s, { cx - icon_size / 2, cy - icon_size / 2, icon_size, icon_size }, "ic_blinker_l", 1.0f);
                 }
             }
@@ -3886,11 +3880,28 @@ public:
         ui_fill_rect(vg, { 0,0, w, h / 2  - 100}, bg, 15);
         ui_fill_rect(vg, { 0, h / 2 + 100, w, h }, bg_long, 15);
 
-        ui_fill_rect(vg, {w - 50, h/2 - 95, 50, 190}, (_right_blinker)?COLOR_ORANGE:COLOR_BLACK, 15);
-        ui_fill_rect(vg, {0, h/2 - 95, 50, 190}, (_left_blinker)?COLOR_ORANGE:COLOR_BLACK, 15);
-
         const SubMaster& sm = *(s->sm);
         auto car_state = sm["carState"].getCarState();
+
+        // Border indicators represent vehicle lamps, never navigation/ATC intent.
+        // On CAN-FD cars with raw feedback, mirror the actual lamp phase.
+        // If that feedback is invalid, do not synthesize a lamp indication.
+        bool left_lamp_on = false;
+        bool right_lamp_on = false;
+        if (sm.alive("carState") && sm.valid("carState")) {
+            if (car_state.getBlinkerLampMonitorAvailable()) {
+                if (car_state.getBlinkerLampFeedbackValid()) {
+                    left_lamp_on = car_state.getLeftBlinkerLampRaw();
+                    right_lamp_on = car_state.getRightBlinkerLampRaw();
+                }
+            } else {
+                // Legacy vehicles only expose the held lamp-derived state.
+                left_lamp_on = car_state.getLeftBlinker() && _blinker_pulse;
+                right_lamp_on = car_state.getRightBlinker() && _blinker_pulse;
+            }
+        }
+        ui_fill_rect(vg, {w - 50, h/2 - 95, 50, 190}, right_lamp_on ? COLOR_ORANGE : COLOR_BLACK, 15);
+        ui_fill_rect(vg, {0, h/2 - 95, 50, 190}, left_lamp_on ? COLOR_ORANGE : COLOR_BLACK, 15);
         float a_ego = car_state.getAEgo();
 
         // ▼▼▼ [수정 전 원래 코드 - 지워주세요] ▼▼▼
