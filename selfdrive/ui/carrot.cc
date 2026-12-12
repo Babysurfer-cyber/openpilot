@@ -2712,11 +2712,8 @@ public:
         cruiseTarget = lp.getCruiseTarget();
         myDrivingMode = lp.getMyDrivingMode();
 
-        // The AUTO/NORM background follows the exact SAME active gate as the
-        // blinking TBT icon. Do not use an independent ATC mode/string rule or
-        // another clock: both must respond to the _blinker_pulse frame.
-        // TurnInfoDrawer checks message liveness (not sm.valid), so match it
-        // exactly: a flashing icon must never lose its companion badge blink.
+        // The NORM background follows the same active gate and pulse as the
+        // TBT icon. AUTO uses its steady ATC-enabled color instead.
         const bool icon_data_ready = carrot_man_alive && sm.alive("modelV2");
         const bool icon_atc_decel_active = icon_data_ready &&
             (carrot_man.getActiveCarrot() > 1 || carrot_man.getNGoPosDist() > 0 || carrot_man.getVehicleNaviAtcActive()) &&
@@ -3169,9 +3166,7 @@ public:
         int driving_mode = myDrivingMode;// params.getInt("MyDrivingMode");
         NVGcolor mode_color = COLOR_BLUE_ALPHA(210);
         NVGcolor text_color = COLOR_WHITE;
-        // The icon and AUTO/NORM background now change on the same frame:
-        // icon visible -> ATC yellow, icon hidden -> native green/white.
-        // Outside an icon blink window, preserve the existing steady colors.
+        // NORM retains the existing synchronized TBT background blink.
         const bool atc_warning_color = atc_mode_background_yellow(
             atc_enabled, atc_mode_background_active, _blinker_pulse);
         switch (driving_mode) {
@@ -3183,11 +3178,11 @@ public:
                 text_color = COLOR_BLACK; break;
         case 4: strcpy(driving_mode_str, tr("FAST").toStdString().c_str()); mode_color = COLOR_RED_ALPHA(210);  break;
         
-        // AUTO background: native green <-> dark ATC yellow, exactly in
-        // phase with the TBT icon. The three-second text pulse is unchanged.
+        // AUTO background is steady: dark yellow with ATC enabled, green otherwise.
+        // The three-second speed-change text pulse is unchanged.
         case 5:
             strcpy(driving_mode_str, tr("AUTO").toStdString().c_str());
-            mode_color = atc_warning_color ? nvgRGBA(169, 118, 0, 210) : COLOR_GREEN_ALPHA(210);
+            mode_color = auto_mode_background_yellow(atc_enabled) ? nvgRGBA(169, 118, 0, 210) : COLOR_GREEN_ALPHA(210);
             
             if (auto_blink_timer > 0) {
                 auto_blink_timer--; // 매 프레임마다 숫자 1씩 감소
