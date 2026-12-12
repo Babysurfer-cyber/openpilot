@@ -1485,12 +1485,29 @@ protected:
         const std::string vnavi_atc_type = carrot_man.getAtcType();
         const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);
         const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
+
+        // Use the same live ATC speed-limit and distance gates as the CarrotNavi HUD.
+        // Read current messages here: SafeGuiding and hidden-route paths bypass
+        // the destination HUD's cached fields.
+        const bool vnavi_car_state_live = sm.alive("carState") && sm.valid("carState");
+        const auto vnavi_car_state = sm["carState"].getCarState();
+        const bool vnavi_decel_active = vnavi_car_state_live &&
+            QString::fromStdString(carrot_man.getDesiredSource()).trimmed().compare("atc", Qt::CaseInsensitive) == 0 &&
+            carrot_man.getDesiredSpeed() < vnavi_car_state.getVCruiseCluster();
+        const bool vnavi_icon_blink_active = atc_display_icon_blink_active(
+            turn, dist, vnavi_car_state_live ? atc_icon_display_distance(vnavi_car_state.getVEgo()) : 0.0f,
+            carrot_man.getAtcGuideStartDistanceM(), vnavi_decel_active, canceled);
+        // Preserve the existing steady arrow at 0 m and dimmed canceled arrow.
+        const bool vnavi_show_icon = !vnavi_icon_blink_active || _blinker_pulse;
+
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
         NVGcolor stroke_color = COLOR_WHITE;
         ui_fill_rect(s->vg, {x, y, w, h}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
-        ui_draw_image(s, {vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz},
-                      vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);
+        if (vnavi_show_icon) {
+            ui_draw_image(s, {vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz},
+                          vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);
+        }
         char str[64];
         if (s->scene.is_metric) {
             if (dist < 1000) snprintf(str, sizeof(str), "%d m", dist);
