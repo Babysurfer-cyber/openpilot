@@ -1485,12 +1485,18 @@ protected:
         const std::string vnavi_atc_type = carrot_man.getAtcType();
         const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);
         const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
+
+        // Blink for an active ATC intent, independently of speed control or actual lamps.
+        const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;
+
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
         NVGcolor stroke_color = COLOR_WHITE;
         ui_fill_rect(s->vg, {x, y, w, h}, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
-        ui_draw_image(s, {vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz},
-                      vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);
+        if (vnavi_show_icon) {
+            ui_draw_image(s, {vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz},
+                          vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);
+        }
         char str[64];
         if (s->scene.is_metric) {
             if (dist < 1000) snprintf(str, sizeof(str), "%d m", dist);

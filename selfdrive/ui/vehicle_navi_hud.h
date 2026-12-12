@@ -66,6 +66,14 @@ inline bool atc_canceled(const std::string &atc_type) {
   return t.size() >= suffix.size() && t.compare(t.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+// Only an active, direction-matched ATC intent flashes. Preparation, cancellation,
+// unknown types and speed-only mode ("none") retain the steady arrow.
+inline bool atc_intent_active(int turn, const std::string &atc_type) {
+  const std::string t = normalized_atc_type(atc_type);
+  return (turn == 1 && (t == "atc left" || t == "turn left")) ||
+         (turn == 2 && (t == "atc right" || t == "turn right"));
+}
+
 // turn: xTurnInfo (1 left, 2 right). "atc left/right" (also while waiting or canceled) shows the lane
 // change arrow of that side; "turn ..." / "... prepare", an unknown type or a side that does not match
 // xTurnInfo keeps the turn arrow of xTurnInfo.
