@@ -2,7 +2,7 @@
 
 The estimate is the one auto overtake uses (lane_number.py): stock navigation 0x4B4 MAP_LANE_COUNT bounds the road,
 the camera numbers ego's lane from the left (lane 1: yellow ego-left line or the left road edge within one lane;
-lane 2: exactly one lane on the left; a real lane is 2.9 m off the highway, 3.4 m on highway/IC/JC links).
+lane 2: exactly one lane on the left; a real lane is 2.5 m off the highway, 3.0 m on highway/IC/JC links).
 Log 00000dbd (06:31, stock navigation): "atc right" on a road whose map count was 1; the ATC lane change toward the
 right started and BSD canceled it.
 
@@ -199,25 +199,25 @@ def test_turn_without_a_lane_change_keeps_its_turn_desire(make, side):
 
 # ───────────────────────── lane width: general road vs highway ─────────────────────────
 
-CITY_P2 = ((-4.65, -1.55, 1.55, 4.65), (-5.65, 12.0))   # 3.1 m lanes, one lane on the left
+CITY_P2 = ((-4.125, -1.375, 1.375, 4.125), (-5.125, 12.0))  # 2.75 m lanes, one lane on the left
 
 
 @pytest.mark.parametrize('link, physical', [(0, 2), (1, 0), (2, 0), (3, 0)], ids=('general', 'highway', 'ic', 'jc'))
-def test_general_road_lanes_count_from_2_9_m(make, link, physical):
+def test_general_road_lanes_count_from_2_5_m(make, link, physical):
   rig = make(CITY_P2, 3)
   rig.state.navLinkClass, rig.state.navDataValid = link, True
   rig.step(frames(2.))
   context = rig.helper.lane_context
-  assert context.lane.min_width == (2.9 if link == 0 else 3.4)
+  assert context.lane.min_width == (2.5 if link == 0 else 3.0)
   assert context.physical_lane == physical
-  assert rig.helper.auto_overtake.lane.min_width == 3.4, "auto overtake keeps the highway width"
+  assert rig.helper.auto_overtake.lane.min_width == 3.0, "auto overtake keeps the highway width"
 
 
 def test_link_data_missing_is_a_general_road(make):
   rig = make(CITY_P2, 3)
   rig.state.navLinkClass, rig.state.navDataValid = 1, False
   rig.step(frames(2.))
-  assert rig.helper.lane_context.lane.min_width == 2.9
+  assert rig.helper.lane_context.lane.min_width == 2.5
 
 
 def test_a_road_that_turns_unjudgeable_withdraws_the_waiting_request(make):
