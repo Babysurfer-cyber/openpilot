@@ -20,6 +20,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.lane_change_alert import pre_lane_change_event
 from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer
+from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnouncer
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 from openpilot.selfdrive.controls.lib.latcontrol import MIN_LATERAL_CONTROL_SPEED
@@ -133,6 +134,7 @@ class SelfdriveD:
 
     self.atc_type_last = ""
     self.atc_announcer = AtcLaneChangeAnnouncer()
+    self.overtake_announcer = OvertakeTorqueAnnouncer()
     self.radar_only_warning = RadarOnlyWarning(front_radar_distance_delay_s(self.CP))
 
 
@@ -269,6 +271,10 @@ class SelfdriveD:
     if self.atc_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
                                  self.sm['modelV2'].meta, carrot_ok, self.sm['carrotMan'].atcType):
       self.events.add(EventName.audioLaneChange)
+    # 자동 추월 모드 2: 운전자 토크 요청(좌/우)이 처음 표시될 때 기존 안내음을 한 번만 재생합니다(반복 없음).
+    if self.overtake_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
+                                      self.sm['modelV2'].meta):
+      self.events.add(EventName.audioPrompt)
 
     if self.sm.alive['carrotMan']:
       atc_type = self.sm['carrotMan'].atcType
