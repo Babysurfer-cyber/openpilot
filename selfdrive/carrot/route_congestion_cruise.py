@@ -21,6 +21,10 @@ state at their estimated position -- no repeated reduction and no
 restoration -- until the vehicle has passed them. A rebase with nothing to
 carry starts a fresh coordinate system. Camera, tollgate, lead and actuator
 safety paths remain authoritative.
+
+The processed zone also supplies a ceiling for automatic increases. The
+caller reconciles it with the road-limit target after selecting this frame's
+one-shot action and honoring driver speed choices.
 """
 from __future__ import annotations
 
@@ -122,10 +126,12 @@ def _snapshot_reason(sm: Any, now_s: float | None = None) -> tuple[RouteTrafficS
       return None, "disconnected"
     status, route = nav.navigationStatus, nav.route
     safe_ahead = getattr(route, "safeGuidanceAhead", False) is True
-    if not _fresh(status.meta, now_s) or not status.guidanceActive:
+    if not _fresh(status.meta, now_s):
       return None, "no_guidance"
     if status.offRoute:
       return None, "off_route"
+    if not status.guidanceActive:
+      return None, "guidance_ended"
     if not (status.routePresent or safe_ahead):
       return None, "no_route"
     if not _fresh(route.meta, now_s) or not route.trafficPresent:
@@ -303,19 +309,62 @@ class RouteCongestionCruiseCap:
     self.reset()
 
   def reset(self) -> None:
-    self.route_key: tuple[str, int, bool] | None = None
+    self.route_key: tuple[str, bool] | None = None
     self.safe_last: _SafeSample | None = None
     self.safe_data_gap = False
+    self.guided_off_route = False
+    self.guided_odometer_m = self.odometer_m
     self.processed_zones: list[ProcessedTrafficZone] = []
     self.restricted_zone: ProcessedTrafficZone | None = None
     self.current_snapshot: RouteTrafficSnapshot | None = None
     self.previous_snapshot: RouteTrafficSnapshot | None = None  # Same coordinate system only.
     self.debug_hold_key: tuple | None = None
+    self.debug_speed_key: tuple | None = None
     self._clear_candidate()
 
   @property
+  def automatic_cap_kph(self) -> float | None:
+    zone = self.restricted_zone
+    return TRAFFIC_CAPS[zone.strongest_code][1] if zone is not None else None
+
+  def release_restriction(self, reason: str) -> None:
+    zone = self.restricted_zone
+    if zone is None:
+      return
+    old_cap = self.automatic_cap_kph
+    self.restricted_zone = None
+    self.debug_speed_key = None
+    self._clear_candidate()
+    self._emit("restriction", reason, self.current_snapshot, previous_cap_kph=old_cap,
+               **self._zone_fields(zone))
+
+  def limit_automatic_increase(self, requested_kph: float, previous_kph: float, *, manual: bool,
+                               limit_4a3: float, limit_4be: float) -> float:
+    cap = self.automatic_cap_kph
+    if cap is None:
+      return requested_kph
+    # Preserve a higher driver-selected setpoint, including on later frames,
+    # while preventing automation from raising it further. Lower targets pass.
+    ceiling = max(cap, previous_kph) if math.isfinite(previous_kph) else cap
+    limited = requested_kph if manual else min(requested_kph, ceiling)
+    if manual and requested_kph != previous_kph:
+      reason = "driver_speed_choice"
+    elif limited < requested_kph:
+      reason = "auto_increase_blocked"
+    else:
+      self.debug_speed_key = None
+      return limited
+    key = (reason, requested_kph, limited, cap, limit_4a3, limit_4be)
+    if self.debug_log is not None and key != self.debug_speed_key:
+      self.debug_speed_key = key
+      self._emit("arbitration", reason, self.current_snapshot, limit_4a3=limit_4a3,
+                 limit_4be=limit_4be, requested_kph=requested_kph, final_kph=limited,
+                 **self._zone_fields(self.restricted_zone))
+    return limited
+
+  @property
   def safe_coordinate_uncertain(self) -> bool:
-    """A zone carried across an unverified SafeGuiding rebase still affects decisions."""
+    """A zone carried across an unverified coordinate change still affects decisions."""
     zone = self.restricted_zone
     return any(not z.anchored for z in self.processed_zones) or (zone is not None and not zone.anchored)
 
@@ -331,7 +380,7 @@ class RouteCongestionCruiseCap:
   def _emit(self, kind: str, reason: str, snapshot: RouteTrafficSnapshot | None = None, **fields: Any) -> None:
     if self.debug_log is None:
       return
-    data: dict[str, Any] = {"kind": kind, "reason": reason}
+    data: dict[str, Any] = {"kind": kind, "reason": reason, "cap_kph": self.automatic_cap_kph}
     if snapshot is not None:
       ahead = _restriction_ahead(snapshot)
       data.update(
@@ -424,7 +473,7 @@ class RouteCongestionCruiseCap:
 
   def _rebase(self, snapshot: RouteTrafficSnapshot, offset: float, vehicle_old_m: float, verified: bool,
               **fields: Any) -> None:
-    """Move processed zones from the old horizon coordinates into the new ones."""
+    """Move processed zones from the old route coordinates into the new ones."""
     zones = list(self.processed_zones)
     if self.restricted_zone is not None and self.restricted_zone not in zones:
       zones.append(self.restricted_zone)
@@ -457,6 +506,19 @@ class RouteCongestionCruiseCap:
     self._emit("frame", reason, snapshot, offset_m=round(shift, 1), carried=len(history), previous_code=previous_code,
                **fields)
 
+  def _track_guided_frame(self, snapshot: RouteTrafficSnapshot) -> None:
+    previous = self.current_snapshot
+    if previous is not None and (previous.total_m != snapshot.total_m or self.guided_off_route):
+      travel = self.odometer_m - self.guided_odometer_m
+      progress = snapshot.progress_m - previous.progress_m
+      if self.guided_off_route or self.odometry_gap or not -5 <= progress <= 20 + travel:
+        # A guided reroute can reset the origin without ending the transport
+        # session. A new green section cannot restore an unverified old zone.
+        self._rebase(snapshot, travel - progress, previous.progress_m + travel, False,
+                     previous_progress_m=previous.progress_m, travel_m=round(travel, 1))
+    self.guided_odometer_m = self.odometer_m
+    self.guided_off_route = self.safe_data_gap = self.odometry_gap = False
+
   def _retire_unanchored(self, snapshot: RouteTrafficSnapshot) -> None:
     """An unverified zone is finished once the vehicle has surely passed it."""
     for zone in list(self.processed_zones):
@@ -465,8 +527,8 @@ class RouteCongestionCruiseCap:
         self._emit("frame", "unverified_zone_passed", snapshot, **self._zone_fields(zone))
     restricted = self.restricted_zone
     if restricted is not None and not restricted.anchored and restricted not in self.processed_zones:
-      self.restricted_zone = None
       # Its coordinates could not be verified: the reduced set speed stays as it is.
+      self.release_restriction("unverified_zone_passed")
       self._emit("frame", "restore_abandoned_unverified", snapshot, **self._zone_fields(restricted))
 
   # --- zones and actions ----------------------------------------------------
@@ -596,20 +658,38 @@ class RouteCongestionCruiseCap:
                 and math.isfinite(target_kph) and math.isfinite(ego_kph))
     snapshot, missing = _snapshot_reason(sm, sample_time)
     if snapshot is None:
+      if missing == "guidance_ended":
+        self.release_restriction(missing)
+        if self.route_key is not None:
+          self.reset()
       self.safe_data_gap = True
+      self.guided_off_route |= missing == "off_route"
       self._clear_candidate()
       self._hold(f"no_data:{missing}")
       return target_kph, ""
 
-    # SafeGuiding publishes a moving horizon, not a fixed destination.
-    # Changes in its total length alone must never erase processed zones.
-    route_key = (snapshot.session_id, 0 if snapshot.safe_ahead else snapshot.total_m, snapshot.safe_ahead)
+    # Length updates alone do not establish a different route, particularly
+    # for SafeGuiding's moving horizon.
+    route_key = (snapshot.session_id, snapshot.safe_ahead)
     if not eligible and not snapshot.safe_ahead:
       self._hold_ineligible(snapshot, engaged, manual_speed_change, gas_pressed)
       self._clear_candidate()
       return target_kph, ""
     if self.route_key != route_key:
-      self.reset()
+      previous = self.current_snapshot
+      if (self.safe_data_gap and self.restricted_zone is not None and previous is not None
+          and previous.safe_ahead == snapshot.safe_ahead):
+        # A new transport session after loss can still be the same road.
+        # Keep its ceiling until the uncertain zone can safely be retired.
+        last_odometer = self.safe_last.odometer_m if self.safe_last is not None else self.guided_odometer_m
+        previous_position = previous.progress_m + self.odometer_m - last_odometer
+        self._rebase(snapshot, previous_position - snapshot.progress_m, previous_position, False,
+                     reconnected=True)
+        self.safe_last = None
+        self.guided_off_route = False
+      else:
+        self.release_restriction("new_route")
+        self.reset()
       self.route_key = route_key
       self._emit("frame", "new_route", snapshot)
 
@@ -620,6 +700,8 @@ class RouteCongestionCruiseCap:
       self._clear_candidate()
       return target_kph, ""
     if self.current_snapshot is None or snapshot.sequence != self.current_snapshot.sequence:
+      if not snapshot.safe_ahead:
+        self._track_guided_frame(snapshot)
       self.previous_snapshot, self.current_snapshot = self.current_snapshot, snapshot
 
     if not eligible:
@@ -675,7 +757,7 @@ class RouteCongestionCruiseCap:
       if self.restricted_zone is None:
         return target_kph, ""
       self.restricted_zone.clear_done = True
-      self.restricted_zone = None
+      self.release_restriction("clear")
       return float(clear_target_kph), "clear"
 
     if action == "slow_restore":
