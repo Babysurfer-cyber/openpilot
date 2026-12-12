@@ -11,6 +11,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import LANE_CHANGE_TI
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
 from openpilot.selfdrive.controls.lib.desire_lib import lane_position
 from openpilot.selfdrive.controls.lib.desire_lib import lane_number
+from openpilot.selfdrive.controls.lib.desire_lib import rear_side
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (LanePosition, line_is_blue, line_is_dashed,
                                                                        line_is_lane1_boundary)
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
@@ -79,6 +80,7 @@ class Rig:
     self.clock_ns = 1_000_000_000
     self.overtake_inputs_valid = True
     self.bsd_car_state_fresh = True
+    self.rear_ramp = []
 
   def geometry(self, lines, edges):
     for line, y in zip(self.model.laneLines, lines, strict=True):
@@ -100,13 +102,23 @@ class Rig:
 
   def passed_target(self, dist=22., lat=3.5):
     # Display corner radar, rear right: a lane-2 car measured behind ego (the radar gives no track id).
-    self.state.rightRearLongDist, self.state.rightRearLatDist = dist, lat
+    # The EV6 display saturates at 19.9/20.0 m: a car we pass recedes smoothly into it, while one that appears there
+    # without being measured first approaches from far behind (rear_side.RearSideMonitor). Model the pass.
+    self.state.rightRearLatDist = lat
+    if dist >= rear_side.REAR_SAT_M and self.state.rightRearLongDist < rear_side.RECEDE_MIN_M:
+      self.rear_ramp = [17.6, 18.2, 18.8, 19.4, 19.8, dist]
+      self.state.rightRearLongDist = self.rear_ramp.pop(0)
+    else:
+      self.rear_ramp = []
+      self.state.rightRearLongDist = dist
 
   def clear_passed_target(self):
     self.passed_target(0., 0.)
 
   def step(self, n=1):
     for _ in range(n):
+      if self.rear_ramp:
+        self.state.rightRearLongDist = self.rear_ramp.pop(0)
       if self.lamp_follows_request:
         self.state.leftBlinker = self.helper.atc_blinker == 1
         self.state.rightBlinker = self.helper.atc_blinker == 2
@@ -765,11 +777,13 @@ def test_slow_car_in_lane2_keeps_lane1(rig):
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
 
 
-def test_return_slow_car_threshold_stays_at_20_kph(rig):
-  rig.right_car(dist=70., kph=95.)
-  assert not rig.ovt._right_lane_has_slow_car(rig.state, rig.radar)
-  rig.right_car(dist=70., kph=90.)
-  assert rig.ovt._right_lane_has_slow_car(rig.state, rig.radar)
+def test_return_slow_car_threshold_is_10_kph_below_the_set_speed(rig):
+  # Work order: mode 1 holds the return for a lane-2 car 10 km/h or more below the cruise set speed (was 20).
+  assert rig.state.vCruise == 110.
+  rig.right_car(dist=70., kph=101.)
+  assert rig.ovt._return_speed(rig.state, rig.radar) == (True, "lane 2 speed ok")
+  rig.right_car(dist=70., kph=100.)
+  assert rig.ovt._return_speed(rig.state, rig.radar) == (False, "slow car in lane 2")
 
 
 def test_new_slow_car_stops_return_before_lamp_confirms(rig):
@@ -1111,7 +1125,11 @@ def test_return_waits_for_both_right_bsd_sources(rig, missing_field):
   assert rig.helper.atc_blinker == 0
   rig.state.leftBsdStockValid = rig.state.leftBsdCornerValid = False
   setattr(rig.state, missing_field, True)
-  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+  # After the data gap a saturated rear value has no receding history: it may be a car approaching from far behind.
+  assert not rig.run_until(S.SIGNAL_RIGHT, 2.0)
+  assert rig.ovt.reason == "right rear car approaching from far"
+  rig.clear_passed_target()  # the passed car has left the display
+  assert rig.run_until(S.SIGNAL_RIGHT, 2.5)
 
 
 @pytest.mark.parametrize("direction", ("left", "right"))

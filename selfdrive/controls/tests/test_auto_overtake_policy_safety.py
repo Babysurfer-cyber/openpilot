@@ -53,6 +53,16 @@ def observed_rear(data, *, distance=22., lateral=3.5):
   data.cs.rightRearLongDist, data.cs.rightRearLatDist = distance, lateral
 
 
+def receded_rear(policy, data, *, distance=22., lateral=3.5):
+  """A passed lane-2 car recedes smoothly into the EV6 display's 19.9/20.0 m saturation (rear_side.RearSideMonitor);
+  a saturated value without that history is a car approaching from far behind. Ticks past the 2 s near hold."""
+  for d in (17.6, 18.2, 18.8, 19.4, 19.8):
+    observed_rear(data, distance=d, lateral=lateral)
+    tick(policy, data)
+  observed_rear(data, distance=distance, lateral=lateral)
+  tick(policy, data, int(REAR_NEAR_HOLD_S / DT_MDL) + 2)
+
+
 @pytest.mark.parametrize('speed', [math.nan, math.inf, -math.inf])
 def test_invalid_measured_lead_speed_cannot_start_overtake(inputs, speed):
   policy = AutoOvertake()
@@ -176,7 +186,7 @@ def test_unconfirmed_rear_never_requests_a_right_return(inputs, state):
 def test_return_signal_requires_rear_clearance_each_frame(inputs):
   inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
-  observed_rear(inputs)
+  receded_rear(policy, inputs)
   lane1_session(policy, OvertakeState.RETURN_WAIT)
   tick(policy, inputs, 20)
   assert policy.state == OvertakeState.SIGNAL_RIGHT

@@ -17,7 +17,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import LaneContext
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
@@ -831,8 +831,9 @@ class DesireHelper:
       self.auto_overtake.update(
         carstate=carstate, modeldata=modeldata, radarState=radarState, carrotMan=carrotMan,
         lateral_active=lateral_active,
-        enabled=bool(overtake_inputs_valid and self.autoOvertake > 0
+        enabled=bool(overtake_inputs_valid and overtake_mode(self.autoOvertake) > 0
                      and self.autoTurnControlEnabled),
+        mode=overtake_mode(self.autoOvertake),
         need_torque=self.laneChangeNeedTorque, lane_change_delay=self.laneChangeDelay,
         driver_lever=left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0,
         fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,
@@ -1125,7 +1126,13 @@ class DesireHelper:
                            and (side.lane_available or side.edge_available)
                            and not side.side_object_detected
                            and not self.auto_overtake.bsd_active(blinker_state))
-              if ovt_ready and (self.laneChangeNeedTorque <= 0 or torque_applied):
+              if self.auto_overtake.requires_torque:
+                # 모드 2: 운전자 토크 승인(요청 이후 새로 누르고 유지한 토크)이 확인된 프레임에서만 시작합니다.
+                # 승인은 안전 조건을 대신하지 않습니다(ovt_ready는 그대로 필요).
+                ovt_start = ovt_ready and torque_applied and self.auto_overtake.torque_approved
+              else:
+                ovt_start = ovt_ready and (self.laneChangeNeedTorque <= 0 or torque_applied)
+              if ovt_start:
                 self.lane_change_state = LaneChangeState.laneChangeStarting
               self.torque_start_ready = ovt_ready
             else:
@@ -1480,7 +1487,7 @@ class DesireHelper:
               else "driver/BSD/conflict"), dt=DT_MDL)
     if self.auto_overtake.log_event:
       self.desireLog = self.auto_overtake.log_event
-    elif self.auto_overtake.active and not overtake_aborted:
+    elif self.auto_overtake.show_debug and not overtake_aborted:
       self.desireLog = self.auto_overtake.debug
     elif (self.lane_change_state == LaneChangeState.laneChangeStarting
           and previous_lane_change_state != LaneChangeState.laneChangeStarting
