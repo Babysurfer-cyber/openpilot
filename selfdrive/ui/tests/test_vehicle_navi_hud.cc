@@ -76,6 +76,23 @@ static void test_icon_selection() {
   assert(std::string(hud::icon_name(hud::LANE_CHANGE_R)) == "ic_lane_change_r");
 }
 
+static void test_atc_intent_blink() {
+  for (const char *t : {"atc left", "turn left", " ATC LEFT "}) {
+    assert(hud::atc_intent_active(1, t));
+    assert(!hud::atc_intent_active(2, t));
+  }
+  for (const char *t : {"atc right", "turn right", " TURN RIGHT "}) {
+    assert(hud::atc_intent_active(2, t));
+    assert(!hud::atc_intent_active(1, t));
+  }
+  for (const char *t : {"", "none", "turn left prepare", "turn right prepare",
+                        "atc left canceled", "atc right canceled", "turn left canceled",
+                        "turn right canceled", "fork left", "straight"}) {
+    assert(!hud::atc_intent_active(1, t) && !hud::atc_intent_active(2, t));
+  }
+  assert(!hud::atc_intent_active(0, "atc left"));
+}
+
 static void test_lane_change_icons_centered() {
   const float slot_center = hud::ICON_SLOT_X + hud::ICON_SIZE / 2.0f;
   const float scale = float(hud::ICON_SIZE) / hud::IMAGE_SIZE;
@@ -107,6 +124,7 @@ static void test_lane_change_icons_centered() {
 int main() {
   const float slot_center = hud::ICON_SLOT_X + hud::ICON_SIZE / 2.0f;
   test_icon_selection();
+  test_atc_intent_blink();
   test_lane_change_icons_centered();
 
   // The distance text keeps its original place (box x + 16 + icon 128 + 12), for every distance.
@@ -164,6 +182,9 @@ int main() {
   assert(count(ui, "vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);") == 1);
   assert(count(ui, "const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);") == 1);
   assert(count(ui, "const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);") == 1);
+  assert(count(ui, "const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;") == 1);
+  assert(count(ui, "if (vnavi_show_icon) {") == 1);
+  assert(count(ui, "vnavi_decel_active") == 0);
   // TurnInfoDrawer has a QString atc_type member: a local of that name fails the device build (-Wshadow).
   assert(count(ui, "const std::string atc_type") == 0);
   // The images are the registered ones, unchanged.
