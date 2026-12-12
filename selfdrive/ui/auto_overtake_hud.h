@@ -11,13 +11,23 @@ enum State : int {
   kWaiting = 1,    // 추월 대기: start conditions met, waiting for lane 1 to clear
   kOvertaking = 2, // 추월 중: left signal, lane change and passing in lane 1
   kReturning = 3,  // 복귀 대기: passed, waiting for lane 2 / returning
+  // AutoOvertake mode 2 (driver approval): the lamp is lit and the target lane
+  // was rechecked; nothing steers until the driver's torque toward that side.
+  kSteerLeft = 4,  // 추월: 좌측 조향
+  kSteerRight = 5, // 복귀: 우측 조향
 };
+
+inline bool requests_torque(int state) {
+  return state == kSteerLeft || state == kSteerRight;
+}
 
 inline const char *label(int state) {
   switch (state) {
     case kWaiting: return "추월 대기";
     case kOvertaking: return "추월 중";
     case kReturning: return "복귀 대기";
+    case kSteerLeft: return "추월: 좌측 조향";
+    case kSteerRight: return "복귀: 우측 조향";
     default: return nullptr;
   }
 }

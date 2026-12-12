@@ -335,7 +335,8 @@ static void ui_draw_auto_overtake_hud(UIState *s, int hud_left, int hud_top) {
   const int y = hud_top - height - gap;
   const float cy = y + height / 2.0f;
 
-  const NVGcolor text_color = state == auto_overtake_hud::kWaiting ? nvgRGBA(255, 200, 60, 255) :
+  const NVGcolor text_color = (state == auto_overtake_hud::kWaiting || auto_overtake_hud::requests_torque(state))
+                              ? nvgRGBA(255, 200, 60, 255) :
                               state == auto_overtake_hud::kOvertaking ? COLOR_GREEN :
                               nvgRGBA(120, 200, 255, 255);
   nvgSave(s->vg);

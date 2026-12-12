@@ -997,17 +997,17 @@
       "group": "조향일반",
       "name": "AutoOvertake",
       "title": "ATC: 자동 추월(0)",
-      "descr": "0:사용안함\n1:사용\nATC 모드 2 + LFA 롱클릭 ATC 켜짐 + 고속도로에서만 작동\n2차로 → 1차로 추월 → 2차로 복귀\n우측 차로 차량이 20m 이상 뒤에서 확인될 때 복귀를 준비합니다. 1차로에서 60초 동안 확인되지 않아도 우측 후방 레이더 수신과 나머지 복귀 조건이 모두 유효해야 합니다.\n좌측 차선이 파란색이면 버스전용차로로 보고 추월하지 않습니다.",
+      "descr": "0:사용안함\n1:자동 추월·자동 복귀(기존 동작). 고속도로 일반 2차로 → 1차로 추월 → 2차로 복귀. 우측 차로 차량이 20m 이상 뒤에서 확인될 때 복귀를 준비합니다(1차로에서 최대 60초 대기, 이후에도 우측 후방 레이더 수신과 나머지 복귀 조건은 모두 유효해야 함). 복귀 차로(2차로)에 크루즈 설정속도보다 10km/h 이상 느린 차가 있으면 복귀하지 않습니다.\n2:토크 승인. 추월은 좌측에 일반 차로가 있는 모든 일반 차로에서, 복귀는 일반 1차로에서만 요청합니다. 깜빡이가 켜진 뒤 운전자가 해당 방향으로 핸들을 새로 돌려야(토크) 시작하며, 승인 없이는 조향하지 않습니다. 복귀는 2차로의 모든 앞차가 설정속도 이상이거나 2차로가 비었을 때만 요청합니다.\n1·2 공통: LFA 롱클릭 ATC 켜짐 + 고속도로에서만 작동. BSD, 후측방 접근 차량(20m 표시 한계 밖에서 접근 포함), 후측방 데이터 이상 시 차선변경하지 않습니다. 토크로 안전 조건을 무시할 수 없습니다. 추월하는 동안(좌측 깜빡이~1차로 주행)에는 속도 구간별 가속값(ACCEL)의 최대 1.5배까지 가속합니다(차량 한계 2.5m/s² 이내, 복귀 중에는 원래 값).\n좌측 차선이 파란색이면 버스전용차로로 보고 추월하지 않습니다.",
       "egroup": "LATSET",
       "etitle": "ATC: Auto overtake(0)",
-      "edescr": "0: off, 1: on. Works only with ATC mode 2 enabled on a highway: lane 2 -> lane 1 -> lane 2. Automatic return waits for the corner radar to measure a car in lane 2 at least 20 m behind (at most 60 s). Fresh rear radar data is required even after the wait. Never overtakes into a bus-only lane (blue line).",
+      "edescr": "0: off, 1: automatic overtake and return (previous behavior): highway general lane 2 -> lane 1 -> lane 2; no return while a lane-2 car drives 10 km/h or more below the cruise set speed. 2: torque approval: overtake from any general lane with a general lane on its left, return only from general lane 1. After the turn signal lights, the driver must newly steer toward that side; nothing steers without it. The return is asked only when every lane-2 car ahead drives at or above the set speed, or lane 2 is empty. 1 and 2: highway only with the LFA long-press ATC master toggle ON. BSD, a rear car in the target lane (including one approaching beyond the 20 m display range) or missing rear data blocks the lane change; torque never overrides it. While overtaking (left signal to driving in lane 1) the acceleration limit may rise to 1.5 times the per-speed ACCEL values (within the car's 2.5 m/s^2 limit; the return uses the configured values). Never overtakes into a bus-only lane (blue line).",
       "min": 0,
-      "max": 1,
+      "max": 2,
       "default": 0,
       "unit": 1,
       "cgroup": "转向设置",
       "ctitle": "ATC: 自动超车(0)",
-      "cdescr": "0: 不使用, 1: 使用. 仅在 ATC 模式 2 且高速公路上工作: 2车道 -> 1车道 -> 2车道。自动返回会等待角雷达确认右侧车道有车辆位于后方至少20米，最多等待60秒。即使等待结束也需要有效的右后方雷达数据。左侧是蓝线时不驶入公交专用车道。"
+      "cdescr": "0: 不使用, 1: 自动超车与自动返回(原有功能): 高速公路普通2车道 -> 1车道 -> 2车道; 2车道有比巡航设定速度慢10km/h以上的车辆时不返回。2: 扭矩确认: 在左侧有普通车道的任意普通车道请求超车, 仅在普通1车道请求返回。转向灯亮起后驾驶员需重新向该方向施加转向扭矩才开始, 未确认不会转向。仅当2车道前方所有车辆不低于设定速度或2车道为空时请求返回。1/2共同: 仅在高速公路且LFA长按ATC开启时工作。BSD、目标车道后方车辆(包括从20米显示范围外接近的车辆)或后方数据异常时不变道, 扭矩不能绕过。超车期间(左转向灯至1车道行驶)加速度上限最高可达各速度段ACCEL设定值的1.5倍(不超过车辆2.5m/s²限制, 返回时使用原设定值)。左侧是蓝线时不驶入公交专用车道。"
     },
     {
       "group": "조향일반",

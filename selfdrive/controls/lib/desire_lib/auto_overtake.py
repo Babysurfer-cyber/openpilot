@@ -38,6 +38,23 @@ never counts it, APPLY counts it only once bus_lane_schedule confirms it closed)
   * After the return, the estimate must show the session's general lane 2 and physical lane again within
     RETURN_VERIFY_S. A mismatch is only recorded (and holds a new overtake off for RETURN_MISMATCH_COOLDOWN_S).
 ATC, the ATC pre-lane move, one-touch and manual lane changes do not use any of this.
+
+Modes (AutoOvertake param, overtake_mode()): 0 off, 1 automatic overtake and automatic return (the behavior above),
+2 the driver approves each lane change with steering torque.
+  * Both modes: the rear-side monitor (rear_side.RearSideMonitor) adds to the target-lane checks: a measured rear car
+    in the adjacent lane, a car approaching from beyond the EV6's 20 m display range, a short time-to-contact, or
+    rear data that cannot report a clear lane blocks; a new rear risk before the line aborts an automatic change.
+    The front corner distance (left/rightLongDist) closer than the front gap blocks too.
+  * Mode 1 return speed: no lane-2 car within RIGHT_LANE_SLOW_SCAN_M at or below cruise - 10 km/h (the set speed,
+    not ego speed). Without a valid set speed, or with a front-right corner object the radar does not track (its
+    speed is unknown), the return waits.
+  * Mode 2 overtake: any general lane with a general lane on its left (general lane 2 confirmed, or the camera sees
+    two or more real lanes on the left, where no bus-only lane can be the target); the same trigger and safety. The
+    left lamp lights as before, then the driver's left torque approves (TorqueApproval): it must be released once
+    after the request and then held APPROVAL_HOLD_S. Everything is checked again on that frame.
+  * Mode 2 return: only from general lane 1 (HIGH), with or without an earlier overtake. Lane-2 cars within the
+    scan range must all drive at or above the set speed (condition A), or radar and front corner radar must both
+    report the lane empty with healthy, fresh data (condition B). The right lamp lights, then right torque approves.
 """
 from dataclasses import dataclass
 from enum import IntEnum
@@ -51,6 +68,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, 
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneConfidence, LaneLayout, LaneNumber
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import BusLaneMonitor, LanePosition, line_is_dashed
+from openpilot.selfdrive.controls.lib.desire_lib.rear_side import RearSideMonitor
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import side_bsd_data_valid
 
 LaneChangeState = log.LaneChangeState
@@ -60,7 +78,8 @@ LaneChangeDirection = log.LaneChangeDirection
 LEAD_MAX_DIST_M = 100.0
 LEAD_MIN_SPEED_KPH = 60.0
 LEAD_SLOWER_THAN_CRUISE_KPH = 15.0
-RETURN_SLOWER_THAN_CRUISE_KPH = 20.0  # keep the existing return policy
+RETURN_SLOWER_THAN_CRUISE_KPH = 10.0  # mode 1: a lane-2 car this much (or more) below the set speed holds the return
+SPEED_EPS_KPH = 1e-3                  # Float32 radar speed rounding at the boundaries
 LEFT_LANE_FASTER_KPH = 15.0
 LEFT_LANE_SCAN_M = 150.0
 ROUTE_MANEUVER_BLOCK_M = 2000.0
@@ -96,6 +115,15 @@ REAR_CONFIRM_TIMEOUT_S = 60.0   # in lane 1 this long without a car measured 19 
 RIGHT_LANE_SLOW_SCAN_M = 100.0
 
 COOLDOWN_S = 10.0
+
+# mode 2 (driver approval)
+MODE_OFF, MODE_AUTO, MODE_APPROVAL = 0, 1, 2
+APPROVAL_RELEASE_S = 0.2        # torque toward the side must be released this long after the request ...
+APPROVAL_HOLD_S = 0.3           # ... and then held this long: a correction or a press left over from before is not one
+APPROVAL_START_S = 0.3          # an approval the FSM did not start within this long is discarded
+NO_APPROVAL_COOLDOWN_S = 30.0   # no approval within START_WAIT_MAX_S: do not ask again for this long
+CORNER_MATCH_M = 5.0            # a front corner object and a radar track this close (or within 10 %) are the same car
+CORNER_MATCH_REL = 0.1
 
 # general lanes
 ESTIMATE_LOST_S = 3.0           # in lane 1: the session's lane not shown this long ends the session (no return)
@@ -156,11 +184,18 @@ class OvertakeSession:
   layout: LaneLayout
   operation: BusOperation = BusOperation.ACTIVE        # how the bus-only lane was numbered (ACTIVE: excluded)
   bus_operation: BusOperation = BusOperation.UNKNOWN   # what the schedule said at the start
+  origin: str = "overtake"   # "overtake": a left change started it; "lane 1": mode 2 found ego in general lane 1
 
   @property
   def summary(self) -> str:
     scheduled, numbered = OPERATION_TEXT[self.bus_operation], OPERATION_TEXT[self.operation]
-    return f"session G{self.start_general} P{self.start_physical} op:{scheduled}/num:{numbered}"
+    origin = "" if self.origin == "overtake" else f" from {self.origin}"
+    return f"session G{self.start_general or '?'} P{self.start_physical or '?'}{origin} op:{scheduled}/num:{numbered}"
+
+  @property
+  def lane1_return(self) -> bool:
+    """The left change ends in general lane 1, where a return is evaluated."""
+    return self.target_general == 1
 
   @property
   def target_general(self) -> int:
@@ -174,6 +209,56 @@ class OvertakeSession:
   def bus_lane_beyond_target(self) -> bool:
     """The bus-only lane is the next lane left of the target: a blue line there is expected once ego crossed."""
     return self.layout.bus_lane == BusLane.PRESENT and self.layout.bus_lane_position == self.target_physical - 1
+
+
+class TorqueApproval:
+  """Mode 2: the driver's steering torque toward the requested side approves one lane change.
+
+  A press must start after the request is shown (released for APPROVAL_RELEASE_S first, so a press held from before
+  never counts) and last APPROVAL_HOLD_S (a short correction is not an approval). reset() discards it: the next
+  approval needs a new release and a new press.
+  """
+  def __init__(self) -> None:
+    self.reset()
+
+  def reset(self) -> None:
+    self.released_timer = 0.0
+    self.released = False
+    self.press_timer = 0.0
+    self.approved_timer = 0.0
+
+  @property
+  def approved(self) -> bool:
+    return self.released and self.press_timer >= APPROVAL_HOLD_S
+
+  @property
+  def state(self) -> str:
+    if self.approved:
+      return "approved"
+    if self.press_timer > 0.0:
+      return "pressing"
+    return "waiting" if self.released else "release first"
+
+  def update(self, carstate, direction: int) -> None:
+    if not carstate.steeringPressed:
+      self.press_timer = 0.0
+      self.approved_timer = 0.0
+      self.released_timer += DT_MDL
+      if self.released_timer >= APPROVAL_RELEASE_S:
+        self.released = True
+      return
+    self.released_timer = 0.0
+    if not (carstate.steeringTorque > 0 if direction == BLINKER_LEFT else carstate.steeringTorque < 0):
+      # A press the other way (a correction) is never an approval: the next one needs a new release first.
+      self.released = False
+      self.press_timer = self.approved_timer = 0.0
+      return
+    if self.released:
+      self.press_timer += DT_MDL
+    if self.approved:
+      self.approved_timer += DT_MDL
+      if self.approved_timer > APPROVAL_START_S:
+        self.reset()  # approved but not started: the driver must release and press again
 
 
 def _finite(value, default=math.nan) -> float:
@@ -198,6 +283,17 @@ def adjacent_lane_leads(leads):
       result.append(lead)
   result.sort(key=lambda lead: float(lead.dRel))
   return result
+
+
+def overtake_mode(raw) -> int:
+  """AutoOvertake param -> mode. 0/1 keep their earlier meaning (off/on); only an explicit 2 selects driver approval."""
+  try:
+    raw = int(raw)
+  except (TypeError, ValueError):
+    return MODE_OFF
+  if raw == MODE_APPROVAL:
+    return MODE_APPROVAL
+  return MODE_AUTO if raw > 0 else MODE_OFF
 
 
 def rear_right_distance(carstate) -> float:
@@ -277,6 +373,13 @@ class AutoOvertake:
     self.lane1_timer = 0.0
 
     self.bsd_hold = {"left": 0.0, "right": 0.0}
+    self.rear = {"left": RearSideMonitor("left"), "right": RearSideMonitor("right")}
+    self.mode = MODE_AUTO
+    self.approval = TorqueApproval()
+    self.awaiting_approval = False   # mode 2: lamp confirmed, target lane clear, waiting for the driver's torque
+    self.return_speed = ""           # last return speed evaluation (diagnostics)
+    self.return_note = ""            # mode 2 lane-1 evaluation reason last logged
+    self.return_note_timer = 0.0
 
     # outputs
     self.request = BLINKER_NONE      # lane-change request for the FSM
@@ -287,11 +390,39 @@ class AutoOvertake:
   # ───────────────────────── outputs ─────────────────────────
   @property
   def display_state(self) -> int:
+    """modelV2.meta.autoOvertakeState (display only). Mode 2 adds 4 (left torque request) and 5 (right torque request);
+    its return evaluation in general lane 1 without an overtake shows nothing until it asks for the driver's torque."""
+    if self.mode == MODE_APPROVAL:
+      if self.awaiting_approval:
+        return 4 if self.state == OvertakeState.SIGNAL_LEFT else 5
+      if self.state == OvertakeState.RETURN_WAIT and self._lane1_session:
+        return 0
     return DISPLAY[self.state]
 
   @property
   def active(self) -> bool:
     return self.state != OvertakeState.IDLE
+
+  @property
+  def requires_torque(self) -> bool:
+    """Mode 2: the FSM may start this module's lane change only on the frame the driver's torque approves it."""
+    return self.mode == MODE_APPROVAL
+
+  @property
+  def torque_approved(self) -> bool:
+    return self.awaiting_approval and self.approval.approved and self.start_allowed
+
+  @property
+  def show_debug(self) -> bool:
+    """A mode-2 return evaluation in lane 1 runs most of the time there: its reasons are logged on change instead."""
+    return self.active and not (self.state == OvertakeState.RETURN_WAIT and self._lane1_session)
+
+  @property
+  def _lane1_session(self) -> bool:
+    return self.session is not None and self.session.origin == "lane 1"
+
+  def rear_new_risk(self, direction: int) -> bool:
+    return self.rear["left" if direction == BLINKER_LEFT else "right"].new_risk
 
   @property
   def owns_lane_change(self) -> bool:
@@ -304,7 +435,13 @@ class AutoOvertake:
   @property
   def debug(self) -> str:
     session = f" | {self.session.summary}" if self.session is not None else ""
-    return f"OVT:{self.state.name}" + (f" {self.reason}" if self.reason else "") + f" | {self.lanes.summary}" + session
+    mode = "" if self.mode == MODE_AUTO else f" M{self.mode}"
+    approval = f" | torque:{self.approval.state}" if self.awaiting_approval else ""
+    speed = f" | {self.return_speed}" if self.return_speed and self.state >= OvertakeState.PASSING else ""
+    bsd = "".join(side[0].upper() for side in ("left", "right") if self.bsd_hold[side] > 0.0)
+    return (f"OVT{mode}:{self.state.name}" + (f" {self.reason}" if self.reason else "") + f" | {self.lanes.summary}"
+            + session + approval + speed + f" | {self.rear['left'].summary} {self.rear['right'].summary}"
+            + (f" | BSD {bsd}" if bsd else ""))
 
   # ───────────────────────── helpers ─────────────────────────
   def _set_state(self, state: OvertakeState, reason: str = ""):
@@ -318,6 +455,8 @@ class AutoOvertake:
       self.start_allowed_timer = 0.0
       self.fsm_idle_timer = 0.0
       self.seen_starting = self.seen_finishing = False
+      self.approval.reset()
+      self.awaiting_approval = False
     if reason:
       self.reason = reason
 
@@ -340,13 +479,24 @@ class AutoOvertake:
     self._set_state(OvertakeState.IDLE, reason)
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
+    self.approval.reset()
+    self.awaiting_approval = False
 
-  def _back_to_return_wait(self, reason: str):
-    # A blocked return keeps the sequence: the car is in lane 1 because of an automatic overtake.
-    self.retry_holdoff = COOLDOWN_S
+  def _back_to_return_wait(self, reason: str, holdoff: float = COOLDOWN_S):
+    # A blocked return keeps the sequence: the car is in lane 1 because of an automatic overtake (or, in mode 2,
+    # the driver drives there).
+    self.retry_holdoff = holdoff
     self._set_state(OvertakeState.RETURN_WAIT, reason)
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
+    self.approval.reset()
+    self.awaiting_approval = False
+
+  def _update_rear(self, carstate):
+    for side, dist, lat in (("left", "leftRearLongDist", "leftRearLatDist"),
+                            ("right", "rightRearLongDist", "rightRearLatDist")):
+      valid = side_bsd_data_valid(carstate, side) and (side == "left" or bool(carstate.rightRearRadarValid))
+      self.rear[side].update(getattr(carstate, dist, 0.0), getattr(carstate, lat, 0.0), valid, carstate.vEgo)
 
   def _update_bsd(self, carstate):
     for side, blindspot in (("left", carstate.leftBlindspot), ("right", carstate.rightBlindspot)):
@@ -382,9 +532,19 @@ class AutoOvertake:
       leads = adjacent_lane_leads(radarState.leadsRight)
     if not line_is_dashed(line):
       return False, f"{side} line not dashed"
+    # Rear side (rear_side.RearSideMonitor): a measured rear car, one approaching from beyond the display range, a
+    # short time-to-contact, or rear data that cannot report a clear lane. Every reason here only blocks.
+    rear = self.rear[side].status()
+    if rear.blocked:
+      return False, rear.reason
     min_gap = max(SIDE_FRONT_GAP_MIN_M, SIDE_FRONT_GAP_TIME_S * max(0.0, carstate.vEgo))
     if leads and float(leads[0].dRel) < min_gap:
       return False, f"{side} front gap"
+    # The display corner radar sees the front side too (within ~1 m of the radar track on the EV6 logs) and also a
+    # car the front radar does not track yet.
+    corner = _finite(getattr(carstate, "leftLongDist" if direction == BLINKER_LEFT else "rightLongDist", 0.0), 0.0)
+    if REAR_MIN_DIST_M < corner < min_gap:
+      return False, f"{side} front corner gap"
     return True, ""
 
   def _decel_control_active(self, carrotMan, v_cruise_kph: float) -> bool:
@@ -421,11 +581,14 @@ class AutoOvertake:
       return False, "cooldown"
     if fsm_state != LaneChangeState.off:
       return False, "lane change active"
-    lane_block = self.lanes.start_block_reason()
+    lane_block = self._approval_lane_block() if self.mode == MODE_APPROVAL else self.lanes.start_block_reason()
     if lane_block:
       return False, lane_block
-    if self.session is not None and self.lanes.in_lane(self.session.start_general, self.session.start_physical,
-                                                       self.session.layout, self.session.operation):
+    session = self.session
+    # A session started without a lane number (mode 2, the camera shows physical 3+) has nothing to compare: the lane
+    # block above already requires physical 3+ on every frame.
+    if session is not None and session.start_general and self.lanes.in_lane(
+        session.start_general, session.start_physical, session.layout, session.operation):
       return False, "lane number changed"
     if self.bus_lane.active:
       return False, "bus lane"
@@ -453,7 +616,33 @@ class AutoOvertake:
       return False, "route maneuver"
     return True, ""
 
-  def _track_rear(self, carstate):
+  def _approval_lane_block(self) -> str:
+    """Mode 2 start lane: any general lane with a general lane on its left; '' when allowed.
+
+    The lane-1 limit of mode 1 does not apply. Kept: a known general lane must be confirmed (HIGH) and not lane 1; an
+    unknown number is allowed only where the camera sees two or more real lanes on the left (physical 3+), so the
+    target is physical 2+ and can never be the bus-only lane (physical 1); bus-lane, layout and mismatch blocks stay.
+    """
+    lanes = self.lanes
+    if lanes.in_bus_lane:
+      return "in bus lane"
+    if lanes.mismatch:
+      return lanes.mismatch
+    if lanes.renumber_hold > 0.0:
+      return "lane renumbered"
+    if lanes.general_lane == 1:
+      return "general lane 1"
+    if lanes.general_lane >= 2:
+      if lanes.general_lane_count == 1:
+        return "one general lane"
+      return "" if lanes.confidence == LaneConfidence.HIGH else "lane number not confirmed"
+    if lanes.physical_lane_min >= 3 and self.lane.left_lane_exists:
+      return ""
+    if lanes.bus_lane == BusLane.UNKNOWN:
+      return "bus lane layout unknown"
+    return "lane number unknown"
+
+  def _track_rear(self, carstate, require_evidence: bool = True):
     """Any lane-2 car measured REAR_PASSED_M behind confirms the pass; the radar does not identify the car.
 
     Some display-radar streams stop reporting a car before 20 m. Accept pass evidence at 19 m,
@@ -475,17 +664,41 @@ class AutoOvertake:
       self.rear_near_hold = REAR_NEAR_HOLD_S
     else:
       self.rear_near_hold = max(0.0, self.rear_near_hold - DT_MDL)
-    self.passed = (self.rear_confirmed or self.rear_waived) and self.rear_near_hold <= 0.0
+    evidence = self.rear_confirmed or self.rear_waived or not require_evidence
+    self.passed = evidence and self.rear_near_hold <= 0.0
 
-  def _right_lane_has_slow_car(self, carstate, radarState) -> bool:
+  def _return_speed(self, carstate, radarState) -> tuple[bool, str]:
+    """Speed condition of the return lane, against the cruise set speed (never ego speed). Every lane-2 car within
+    RIGHT_LANE_SLOW_SCAN_M counts, not only the nearest. Cars behind ego are not in the front radar's lists.
+
+    mode 1: no car at or below set speed - RETURN_SLOWER_THAN_CRUISE_KPH (100 km/h: 90 holds, 91 passes).
+    mode 2: A) every car at or above the set speed, or B) no car, confirmed by radar and front corner radar.
+    Both: an unknown set speed, or a front-right corner object without a radar track (unknown speed), holds."""
     v_cruise_kph = self._v_cruise_kph(carstate)
-    reference = v_cruise_kph if math.isfinite(v_cruise_kph) else carstate.vEgo * CV.MS_TO_KPH
-    for lead in adjacent_lane_leads(radarState.leadsRight):
-      if float(lead.dRel) > RIGHT_LANE_SLOW_SCAN_M:
-        break
-      if float(lead.vLead) * CV.MS_TO_KPH <= reference - RETURN_SLOWER_THAN_CRUISE_KPH:
-        return True
-    return False
+    if not math.isfinite(v_cruise_kph):
+      self.return_speed = "set speed unknown"
+      return False, "no cruise speed"
+    leads = [lead for lead in adjacent_lane_leads(radarState.leadsRight) if float(lead.dRel) <= RIGHT_LANE_SLOW_SCAN_M]
+    speeds = [float(lead.vLead) * CV.MS_TO_KPH for lead in leads]
+    corner = _finite(getattr(carstate, "rightLongDist", 0.0), 0.0)
+    corner_untracked = (REAR_MIN_DIST_M < corner <= RIGHT_LANE_SLOW_SCAN_M
+                        and not any(abs(float(lead.dRel) - corner) <= max(CORNER_MATCH_M, CORNER_MATCH_REL * corner)
+                                    for lead in leads))
+    listed = ",".join(f"{v:.0f}@{float(lead.dRel):.0f}" for v, lead in zip(speeds, leads, strict=True)) or "none"
+    slowest = min(speeds) if speeds else math.nan
+    delta = f" d{slowest - v_cruise_kph:+.0f}" if speeds else ""
+    self.return_speed = f"cruise {v_cruise_kph:.0f} lane2 [{listed}]{delta}" + (f" corner {corner:.0f}m" if corner_untracked else "")
+    if corner_untracked:
+      return False, "front-right object without radar speed"
+    if self.mode == MODE_APPROVAL:
+      if not speeds:
+        return True, "lane 2 empty (radar + corner)"
+      if slowest < v_cruise_kph - SPEED_EPS_KPH:
+        return False, "lane 2 car below set speed"
+      return True, "lane 2 cars at or above set speed"
+    if speeds and slowest <= v_cruise_kph - RETURN_SLOWER_THAN_CRUISE_KPH + SPEED_EPS_KPH:
+      return False, "slow car in lane 2"
+    return True, "lane 2 speed ok" if speeds else "lane 2 empty"
 
   def _return_lane_safe(self, carstate, radarState, carrotMan) -> tuple[bool, str]:
     if not self._in_target_lane():
@@ -493,10 +706,14 @@ class AutoOvertake:
     if not carstate.rightRearRadarValid:
       return False, "rear radar unavailable"
     if not self.passed:
+      if self.mode == MODE_APPROVAL:
+        return False, "lane 2 car behind"
       return False, "lane 2 car behind" if self.rear_near_hold > 0.0 else "not measured 19 m behind"
+    if self.mode == MODE_APPROVAL and self.lane1_timer < LANE1_MIN_S:
+      return False, "lane 1 too briefly"
     safe, reason = self._side_safe(carstate, radarState, BLINKER_RIGHT)
-    if safe and self._right_lane_has_slow_car(carstate, radarState):
-      return False, "slow car in lane 2"
+    if safe:
+      safe, reason = self._return_speed(carstate, radarState)
     if safe and self._atc_holds_side(carrotMan, "left"):
       return False, "ATC left"
     return safe, reason
@@ -579,10 +796,18 @@ class AutoOvertake:
     # No fixed minimum signal time: the lane change may start once the lamp is seen lit, after the driver's
     # own LaneChangeDelay (0 by default).
     self.start_allowed = trigger_ok and raw_valid and self.lamp_confirmed and self.lamp_on_timer >= lane_change_delay
+    if self.mode == MODE_APPROVAL:
+      # The request is shown (lamp lit, target lane clear, everything rechecked this frame): wait for the driver's
+      # torque. Losing any of it discards a pending press; the next approval needs a new release and press.
+      if self.start_allowed:
+        self.approval.update(carstate, direction)
+      else:
+        self.approval.reset()
+      self.awaiting_approval = self.start_allowed
     if self.start_allowed:
       self.start_allowed_timer += DT_MDL
       if self.start_allowed_timer > START_WAIT_MAX_S:
-        return "lane change not started"
+        return "no driver approval" if self.mode == MODE_APPROVAL else "lane change not started"
 
     expected = LaneChangeDirection.left if direction == BLINKER_LEFT else LaneChangeDirection.right
     if fsm_state == LaneChangeState.laneChangeStarting and fsm_direction == expected:
@@ -612,13 +837,22 @@ class AutoOvertake:
   def update(self, *, carstate, modeldata, radarState, carrotMan, lateral_active: bool, enabled: bool,
              need_torque: int, lane_change_delay: float, driver_lever: bool, fsm_state, fsm_direction,
              crossing_window_open: bool = True, bus_operation: BusOperation = BusOperation.UNKNOWN,
-             apply_schedule: bool = False):
+             apply_schedule: bool = False, mode: int = MODE_AUTO):
     """crossing_window_open: DesireHelper can still abort the executing lane change before the line (its BSD abort
     window). Without it a blue line seen mid-change is the far line of the target lane, never the crossed one.
-    bus_operation / apply_schedule: bus_lane_schedule's answer and whether the general lanes are numbered with it."""
+    bus_operation / apply_schedule: bus_lane_schedule's answer and whether the general lanes are numbered with it.
+    mode: overtake_mode(AutoOvertake); a change while active ends the sequence and any pending approval."""
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
+    self.awaiting_approval = False
     self.log_event = ""
+    mode = mode if mode in (MODE_OFF, MODE_AUTO, MODE_APPROVAL) else MODE_OFF
+    if mode != self.mode:
+      if self.active:
+        self.cancel(f"mode changed {self.mode}->{mode}")
+        self.log_event = f"OVT mode changed {self.mode}->{mode}: sequence and approval cleared"
+      self.approval.reset()
+      self.mode = mode
     self.cooldown = max(0.0, self.cooldown - DT_MDL)
     self.retry_holdoff = max(0.0, self.retry_holdoff - DT_MDL)
     self.state_timer += DT_MDL
@@ -626,7 +860,7 @@ class AutoOvertake:
     self.bus_lane.update(int(getattr(carstate, "leftLaneLine", -1)))
 
     link_ok = int(getattr(carstate, "navLinkClass", 0)) == 1 and bool(getattr(carstate, "navDataValid", False))
-    if not enabled or not link_ok or need_torque < 0:
+    if not enabled or not link_ok or need_torque < 0 or mode == MODE_OFF:
       # Nothing runs off a highway link or while the feature/LFA ATC master toggle/auto lane change is off.
       self.trigger_timer = 0.0
       if self.active:
@@ -635,6 +869,8 @@ class AutoOvertake:
       self.lanes.reset()
       self._finish_return_check("disabled" if link_ok else "not highway")
       self.bsd_hold = {"left": 0.0, "right": 0.0}
+      for monitor in self.rear.values():
+        monitor.reset()
       return
 
     errors = getattr(radarState, "radarErrors", None)
@@ -650,6 +886,7 @@ class AutoOvertake:
       return
 
     self._update_bsd(carstate)
+    self._update_rear(carstate)
     self.lane.update(modeldata, carstate.leftLaneLine)
     self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
                       apply_schedule=apply_schedule)
@@ -671,6 +908,14 @@ class AutoOvertake:
         self.trigger_timer = self.trigger_timer + DT_MDL if trigger_ok else 0.0
         if self.trigger_timer >= TRIGGER_CONFIRM_S:
           self._set_state(OvertakeState.ARMED, "armed")
+        elif self.mode == MODE_APPROVAL and self._lane1_return_possible(fsm_state, driver_lever, lateral_active):
+          lanes = self.lanes
+          self.session = OvertakeSession(2, lanes.physical_lane + 1, lanes.layout, lanes.numbering_operation,
+                                         lanes.bus_operation, origin="lane 1")
+          self.session_bus_operation = lanes.bus_operation
+          self._reset_target()
+          self._set_state(OvertakeState.RETURN_WAIT, "return check")
+          self.log_event = f"OVT M2 return check in general lane 1 | {lanes.summary}"
         return
       # ARMED
       if not trigger_ok:
@@ -723,6 +968,8 @@ class AutoOvertake:
         self.request = self.lamp = BLINKER_LEFT
       elif result:
         self.cancel(safe_reason or result)
+        if result == "no driver approval":
+          self.cooldown = max(self.cooldown, NO_APPROVAL_COOLDOWN_S)
       return
 
     if state == OvertakeState.CHANGING_LEFT:
@@ -735,10 +982,20 @@ class AutoOvertake:
       if self._steering_against(carstate, BLINKER_LEFT):
         self.cancel("driver steering")
         return
+      if crossing_window_open and fsm_state == LaneChangeState.laneChangeStarting and self.rear_new_risk(BLINKER_LEFT):
+        # DesireHelper releases the request before the line (no opposite steering) once this module stops owning it.
+        self.cancel("left rear risk before crossing")
+        return
       result = self._changing(BLINKER_LEFT, fsm_state)
       if result == "done":
         self._reset_target()  # only evidence measured from lane 1 counts
-        self._set_state(OvertakeState.PASSING, "passing")
+        if self.mode == MODE_APPROVAL:
+          if self.session.lane1_return:
+            self._set_state(OvertakeState.RETURN_WAIT, "overtaken, return check")
+          else:
+            self.cancel("overtake done (no return outside general lane 1)")
+        else:
+          self._set_state(OvertakeState.PASSING, "passing")
       elif result == "aborted":
         self.cancel("lane change aborted")
       return
@@ -772,14 +1029,21 @@ class AutoOvertake:
       return
 
     if state == OvertakeState.RETURN_WAIT:
+      approval = self.mode == MODE_APPROVAL
       if self._in_target_lane():
-        self._track_rear(carstate)
+        self._track_rear(carstate, require_evidence=not approval)
+        if approval:
+          self.lane1_timer += DT_MDL
+      elif approval:
+        self.lane1_timer = 0.0
       safe, reason = self._return_lane_safe(carstate, radarState, carrotMan)
       if safe and self.retry_holdoff > 0.0:
         safe, reason = False, "retry holdoff"
       self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
+      if approval:
+        self._note_return(reason if not safe else f"candidate: {reason}")
       if self.clear_timer >= SIDE_CLEAR_CONFIRM_S:
-        self._set_state(OvertakeState.SIGNAL_RIGHT, "signal right")
+        self._set_state(OvertakeState.SIGNAL_RIGHT, f"signal right ({reason})" if approval else "signal right")
         self.request = self.lamp = BLINKER_RIGHT
       elif not safe:
         self.reason = reason
@@ -789,8 +1053,11 @@ class AutoOvertake:
       if self._steering_against(carstate, BLINKER_RIGHT):
         self.cancel("driver steering")
         return
+      approval = self.mode == MODE_APPROVAL
       if self._in_target_lane():
-        self._track_rear(carstate)
+        self._track_rear(carstate, require_evidence=not approval)
+        if approval:
+          self.lane1_timer += DT_MDL
       safe, safe_reason = self._return_lane_safe(carstate, radarState, carrotMan)
       if not safe:
         self._back_to_return_wait(safe_reason)
@@ -800,7 +1067,8 @@ class AutoOvertake:
         self._set_state(OvertakeState.CHANGING_RIGHT, "changing right")
         self.request = self.lamp = BLINKER_RIGHT
       elif result:
-        self._back_to_return_wait(safe_reason or result)
+        holdoff = NO_APPROVAL_COOLDOWN_S if result == "no driver approval" else COOLDOWN_S
+        self._back_to_return_wait(result, holdoff)
       return
 
     if state == OvertakeState.CHANGING_RIGHT:
@@ -810,13 +1078,33 @@ class AutoOvertake:
       if fsm_state == LaneChangeState.laneChangeStarting:
         # Refresh right-rear clearance for DesireHelper's existing pre-crossing abort window.
         # The policy stays in CHANGING_RIGHT until the FSM actually aborts or finishes.
-        self._track_rear(carstate)
+        self._track_rear(carstate, require_evidence=self.mode != MODE_APPROVAL)
+        if crossing_window_open and self.rear_new_risk(BLINKER_RIGHT):
+          self._back_to_return_wait("right rear risk before crossing")
+          return
       result = self._changing(BLINKER_RIGHT, fsm_state)
       if result == "done":
         self._start_return_check(self.session)
         self.cancel("returned")
       elif result == "aborted":
         self._back_to_return_wait("return aborted")
+
+  def _lane1_return_possible(self, fsm_state, driver_lever: bool, lateral_active: bool) -> bool:
+    """Mode 2: ego drives in general lane 1 (confirmed) with lane 2 on its right: evaluate a return."""
+    lanes = self.lanes
+    return (self.cooldown <= 0.0 and fsm_state == LaneChangeState.off and not driver_lever and lateral_active
+            and lanes.general_lane == 1 and lanes.physical_lane > 0 and not lanes.in_bus_lane
+            and lanes.confidence == LaneConfidence.HIGH and lanes.general_lane_count != 1 and not lanes.mismatch)
+
+  def _note_return(self, note: str):
+    """Mode 2 return evaluation: record a changed reason at most once a second (desireLog), never every frame."""
+    self.return_note_timer = max(0.0, self.return_note_timer - DT_MDL)
+    if note != self.return_note and self.return_note_timer <= 0.0 and not self.log_event:
+      self.return_note = note
+      self.return_note_timer = 1.0
+      speed = f" | {self.return_speed}" if self.return_speed else ""
+      rear = f"{self.rear['left'].summary} {self.rear['right'].summary}"
+      self.log_event = f"OVT M2 return: {note} | {self.lanes.summary}{speed} | {rear}"
 
   @staticmethod
   def _steering_against(carstate, direction: int) -> bool:

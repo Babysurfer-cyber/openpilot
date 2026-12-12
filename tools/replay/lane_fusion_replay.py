@@ -15,7 +15,7 @@ import zstandard
 
 from cereal import log
 from openpilot.common.realtime import DT_MDL
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AtcPhase, AutoOvertake, atc_phase
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AtcPhase, AutoOvertake, atc_phase, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, BLINKER_RIGHT, LaneChangeState
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import LaneContext
@@ -139,7 +139,8 @@ class LaneReplay:
 
   def _overtake(self, car, model, state, direction, fresh, schedule, bus_operation) -> dict:
     ovt = self.overtake
-    configured = self.settings.get("AutoOvertake", b"0") != b"0"
+    mode = overtake_mode(self.settings.get("AutoOvertake", b"0"))
+    configured = mode > 0
     master = self.settings.get("AutoTurnControlEnabled") == b"1"
     need_torque = int(self.settings.get("LaneChangeNeedTorque", b"0"))
     lateral = fresh["carControl"] and self.latest["carControl"].carControl.latActive
@@ -155,7 +156,7 @@ class LaneReplay:
     left = [[_finite(x.dRel), _finite(x.vLead * 3.6)] for x in radar.leadsLeft if x.status] if radar is not None else []
     driver_lever = car.blinkerLever != 0
     result = {
-      "configured": configured, "master": master, "runtime_inputs_valid": enabled and radar_valid and car.canValid,
+      "configured": configured, "mode": mode, "master": master, "runtime_inputs_valid": enabled and radar_valid and car.canValid,
       "highway": link, "lateral": lateral, "published_state": model.meta.autoOvertakeState,
       "v_ego_kph": _finite(car.vEgo * 3.6), "cruise_kph": _finite(cruise),
       "lead_dist_m": _finite(radar_lead.dRel) if radar_lead is not None and radar_lead.status else None,
@@ -168,7 +169,8 @@ class LaneReplay:
     }
     ovt.update(carstate=car, modeldata=model, radarState=radar, carrotMan=guidance, lateral_active=lateral,
                enabled=enabled, need_torque=need_torque, lane_change_delay=0.0, driver_lever=driver_lever,
-               fsm_state=state, fsm_direction=direction, bus_operation=bus_operation, apply_schedule=schedule)
+               fsm_state=state, fsm_direction=direction, bus_operation=bus_operation, apply_schedule=schedule,
+               mode=mode)
     if enabled and link and need_torque >= 0 and car.canValid and radar_valid:
       result["baseline_start"] = self._trigger_summary(ovt, car, radar, guidance, lateral, driver_lever, state)
       shadow = copy(ovt)

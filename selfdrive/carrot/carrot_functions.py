@@ -9,6 +9,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.conversions import Conversions as CV
 from openpilot.common.filter_simple import MyMovingAverage
 from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.selfdrive.controls.lib.overtake_accel import overtake_accel_limit
 
 EventName = log.OnroadEvent.EventName
 LaneChangeState = log.LaneChangeState
@@ -244,7 +245,9 @@ class CarrotPlanner:
 
       self.params_count = 0
 
-  def get_carrot_accel(self, v_ego):
+  def get_carrot_accel(self, v_ego, overtake_gain=1.0):
+    """Cruise acceleration limit from CruiseMaxVals0..6; overtake_gain > 1 while the automatic overtake is overtaking
+    (overtake_accel.py: up to 1.5x the configured value, never above ACCEL_MAX)."""
     cruiseMaxVals = [
       self.cruiseMaxVals0,
       self.cruiseMaxVals1,
@@ -255,7 +258,7 @@ class CarrotPlanner:
       self.cruiseMaxVals6,
     ]
     factor = self.myHighModeFactor if self.myDrivingMode == DrivingMode.High else self.mySafeFactor
-    return np.interp(v_ego, A_CRUISE_MAX_BP_CARROT, cruiseMaxVals) * factor
+    return overtake_accel_limit(float(np.interp(v_ego, A_CRUISE_MAX_BP_CARROT, cruiseMaxVals)), factor, overtake_gain)
 
   def _get_base_t_follow(self, personality, v_ego):
     if self.enableSpeedTF < 0:
