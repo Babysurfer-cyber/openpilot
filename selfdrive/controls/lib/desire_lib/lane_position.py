@@ -22,8 +22,8 @@ import numpy as np
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
-LANE_MIN_WIDTH_M = 3.4          # a real highway lane is about 3.4 .. 3.6 m
-GENERAL_ROAD_LANE_MIN_WIDTH_M = 2.9  # a general (non-highway) road lane: about 2.75 .. 3.5 m (ATC lane judgment only)
+LANE_MIN_WIDTH_M = 3.0          # minimum model-estimated highway lane width
+GENERAL_ROAD_LANE_MIN_WIDTH_M = 2.5  # minimum model-estimated general road lane width (ATC lane judgment only)
 LANE_LINE_MIN_PROB = 0.5
 LANE_AVERAGE_S = 1.0
 LANE2_CONFIRM_S = 3.0
