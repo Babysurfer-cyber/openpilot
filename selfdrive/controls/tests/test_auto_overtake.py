@@ -314,7 +314,19 @@ def test_reference_is_the_cruise_set_speed_even_with_a_road_limit(rig):
   assert rig.run_until(S.ARMED, 8.0)
 
 
-@pytest.mark.parametrize("source", ["CAM", "section", "atc", "bump", "RAMP", "MODEL", "route", "VTRUN", "turn"])
+@pytest.mark.parametrize("source", ["MODEL", "model", " Model "])
+def test_model_decel_does_not_block_overtake(rig, source):
+  rig.carrot.desiredSpeed, rig.carrot.desiredSource = 90, source
+  assert rig.run_until(S.ARMED, 8.0)
+
+
+def test_model_decel_does_not_cancel_pending_overtake(rig):
+  rig.to_signal_left()
+  rig.carrot.desiredSource, rig.carrot.desiredSpeed = "MODEL", 90
+  assert rig.run_until(S.CHANGING_LEFT, 8.0)
+
+
+@pytest.mark.parametrize("source", ["CAM", "section", "atc", "bump", "RAMP", "route", "VTRUN", "turn"])
 def test_other_decel_control_blocks(monkeypatch, source):
   rig = Rig(monkeypatch)
   rig.carrot.desiredSpeed, rig.carrot.desiredSource = 90, source
