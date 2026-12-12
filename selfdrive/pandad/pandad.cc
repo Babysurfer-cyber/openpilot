@@ -188,7 +188,85 @@ void fill_panda_can_state(cereal::PandaState::PandaCanState::Builder &cs, const 
   cs.setCanCoreResetCnt(can_health.can_core_reset_cnt);
 }
 
-std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> &pandas, bool spoofing_started) {
+struct PandaTransportSnapshot {
+  std::optional<SpiHostDiagnostics> host;
+  spi_firmware_diagnostics_t firmware{};
+  std::array<can_firmware_diagnostics_t, PANDA_CAN_CNT> can{};
+};
+
+static void fill_transport_diagnostics(cereal::PandaState::Builder &ps,
+                                       std::array<cereal::PandaState::PandaCanState::Builder, PANDA_CAN_CNT> &can,
+                                       const PandaTransportSnapshot &snapshot) {
+  if (snapshot.host) {
+    auto host = ps.initSpiHostDiagnostics();
+    const auto &counts = *snapshot.host;
+    auto get = [&](SpiDiagnosticCounter c) { return counts[static_cast<size_t>(c)]; };
+    host.setAttempts(get(SpiDiagnosticCounter::Attempts));
+    host.setSuccesses(get(SpiDiagnosticCounter::Successes));
+    host.setHeaderNacks(get(SpiDiagnosticCounter::HeaderNacks));
+    host.setDataNacks(get(SpiDiagnosticCounter::DataNacks));
+    host.setHeaderTimeouts(get(SpiDiagnosticCounter::HeaderTimeouts));
+    host.setDataTimeouts(get(SpiDiagnosticCounter::DataTimeouts));
+    host.setResponseChecksums(get(SpiDiagnosticCounter::ResponseChecksums));
+    host.setIoFailures(get(SpiDiagnosticCounter::IoFailures));
+    host.setRetries(get(SpiDiagnosticCounter::Retries));
+    host.setRetrySuccesses(get(SpiDiagnosticCounter::RetrySuccesses));
+    host.setRetryFailures(get(SpiDiagnosticCounter::RetryFailures));
+    host.setFailedRequests(get(SpiDiagnosticCounter::FailedRequests));
+    host.setResyncPolls(get(SpiDiagnosticCounter::ResyncPolls));
+    host.setBytes(get(SpiDiagnosticCounter::Bytes));
+  }
+  if (snapshot.firmware.version != 0U) {
+    auto fw = ps.initSpiFirmwareDiagnostics();
+    const auto &stats = snapshot.firmware;
+    fw.setVersion(stats.version);
+    fw.setHeaders(stats.headers);
+    fw.setDataPackets(stats.data_packets);
+    fw.setHeaderSyncFailures(stats.header_sync_failures);
+    fw.setHeaderChecksumFailures(stats.header_checksum_failures);
+    fw.setDataChecksumFailures(stats.data_checksum_failures);
+    fw.setHeaderNacks(stats.header_nacks);
+    fw.setDataNacks(stats.data_nacks);
+    fw.setCanBackpressureNacks(stats.can_backpressure_nacks);
+    fw.setVersionQueries(stats.version_queries);
+    fw.setUnexpectedRxStates(stats.unexpected_rx_states);
+    fw.setUnexpectedTxStates(stats.unexpected_tx_states);
+    fw.setSpiStatus(stats.spi_status);
+    fw.setDmaErrorFlags(stats.dma_error_flags);
+  }
+  for (size_t i = 0; i < can.size(); ++i) {
+    const auto &stats = snapshot.can[i];
+    if (stats.version == 0U) {
+      continue;
+    }
+    auto d = can[i].initDiagnostics();
+    d.setVersion(stats.version);
+    d.setBusOffEntries(stats.bus_off_entries);
+    d.setBusOffExits(stats.bus_off_exits);
+    d.setPassiveEntries(stats.passive_entries);
+    d.setPassiveExits(stats.passive_exits);
+    d.setWarningEntries(stats.warning_entries);
+    d.setWarningExits(stats.warning_exits);
+    d.setLastBusOffTransitionUs(stats.last_bus_off_transition_us);
+    d.setLastPassiveTransitionUs(stats.last_passive_transition_us);
+    d.setAckResets(stats.ack_resets);
+    d.setBusOffResets(stats.bus_off_resets);
+    d.setRequestedResets(stats.requested_resets);
+    d.setLastResetUs(stats.last_reset_us);
+    d.setLastResetInterrupts(stats.last_reset_interrupts);
+    d.setLastResetPsr(stats.last_reset_psr);
+    d.setLastResetEcr(stats.last_reset_ecr);
+    auto lec = d.initArbitrationErrorCodes(std::size(stats.arbitration_error_codes));
+    auto dlec = d.initDataErrorCodes(std::size(stats.data_error_codes));
+    for (size_t j = 0; j < std::size(stats.arbitration_error_codes); ++j) {
+      lec.set(j, stats.arbitration_error_codes[j]);
+      dlec.set(j, stats.data_error_codes[j]);
+    }
+  }
+}
+
+std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> &pandas, bool spoofing_started,
+                                      bool diagnostics_due) {
   bool ignition_local = false;
   const uint32_t pandas_cnt = pandas.size();
 
@@ -202,13 +280,20 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
 
   std::vector<std::array<can_health_t, PANDA_CAN_CNT>> pandaCanStates;
   pandaCanStates.reserve(pandas_cnt);
+  std::vector<PandaTransportSnapshot> transport(diagnostics_due ? pandas_cnt : 0U);
 
   const bool red_panda_comma_three = (pandas.size() == 2) &&
                                      (pandas[0]->hw_type == cereal::PandaState::PandaType::DOS) &&
                                      (pandas[1]->hw_type == cereal::PandaState::PandaType::RED_PANDA);
 
-  for (const auto& panda : pandas){
-    auto health_opt = panda->get_state();
+  for (size_t index = 0; index < pandas.size(); ++index) {
+    const auto &panda = pandas[index];
+    auto *snapshot = diagnostics_due ? &transport[index] : nullptr;
+    if (snapshot != nullptr) {
+      snapshot->host = panda->get_spi_diagnostics();
+    }
+    const bool request_diagnostics = snapshot != nullptr && snapshot->host.has_value();
+    auto health_opt = panda->get_state(request_diagnostics ? &snapshot->firmware : nullptr);
     if (!health_opt) {
       return std::nullopt;
     }
@@ -217,7 +302,7 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
 
     std::array<can_health_t, PANDA_CAN_CNT> can_health{};
     for (uint32_t i = 0; i < PANDA_CAN_CNT; i++) {
-      auto can_health_opt = panda->get_can_state(i);
+      auto can_health_opt = panda->get_can_state(i, request_diagnostics ? &snapshot->can[i] : nullptr);
       if (!can_health_opt) {
         return std::nullopt;
       }
@@ -272,6 +357,10 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
       fill_panda_can_state(cs[j], pandaCanStates[i][j]);
     }
 
+    if (diagnostics_due) {
+      fill_transport_diagnostics(ps, cs, transport[i]);
+    }
+
     // Convert faults bitset to capnp list
     std::bitset<sizeof(health.faults_pkt) * 8> fault_bits(health.faults_pkt);
     auto faults = ps.initFaults(fault_bits.count());
@@ -323,14 +412,15 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   pm->send("peripheralState", msg);
 }
 
-void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engaged, bool spoofing_started) {
+void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engaged, bool spoofing_started,
+                         bool diagnostics_due) {
   std::vector<std::string> connected_serials;
   for (Panda *p : pandas) {
     connected_serials.push_back(p->hw_serial());
   }
 
   {
-    auto ignition_opt = send_panda_states(pm, pandas, spoofing_started);
+    auto ignition_opt = send_panda_states(pm, pandas, spoofing_started, diagnostics_due);
     if (!ignition_opt) {
       LOGE("Failed to get ignition_opt");
       return;
@@ -443,7 +533,8 @@ void pandad_run(std::vector<Panda *> &pandas) {
     if (rk.frame() % 10 == 0) {
       sm.update(0);
       engaged = sm.allAliveAndValid({"selfdriveState"}) && sm["selfdriveState"].getSelfdriveState().getEnabled();
-      process_panda_state(pandas, &pm, engaged, spoofing_started);
+      // Diagnostics are optional tails on the existing reads, at 1 Hz.
+      process_panda_state(pandas, &pm, engaged, spoofing_started, rk.frame() % 100 == 0);
       panda_safety.configureSafetyMode();
     }
 

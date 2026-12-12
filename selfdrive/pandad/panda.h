@@ -12,6 +12,7 @@
 #include "cereal/gen/cpp/car.capnp.h"
 #include "cereal/gen/cpp/log.capnp.h"
 #include "panda/board/health.h"
+#include "panda/board/transport_diagnostics.h"
 #include "panda/board/can.h"
 #include "selfdrive/pandad/panda_comms.h"
 
@@ -69,8 +70,9 @@ public:
   void set_fan_speed(uint16_t fan_speed);
   uint16_t get_fan_speed();
   void set_ir_pwr(uint16_t ir_pwr);
-  std::optional<health_t> get_state();
-  std::optional<can_health_t> get_can_state(uint16_t can_number);
+  std::optional<health_t> get_state(spi_firmware_diagnostics_t *diagnostics = nullptr);
+  std::optional<can_health_t> get_can_state(uint16_t can_number, can_firmware_diagnostics_t *diagnostics = nullptr);
+  std::optional<SpiHostDiagnostics> get_spi_diagnostics() const { return handle->spi_diagnostics(); }
   void set_loopback(bool loopback);
   std::optional<std::vector<uint8_t>> get_firmware_version();
   bool up_to_date();

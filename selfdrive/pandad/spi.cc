@@ -217,14 +217,26 @@ bool check_checksum(uint8_t *data, int data_len) {
 }
 
 
+std::optional<SpiHostDiagnostics> PandaSpiHandle::spi_diagnostics() const {
+  SpiHostDiagnostics snapshot{};
+  for (size_t i = 0; i < snapshot.size(); ++i) {
+    snapshot[i] = diagnostics[i].load(std::memory_order_relaxed);
+  }
+  return snapshot;
+}
+
 int PandaSpiHandle::spi_transfer_retry(uint8_t endpoint, uint8_t *tx_data, uint16_t tx_len, uint8_t *rx_data, uint16_t max_rx_len, unsigned int timeout) {
   int ret;
   int nack_count = 0;
   int timeout_count = 0;
   bool timed_out = false;
   double start_time = millis_since_boot();
+  unsigned int attempts = 0;
 
   do {
+    if (attempts++ > 0) {
+      count_diagnostic(SpiDiagnosticCounter::Retries);
+    }
     ret = spi_transfer(endpoint, tx_data, tx_len, rx_data, max_rx_len, timeout);
 
     if (ret < 0) {
@@ -246,7 +258,11 @@ int PandaSpiHandle::spi_transfer_retry(uint8_t endpoint, uint8_t *tx_data, uint1
     }
   } while (ret < 0 && connected && !timed_out);
 
+  if (attempts > 1) {
+    count_diagnostic(ret < 0 ? SpiDiagnosticCounter::RetryFailures : SpiDiagnosticCounter::RetrySuccesses);
+  }
   if (ret < 0) {
+    count_diagnostic(SpiDiagnosticCounter::FailedRequests);
     SPILOG(LOGE, "transfer failed, after %d tries, %.2fms", timeout_count, millis_since_boot() - start_time);
   }
 
@@ -310,6 +326,10 @@ int PandaSpiHandle::lltransfer(spi_ioc_transfer &t) {
   }
 
   int ret = util::safe_ioctl(spi_fd, SPI_IOC_MESSAGE(1), &t);
+  count_diagnostic(SpiDiagnosticCounter::Bytes, t.len);
+  if (ret < 0) {
+    count_diagnostic(SpiDiagnosticCounter::IoFailures);
+  }
 
   if (err_prob > 0) {
     if ((static_cast<double>(rand()) / RAND_MAX) < err_prob && t.rx_buf != (uint64_t)NULL) {
@@ -335,6 +355,7 @@ int PandaSpiHandle::spi_transfer(uint8_t endpoint, uint8_t *tx_data, uint16_t tx
   assert(max_rx_len < SPI_BUF_SIZE);
 
   xfer_count++;
+  count_diagnostic(SpiDiagnosticCounter::Attempts);
   header = {
     .sync = SPI_SYNC,
     .endpoint = endpoint,
@@ -360,6 +381,11 @@ int PandaSpiHandle::spi_transfer(uint8_t endpoint, uint8_t *tx_data, uint16_t tx
   // Wait for (N)ACK
   ret = wait_for_ack(SPI_HACK, 0x11, timeout, 1);
   if (ret < 0) {
+    if (ret == SpiError::NACK) {
+      count_diagnostic(SpiDiagnosticCounter::HeaderNacks);
+    } else if (ret == SpiError::ACK_TIMEOUT) {
+      count_diagnostic(SpiDiagnosticCounter::HeaderTimeouts);
+    }
     goto fail;
   }
 
@@ -378,6 +404,11 @@ int PandaSpiHandle::spi_transfer(uint8_t endpoint, uint8_t *tx_data, uint16_t tx
   // Wait for (N)ACK
   ret = wait_for_ack(SPI_DACK, 0x13, timeout, 3);
   if (ret < 0) {
+    if (ret == SpiError::NACK) {
+      count_diagnostic(SpiDiagnosticCounter::DataNacks);
+    } else if (ret == SpiError::ACK_TIMEOUT) {
+      count_diagnostic(SpiDiagnosticCounter::DataTimeouts);
+    }
     goto fail;
   }
 
@@ -396,6 +427,7 @@ int PandaSpiHandle::spi_transfer(uint8_t endpoint, uint8_t *tx_data, uint16_t tx
     goto fail;
   }
   if (!check_checksum(rx_buf, rx_data_len + 4)) {
+    count_diagnostic(SpiDiagnosticCounter::ResponseChecksums);
     SPILOG(LOGE, "SPI: bad checksum");
     goto fail;
   }
@@ -404,6 +436,7 @@ int PandaSpiHandle::spi_transfer(uint8_t endpoint, uint8_t *tx_data, uint16_t tx
     memcpy(rx_data, rx_buf + 3, rx_data_len);
   }
 
+  count_diagnostic(SpiDiagnosticCounter::Successes);
   return rx_data_len;
 
 fail:
@@ -411,6 +444,7 @@ fail:
   // and ready for the next transfer
   int nack_cnt = 0;
   while (nack_cnt < 3) {
+    count_diagnostic(SpiDiagnosticCounter::ResyncPolls);
     if (wait_for_ack(SPI_NACK, 0x14, 1, SPI_BUF_SIZE/2) == 0) {
       nack_cnt += 1;
     } else {
