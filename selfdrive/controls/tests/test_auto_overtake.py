@@ -247,7 +247,7 @@ def test_full_overtake_and_return(monkeypatch, capsys, mode):
   assert rig.helper.lane_change_state == LCS.off
   assert rig.helper.atc_blinker == 0
 
-  # The display corner radar measures a lane-2 car 20 m+ behind; minimum five seconds in lane 1 still applies.
+  # The display corner radar measures a lane-2 car beyond the pass and clearance thresholds; minimum five seconds in lane 1 still applies.
   rig.passed_target()
   assert rig.run_until(S.RETURN_WAIT, 15.0)
   assert rig.helper.auto_overtake_state == 3
@@ -647,8 +647,8 @@ def test_no_car_measured_behind_waits_60s_then_returns(rig):
   assert rig.ovt.state == S.PASSING and rig.helper.auto_overtake_state == 2
   assert rig.helper.atc_blinker == 0
   assert rig.run_until(S.RETURN_WAIT, 2.0)
-  assert rig.ovt.reason == "no car 20 m behind in 60 s"
-  # only the 20 m confirmation is waived: the ordinary return checks still run
+  assert rig.ovt.reason == "no car 19 m behind in 60 s"
+  # only the 19 m confirmation is waived: the ordinary return checks still run
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
   assert rig.run_until(S.CHANGING_RIGHT, 1.0)
 
@@ -665,6 +665,29 @@ def test_waived_rear_confirmation_keeps_the_other_return_checks(rig, block):
     rig.right_car(dist=70., kph=80.)
   assert rig.run_until(S.RETURN_WAIT, ovt_module.REAR_CONFIRM_TIMEOUT_S + 1.0)
   assert not rig.run_until(S.SIGNAL_RIGHT, 5.0)
+
+
+@pytest.mark.parametrize("distance", [19.0, 19.9])
+def test_pass_evidence_at_19m_keeps_20m_near_car_block(rig, distance):
+  rig.to_passing()
+  rig.passed_target(dist=distance)
+  assert not rig.run_until(S.RETURN_WAIT, 8.0)
+  assert rig.ovt.rear_confirmed
+  assert not rig.ovt.passed
+  assert rig.helper.atc_blinker == 0
+  rig.clear_passed_target()
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_NEAR_HOLD_S - 0.2)
+  assert rig.run_until(S.RETURN_WAIT, 0.5)
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
+def test_rear_distance_below_19m_does_not_confirm_pass(rig):
+  rig.to_passing()
+  rig.passed_target(dist=18.9)
+  assert not rig.run_until(S.RETURN_WAIT, 8.0)
+  assert not rig.ovt.rear_confirmed
+  rig.clear_passed_target()
+  assert not rig.run_until(S.RETURN_WAIT, 5.0)
 
 
 def test_a_lane2_car_closer_than_20m_still_blocks_after_60s(rig):
