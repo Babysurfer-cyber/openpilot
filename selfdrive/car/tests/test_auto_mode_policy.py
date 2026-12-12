@@ -913,6 +913,167 @@ def _capture_mode5_alerts(helper, monkeypatch):
   return alerts
 
 
+@pytest.mark.parametrize('safe_guidance', (True, False))
+def test_route_congestion_blocks_the_60_to_100_limit_change(auto_drive, monkeypatch, safe_guidance):
+  drive = auto_drive
+  helper = configure(drive, speed=90., pure=60., prior=60.)
+  drive.state.vEgo = drive.state.vEgoCluster = 20.
+  alerts = _capture_mode5_alerts(helper, monkeypatch)
+  events = []
+  helper.route_congestion_cap.debug_log = events.append
+  road = _SafeHorizon(drive, [(0, 460, 1), (460, 500, 3), (960, 1500, 1)])
+  if not safe_guidance:
+    road.nav.route.safeGuidanceAhead = False
+    road.nav.navigationStatus.routePresent = True
+
+  assert road.run(1) == 70.  # Confirm the jam about 140 m ahead.
+  assert alerts == [('chime', None)]
+  drive.state.navSpeedLimit = 100.
+  assert road.run(1.5) == 70.
+  assert helper.auto_prev_limit == 100.
+  assert helper.auto_speed_offset == 10.
+  assert alerts == [('chime', None)]
+  blocked = [e for e in events if e['reason'] == 'auto_increase_blocked']
+  assert len(blocked) == 1
+  assert blocked[0]['mode'] == ('safe' if safe_guidance else 'route')
+  assert blocked[0]['limit_4a3'] == 100.
+  assert blocked[0]['requested_kph'] == 110.
+  assert blocked[0]['cap_kph'] == blocked[0]['final_kph'] == 70.
+
+  drive.state.navSpeedLimit = 40.
+  assert road.run(1) == 55.  # The existing half-difference rule still applies.
+  assert [kind for kind, _ in alerts] == ['chime', 'prompt']
+
+
+def test_route_slow_cap_preserves_4be_policy_and_allows_increase_up_to_90(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 2)])
+  assert road.run(1) == 90.
+  drive.state.navLinkClass = 2
+  drive.state.speedLimit = 60.
+  assert road.run(1) == 75.
+  drive.state.speedLimit = 75.
+  assert road.run(1) == 85.
+  drive.state.speedLimit = 100.
+  assert road.run(1) == 90.
+  assert helper.auto_prev_limit == 100.
+  assert helper.auto_speed_offset == 10.
+  assert chimes == [True]
+  assert logs == ['Auto traffic slow: 110 -> 90 km/h']
+
+
+def test_route_congestion_cap_survives_rebase_split_merge_and_missing_traffic(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  assert road.run(1) == 70.
+  road.traffic = [(0, 375, 3), (375, 8625, 3)]
+  road.rebase()
+  assert road.run(1) == 70.
+  drive.sm.valid['carrotNavi'] = False
+  drive.state.navSpeedLimit = 110.
+  assert road.run(4) == 70.
+  assert helper.route_congestion_cap.automatic_cap_kph == 70.
+  drive.sm.valid['carrotNavi'] = True
+  road.traffic = [(0, 9000, 3)]
+  assert road.run(2) == 70.
+  assert chimes == [True]
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+
+  road.nav.navigationStatus.guidanceActive = False
+  assert road.run(1) == 70.  # Ending guidance releases the ceiling without restoring.
+  assert helper.route_congestion_cap.automatic_cap_kph is None
+  drive.state.navSpeedLimit = 100.
+  assert road.run(1) == 110.
+
+
+def test_route_congestion_keeps_the_cap_on_reconnect_while_jam_is_ahead(auto_drive, monkeypatch):
+  drive, helper, _, logs, road = _route_congestion_drive(
+    auto_drive, monkeypatch, [(0, 460, 1), (460, 500, 3), (960, 1500, 1)])
+  assert road.run(1) == 70.
+  drive.sm.valid['carrotNavi'] = False
+  assert road.run(1) == 70.
+
+  road.nav.sessionId = 'safe-guidance-reconnected'
+  road.rebase()
+  drive.sm.valid['carrotNavi'] = True
+  drive.state.navSpeedLimit = 120.
+  assert road.run(1) == 70.
+  assert helper.route_congestion_cap.safe_coordinate_uncertain
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+  assert road.run(40) == 70.  # Passing the unverified zone clears it without a restore event.
+  assert helper.route_congestion_cap.automatic_cap_kph is None
+
+
+def test_route_congestion_guided_length_refresh_does_not_erase_cap_or_rearm_zone(auto_drive, monkeypatch):
+  drive, helper, _, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  road.nav.route.safeGuidanceAhead = False
+  road.nav.navigationStatus.routePresent = True
+  assert road.run(1) == 70.
+
+  road.now += .1
+  road.publish()
+  road.nav.route.totalDistanceM += 100
+  road.nav.route.remainingDistanceM += 100
+  drive.state.navSpeedLimit = 120.
+  assert step(drive, road.now) == 70.
+  assert helper.route_congestion_cap.automatic_cap_kph == 70.
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+
+
+def test_route_congestion_respects_the_driver_setpoint_without_raising_it_further(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  assert road.run(1) == 70.
+  manual_speed = tap(drive, road.now + .1)
+  assert manual_speed > 70.
+  learned_offset = helper.auto_speed_offset
+  drive.state.navSpeedLimit = 110.
+  assert road.run(2) == manual_speed
+  assert helper.auto_speed_offset == learned_offset
+  assert chimes == [True]
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+
+
+@pytest.mark.parametrize('map_source', (0, 2))
+def test_route_congestion_caps_carrot_return_and_deferred_camera_restore(auto_drive, monkeypatch, map_source):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  assert road.run(1) == 70.
+  drive.state.mapSource = map_source
+  drive.state.navSectionValid = True
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 45.
+  helper.carrot_cruise_active = helper.prev_carrot_active = True
+  helper._carrot_cruise_saved_op_speed = helper._carrot_auto_shadow_target = 110.
+  drive.state.gasPressed = True
+  assert step(drive, road.now + .1) == 70.
+  assert not helper.carrot_cruise_active
+  drive.state.gasPressed = False
+  drive.state.mapSource = 0
+  assert road.run(2) == 70.
+  assert helper._carrot_restore_deferred_target is None
+  assert chimes == [True]
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+
+
+def test_route_congestion_caps_remote_go_restore_but_respects_explicit_speed(auto_drive, monkeypatch):
+  drive, helper, _, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)])
+  assert road.run(1) == 70.
+  helper.v_cruise_kph = helper.v_cruise_cluster_kph = 45.
+  helper.carrot_cruise_active = helper.prev_carrot_active = True
+  helper._carrot_cruise_saved_op_speed = helper._carrot_auto_shadow_target = 110.
+
+  cmd = custom.CarrotMan(carrotCmdIndex=1, carrotCmd='CRUISE', carrotArg='GO', desiredSpeed=250.)
+  drive.sm.data['carrotMan'] = cmd
+  drive.sm.alive['carrotMan'] = True
+  assert step(drive, road.now + .1) == 70.
+  assert not helper.carrot_cruise_active
+  assert not helper._auto_mode_manual_speed_change
+
+  cmd.carrotCmdIndex, cmd.carrotCmd, cmd.carrotArg = 2, 'SPEED', '85'
+  assert step(drive, road.now + .2) == 85.
+  assert helper._auto_mode_manual_speed_change
+  drive.state.navSpeedLimit = 110.
+  assert road.run(2) == 85.
+  assert helper.auto_speed_offset == 10.
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+
+
 def test_toll_signal_is_silent_but_a_real_limit_change_still_chimes_once(auto_drive, monkeypatch):
   drive = auto_drive
   helper = configure(drive, speed=120., pure=100., mixed=100., prior=100.)

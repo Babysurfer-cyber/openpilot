@@ -258,6 +258,7 @@ class VCruiseCarrot:
     self._auto_mode_manual_speed_change = False
     self._auto_mode_notification_sent = False
     self._auto_mode_automatic_target_change = False
+    self._auto_mode_notice_limit: float | None = None
     self.auto_speed_offset = 10.0
     self._auto_mode_active_last = False
     self._reset_auto_mode_session()
@@ -319,6 +320,7 @@ class VCruiseCarrot:
     self._add_log("")
     self._auto_mode_notification_sent = False
     self._auto_mode_automatic_target_change = False
+    self._auto_mode_notice_limit = None
     self.update_params(is_metric)
     self.frame += 1
     if CS.gearShifter != GearShifter.drive:
@@ -384,39 +386,43 @@ class VCruiseCarrot:
     # 버튼 입력을 처리해서 v_cruise_kph를 가져오는 기존 코드
     recovery_user_command = (self.carrot_cmd_index != self.carrot_cmd_index_last
                              and self.carrot_cmd in ("CRUISE", "SPEED"))
-    v_cruise_kph = self._update_cruise_buttons(CS, CC, self.v_cruise_kph)
+    v_cruise_kph = self._update_cruise_buttons(CS, CC, self.v_cruise_kph, defer_auto_notice=True)
 
-    # Navigation traffic is a one-shot preview, not a continuous speed clamp.
-    # After an entry event, manual +/- may change the speed without rearming
-    # that same section. A NEW slow/jam section is evaluated independently.
+    # The event is one-shot. The active zone separately limits automatic
+    # increases from road limits and from all Carrot Cruise restore paths.
+    traffic = self.route_congestion_cap
+    mode5_set_speed = self.current_driving_mode == 5 and (not self.CP.pcmCruise or self.speed_from_pcm != 1)
+    if not mode5_set_speed:
+      traffic.release_restriction("auto_mode_ended")
+    elif CS.gearShifter != GearShifter.drive:
+      traffic.release_restriction("left_drive")
+    elif self._cruise_cancel_state:
+      traffic.release_restriction("cruise_canceled")
     before_traffic_speed = float(v_cruise_kph)
-    v_cruise_kph, traffic_action = self.route_congestion_cap.update(
+    v_cruise_kph, traffic_action = traffic.update(
       before_traffic_speed, float(CS.vEgo) * CV.MS_TO_KPH, sm,
-      engaged=(self.current_driving_mode == 5 and CC.enabled and CS.cruiseState.available
+      engaged=(mode5_set_speed and CC.enabled and CS.cruiseState.available
                and CS.gearShifter == GearShifter.drive and CS.canValid
                and not CS.brakePressed and not CS.regenBraking
-               and not self._cruise_cancel_state and self._activate_cruise >= 0
-               and (not self.CP.pcmCruise or self.speed_from_pcm != 1)),
+               and not self._cruise_cancel_state and self._activate_cruise >= 0),
       manual_speed_change=self._auto_mode_manual_speed_change,
       gas_pressed=CS.gasPressed,
       clear_target_kph=self._route_clear_target(CS),
     )
-    traffic_changed = abs(float(v_cruise_kph) - before_traffic_speed) >= 0.5
-    if traffic_action:
-      self._add_log(f"Auto traffic {traffic_action}: {before_traffic_speed:g} -> {float(v_cruise_kph):g} km/h")
 
-    # The common mode-5 audio event fires for real, automatic setpoint changes.
-    # In particular, a validated good-section return can increase speed once.
-    if ((self._auto_mode_automatic_target_change or traffic_changed)
-        and not self._auto_mode_notification_sent
-        and not self._auto_mode_manual_speed_change
-        and self.current_driving_mode == 5 and CC.enabled and CS.cruiseState.available
-        and CS.gearShifter == GearShifter.drive and CS.canValid
-        and not CS.brakePressed and not CS.regenBraking and not self._cruise_cancel_state
-        and self._activate_cruise >= 0):
-      if not traffic_changed:
-        self._add_log(f"Auto target change: {self.v_cruise_kph:g} -> {float(v_cruise_kph):g} km/h")
-      self._auto_mode_chime()
+    # Allow zero only when the selected target explicitly requests it.
+    dynamic_min = 0 if v_cruise_kph == 0 else self._cruise_speed_min
+    if CS.cruiseState.available and not self.cruise_state_available_last:
+      self._lat_enabled = True
+      if not traffic_action:
+        v_cruise_kph = self.v_ego_kph_set
+    requested_speed = float(v_cruise_kph)
+    if mode5_set_speed:
+      v_cruise_kph = traffic.limit_automatic_increase(
+        requested_speed, float(self.v_cruise_kph_last), manual=self._auto_mode_manual_speed_change,
+        limit_4a3=float(CS.navSpeedLimit), limit_4be=float(CS.speedLimit),
+      )
+    blocked_increase = v_cruise_kph < requested_speed
 
     if self._activate_cruise > 0:
       #self.events.append(EventName.buttonEnable)
@@ -425,14 +431,7 @@ class VCruiseCarrot:
       #self.events.append(EventName.buttonCancel)
       self._cruise_ready = True if self._activate_cruise == -2 else False
 
-    # [방어막 개폐] 목표 속도가 정확히 0일 때만 예외적으로 하한선을 0으로 개방
-    # 오토모드나 당근크루즈 자동 감속 등 모든 자동 제어는 self._cruise_speed_min(5)에 걸립니다.
-    dynamic_min = 0 if v_cruise_kph == 0 else self._cruise_speed_min
-
     if CS.cruiseState.available:
-      if not self.cruise_state_available_last:
-        self._lat_enabled = True
-        v_cruise_kph = self.v_ego_kph_set
       if not self.CP.pcmCruise:
         # if stock cruise is completely disabled, then we can use our own set speed logic
         self.v_cruise_kph = np.clip(v_cruise_kph, dynamic_min, self._cruise_speed_max)
@@ -447,6 +446,30 @@ class VCruiseCarrot:
     else:
       self.v_cruise_kph = np.clip(v_cruise_kph, dynamic_min, self._cruise_speed_max)
       self.v_cruise_cluster_kph = self.v_cruise_kph
+
+    applied_speed = float(self.v_cruise_kph)
+    if traffic_action:
+      self._add_log(f"Auto traffic {traffic_action}: {self.v_cruise_kph_last:g} -> {applied_speed:g} km/h")
+
+    # Notify from the applied speed. A road-limit event superseded by traffic
+    # must not announce an increase or emit a second chime.
+    if (mode5_set_speed and applied_speed != self.v_cruise_kph_last and not blocked_increase
+        and not self._auto_mode_notification_sent and not self._auto_mode_manual_speed_change
+        and CC.enabled and CS.cruiseState.available
+        and CS.gearShifter == GearShifter.drive and CS.canValid
+        and not CS.brakePressed and not CS.regenBraking and not self._cruise_cancel_state
+        and self._activate_cruise >= 0):
+      if traffic_action and (abs(applied_speed - before_traffic_speed) >= 0.5
+                             or traffic_action in ("slow_restore", "clear")):
+        self._auto_mode_chime()
+      else:
+        if self._auto_mode_notice_limit is not None and not traffic_action:
+          self._add_log(f"Auto speed: {self._auto_mode_notice_limit:g} -> {applied_speed:g} km/h")
+          self._auto_mode_prompt(f"오토 속도 변경: {int(self._auto_mode_notice_limit)}km/h 🔔")
+        if self._auto_mode_automatic_target_change and not self._auto_mode_notification_sent:
+          if not traffic_action:
+            self._add_log(f"Auto target change: {self.v_cruise_kph_last:g} -> {applied_speed:g} km/h")
+          self._auto_mode_chime()
 
     self._update_can_cruise_recovery(CS, CC, sm, driver_command=recovery_user_command)
     self.cruise_state_available_last = CS.cruiseState.available
@@ -650,7 +673,7 @@ class VCruiseCarrot:
     else:
       self._add_log(f"ATC {'ON' if self._atc_toggle_enabled and configured_mode > 0 else 'OFF'}")
 
-  def _update_cruise_buttons(self, CS, CC, v_cruise_kph):
+  def _update_cruise_buttons(self, CS, CC, v_cruise_kph, *, defer_auto_notice=False):
     if self.frame % 10 == 0:
       self.current_driving_mode = self.params.get_int("MyDrivingMode")
     button_kph, button_type, long_pressed = self._prepare_buttons(CS, v_cruise_kph)
@@ -958,17 +981,19 @@ class VCruiseCarrot:
     v_cruise_kph = self._update_cruise_state(CS, CC, v_cruise_kph)
     if self.current_driving_mode == 5:
       pedal_speed_change = CS.gasPressed and v_cruise_kph != before_state_speed
-      # Returning via '+' or LFA, or automatically from a gas override, is
-      # not choosing a new auto-mode speed reference.
+      # A Carrot return via '+', LFA, remote GO or gas restores a backup.
+      # An explicit remote SPEED command still chooses a new setpoint.
       auto_returning = automatic_carrot_restore_target is not None
       real_speed_choice = physical_speed_button and not carrot_restore_button
-      self._auto_mode_manual_speed_change = (real_speed_choice or remote_speed_command
+      remote_speed_choice = remote_speed_command and not (carrot_restore_button and self.carrot_cmd == "CRUISE")
+      self._auto_mode_manual_speed_change = (real_speed_choice or remote_speed_choice
                                              or (pedal_speed_change and not auto_returning))
       automatic_target = self._update_auto_mode(
         CS, CC, v_cruise_kph, physical_speed_button=real_speed_choice,
         manual_speed_change=self._auto_mode_manual_speed_change,
         restore_speed=auto_restore_speed,
         automatic_carrot_restore_target=automatic_carrot_restore_target,
+        defer_auto_notice=defer_auto_notice,
       )
       # Compare the policy output with the speed after driver/button and
       # ordinary cruise-state handling. Do not treat those manual changes as
@@ -1127,7 +1152,8 @@ class VCruiseCarrot:
       pass
 
   def _update_auto_mode(self, CS, CC, v_cruise_kph, *, physical_speed_button,
-                        manual_speed_change, restore_speed, automatic_carrot_restore_target=None):
+                        manual_speed_change, restore_speed, automatic_carrot_restore_target=None,
+                        defer_auto_notice=False):
     # The real setpoint is deliberately held at/below vehicle speed in Carrot
     # Cruise. Separately advance the regular mode-5 setpoint so road-limit
     # changes during the coast are not lost when it automatically disengages.
@@ -1147,6 +1173,7 @@ class VCruiseCarrot:
         CS, CC, shadow_target, physical_speed_button=physical_speed_button,
         manual_speed_change=manual_speed_change, restore_speed=None,
         automatic_carrot_restore_target=None,
+        defer_auto_notice=defer_auto_notice,
       )
       if self._auto_mode_active_last:
         self._carrot_auto_shadow_target = updated_target
@@ -1220,10 +1247,12 @@ class VCruiseCarrot:
       CS, CC, v_cruise_kph, physical_speed_button=physical_speed_button,
       manual_speed_change=manual_speed_change, restore_speed=restore_speed,
       automatic_carrot_restore_target=automatic_carrot_restore_target,
+      defer_auto_notice=defer_auto_notice,
     )
 
   def _update_auto_mode_target(self, CS, CC, v_cruise_kph, *, physical_speed_button,
-                               manual_speed_change, restore_speed, automatic_carrot_restore_target=None):
+                               manual_speed_change, restore_speed, automatic_carrot_restore_target=None,
+                               defer_auto_notice=False):
     cancel_held = ((self.button_prev == ButtonType.cancel and self.button_cnt > 0)
                    or any(b.type == ButtonType.cancel and b.pressed for b in CS.buttonEvents))
     if (not CC.enabled or CS.gearShifter != GearShifter.drive or not CS.cruiseState.available
@@ -1433,8 +1462,11 @@ class VCruiseCarrot:
       self.auto_mode_needs_sync = False
       self.auto_sync_speed = None
       if target != v_cruise_kph:
-        self._add_log(f"Auto speed: {target_raw_limit:g} -> {target:g} km/h")
-        self._auto_mode_prompt(f"오토 속도 변경: {int(target_raw_limit)}km/h 🔔")
+        if defer_auto_notice:
+          self._auto_mode_notice_limit = target_raw_limit
+        else:
+          self._add_log(f"Auto speed: {target_raw_limit:g} -> {target:g} km/h")
+          self._auto_mode_prompt(f"오토 속도 변경: {int(target_raw_limit)}km/h 🔔")
       if prepass:
         ego_kph = CS.vEgo * CV.MS_TO_KPH
         detail = f"4A3 {target_raw_limit:g}, HDA target {final_kph:.1f}, ego {ego_kph:.1f}"
