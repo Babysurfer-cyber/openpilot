@@ -613,6 +613,43 @@ struct PandaState @0xa7649e2575e4591e {
   fanStallCount @34 :UInt8;
 
   spiChecksumErrorCount @33 :UInt16;
+  spiHostDiagnostics @37 :SpiHostDiagnostics;
+  spiFirmwareDiagnostics @38 :SpiFirmwareDiagnostics;
+
+  struct SpiHostDiagnostics {
+    attempts @0 :UInt32;
+    successes @1 :UInt32;
+    headerNacks @2 :UInt32;
+    dataNacks @3 :UInt32;
+    headerTimeouts @4 :UInt32;
+    dataTimeouts @5 :UInt32;
+    responseChecksums @6 :UInt32;
+    ioFailures @7 :UInt32;
+    retries @8 :UInt32;
+    retrySuccesses @9 :UInt32;
+    retryFailures @10 :UInt32;
+    failedRequests @11 :UInt32;
+    resyncPolls @12 :UInt32;
+    bytes @13 :UInt32;
+  }
+
+  struct SpiFirmwareDiagnostics {
+    version @0 :UInt32;
+    headers @1 :UInt32;
+    dataPackets @2 :UInt32;
+    headerSyncFailures @3 :UInt32;
+    headerChecksumFailures @4 :UInt32;
+    dataChecksumFailures @5 :UInt32;
+    headerNacks @6 :UInt32;
+    dataNacks @7 :UInt32;
+    canBackpressureNacks @8 :UInt32;
+    versionQueries @9 :UInt32;
+    unexpectedRxStates @10 :UInt32;
+    unexpectedTxStates @11 :UInt32;
+    spiStatus @12 :UInt32;
+    dmaErrorFlags @13 :UInt32;
+  }
+
 
   harnessStatus @21 :HarnessStatus;
   sbu1Voltage @35 :Float32;
@@ -718,6 +755,29 @@ struct PandaState @0xa7649e2575e4591e {
     irq1CallRate @22 :UInt32;
     irq2CallRate @23 :UInt32;
     canCoreResetCnt @24 :UInt32;
+    diagnostics @25 :Diagnostics;
+
+    struct Diagnostics {
+      version @0 :UInt32;
+      busOffEntries @1 :UInt32;
+      busOffExits @2 :UInt32;
+      passiveEntries @3 :UInt32;
+      passiveExits @4 :UInt32;
+      warningEntries @5 :UInt32;
+      warningExits @6 :UInt32;
+      lastBusOffTransitionUs @7 :UInt32;
+      lastPassiveTransitionUs @8 :UInt32;
+      ackResets @9 :UInt32;
+      busOffResets @10 :UInt32;
+      requestedResets @11 :UInt32;
+      lastResetUs @12 :UInt32;
+      lastResetInterrupts @13 :UInt32;
+      lastResetPsr @14 :UInt32;
+      lastResetEcr @15 :UInt32;
+      arbitrationErrorCodes @16 :List(UInt32); # by LEC value, only 1 through 6
+      dataErrorCodes @17 :List(UInt32);
+    }
+
 
     enum LecErrorCode {
       noError @0;

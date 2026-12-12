@@ -2,6 +2,7 @@
 
 #include "spi_declarations.h"
 #include "crc.h"
+#include "transport_diagnostics.h"
 
 #ifdef STM32H7
 #define SPI_BUF_SIZE 2048U
@@ -21,6 +22,12 @@ static uint8_t spi_state = SPI_STATE_HEADER;
 static uint16_t spi_data_len_mosi;
 static bool spi_can_tx_ready = false;
 static const unsigned char version_text[] = "VERSION";
+
+#if defined(STM32H7) && !defined(BOOTSTUB) && !defined(PANDA_JUNGLE)
+#define PANDA_SPI_DIAGNOSTICS
+static spi_firmware_diagnostics_t spi_diagnostics = {.version = PANDA_DIAGNOSTICS_VERSION};
+static uint16_t spi_append_health_diagnostics(const ControlPacket_t *ctrl, uint8_t *response, uint16_t response_len);
+#endif
 
 static uint16_t spi_version_packet(uint8_t *out) {
   // this protocol version request is a stable portion of
@@ -97,16 +104,31 @@ void spi_rx_done(void) {
   spi_data_len_miso = (spi_buf_rx[5] << 8) | spi_buf_rx[4];
 
   if (memcmp(spi_buf_rx, version_text, 7) == 0) {
+#ifdef PANDA_SPI_DIAGNOSTICS
+    spi_diagnostics.version_queries++;
+#endif
     response_len = spi_version_packet(spi_buf_tx);
     next_rx_state = SPI_STATE_HEADER_NACK;;
   } else if (spi_state == SPI_STATE_HEADER) {
     checksum_valid = validate_checksum(spi_buf_rx, SPI_HEADER_SIZE);
+#ifdef PANDA_SPI_DIAGNOSTICS
+    spi_diagnostics.headers++;
+    // A failed sync means the bytes might not be a header at all.
+    if (spi_buf_rx[0] != SPI_SYNC_BYTE) {
+      spi_diagnostics.header_sync_failures++;
+    } else if (!checksum_valid) {
+      spi_diagnostics.header_checksum_failures++;
+    }
+#endif
     if ((spi_buf_rx[0] == SPI_SYNC_BYTE) && checksum_valid) {
       // response: ACK and start receiving data portion
       spi_buf_tx[0] = SPI_HACK;
       next_rx_state = SPI_STATE_HEADER_ACK;
       response_len = 1U;
     } else {
+#ifdef PANDA_SPI_DIAGNOSTICS
+      spi_diagnostics.header_nacks++;
+#endif
       // response: NACK and reset state machine
       #ifdef DEBUG_SPI
         print("- incorrect header sync or checksum "); hexdump(spi_buf_rx, SPI_HEADER_SIZE);
@@ -119,12 +141,23 @@ void spi_rx_done(void) {
     // We got everything! Based on the endpoint specified, call the appropriate handler
     bool response_ack = false;
     checksum_valid = validate_checksum(&(spi_buf_rx[SPI_HEADER_SIZE]), spi_data_len_mosi + 1U);
+#ifdef PANDA_SPI_DIAGNOSTICS
+    spi_diagnostics.data_packets++;
+    if (!checksum_valid) {
+      spi_diagnostics.data_checksum_failures++;
+    }
+#endif
     if (checksum_valid) {
       if (spi_endpoint == 0U) {
         if (spi_data_len_mosi >= sizeof(ControlPacket_t)) {
           ControlPacket_t ctrl = {0};
           (void)memcpy((uint8_t*)&ctrl, &spi_buf_rx[SPI_HEADER_SIZE], sizeof(ControlPacket_t));
           response_len = comms_control_handler(&ctrl, &spi_buf_tx[3]);
+#ifdef PANDA_SPI_DIAGNOSTICS
+          if (ctrl.param2 == PANDA_DIAGNOSTICS_PARAM) {
+            response_len = spi_append_health_diagnostics(&ctrl, &spi_buf_tx[3], response_len);
+          }
+#endif
           response_ack = true;
         } else {
           print("SPI: insufficient data for control handler\n");
@@ -147,6 +180,9 @@ void spi_rx_done(void) {
             response_ack = true;
           } else {
             response_ack = false;
+#ifdef PANDA_SPI_DIAGNOSTICS
+            spi_diagnostics.can_backpressure_nacks++;
+#endif
             print("SPI: CAN NACK\n");
           }
         } else {
@@ -173,6 +209,9 @@ void spi_rx_done(void) {
     }
 
     if (!response_ack) {
+#ifdef PANDA_SPI_DIAGNOSTICS
+      spi_diagnostics.data_nacks++;
+#endif
       spi_buf_tx[0] = SPI_NACK;
       next_rx_state = SPI_STATE_HEADER_NACK;
       response_len = 1U;
@@ -193,6 +232,9 @@ void spi_rx_done(void) {
       next_rx_state = SPI_STATE_DATA_TX;
     }
   } else {
+#ifdef PANDA_SPI_DIAGNOSTICS
+    spi_diagnostics.unexpected_rx_states++;
+#endif
     print("SPI: RX unexpected state: "); puth(spi_state); print("\n");
   }
 
@@ -227,6 +269,9 @@ void spi_tx_done(bool reset) {
   } else {
     spi_state = SPI_STATE_HEADER;
     llspi_mosi_dma(spi_buf_rx, SPI_HEADER_SIZE);
+#ifdef PANDA_SPI_DIAGNOSTICS
+    spi_diagnostics.unexpected_tx_states++;
+#endif
     print("SPI: TX unexpected state: "); puth(spi_state); print("\n");
   }
 }

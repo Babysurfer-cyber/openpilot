@@ -394,3 +394,29 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
   }
   return resp_len;
 }
+
+
+#ifdef PANDA_SPI_DIAGNOSTICS
+static uint16_t spi_append_health_diagnostics(const ControlPacket_t *ctrl, uint8_t *response, uint16_t response_len) {
+  uint16_t length = response_len;
+  if ((ctrl->request == 0xd2U) && (response_len == sizeof(struct health_t)) &&
+      (ctrl->length >= (sizeof(struct health_t) + sizeof(spi_diagnostics)))) {
+    // Sample the status flags without enabling new interrupts or clearing any flags.
+    spi_diagnostics.spi_status = SPI4->SR & (SPI_SR_OVR | SPI_SR_UDR | SPI_SR_MODF | SPI_SR_TIFRE);
+    spi_diagnostics.dma_error_flags = DMA2->LISR & (DMA_LISR_FEIF2 | DMA_LISR_DMEIF2 | DMA_LISR_TEIF2 |
+                                                  DMA_LISR_FEIF3 | DMA_LISR_DMEIF3 | DMA_LISR_TEIF3);
+    (void)memcpy(&response[response_len], &spi_diagnostics, sizeof(spi_diagnostics));
+    length += sizeof(spi_diagnostics);
+  } else if ((ctrl->request == 0xc2U) && (ctrl->param1 < PANDA_CAN_CNT) && (response_len == sizeof(can_health_t)) &&
+             (ctrl->length >= (sizeof(can_health_t) + sizeof(can_firmware_diagnostics_t)))) {
+    ENTER_CRITICAL();
+    can_diagnostics[ctrl->param1].version = PANDA_DIAGNOSTICS_VERSION;
+    (void)memcpy(&response[response_len], &can_diagnostics[ctrl->param1], sizeof(can_firmware_diagnostics_t));
+    EXIT_CRITICAL();
+    length += sizeof(can_firmware_diagnostics_t);
+  } else {
+    // Keep the normal response for all other commands and legacy sizes.
+  }
+  return length;
+}
+#endif

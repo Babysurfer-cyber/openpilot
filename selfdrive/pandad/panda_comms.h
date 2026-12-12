@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,12 +19,21 @@
 #define SPI_BUF_SIZE 2048
 
 
+enum class SpiDiagnosticCounter {
+  Attempts, Successes, HeaderNacks, DataNacks, HeaderTimeouts, DataTimeouts,
+  ResponseChecksums, IoFailures, Retries, RetrySuccesses, RetryFailures,
+  FailedRequests, ResyncPolls, Bytes, Count,
+};
+constexpr size_t SPI_DIAGNOSTIC_COUNT = static_cast<size_t>(SpiDiagnosticCounter::Count);
+using SpiHostDiagnostics = std::array<uint32_t, SPI_DIAGNOSTIC_COUNT>;
+
 // comms base class
 class PandaCommsHandle {
 public:
   PandaCommsHandle(std::string serial) {}
   virtual ~PandaCommsHandle() {}
   virtual void cleanup() = 0;
+  virtual std::optional<SpiHostDiagnostics> spi_diagnostics() const { return std::nullopt; }
 
   std::string hw_serial;
   std::atomic<bool> connected = true;
@@ -72,6 +83,7 @@ public:
   int bulk_write(unsigned char endpoint, unsigned char* data, int length, unsigned int timeout=TIMEOUT);
   int bulk_read(unsigned char endpoint, unsigned char* data, int length, unsigned int timeout=TIMEOUT);
   void cleanup();
+  std::optional<SpiHostDiagnostics> spi_diagnostics() const override;
 
   static std::vector<std::string> list();
 
@@ -89,5 +101,9 @@ private:
 
   spi_header header;
   uint32_t xfer_count = 0;
+  std::array<std::atomic<uint32_t>, SPI_DIAGNOSTIC_COUNT> diagnostics{};
+  void count_diagnostic(SpiDiagnosticCounter counter, uint32_t count = 1U) {
+    diagnostics[static_cast<size_t>(counter)].fetch_add(count, std::memory_order_relaxed);
+  }
 };
 #endif

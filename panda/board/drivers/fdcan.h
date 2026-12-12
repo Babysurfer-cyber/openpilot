@@ -1,4 +1,9 @@
 #include "fdcan_declarations.h"
+#include "transport_diagnostics.h"
+
+#ifndef PANDA_JUNGLE
+static can_firmware_diagnostics_t can_diagnostics[CANS_ARRAY_SIZE];
+#endif
 
 FDCAN_GlobalTypeDef *cans[CANS_ARRAY_SIZE] = {FDCAN1, FDCAN2, FDCAN3};
 
@@ -18,17 +23,42 @@ static bool can_set_speed(uint8_t can_number) {
   return ret;
 }
 
-void can_clear_send(FDCAN_GlobalTypeDef *FDCANx, uint8_t can_number) {
+static void can_clear_send_with_reason(FDCAN_GlobalTypeDef *FDCANx, uint8_t can_number, uint32_t irq,
+                                       uint32_t reason, uint32_t psr, uint32_t ecr) {
   static uint32_t last_reset = 0U;
   uint32_t time = microsecond_timer_get();
 
   // Resetting CAN core is a slow blocking operation, limit frequency
   if (get_ts_elapsed(time, last_reset) > 100000U) {  // 10 Hz
     can_health[can_number].can_core_reset_cnt += 1U;
+#ifndef PANDA_JUNGLE
+    can_firmware_diagnostics_t *diagnostics = &can_diagnostics[can_number];
+    if (reason == CAN_RESET_BUS_OFF) {
+      diagnostics->bus_off_resets++;
+    } else if (reason == CAN_RESET_ACK_ERROR) {
+      diagnostics->ack_resets++;
+    } else {
+      diagnostics->requested_resets++;
+    }
+    diagnostics->last_reset_us = time;
+    diagnostics->last_reset_interrupts = irq;
+    diagnostics->last_reset_psr = psr;
+    diagnostics->last_reset_ecr = ecr;
+#else
+    (void)irq;
+    (void)reason;
+    (void)psr;
+    (void)ecr;
+#endif
     can_health[can_number].total_tx_lost_cnt += (FDCAN_TX_FIFO_EL_CNT - (FDCANx->TXFQS & FDCAN_TXFQS_TFFL)); // TX FIFO msgs will be lost after reset
     llcan_clear_send(FDCANx);
     last_reset = time;
   }
+}
+
+void can_clear_send(FDCAN_GlobalTypeDef *FDCANx, uint8_t can_number) {
+  // Do not add reads of PSR or ECR. Reading PSR affects the LEC/DLEC state.
+  can_clear_send_with_reason(FDCANx, can_number, 0U, CAN_RESET_REQUESTED, 0U, 0U);
 }
 
 void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
@@ -41,6 +71,23 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
   FDCAN_GlobalTypeDef *FDCANx = CANIF_FROM_CAN_NUM(can_number);
   uint32_t psr_reg = FDCANx->PSR;
   uint32_t ecr_reg = FDCANx->ECR;
+
+#ifndef PANDA_JUNGLE
+  can_firmware_diagnostics_t *diagnostics = &can_diagnostics[can_number];
+  const bool bus_off = (psr_reg & FDCAN_PSR_BO) != 0U;
+  const bool passive = (psr_reg & FDCAN_PSR_EP) != 0U;
+  const bool warning = (psr_reg & FDCAN_PSR_EW) != 0U;
+  if (record_can_state_transition(&diagnostics->bus_off_entries, &diagnostics->bus_off_exits,
+                                  can_health[can_number].bus_off != 0U, bus_off)) {
+    diagnostics->last_bus_off_transition_us = microsecond_timer_get();
+  }
+  if (record_can_state_transition(&diagnostics->passive_entries, &diagnostics->passive_exits,
+                                  can_health[can_number].error_passive != 0U, passive)) {
+    diagnostics->last_passive_transition_us = microsecond_timer_get();
+  }
+  (void)record_can_state_transition(&diagnostics->warning_entries, &diagnostics->warning_exits,
+                                    can_health[can_number].error_warning != 0U, warning);
+#endif
 
   can_health[can_number].bus_off = ((psr_reg & FDCAN_PSR_BO) >> FDCAN_PSR_BO_Pos);
   can_health[can_number].bus_off_cnt += can_health[can_number].bus_off;
@@ -65,6 +112,16 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
 
 
   if (ir_reg != 0U) {
+#ifndef PANDA_JUNGLE
+    const uint8_t lec = can_health[can_number].last_error;
+    const uint8_t dlec = can_health[can_number].last_data_error;
+    if (((ir_reg & FDCAN_IR_PEA) != 0U) && (lec > 0U) && (lec < 7U)) {
+      diagnostics->arbitration_error_codes[lec]++;
+    }
+    if (((ir_reg & FDCAN_IR_PED) != 0U) && (dlec > 0U) && (dlec < 7U)) {
+      diagnostics->data_error_codes[dlec]++;
+    }
+#endif
     // Clear error interrupts
     FDCANx->IR |= (FDCAN_IR_PED | FDCAN_IR_PEA | FDCAN_IR_EP | FDCAN_IR_BO | FDCAN_IR_RF0L);
     can_health[can_number].total_error_cnt += 1U;
@@ -77,7 +134,8 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
     // 2. H7 gets stuck in bus off recovery state indefinitely
     if ((((can_health[can_number].last_error == CAN_ACK_ERROR) || (can_health[can_number].last_data_error == CAN_ACK_ERROR)) && (can_health[can_number].transmit_error_cnt > 127U)) ||
      ((ir_reg & FDCAN_IR_BO) != 0U)) {
-      can_clear_send(FDCANx, can_number);
+      const uint32_t reason = ((ir_reg & FDCAN_IR_BO) != 0U) ? CAN_RESET_BUS_OFF : CAN_RESET_ACK_ERROR;
+      can_clear_send_with_reason(FDCANx, can_number, ir_reg, reason, psr_reg, ecr_reg);
     }
   }
 }

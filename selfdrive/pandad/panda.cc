@@ -2,7 +2,9 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -106,16 +108,38 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
   handle->control_write(0xb0, ir_pwr, 0);
 }
 
-std::optional<health_t> Panda::get_state() {
-  health_t health {0};
-  int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&health, sizeof(health));
-  return err >= 0 ? std::make_optional(health) : std::nullopt;
+template <typename Health, typename Diagnostics>
+static std::optional<Health> read_health(PandaCommsHandle &handle, uint8_t request, uint16_t bus, Diagnostics *diagnostics) {
+  Health health{};
+  if (diagnostics == nullptr) {
+    const int bytes = handle.control_read(request, bus, 0U, reinterpret_cast<uint8_t *>(&health), sizeof(Health));
+    return bytes >= 0 ? std::make_optional(health) : std::nullopt;
+  }
+
+  std::array<uint8_t, sizeof(Health) + sizeof(Diagnostics)> response{};
+  const int bytes = handle.control_read(request, bus, PANDA_DIAGNOSTICS_PARAM, response.data(), response.size());
+  if (bytes < 0) {
+    return std::nullopt;
+  }
+
+  std::memcpy(&health, response.data(), std::min(sizeof(health), static_cast<size_t>(bytes)));
+  // An older firmware returns only the original health packet.
+  if (bytes == static_cast<int>(response.size())) {
+    Diagnostics snapshot{};
+    std::memcpy(&snapshot, response.data() + sizeof(health), sizeof(snapshot));
+    if (snapshot.version == PANDA_DIAGNOSTICS_VERSION) {
+      *diagnostics = snapshot;
+    }
+  }
+  return health;
 }
 
-std::optional<can_health_t> Panda::get_can_state(uint16_t can_number) {
-  can_health_t can_health {0};
-  int err = handle->control_read(0xc2, can_number, 0, (unsigned char*)&can_health, sizeof(can_health));
-  return err >= 0 ? std::make_optional(can_health) : std::nullopt;
+std::optional<health_t> Panda::get_state(spi_firmware_diagnostics_t *diagnostics) {
+  return read_health<health_t>(*handle, 0xd2, 0, diagnostics);
+}
+
+std::optional<can_health_t> Panda::get_can_state(uint16_t can_number, can_firmware_diagnostics_t *diagnostics) {
+  return read_health<can_health_t>(*handle, 0xc2, can_number, diagnostics);
 }
 
 void Panda::set_loopback(bool loopback) {
