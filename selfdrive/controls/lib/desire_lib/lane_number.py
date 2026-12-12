@@ -43,7 +43,7 @@ an included one.
 
 ATC lane change gate (atc_lane_gate, "atc left/right" and the lane changes of "turn left/right", either
 navigation): the same estimate decides whether an ATC lane change toward a side may be evaluated at all. Off the
-highway (0x4A3 navLinkClass not 1..3) the ATC estimate counts a real lane from 2.9 m (lane_min_width). Lane 1 is
+highway (0x4A3 navLinkClass not 1..3) the ATC estimate counts a real lane from 2.5 m (lane_min_width). Lane 1 is
 the leftmost lane; the map count only bounds. For a turn only its lane change is held, never its turn signal.
   hold    no valid map lane count, a one-lane road (map), ego lane unknown, map and camera disagree, or the
           estimate has not held CONFIRM_S yet
@@ -444,7 +444,7 @@ class LaneContext:
   """Physical lane, bus-only lane and its operation for ATC to refer to: updated on every frame on every road.
 
   The ATC lane gate (LaneNumber.atc_lane_gate) judges with it; the general-lane-2 rule of the automatic overtake is
-  not applied to ATC. Its own LanePosition uses lane_min_width(): 2.9 m off the highway (the overtake's stays 3.4 m)."""
+  not applied to ATC. Its own LanePosition uses lane_min_width(): 2.5 m off the highway (the overtake uses 3.0 m)."""
   def __init__(self) -> None:
     self.lane = LanePosition()
     self.lanes = LaneNumber()

@@ -185,9 +185,22 @@ def test_lane3_is_not_lane2():
   assert position.left_lane_exists and not position.in_lane2
 
 
-def test_narrow_left_space_is_not_a_lane():
-  position = _settle(LanePosition(), _lane_model((-4.95, -1.75, 1.75, 5.25), (-5.5, 12.0)))  # 3.2 m
-  assert not position.left_lane_exists and not position.in_lane2
+@pytest.mark.parametrize("width,exists", [(2.9, False), (3.0, True), (3.2, True)])
+def test_highway_left_lane_width_boundary(width, exists):
+  model = _lane_model((-1.75 - width, -1.75, 1.75, 5.25), (-2.75 - width, 12.0))
+  position = _settle(LanePosition(), model)
+  assert position.left_lane_exists == exists
+  assert position.in_lane2 == exists
+
+
+@pytest.mark.parametrize("width,exists", [(2.4, False), (2.5, True), (2.75, True)])
+def test_general_road_left_lane_width_boundary(width, exists):
+  model = _lane_model((-1.75 - width, -1.75, 1.75, 5.25), (-2.75 - width, 12.0))
+  position = LanePosition()
+  for _ in range(frames(3.5)):
+    position.update(model, WHITE_DASHED, min_width=2.5)
+  assert position.left_lane_exists == exists
+  assert position.in_lane2 == exists
 
 
 def test_yellow_line_road_edge_or_barrier_on_the_left_means_lane1():
@@ -334,13 +347,11 @@ def test_other_decel_control_blocks(monkeypatch, source):
   assert not rig.run_until(S.ARMED, 8.0)
 
 
-def test_lane1_car_must_be_20_faster_than_the_lead(monkeypatch):
-  slow = Rig(monkeypatch)
-  slow.left_car(dist=80., kph=100.)   # only 15 faster than the 85 km/h lead
-  assert not slow.run_until(S.ARMED, 8.0)
-  fast = Rig(monkeypatch)
-  fast.left_car(dist=80., kph=106.)
-  assert fast.run_until(S.ARMED, 8.0)
+@pytest.mark.parametrize("left_kph,arms", [(99.9, False), (100., True), (106., True)])
+def test_lane1_car_must_be_15_faster_than_the_lead(monkeypatch, left_kph, arms):
+  rig = Rig(monkeypatch)
+  rig.left_car(dist=80., kph=left_kph)  # the default lead travels at 85 km/h
+  assert rig.run_until(S.ARMED, 8.0) == arms
 
 
 @pytest.mark.parametrize("turn_info,dist,blocked", [(2, 1500, True), (4, 1999, True), (1, 2500, False), (-1, 500, False)])

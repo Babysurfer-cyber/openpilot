@@ -154,7 +154,7 @@ def test_nonfinite_profile_is_unknown():
 
 def test_overtake_still_requires_target_width_and_bsd():
   car = _car()
-  fusion, position, _, _ = _run(_model(3.2), car)
+  fusion, position, _, _ = _run(_model(2.9), car)
   ovt = AutoOvertake()
   ovt.lanes, ovt.lane = fusion.lanes, position
   radar = SimpleNamespace(leadsLeft=[], leadsRight=[])
