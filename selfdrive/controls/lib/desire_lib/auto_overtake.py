@@ -59,7 +59,8 @@ LaneChangeDirection = log.LaneChangeDirection
 # start conditions
 LEAD_MAX_DIST_M = 100.0
 LEAD_MIN_SPEED_KPH = 60.0
-LEAD_SLOWER_THAN_CRUISE_KPH = 20.0
+LEAD_SLOWER_THAN_CRUISE_KPH = 15.0
+RETURN_SLOWER_THAN_CRUISE_KPH = 20.0  # keep the existing return policy
 LEFT_LANE_FASTER_KPH = 20.0
 LEFT_LANE_SCAN_M = 150.0
 ROUTE_MANEUVER_BLOCK_M = 2000.0
@@ -437,7 +438,8 @@ class AutoOvertake:
     lead_kph = float(lead.vLead) * CV.MS_TO_KPH
     if lead_kph < LEAD_MIN_SPEED_KPH:
       return False, "lead below 60"
-    if v_cruise_kph - lead_kph < LEAD_SLOWER_THAN_CRUISE_KPH:
+    # Float32 radar speed can round an exact threshold slightly above its nominal value.
+    if v_cruise_kph - lead_kph < LEAD_SLOWER_THAN_CRUISE_KPH - 1e-5:
       return False, "lead not slow"
     left = [lead for lead in adjacent_lane_leads(radarState.leadsLeft) if float(lead.dRel) <= LEFT_LANE_SCAN_M]
     # An empty lane 1 counts as fast: nothing is ahead there.
@@ -479,7 +481,7 @@ class AutoOvertake:
     for lead in adjacent_lane_leads(radarState.leadsRight):
       if float(lead.dRel) > RIGHT_LANE_SLOW_SCAN_M:
         break
-      if float(lead.vLead) * CV.MS_TO_KPH <= reference - LEAD_SLOWER_THAN_CRUISE_KPH:
+      if float(lead.vLead) * CV.MS_TO_KPH <= reference - RETURN_SLOWER_THAN_CRUISE_KPH:
         return True
     return False
 
