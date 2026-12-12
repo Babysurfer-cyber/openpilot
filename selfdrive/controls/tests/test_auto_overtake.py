@@ -690,6 +690,29 @@ def test_rear_distance_below_19m_does_not_confirm_pass(rig):
   assert not rig.run_until(S.RETURN_WAIT, 5.0)
 
 
+def test_unavailable_rear_data_does_not_spend_the_19_9m_clearance_hold(rig):
+  rig.to_passing()
+  rig.passed_target(dist=19.9)
+  assert not rig.run_until(S.RETURN_WAIT, 8.0)
+  assert rig.ovt.rear_confirmed
+
+  rig.clear_passed_target()
+  rig.state.rightRearRadarValid = False
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_NEAR_HOLD_S + 1.0)
+  assert rig.ovt.rear_near_hold == ovt_module.REAR_NEAR_HOLD_S
+  assert rig.helper.atc_blinker == 0
+
+  rig.state.rightRearRadarValid = True
+  rig.state.rightBlindspot = True
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_NEAR_HOLD_S - 0.2)
+  assert rig.run_until(S.RETURN_WAIT, 0.5)
+  assert not rig.run_until(S.SIGNAL_RIGHT, 3.0)
+  assert rig.helper.atc_blinker == 0
+
+  rig.state.rightBlindspot = False
+  assert rig.run_until(S.SIGNAL_RIGHT, 2.0)
+
+
 def test_a_lane2_car_closer_than_20m_still_blocks_after_60s(rig):
   rig.to_passing()
   rig.passed_target(dist=12.)  # a lane-2 car keeps following 12 m behind
