@@ -2589,7 +2589,6 @@ public:
     bool    atc_enabled = false;
     bool    vehicle_navi_atc_active = false;  // carrotMan: stock-navigation route drives ATC
     int     atc_params_count = 0;
-    bool    atc_mode_background_active = false;
 
     QString szPosRoadName = "";
     QString szPosRoadName_last = ""; // 💡 [추가] 이전 안내 텍스트 기억용
@@ -2711,23 +2710,6 @@ public:
         trafficState = lp.getTrafficState();
         cruiseTarget = lp.getCruiseTarget();
         myDrivingMode = lp.getMyDrivingMode();
-
-        // The AUTO/NORM background follows the exact SAME active gate as the
-        // blinking TBT icon. Do not use an independent ATC mode/string rule or
-        // another clock: both must respond to the _blinker_pulse frame.
-        // TurnInfoDrawer checks message liveness (not sm.valid), so match it
-        // exactly: a flashing icon must never lose its companion badge blink.
-        const bool icon_data_ready = carrot_man_alive && sm.alive("modelV2");
-        const bool icon_atc_decel_active = icon_data_ready &&
-            (carrot_man.getActiveCarrot() > 1 || carrot_man.getNGoPosDist() > 0 || carrot_man.getVehicleNaviAtcActive()) &&
-            QString::fromStdString(carrot_man.getDesiredSource()).trimmed().compare("atc", Qt::CaseInsensitive) == 0 &&
-            carrot_man.getDesiredSpeed() < v_cruise;
-        atc_mode_background_active = icon_data_ready &&
-            atc_display_icon_blink_active(
-                carrot_man.getXTurnInfo(), carrot_man.getXDistToTurn(),
-                sm.valid("carState") ? atc_icon_display_distance(car_state.getVEgo()) : 0.0f,
-                carrot_man.getAtcGuideStartDistanceM(), icon_atc_decel_active,
-                QString::fromStdString(carrot_man.getAtcType()).trimmed().endsWith(" canceled", Qt::CaseInsensitive));
 
         // ▼▼▼ [수정] 오토모드(5번) 깜빡임 로직을 '안내음(🔔) 송출 시점'과 100% 완벽 동기화 ▼▼▼
         bool trigger_blink = false;
@@ -3169,22 +3151,19 @@ public:
         int driving_mode = myDrivingMode;// params.getInt("MyDrivingMode");
         NVGcolor mode_color = COLOR_BLUE_ALPHA(210);
         NVGcolor text_color = COLOR_WHITE;
-        // The icon and AUTO/NORM background now change on the same frame:
-        // icon visible -> ATC yellow, icon hidden -> native green/white.
-        // Outside an icon blink window, preserve the existing steady colors.
-        const bool atc_warning_color = atc_mode_background_yellow(
-            atc_enabled, atc_mode_background_active, _blinker_pulse);
+        // Both AUTO and NORM use a steady ATC-enabled color.
+        const bool atc_warning_color = atc_mode_background_yellow(atc_enabled);
         switch (driving_mode) {
         case 1: strcpy(driving_mode_str, tr("ECO").toStdString().c_str()); mode_color = COLOR_GREEN_ALPHA(210);  break;
         case 2: strcpy(driving_mode_str, tr("SAFE").toStdString().c_str()); mode_color = COLOR_ORANGE_ALPHA(210);  text_color = COLOR_WHITE;  break;
         case 3: strcpy(driving_mode_str, tr("NORM").toStdString().c_str());
-                // Native white <-> light ATC yellow on the icon pulse.
+                // Steady light yellow with ATC enabled, white otherwise.
                 mode_color = atc_warning_color ? nvgRGBA(255, 228, 158, 210) : COLOR_WHITE_ALPHA(210);
                 text_color = COLOR_BLACK; break;
         case 4: strcpy(driving_mode_str, tr("FAST").toStdString().c_str()); mode_color = COLOR_RED_ALPHA(210);  break;
         
-        // AUTO background: native green <-> dark ATC yellow, exactly in
-        // phase with the TBT icon. The three-second text pulse is unchanged.
+        // AUTO background is steady: dark yellow with ATC enabled, green otherwise.
+        // The three-second speed-change text pulse is unchanged.
         case 5:
             strcpy(driving_mode_str, tr("AUTO").toStdString().c_str());
             mode_color = atc_warning_color ? nvgRGBA(169, 118, 0, 210) : COLOR_GREEN_ALPHA(210);
