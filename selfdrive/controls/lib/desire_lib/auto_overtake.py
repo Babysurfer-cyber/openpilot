@@ -61,7 +61,7 @@ LEAD_MAX_DIST_M = 100.0
 LEAD_MIN_SPEED_KPH = 60.0
 LEAD_SLOWER_THAN_CRUISE_KPH = 15.0
 RETURN_SLOWER_THAN_CRUISE_KPH = 20.0  # keep the existing return policy
-LEFT_LANE_FASTER_KPH = 20.0
+LEFT_LANE_FASTER_KPH = 15.0
 LEFT_LANE_SCAN_M = 150.0
 ROUTE_MANEUVER_BLOCK_M = 2000.0
 ROUTE_MANEUVER_PASSED_M = -200.0
@@ -443,7 +443,8 @@ class AutoOvertake:
       return False, "lead not slow"
     left = [lead for lead in adjacent_lane_leads(radarState.leadsLeft) if float(lead.dRel) <= LEFT_LANE_SCAN_M]
     # An empty lane 1 counts as fast: nothing is ahead there.
-    if left and float(left[0].vLead) * CV.MS_TO_KPH < lead_kph + LEFT_LANE_FASTER_KPH:
+    # Allow for Float32 radar speed rounding at the inclusive speed-difference boundary.
+    if left and float(left[0].vLead) * CV.MS_TO_KPH < lead_kph + LEFT_LANE_FASTER_KPH - 1e-5:
       return False, "lane 1 not faster"
     if self._decel_control_active(carrotMan, v_cruise_kph):
       return False, "decel control"
