@@ -388,8 +388,8 @@ class AutoOvertake:
   def _decel_control_active(self, carrotMan, v_cruise_kph: float) -> bool:
     source = str(getattr(carrotMan, "desiredSource", "")).strip().lower()
     desired = _finite(getattr(carrotMan, "desiredSpeed", math.nan))
-    # Road speed limit matching is not a deceleration control for overtaking.
-    return source not in ("", "road") and math.isfinite(desired) and desired < v_cruise_kph - 0.5
+    # ROAD and MODEL speed targets still apply to longitudinal control, but do not by themselves block overtaking.
+    return source not in ("", "road", "model") and math.isfinite(desired) and desired < v_cruise_kph - 0.5
 
   @staticmethod
   def _route_blocks(carrotMan) -> bool:
