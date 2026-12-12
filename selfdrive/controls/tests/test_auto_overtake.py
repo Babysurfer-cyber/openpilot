@@ -297,7 +297,8 @@ def test_leaving_highway_link_stops_return_logic(rig):
 @pytest.mark.parametrize("dist,kph,arms", [
   (60., 85., True),     # 25 below cruise
   (60., 90., True),     # exactly 20 below
-  (60., 95., False),    # only 15 below
+  (60., 95., True),     # exactly 15 below
+  (60., 95.1, False),   # less than 15 below
   (60., 55., False),    # below 60 km/h
   (120., 85., False),   # farther than 100 m
 ])
@@ -705,6 +706,13 @@ def test_slow_car_in_lane2_keeps_lane1(rig):
   assert not rig.run_until(S.SIGNAL_RIGHT, 3.0)
   rig.radar.init('leadsRight', 0)
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
+def test_return_slow_car_threshold_stays_at_20_kph(rig):
+  rig.right_car(dist=70., kph=95.)
+  assert not rig.ovt._right_lane_has_slow_car(rig.state, rig.radar)
+  rig.right_car(dist=70., kph=90.)
+  assert rig.ovt._right_lane_has_slow_car(rig.state, rig.radar)
 
 
 def test_new_slow_car_stops_return_before_lamp_confirms(rig):
