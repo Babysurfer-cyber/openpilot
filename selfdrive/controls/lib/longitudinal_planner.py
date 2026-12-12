@@ -18,6 +18,7 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
   get_cutin_predecel_accel_limit,
 )
 from openpilot.selfdrive.controls.lib.human_like_lane_changes import HumanLikeLaneChanges
+from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_speed_error, get_accel_from_plan
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
@@ -128,6 +129,7 @@ class LongitudinalPlanner:
 
     self.params = Params()
     self._human_like_lane_changes = HumanLikeLaneChanges()
+    self.overtake_accel = OvertakeAccelBoost()
 
   @staticmethod
   def parse_model(model_msg):
@@ -218,9 +220,16 @@ class LongitudinalPlanner:
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
+    # Automatic overtake: up to 1.5x the configured speed-band acceleration while overtaking (overtake_accel.py).
+    model_ok = bool(sm.alive['modelV2'] and sm.valid['modelV2'])
+    overtake_gain = self.overtake_accel.update(model_ok, sm['modelV2'].meta.autoOvertakeState)
+
     if self.mpc.mode == 'acc':
       #accel_limits = [A_CRUISE_MIN, get_max_accel(v_ego)]
-      accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego)]
+      if overtake_gain > 1.0:
+        accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego, overtake_gain)]
+      else:
+        accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego)]
       steer_angle_without_offset = sm['carState'].steeringAngleDeg - sm['liveParameters'].angleOffsetDeg
       a_lat_max = 3.0
 

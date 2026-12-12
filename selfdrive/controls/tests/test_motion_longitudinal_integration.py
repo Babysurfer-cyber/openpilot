@@ -25,6 +25,7 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
 )
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan
 from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle_relief
+from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.modeld.constants import ModelConstants, index_function
 from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel
 
@@ -191,6 +192,7 @@ def planner_module(mpc_module):
     "apply_cutin_predecel_accel_limit": apply_cutin_predecel_accel_limit,
     "PrepareAccel": PrepareAccel,
     "HumanLikeLaneChanges": HumanLikeLaneChanges,
+    "OvertakeAccelBoost": OvertakeAccelBoost,
   })
 
 
@@ -216,6 +218,8 @@ class PlannerInputs(dict):
       liveParameters=NS(angleOffsetDeg=0.0), modelV2=model, radarState=radar,
     )
     self.fresh = fresh
+    self.alive = {"modelV2": True}
+    self.valid = {"modelV2": True}
 
   def all_checks(self, service_list):
     assert service_list == ["radarState"]
