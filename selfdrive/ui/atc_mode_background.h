@@ -1,6 +1,11 @@
 #pragma once
 
-// The AUTO/NORM badge shares the existing TBT icon's actual blink phase.
+// AUTO preserves the ATC enabled/disabled indication without blinking.
+inline bool auto_mode_background_yellow(bool atc_enabled) {
+  return atc_enabled;
+}
+
+// The NORM badge shares the existing TBT icon's actual blink phase.
 // When the maneuver icon flashes, use yellow when the icon is visible and
 // the mode's native background when it is hidden. Without icon blinking,
 // preserve the old steady ATC-enabled color. No independent timer or
