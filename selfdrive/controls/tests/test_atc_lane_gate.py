@@ -89,9 +89,8 @@ def test_invalid_map_counts_are_not_used(make):
   assert gate(rig, BLINKER_RIGHT)[0] == 'hold'
 
 
-def test_release_waits_for_confirmation_but_a_hold_is_immediate(make):
+def test_atc_release_does_not_wait_for_overtake_confidence(make):
   rig = make(P2, 3)
-  assert gate(rig, BLINKER_RIGHT) == ("hold", "lane estimate not confirmed") or gate(rig, BLINKER_RIGHT)[0] == ''
   rig.step(frames(CONFIRM_S + 0.5))
   assert gate(rig, BLINKER_RIGHT)[0] == ''
   # The road narrows (3 -> 2 -> 1 on the map): no delay on the way to a hold.
@@ -102,12 +101,14 @@ def test_release_waits_for_confirmation_but_a_hold_is_immediate(make):
   on_road(rig, P1, 1)
   rig.step()
   assert gate(rig, BLINKER_RIGHT)[0] == 'hold'
-  # Back to three lanes: evaluated only once the new estimate has held CONFIRM_S (after the camera's 1 s average).
+  # Allow the camera's 1 s average to settle after the road widens again.
   on_road(rig, P2, 3)
   rig.step(frames(1.5))
-  assert gate(rig, BLINKER_RIGHT) == ("hold", "lane estimate not confirmed")
-  rig.step(frames(CONFIRM_S))
-  assert gate(rig, BLINKER_RIGHT)[0] == ''
+  lanes = rig.helper.lane_context.lanes
+  assert gate(rig, BLINKER_RIGHT) == ("", "")
+  assert lanes.start_block_reason() == "lane number not confirmed"
+  rig.step(frames(CONFIRM_S + 0.05))
+  assert lanes.start_block_reason() == ""
 
 
 # ───────────────────────── DesireHelper: shadow and apply ─────────────────────────
@@ -141,14 +142,21 @@ def test_apply_holds_the_request_and_its_lamp(make, side, road, count, vehicle_n
   assert rig.carrot.atcType == f"atc {side}"  # the guidance itself is not touched
 
 
+@pytest.mark.parametrize('vehicle_navi', (True, False), ids=('stock_navi', 'carrot_navi'))
 @pytest.mark.parametrize('side', ('left', 'right'))
-def test_apply_lets_a_judgeable_road_through(make, side):
-  rig = make(P2, 3, apply=1)
-  rig.step(frames(CONFIRM_S + 0.5))
-  guide(rig, side)
-  rig.step(frames(1.))
+def test_apply_rechecks_waiting_request_as_soon_as_map_count_is_valid(make, side, vehicle_navi):
+  rig = make(P2, 0, apply=1)
+  guide(rig, side, vehicle_navi=vehicle_navi)
+  rig.step()
+  assert rig.helper.atc_lane_gate == ("hold", "map lane count unavailable")
+  assert rig.helper.atc_blinker == 0
+  assert rig.helper.lane_change_state == LCS.off
+
+  on_road(rig, P2, 3)
+  rig.step()
   assert rig.helper.atc_lane_gate == ("", "")
   assert rig.helper.atc_blinker == (1 if side == 'left' else 2)
+  assert rig.helper.lane_change_state != LCS.laneChangeStarting
 
 
 def turn_with_torque(rig, side, seconds=6.):

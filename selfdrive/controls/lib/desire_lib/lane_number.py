@@ -45,12 +45,11 @@ ATC lane change gate (atc_lane_gate, "atc left/right" and the lane changes of "t
 navigation): the same estimate decides whether an ATC lane change toward a side may be evaluated at all. Off the
 highway (0x4A3 navLinkClass not 1..3) the ATC estimate counts a real lane from 2.5 m (lane_min_width). Lane 1 is
 the leftmost lane; the map count only bounds. For a turn only its lane change is held, never its turn signal.
-  hold    no valid map lane count, a one-lane road (map), ego lane unknown, map and camera disagree, or the
-          estimate has not held CONFIRM_S yet
+  hold    no valid map lane count, a one-lane road (map), ego lane unknown, or map and camera disagree
   block   left from lane 1, right from the map's last lane (with a camera lane on that side: a merging road,
           a pocket lane or an unmapped lane is suspected)
   ""      the existing safety conditions (lines, BSD, lane width, steering, lamp) decide as before
-A hold or block applies at once; only the release waits for CONFIRM_S. Nothing here ever allows a lane change.
+The ATC gate evaluates the current estimate on each update. The CONFIRM_S confidence check is used by auto overtake.
 
 Confidence: HIGH once the same estimate (physical, general, bus lane, map count) has held for CONFIRM_S with fresh OEM
 line data and no count mismatch; LOW for an estimate that has not; NONE without a general lane number.
@@ -263,8 +262,6 @@ class LaneNumber:
     if side == 2 and physical == count:
       return "block", (f"lane {physical} of {count}: merge/pocket lane suspected on the right" if self.right_lane_seen
                        else f"lane {physical} of {count}: last lane (map)")
-    if self._stable_timer < CONFIRM_S:
-      return "hold", "lane estimate not confirmed"
     return "", ""
 
   def in_lane(self, general_lane: int, physical_lane: int, layout: LaneLayout, operation: BusOperation) -> str:
