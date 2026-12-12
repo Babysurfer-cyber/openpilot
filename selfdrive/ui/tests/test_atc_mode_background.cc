@@ -15,6 +15,9 @@ int main() {
     // blinking TBT icon is visible; otherwise the native mode color shows.
     assert(atc_mode_background_yellow(true, blinking_icon, pulse) == icon_drawn);
     assert(atc_mode_background_yellow(false, blinking_icon, pulse) == icon_drawn);
+    // AUTO must remain steady across both phases, with or without ATC enabled.
+    assert(auto_mode_background_yellow(true));
+    assert(!auto_mode_background_yellow(false));
   }
 
   // A visible, but non-blinking icon must leave the badge steady.
