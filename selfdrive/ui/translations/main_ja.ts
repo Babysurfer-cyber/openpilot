@@ -834,7 +834,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>0:off, 1:on. Works on highways with the LFA long-press ATC master toggle ON, regardless of the configured ATC mode: lane 2 -&gt; lane 1 -&gt; lane 2. Automatic return waits for the corner radar to measure a car in lane 2 at least 20 m behind (at most 60 s). Fresh rear radar data is required even after the wait. Never overtakes into a bus-only lane (blue line).</source>
+        <source>0:off, 1:automatic overtake and return (previous behavior): lane 2 -&gt; lane 1 -&gt; lane 2. Automatic return waits for the corner radar to measure a car in lane 2 at least 20 m behind (at most 60 s) and for no lane-2 car 10 km/h or more below the cruise set speed. 2:torque approval: overtake from any general lane with a general lane on its left, return only from general lane 1 when every lane-2 car ahead is at or above the set speed or lane 2 is empty; after the turn signal lights, steer toward that side to start, nothing steers without it. Highway only with the LFA long-press ATC master toggle ON, regardless of the configured ATC mode. BSD, a rear car in the target lane (also one approaching beyond the 20 m display range) or missing rear data blocks the lane change; torque never overrides it. Never overtakes into a bus-only lane (blue line).</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

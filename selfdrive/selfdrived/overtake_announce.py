@@ -22,7 +22,7 @@ def as_int(value) -> int:
 class OvertakeTorqueAnnouncer:
   def __init__(self, dt: float = DT_CTRL):
     self.dt = dt
-    self.state_last = None
+    self.state_last: int | None = None
     self.since = {"left": REPEAT_MIN_S, "right": REPEAT_MIN_S}
 
   def update(self, model_ok: bool, model_updated: bool, meta) -> bool:

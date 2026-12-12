@@ -53,7 +53,7 @@ TTC_HOLD_S = 1.0
 TTC_HANDOFF_S = 0.5
 
 
-def _finite(value, default=0.0) -> float:
+def _finite(value, default: float = 0.0) -> float:
   try:
     value = float(value)
   except (TypeError, ValueError):
@@ -76,7 +76,7 @@ class RearSideMonitor:
     self.name = name
     self.reset()
 
-  def reset(self):
+  def reset(self) -> None:
     self.last_dist = 0.0
     self.prev_delta = 0.0
     self.receded_out = False
