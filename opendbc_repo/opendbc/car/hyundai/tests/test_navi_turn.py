@@ -10,7 +10,7 @@ from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.navi_turn import (
   COMPOUND_M, CURVE_HOLD_M, FORK_KIND_EXIT, FORK_KIND_SPLIT, FORK_LEFT, FORK_RIGHT, MAX_OFFSET_M, MAX_PUBLISHED_CURVES,
   MISSED_EXIT_M, PASSED_HOLD_M, ROUTE_MPP, ROUTE_RESET, ROUTE_SELECTED, ROUTE_UNKNOWN, NaviTurn, classify_branch,
-  curve_radius, curve_staircase,
+  curve_radius, curve_span, curve_staircase,
 )
 
 DBC = "hyundai_canfd_generated"
@@ -643,9 +643,9 @@ def test_car_state_copies_the_fork_fields():
 # --- curvature profile (0x4BA PROFILE SHORT, type 1) of the selected route ---
 # VALUE_0 0..511 right, 512..1022 left (s = value - 1024), radius ~3.6 m * (512 - |s|) (EV6 log fit).
 
-def profile(offset=300, value=480, path=8, ptype=1):
+def profile(offset=300, value=480, path=8, ptype=1, span_field=5):
   return PACKER.make_can_msg("NEW_MSG_4BA", 0, {
-    "PROSHORT_OFFSET": offset, "PROSHORT_PATH_INDEX": path, "PROSHORT_DISTANCE": 5,
+    "PROSHORT_OFFSET": offset, "PROSHORT_PATH_INDEX": path, "PROSHORT_DISTANCE": span_field,
     "PROSHORT_VALUE_0": value, "PROSHORT_PROFILE_TYPE": ptype,
   })
 
@@ -662,6 +662,12 @@ def curves(rig):
 ])
 def test_curve_radius(value, radius):
   assert curve_radius(value) == (pytest.approx(radius) if radius is not None else None)
+
+
+@pytest.mark.parametrize(("field", "span"), [(5, 10.0), (20, 40.0), (95, 190.0), (120, 240.0), (1023, 2046.0),
+                                             (0, CURVE_HOLD_M)])
+def test_curve_span(field, span):
+  assert curve_span(field) == span
 
 
 def test_selected_route_curve_is_published_with_dead_reckoned_distance():
@@ -708,14 +714,15 @@ def test_profile_without_any_route_segment_is_ignored():
 def test_repeated_point_takes_its_latest_value_without_a_duplicate():
   rig = Rig().route()
   rig.step([profile(300, 384)])
-  rig.step([profile(299, 480)], move=0.5)
+  rig.step([profile(299, 480, span_field=40)], move=0.5)
   assert len(rig.turn.curves) == 1 and curves(rig) == [(299.5, 115.2)]
+  assert rig.turn.curves[0]["span"] == 80.0
 
 
 def test_passed_point_holds_until_the_next_point():
   rig = Rig().route()
-  rig.step([profile(50, 480)])
-  rig.step([profile(150, 10)])
+  rig.step([profile(50, 480, span_field=50)])
+  rig.step([profile(150, 10, span_field=50)])
   rig.step(move=60.0)
   assert curves(rig) == [(-10.0, 115.2)]  # in the curve; the gentler point ahead needs no lower speed
   rig.step(move=100.0)
@@ -723,13 +730,58 @@ def test_passed_point_holds_until_the_next_point():
   assert len(rig.turn.curves) == 1
 
 
-def test_passed_point_holds_at_most_curve_hold_m():
+@pytest.mark.parametrize("span_field", [10, 20, 120])
+def test_passed_point_holds_for_its_span(span_field):
+  # An intersection point (20-40 m) stops limiting soon after the turn; a long curve (240 m) holds to its end.
+  span = 2.0 * span_field
   rig = Rig().route()
-  rig.step([profile(50, 480)])
+  rig.step([profile(50, 480, span_field=span_field)])
+  rig.step(move=50.0 + span)
+  assert curves(rig) == [(-span, 115.2)]
+  rig.step(move=1.0)
+  assert curves(rig) == [] and rig.turn.curves == []
+
+
+def test_passed_point_without_a_span_holds_for_curve_hold_m():
+  rig = Rig().route()
+  rig.step([profile(50, 480, span_field=0)])
   rig.step(move=50.0 + CURVE_HOLD_M)
   assert curves(rig) == [(-CURVE_HOLD_M, 115.2)]
   rig.step(move=1.0)
   assert curves(rig) == [] and rig.turn.curves == []
+
+
+def test_span_ends_before_a_missing_next_point():
+  # The point after a curve never arrives as a usable one (here an invalid value, which is dropped): the curve's
+  # limit still ends with its span instead of reaching the next valid point.
+  rig = Rig().route()
+  for frame in (profile(50, 501, span_field=20), profile(90, 1023, span_field=60), profile(210, 10)):
+    rig.step([frame])
+  rig.step(move=95.0)
+  assert curves(rig) == [(115.0, 1807.2)]
+
+
+def test_a_re_sent_long_point_keeps_holding_past_an_earlier_short_one():
+  # One long point (280 m) re-sent over the end of a run of short (10 m) ones: the curve holds to its end.
+  rig = Rig().route()
+  rig.step([profile(50, 384, span_field=5)])
+  rig.step([profile(45, 480, span_field=140)])
+  rig.step(move=70.0)
+  assert curves(rig) == [(-25.0, 115.2)]
+  rig.step(move=255.0)
+  assert curves(rig) == [(-280.0, 115.2)]
+  rig.step(move=1.0)
+  assert curves(rig) == [] and rig.turn.curves == []
+
+
+def test_overlapping_passed_points_each_hold_for_their_own_span():
+  rig = Rig().route()
+  rig.step([profile(40, 384, span_field=140)])  # gentle, 40..320 m
+  rig.step([profile(50, 480, span_field=20)])  # tight, 50..90 m
+  rig.step(move=60.0)
+  assert curves(rig) == [(-20.0, 460.8), (-10.0, 115.2)]  # the tighter one sets the speed
+  rig.step(move=40.0)
+  assert curves(rig) == [(-60.0, 460.8)]
 
 
 def test_staircase_merges_closest_neighbors_into_the_nearer_distance_with_the_tighter_radius():
