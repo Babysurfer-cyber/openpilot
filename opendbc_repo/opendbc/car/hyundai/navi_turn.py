@@ -64,12 +64,18 @@ FORK_KIND_EXIT, FORK_KIND_SPLIT = 1, 2
 # fit, log analysis only): VALUE_0 0..511 is a right curve and 512..1022 a left one (s = value - 1024), and the
 # radius is about 3.6-4.0 m * (512 - |s|) on motorways, ramps and city roads alike; 3.6 keeps the estimate on
 # the tight side. Each point is sent once, near the ~2 km horizon edge; a recalculation re-sends the profile
-# from the car at ~2 points/s. A point's value holds until the next point.
+# from the car at ~2 points/s. A point's value covers PROSHORT_DISTANCE * 2 m from the point: in 15 recorded drives
+# that was the distance to the next point for 73 % of consecutive pairs (+-3 m). Most of the rest were re-sends
+# 3-8 m apart or missing points (the span still ends the value). Every passed point therefore holds for its own
+# span, not up to a fixed distance: a short intersection point (20-40 m) no longer drags its speed along the
+# following straight, and a long curve (190-280 m) keeps it to the end. Where a re-sent profile overlaps an
+# earlier one (one long point over several short ones), the tighter radius limits until its span ends.
 CURVATURE_PROFILE_TYPE = 1
 PROFILE_INVALID_VALUE = 1023
 CURVE_RADIUS_STEP_M = 3.6
 CURVE_SAME_POINT_M = 2.0  # profile points are >= ~4 m apart; a closer one is the same point again
-CURVE_HOLD_M = 100.0  # a passed point holds until the next point, at most this far
+CURVE_SPAN_UNIT_M = 2.0  # PROSHORT_DISTANCE unit
+CURVE_HOLD_M = 100.0  # span of a point without one (PROSHORT_DISTANCE 0)
 MAX_CURVE_POINTS = 512
 MAX_PUBLISHED_CURVES = 16
 MOTORWAY_LINK_CLASS = 1
@@ -102,6 +108,11 @@ def curve_radius(value):
     return None
   s = value - 1024 if value >= 512 else value
   return math.copysign(CURVE_RADIUS_STEP_M * (512 - min(abs(s), 511)), s)
+
+
+def curve_span(distance_field):
+  """m a profile point's value covers from the point (PROSHORT_DISTANCE * 2), CURVE_HOLD_M without one."""
+  return distance_field * CURVE_SPAN_UNIT_M if distance_field > 0 else CURVE_HOLD_M
 
 
 def curve_staircase(curves, limit=MAX_PUBLISHED_CURVES):
@@ -327,11 +338,12 @@ class NaviTurn:
     if radius is None or not 0 <= offset <= MAX_OFFSET_M:
       return
     target = distance + offset
+    span = curve_span(int(payload["PROSHORT_DISTANCE"]))
     near = next((c for c in self.curves if abs(c["target"] - target) < CURVE_SAME_POINT_M), None)
     if near is not None:
-      near["radius"] = radius  # the same point sent again: its latest value
+      near["radius"], near["span"] = radius, span  # the same point sent again: its latest value
       return
-    self.curves.append({"target": target, "radius": radius})
+    self.curves.append({"target": target, "radius": radius, "span": span})
     self.curves.sort(key=lambda c: c["target"])
     del self.curves[MAX_CURVE_POINTS:]
 
@@ -347,8 +359,8 @@ class NaviTurn:
 
   def _publish_curves(self, out, distance):
     passed = [c for c in self.curves if c["target"] <= distance]
-    current = passed[-1] if passed and distance - passed[-1]["target"] <= CURVE_HOLD_M else None
-    self.curves = ([current] if current is not None else []) + self.curves[len(passed):]
+    held = [c for c in passed if distance - c["target"] <= c["span"]]  # each passed point limits for its own span
+    self.curves = held + self.curves[len(passed):]
     out.curve_valid = self.path is not None and not self.curve_blocked
     if out.curve_valid:
       stairs = curve_staircase((c["target"] - distance, c["radius"]) for c in self.curves)
