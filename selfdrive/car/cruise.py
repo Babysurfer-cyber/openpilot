@@ -261,6 +261,7 @@ class VCruiseCarrot:
     self._auto_mode_notice_limit: float | None = None
     self.auto_speed_offset = 10.0
     self._auto_mode_active_last = False
+    self.auto_mode_option = 1  # AutoModeOption: mode-5 road limit source, see _auto_pure_source
     self._reset_auto_mode_session()
 
     self._atc_toggle_enabled = self.params.get_bool("AutoTurnControlEnabled")
@@ -291,6 +292,7 @@ class VCruiseCarrot:
       self.applyModelSpeed = self.params.get_float("ApplyModelSpeed") * 0.01
       self.autoSpeedUptoRoadSpeedLimit = self.params.get_float("AutoSpeedUptoRoadSpeedLimit") * 0.01
       self.autoRoadSpeedAdjust = self.params.get_float("AutoRoadSpeedAdjust") * 0.01
+      self.auto_mode_option = self.params.get_int("AutoModeOption")
 
       self.speed_from_pcm = self.params.get_int("SpeedFromPCM")
       self._cruise_speed_unit = self.params.get_int("CruiseSpeedUnit")
@@ -1085,6 +1087,20 @@ class VCruiseCarrot:
       hda_target_kph=float(final_kph), ego_kph=float(ego_kph), v_cruise_kph=float(v_cruise_kph),
       released=False, done=bool(getattr(self, "auto_camera_prepass_done", False)))
 
+  def _auto_pure_source(self, link_class):
+    """Mode-5 road limit source: True 4A3, False the 4BE-mixed limit, None unknown.
+
+    AutoModeOption 1 (as before): 4A3 on the mainline, the mixed limit on IC/JC and the driver's reference
+    (auto_source_high) on unclassified roads. 2: 4A3 on every road. 3: as 1, but IC/JC use 4A3 too.
+    The on-screen LIMIT does not depend on this: it shows the carstate limit mixed from 4A3 and 4BE.
+    """
+    option = getattr(self, "auto_mode_option", 1)
+    if option == 2 or link_class == 1 or (option == 3 and link_class in (2, 3)):
+      return True
+    if link_class in (2, 3):
+      return False
+    return self.auto_source_high
+
   def _route_clear_target(self, CS):
     """Fresh posted limit + saved mode-5 offset, only when return is safe.
 
@@ -1101,13 +1117,8 @@ class VCruiseCarrot:
         or (CS.navTollExist == 1 and CS.navLinkClass == 1)):
       return None
 
-    if CS.navLinkClass == 1:
-      pure = True
-    elif CS.navLinkClass in (2, 3):
-      pure = False
-    elif self.auto_source_high is not None:
-      pure = self.auto_source_high
-    else:
+    pure = self._auto_pure_source(CS.navLinkClass)
+    if pure is None:
       return None  # Unknown road class: never guess a restore limit.
 
     if pure:
@@ -1222,8 +1233,7 @@ class VCruiseCarrot:
     deferred = getattr(self, "_carrot_restore_deferred_target", None)
     if deferred is not None and not self.carrot_cruise_active and automatic_carrot_restore_target is None:
       # Do not release a higher target on an unknown 4BE source either.
-      use_mixed = (getattr(CS, "navLinkClass", 0) in (2, 3)
-                   or (getattr(CS, "navLinkClass", 0) != 1 and not self.auto_source_high))
+      use_mixed = not self._auto_pure_source(getattr(CS, "navLinkClass", 0))
       selected_limit = (self._auto_road_limit(getattr(CS, "speedLimit", 0))
                         if use_mixed and getattr(CS, "speedLimitDataValid", False)
                         else self._auto_road_limit(getattr(CS, "navSpeedLimit", 0)) if not use_mixed else 0)
@@ -1349,9 +1359,9 @@ class VCruiseCarrot:
     # For unknown road classes, retain the driver's reference rather than
     # reclassifying the road from this function's own output. A right lane
     # change alone is not proof that the vehicle has taken an exit.
-    use_pure = CS.navLinkClass not in (2, 3) and (
-      CS.navLinkClass == 1 or self.auto_source_high
-    )
+    # AutoModeOption 2 (every road) and 3 (IC/JC too) take the limit from 4A3:
+    # without a 4A3 limit the set speed is left alone rather than taken from 4BE.
+    use_pure = bool(self._auto_pure_source(CS.navLinkClass))
     target_raw_limit = (speed_limit_pure if use_pure else
                         self._auto_road_limit(CS.speedLimit) if getattr(CS, 'speedLimitDataValid', False) else 0.0)
 
