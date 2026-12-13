@@ -1468,8 +1468,9 @@ protected:
     }
 
     // Stock-navigation (vNAVI) ATC: the car's selected route gives only the
-    // next city turn and its distance. Draw the existing arrow and distance;
-    // no ETA, remaining distance or route bar was received, so none is drawn.
+    // next city turn or highway exit/fork and its distance. Draw the existing
+    // turn or lane change arrow and the distance; no ETA, remaining distance or
+    // route bar was received, so none is drawn.
     // The stock-navigation turn box stays at vehicle_navi_hud::BOX_Y (below the SafeGuiding route
     // bar) whether or not the bar is drawn. The arrow is centered in its icon slot for either
     // direction (as the CarrotNavi HUD corrects its icons); the distance text keeps its place.
@@ -1479,9 +1480,9 @@ protected:
         if (!sm.alive("carrotMan")) return -1;
         const auto carrot_man = sm["carrotMan"].getCarrotMan();
         const int turn = carrot_man.getXTurnInfo();
-        if (!carrot_man.getVehicleNaviAtcActive() || (turn != 1 && turn != 2)) return -1;
+        if (!carrot_man.getVehicleNaviAtcActive() || !vehicle_navi_hud::drawn_turn(turn)) return -1;
         const int dist = std::max(0, carrot_man.getXDistToTurn());
-        // "atc left/right" (lane change toward the turn lane) shows the lane change arrow, "turn ..." the turn arrow.
+        // "atc left/right" (lane change toward the turn lane) and a fork show the lane change arrow, "turn ..." the turn arrow.
         // (a local name distinct from the TurnInfoDrawer::atc_type member: the device build uses -Werror -Wshadow)
         const std::string vnavi_atc_type = carrot_man.getAtcType();
         const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);
