@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from cereal import car
-from openpilot.selfdrive.carrot import carrot_serv
 from openpilot.selfdrive.carrot.atc_route_geometry import CURVE_LOOKUP_BP, CURVE_LOOKUP_VALS
 from openpilot.selfdrive.carrot.tests.test_carrot_navi_atc import navigation_message
 from openpilot.selfdrive.carrot.tests.test_vehicle_navi_atc import VehicleNaviParams, make_drive
