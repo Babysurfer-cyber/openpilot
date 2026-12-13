@@ -8,7 +8,8 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car import structs
 from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.navi_turn import (
-  COMPOUND_M, MAX_OFFSET_M, PASSED_HOLD_M, ROUTE_MPP, ROUTE_RESET, ROUTE_SELECTED, ROUTE_UNKNOWN, NaviTurn,
+  COMPOUND_M, FORK_KIND_EXIT, FORK_KIND_SPLIT, FORK_LEFT, FORK_RIGHT, MAX_OFFSET_M, PASSED_HOLD_M, ROUTE_MPP, ROUTE_RESET,
+  ROUTE_SELECTED, ROUTE_UNKNOWN, NaviTurn, classify_branch,
 )
 
 DBC = "hyundai_canfd_generated"
@@ -24,10 +25,10 @@ def segment(route=ROUTE_SELECTED, path=8, offset=2000, lanes=2, fow=4):
   return (0x4B9, raw.to_bytes(8, "little"), 0)
 
 
-def stub(offset=300, angle=-90.0, path=8, on_route=True, branch=0xA9, sub=0):
+def stub(offset=300, angle=-90.0, path=8, on_route=True, branch=0xA9, sub=0, lane_fow=0):
   return PACKER.make_can_msg("NEW_MSG_4BF", 0, {
     "STUB_OFFSET": offset, "STUB_PATH_INDEX": path, "STUB_SUB_PATH_FLAGS": sub, "STUB_BRANCH_TYPE": branch,
-    "STUB_ROAD_ATTR": 0x83 | (0x08 if on_route else 0), "STUB_TURN_ANGLE": angle,
+    "STUB_ROAD_ATTR": 0x83 | (0x08 if on_route else 0), "STUB_TURN_ANGLE": angle, "STUB_LANE_FOW": lane_fow,
   })
 
 
@@ -428,3 +429,211 @@ def test_car_state_reverse_gear_drops_points():
   ret = structs.CarState.new_message(navDataValid=True, navLinkClass=5, gearShifter=structs.CarState.GearShifter.reverse)
   cs._update_vehicle_navi_turn(rig.parser, ret)
   assert ret.vehicleNaviTurnInfo == 0 and rig.turn.points == []
+
+
+# --- highway exits and forks (selected route, motorway/IC/JC links) ---
+# A junction sends the route branch (sub-path 0, type 0xA9, route bit) and ~0.5 s later one frame per
+# other branch (sub-path flags 1, type 0x49 a branch the car could take). LANE_FOW: lanes << 4 | form of way,
+# form of way 2 = motorway main carriageway.
+MAIN3, MAIN2, RAMP1 = 0x32, 0x22, 0x15
+MOTORWAY = 1
+
+
+def other(offset, angle, lane_fow, branch=0x49, path=8):
+  return stub(offset, angle, path=path, on_route=False, branch=branch, sub=1, lane_fow=lane_fow)
+
+
+def junction(rig, offset, route, others, *, link=MOTORWAY):
+  """Route frame, the other branches 0.5 s later, then the 1 s publish delay."""
+  angle, lane_fow = route
+  rig.step([stub(offset, angle, lane_fow=lane_fow)], link=link)
+  rig.wait(0.5, link=link)
+  rig.step([other(offset, a, lf) for a, lf in others], link=link)
+  rig.wait(1.0, link=link)
+  return rig
+
+
+def fork(rig):
+  out = rig.turn.output
+  return out.fork_info, out.fork_kind, round(out.fork_distance), out.fork_lane_count
+
+
+def test_exit_to_the_right_is_published_as_fork_right_with_its_lanes():
+  rig = junction(Rig().route(), 1980, (16.875, RAMP1), [(0.0, MAIN3)])
+  assert fork(rig) == (FORK_RIGHT, FORK_KIND_EXIT, 1980, 1)
+  # The hint is the only output: no city turn on a motorway link.
+  assert rig.result is None and rig.turn.output.turn_info == 0
+  rig.step(move=500.0, link=MOTORWAY)
+  assert fork(rig) == (FORK_RIGHT, FORK_KIND_EXIT, 1480, 1)
+
+
+def test_motorway_split_to_the_left_is_a_split_not_an_exit():
+  rig = junction(Rig().route(), 1990, (-8.4375, MAIN2), [(8.4375, MAIN2)])
+  assert fork(rig) == (FORK_LEFT, FORK_KIND_SPLIT, 1990, 2)
+
+
+def test_ramp_split_after_an_exit_is_a_split():
+  rig = junction(Rig().route(), 200, (11.25, 0x25), [(-5.625, 0x15)], link=2)
+  assert fork(rig)[:2] == (FORK_RIGHT, FORK_KIND_SPLIT)
+
+
+def test_passing_an_exit_on_the_main_carriageway_gives_no_hint():
+  rig = junction(Rig().route(), 1980, (0.0, MAIN3), [(16.875, RAMP1)])
+  assert fork(rig) == (0, 0, 0, 0)
+  assert rig.turn.branches  # the junction is known, it just has no side to take
+
+
+def test_passed_junction_on_the_main_road_does_not_hide_the_next_exit():
+  rig = Rig().route()
+  rig.step([stub(800, 0.0, lane_fow=MAIN3), stub(1900, 19.6875, lane_fow=RAMP1)], link=MOTORWAY)
+  rig.wait(0.5, link=MOTORWAY)
+  rig.step([other(800, 16.875, RAMP1), other(1900, 0.0, MAIN3)], link=MOTORWAY)
+  rig.wait(1.0, link=MOTORWAY)
+  assert fork(rig) == (FORK_RIGHT, FORK_KIND_EXIT, 1900, 1)
+
+
+@pytest.mark.parametrize("branch", [0x01, 0x21, 0xA9])
+def test_merging_links_and_motorway_end_frames_are_not_other_branches(branch):
+  rig = junction(Rig().route(), 1980, (16.875, RAMP1), [])
+  rig.step([other(1980, 0.0, MAIN3, branch=branch)], link=MOTORWAY)
+  rig.wait(1.0, link=MOTORWAY)
+  assert fork(rig) == (0, 0, 0, 0)
+
+
+def test_side_roads_at_45_degrees_or_more_are_not_fork_branches():
+  rig = junction(Rig().route(), 1000, (0.0, RAMP1), [(50.625, 0x14), (-45.0, 0x14)])
+  assert fork(rig) == (0, 0, 0, 0)
+
+
+def test_route_branch_too_close_to_the_other_branch_has_no_side():
+  rig = junction(Rig().route(), 1000, (2.8125, 0x25), [(0.0, MAIN2)])
+  assert fork(rig) == (0, 0, 0, 0)
+
+
+def test_two_route_directions_at_one_junction_block_it():
+  rig = Rig().route()
+  rig.step([stub(1500, 16.875, lane_fow=RAMP1)], link=MOTORWAY)
+  rig.step([stub(1500, -16.875, lane_fow=RAMP1)], link=MOTORWAY)
+  rig.step([other(1500, 0.0, MAIN3)], link=MOTORWAY)
+  rig.wait(1.5, link=MOTORWAY)
+  assert fork(rig) == (0, 0, 0, 0)
+
+
+def test_repeated_route_frame_does_not_move_the_junction():
+  rig = junction(Rig().route(), 1980, (16.875, RAMP1), [(0.0, MAIN3)])
+  rig.step(move=100.0, link=MOTORWAY)
+  rig.step([stub(1880 + 5, 16.875, lane_fow=RAMP1)], link=MOTORWAY)
+  assert fork(rig)[2] == 1880
+
+
+def test_other_branch_without_a_route_frame_or_on_another_path_says_nothing():
+  rig = Rig().route()
+  rig.step([other(1500, 0.0, MAIN3), other(1600, 0.0, MAIN3, path=9)], link=MOTORWAY)
+  rig.wait(2.0, link=MOTORWAY)
+  assert fork(rig) == (0, 0, 0, 0) and rig.turn.branches == []
+  rig = junction(Rig().route(), 1500, (16.875, RAMP1), [])
+  rig.step([other(1500, 0.0, MAIN3, path=9)], link=MOTORWAY)
+  rig.wait(1.0, link=MOTORWAY)
+  assert fork(rig) == (0, 0, 0, 0)
+
+
+def test_other_branch_frames_never_end_the_route_or_its_city_turns():
+  rig = armed(300, -90.0)
+  rig.step([other(300, 10.0, MAIN2)])
+  assert rig.result == (1, pytest.approx(300.0))
+  assert rig.turn.output.route_active
+
+
+def test_fork_waits_one_second_for_the_other_branches():
+  rig = Rig().route()
+  rig.step([stub(1980, 16.875, lane_fow=RAMP1)], link=MOTORWAY)
+  rig.step([other(1980, 0.0, MAIN3)], link=MOTORWAY)
+  rig.wait(0.8, link=MOTORWAY)
+  assert fork(rig)[0] == 0
+  rig.wait(0.2, link=MOTORWAY)
+  assert fork(rig)[0] == FORK_RIGHT
+
+
+@pytest.mark.parametrize("link", [0, 5, 4, 6, 7, -1])
+def test_fork_is_published_only_on_motorway_ic_and_jc_links(link):
+  rig = junction(Rig().route(), 1980, (16.875, RAMP1), [(0.0, MAIN3)], link=link)
+  assert fork(rig)[0] == 0
+  rig.step(link=3)
+  assert fork(rig)[0] == FORK_RIGHT
+
+
+def test_fork_holds_to_minus_35m_then_drops_and_never_rearms():
+  rig = junction(Rig().route(), 100, (16.875, RAMP1), [(0.0, MAIN3)])
+  rig.step(move=100.0 + PASSED_HOLD_M - 1.0, link=MOTORWAY)
+  assert fork(rig)[:3] == (FORK_RIGHT, FORK_KIND_EXIT, -34)
+  rig.step(move=2.0, link=MOTORWAY)
+  assert fork(rig)[0] == 0
+  rig.step([stub(5, 16.875, lane_fow=RAMP1)], link=MOTORWAY)
+  rig.wait(2.0, link=MOTORWAY)
+  assert fork(rig)[0] == 0
+
+
+@pytest.mark.parametrize("cancel", ["reset", "new_path", "off_route", "reverse", "tbt", "hda", "position"])
+def test_route_change_or_lost_stream_clears_the_fork(cancel):
+  rig = junction(Rig().route(), 1980, (16.875, RAMP1), [(0.0, MAIN3)])
+  assert fork(rig)[0] == FORK_RIGHT
+  if cancel == "reset":
+    rig.step([segment(route=ROUTE_RESET, path=0)], link=MOTORWAY)
+  elif cancel == "new_path":
+    rig.step([segment(path=9)], link=MOTORWAY)
+  elif cancel == "off_route":
+    rig.step([stub(500, 0.0, on_route=False)], link=MOTORWAY)
+  elif cancel == "reverse":
+    rig.step(link=MOTORWAY, reverse=True)
+  elif cancel == "tbt":
+    rig.step(link=MOTORWAY, tbt=True)
+  elif cancel == "hda":
+    rig.step(link=MOTORWAY, hda=False)
+  else:
+    rig.position = False
+    rig.wait(1.2, link=MOTORWAY)
+  assert fork(rig)[0] == 0
+  rig.position = True
+  rig.wait(1.5, link=MOTORWAY)
+  assert fork(rig)[0] == 0  # nothing is restored without a new junction pair
+
+
+def test_unknown_lane_codes_publish_no_lane_count():
+  rig = junction(Rig().route(), 1980, (16.875, 0x05), [(0.0, MAIN3)])
+  assert fork(rig) == (FORK_RIGHT, FORK_KIND_EXIT, 1980, 0)
+
+
+def test_mpp_junction_pairs_are_never_forks():
+  rig = Rig()
+  rig.step([segment(route=ROUTE_MPP)], link=MOTORWAY)
+  rig.step([stub(1980, 16.875, on_route=False, lane_fow=RAMP1)], link=MOTORWAY)
+  rig.step([other(1980, 0.0, MAIN3)], link=MOTORWAY)
+  rig.wait(2.0, link=MOTORWAY)
+  assert fork(rig) == (0, 0, 0, 0) and rig.turn.branches == []
+
+
+@pytest.mark.parametrize(("route", "others", "expected"), [
+  ((16.875, 1, 5), [(0.0, 3, 2)], (FORK_RIGHT, FORK_KIND_EXIT)),
+  ((-16.875, 1, 5), [(0.0, 3, 2)], (FORK_LEFT, FORK_KIND_EXIT)),
+  ((-8.4375, 2, 2), [(8.4375, 2, 2)], (FORK_LEFT, FORK_KIND_SPLIT)),
+  ((0.0, 3, 2), [(16.875, 1, 5)], (0, 0)),           # main road past an exit
+  ((0.0, 3, 2), [(16.875, 1, 5), (-12.0, 1, 5)], (0, 0)),
+  ((5.625, 2, 5), [(0.0, 3, 2), (11.25, 1, 5)], (0, 0)),  # route between two branches
+  ((16.875, 1, 5), [], (0, 0)),
+  (None, [(0.0, 3, 2)], (0, 0)),
+])
+def test_classify_branch(route, others, expected):
+  assert classify_branch(route, others) == expected
+
+
+def test_car_state_copies_the_fork_fields():
+  rig = junction(Rig().route(), 1980, (16.875, RAMP1), [(0.0, MAIN3)])
+  cs = car_state_with(rig)
+  ret = structs.CarState.new_message(navDataValid=True, navLinkClass=MOTORWAY, gearShifter=structs.CarState.GearShifter.drive)
+  cs._update_vehicle_navi_turn(rig.parser, ret)
+  assert (ret.vehicleNaviForkInfo, ret.vehicleNaviForkKind, ret.vehicleNaviForkLaneCount) == (FORK_RIGHT, FORK_KIND_EXIT, 1)
+  assert ret.vehicleNaviForkDistance == pytest.approx(1980.0)
+  assert (ret.vehicleNaviTurnInfo, ret.vehicleNaviTurnSource) == (0, 0)
+  ret = structs.CarState.new_message(navDataValid=False, navLinkClass=MOTORWAY)
+  cs._update_vehicle_navi_turn(rig.parser, ret)
+  assert (ret.vehicleNaviForkInfo, ret.vehicleNaviForkKind, ret.vehicleNaviForkDistance) == (0, 0, 0.0)

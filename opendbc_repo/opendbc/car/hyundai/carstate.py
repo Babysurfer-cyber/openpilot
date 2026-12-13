@@ -1061,6 +1061,10 @@ class CarState(CarStateBase):
     ret.vehicleNaviSegmentLaneCount = out.segment_lane_count
     ret.vehicleNaviSegmentFow = out.segment_fow
     ret.vehicleNaviSegmentLaneValid = out.segment_lane_valid
+    ret.vehicleNaviForkInfo = out.fork_info
+    ret.vehicleNaviForkDistance = out.fork_distance
+    ret.vehicleNaviForkKind = out.fork_kind
+    ret.vehicleNaviForkLaneCount = out.fork_lane_count
 
   def _lane_line_info_fresh(self, lane_info, parsers):
     parsers = [parser for parser in parsers if parser is not None]

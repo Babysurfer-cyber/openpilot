@@ -316,6 +316,12 @@ struct CarState {
   vehicleNaviSegmentLaneCount @122 :UInt8;  # 0x4B9 SEGMENT_LANE_COUNT, may describe a road ahead
   vehicleNaviSegmentFow @123 :UInt8;  # 0x4B9 SEGMENT_FOW
   vehicleNaviSegmentLaneValid @124 :Bool;
+  # Highway exit/fork of the selected route from a junction's STUB pair (route frame + 0x49 other
+  # branch), published only on highway/IC/JC links. Diagnostic unless VehicleNaviHighwayFork is 2.
+  vehicleNaviForkInfo @125 :Int8;  # 0 none, 3 fork left, 4 fork right (Carrot xTurnInfo)
+  vehicleNaviForkDistance @126 :Float32;  # odometer-anchored, m; a published fork holds to -35 m
+  vehicleNaviForkKind @127 :UInt8;  # 0 none, 1 exit (leaves the main carriageway), 2 split
+  vehicleNaviForkLaneCount @128 :UInt8;  # lanes of the route branch, 0 unknown
 
   struct Tpms {
     fl @0 :Float32;
