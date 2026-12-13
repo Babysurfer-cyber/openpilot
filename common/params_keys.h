@@ -371,7 +371,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VehicleNaviHighwayFork", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 fork ATC input
     {"VehicleNaviRouteCurve", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 motorway/IC/JC, 3 all roads
     {"VehicleNaviRouteCurveTime", {PERSISTENT, INT, "2"}},  // s before a stock-route curve to reach its speed
-    {"AutoModeOption", {PERSISTENT, INT, "1"}},  // drive mode 5 speed limit: 1 as before (4A3 mainline, 4BE-mixed IC/JC), 2 4A3 only
+    {"AutoModeOption", {PERSISTENT, INT, "1"}},  // drive mode 5 speed limit: 1 as before (4A3 mainline, 4BE-mixed IC/JC), 2 4A3 only, 3 4A3 on IC/JC too
 
     // Model Selector
     {"DrivingModelName", {PERSISTENT, STRING}},  // 현재 사용 중인 모델 이름

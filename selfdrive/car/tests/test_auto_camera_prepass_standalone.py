@@ -40,7 +40,7 @@ class CloudlogRecorder:
 
 def helper(speed_limit=100., *, hda_limit=70., hda_distance=10.):
   cls = load_real_methods(CRUISE, "VCruiseCarrot", {
-    "_reset_auto_mode_session", "_auto_road_limit", "_update_auto_mode_target",
+    "_reset_auto_mode_session", "_auto_road_limit", "_update_auto_mode_target", "_auto_pure_source",
     "_hda_camera_decel_complete", "_auto_camera_log", "_update_auto_camera_hold_reason",
   })
   cloudlog = CloudlogRecorder()
