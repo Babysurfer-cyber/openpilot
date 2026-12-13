@@ -216,9 +216,45 @@ def test_general_road_left_lane_width_boundary(width, exists):
 
 
 def test_yellow_line_road_edge_or_barrier_on_the_left_means_lane1():
-  for raw in (YELLOW_SOLID, YELLOW_DASHED, 13, 18):
+  # yellow solid, yellow undecided, yellow DLM inner solid, road edge, barrier
+  for raw in (YELLOW_SOLID, 22, 24, 13, 18):
     position = _settle(LanePosition(), _lane_model(LANE2_LINES, LANE2_EDGES), left_line=raw)
-    assert position.in_lane1 and not position.in_lane2, raw
+    assert position.in_lane1 and position.oem_lane1 and not position.in_lane2, raw
+
+
+@pytest.mark.parametrize("raw", [YELLOW_DASHED, 25, WHITE_DASHED, 15])
+def test_a_dashed_left_line_never_means_lane1(raw):
+  # Lane 1's left line cannot be dashed (only a bus-only lane's blue line is): a yellow dashed reading is a white
+  # dashed line the camera colored wrong, as in the drive logs (runs of a few frames).
+  position = _settle(LanePosition(), _lane_model(LANE2_LINES, LANE2_EDGES), left_line=raw)
+  assert not position.oem_lane1 and not position.in_lane1
+  assert position.in_lane2 and position.lane2_confirmed
+
+
+def test_lane1_boundary_must_be_seen_one_second_without_a_break():
+  model = _lane_model(LANE2_LINES, LANE2_EDGES)
+  position = _settle(LanePosition(), model)
+  assert position.lane2_confirmed
+  confirm = frames(lane_position.LANE1_LINE_CONFIRM_S)
+  for _ in range(confirm - 1):
+    position.update(model, YELLOW_SOLID)
+    assert not position.in_lane1 and position.lane2_confirmed   # a yellow flicker does not touch lane 2
+  position.update(model, WHITE_DASHED)                           # one break restarts the count
+  for _ in range(confirm - 1):
+    position.update(model, YELLOW_SOLID)
+    assert not position.in_lane1
+  position.update(model, YELLOW_SOLID)
+  assert position.in_lane1 and not position.in_lane2 and not position.lane2_confirmed
+  position.update(model, WHITE_DASHED)                           # released at once
+  assert not position.oem_lane1 and not position.in_lane1
+  position.reset()
+  assert position._lane1_line_timer == 0.0 and not position.oem_lane1
+
+
+def test_vision_lane1_is_not_debounced():
+  # The left road edge within one lane still means lane 1 on the first frame it is seen (averaged as before).
+  position = _settle(LanePosition(), _lane_model(LANE1_LINES, LANE1_EDGES))
+  assert position.in_lane1 and not position.oem_lane1
 
 
 def test_line_helpers_are_color_agnostic_for_dashed():
@@ -226,7 +262,11 @@ def test_line_helpers_are_color_agnostic_for_dashed():
   assert line_is_dashed(15)  # DLM inner dashed
   assert not line_is_dashed(WHITE_SOLID) and not line_is_dashed(12) and not line_is_dashed(-1)
   assert line_is_lane1_boundary(YELLOW_SOLID) and line_is_lane1_boundary(13) and line_is_lane1_boundary(18)
+  assert line_is_lane1_boundary(22) and line_is_lane1_boundary(24) and line_is_lane1_boundary(27)
   assert not line_is_lane1_boundary(WHITE_DASHED) and not line_is_lane1_boundary(BLUE_DASHED)
+  # dashed is never lane 1's left line, whatever its color (yellow dashed, yellow DLM inner dashed)
+  assert not line_is_lane1_boundary(YELLOW_DASHED) and not line_is_lane1_boundary(25)
+  assert not line_is_lane1_boundary(-1)
 
 
 def test_blue_line_helper():

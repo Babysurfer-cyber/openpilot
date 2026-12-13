@@ -5,10 +5,15 @@ cannot be counted. Lane 2 is therefore judged as "exactly one real lane on the l
 
   * a real lane is at least LANE_MIN_WIDTH_M wide (1 s average). Narrower space is a shoulder or road margin.
   * the space between lane 1's left line and the left road edge is narrower than a real lane (no lane 0).
-  * the OEM camera's ego left line is not a yellow line, road edge or barrier (that would mean ego is in lane 1).
+  * the OEM camera's ego left line is not a lane 1 boundary (that would mean ego is in lane 1).
 
-Lane 1 (after the overtake) is the reverse: the ego left line is yellow / road edge / barrier, or the left road
-edge is closer than one real lane. Every value here is display/decision input only; nothing is actuated.
+Lane 1 (after the overtake) is the reverse: the ego left line is a lane 1 boundary, or the left road edge is closer
+than one real lane. Every value here is display/decision input only; nothing is actuated.
+
+Lane 1 boundary (OEM camera): a yellow line that is not dashed, a road edge or a barrier, seen without a break for
+LANE1_LINE_CONFIRM_S. Lane 1's left line is never dashed; the only dashed line there is the blue boundary of a
+bus-only lane, which BusLaneMonitor handles. The camera reports a white dashed line as yellow dashed for a few
+frames at a time, and a yellow color flickers onto other lines as well, so neither alone means lane 1.
 
 Bus-only lane: on Korean highways the bus-only lane is lane 1 and its boundary with lane 2 is painted blue. The OEM
 camera reports the line color, so a blue ego left line means lane 1 is a bus-only lane and must not be used for an
@@ -27,6 +32,7 @@ GENERAL_ROAD_LANE_MIN_WIDTH_M = 2.5  # minimum model-estimated general road lane
 LANE_LINE_MIN_PROB = 0.5
 LANE_AVERAGE_S = 1.0
 LANE2_CONFIRM_S = 3.0
+LANE1_LINE_CONFIRM_S = 1.0      # an OEM lane 1 boundary must be seen this long without a break (released at once)
 SAMPLE_T = 1.0                  # same sampling point as lane_math.calculate_lane_width
 BUS_LANE_HOLD_S = 30.0          # a camera color can flicker; a bus-only lane section lasts many kilometers
 
@@ -44,9 +50,19 @@ def line_is_dashed(raw: int) -> bool:
 
 
 def line_is_lane1_boundary(raw: int) -> bool:
-  """Yellow line, road edge or barrier: the leftmost line of lane 1."""
+  """Yellow line that is not dashed, road edge or barrier: the leftmost line of lane 1.
+
+  A dashed line is never one: lane 1's left line cannot be dashed (a bus-only lane's blue line is handled apart)."""
   raw = int(raw)
-  return raw >= 0 and (raw // 10 == LINE_COLOR_YELLOW or raw % 10 in LINE_TYPE_BOUNDARY)
+  if raw < 0 or line_is_dashed(raw):
+    return False
+  return raw // 10 == LINE_COLOR_YELLOW or raw % 10 in LINE_TYPE_BOUNDARY
+
+
+def line_is_yellow(raw: int) -> bool:
+  """Yellow line, whatever its type."""
+  raw = int(raw)
+  return raw >= 0 and raw // 10 == LINE_COLOR_YELLOW
 
 
 def line_is_blue(raw: int) -> bool:
@@ -97,6 +113,7 @@ class LanePosition:
     self._ego_left_space = _Average(LANE_AVERAGE_S)    # space between ego left line and the left road edge
     self._right_width = _Average(LANE_AVERAGE_S)
     self._lane2_timer = 0.0
+    self._lane1_line_timer = 0.0
     self.min_width = LANE_MIN_WIDTH_M
 
     self.left_lane_width = 0.0
@@ -107,6 +124,7 @@ class LanePosition:
     self.left_lane_exists = False
     self.right_lane_exists = False
     self.in_lane1 = False
+    self.oem_lane1 = False                             # LANE1_LINE_CONFIRM_S of an OEM lane 1 boundary
     self.in_lane2 = False
     self.lane2_confirmed = False
 
@@ -144,9 +162,10 @@ class LanePosition:
     self.left_lane_exists = self.left_lane_width >= min_width
     self.right_lane_exists = self.right_lane_width >= min_width
 
-    oem_lane1 = line_is_lane1_boundary(left_lane_line)
+    self._lane1_line_timer = self._lane1_line_timer + DT_MDL if line_is_lane1_boundary(left_lane_line) else 0.0
+    self.oem_lane1 = self._lane1_line_timer >= LANE1_LINE_CONFIRM_S - 1e-6
     vision_lane1 = self.ego_left_space < min_width
-    self.in_lane1 = oem_lane1 or vision_lane1
+    self.in_lane1 = self.oem_lane1 or vision_lane1
 
     no_lane_beyond_lane1 = self.left_outer_space < min_width
     self.in_lane2 = self.left_lane_exists and no_lane_beyond_lane1 and not self.in_lane1
@@ -165,8 +184,8 @@ class LanePosition:
   def reset(self) -> None:
     for average in (self._left_width, self._left_outer, self._ego_left_space, self._right_width):
       average.reset()
-    self._lane2_timer = 0.0
+    self._lane2_timer = self._lane1_line_timer = 0.0
     self.left_lane_width = self.right_lane_width = 0.0
     self.left_outer_space = self.ego_left_space = math.inf
     self.left_lane_exists = self.right_lane_exists = False
-    self.in_lane1 = self.in_lane2 = self.lane2_confirmed = False
+    self.in_lane1 = self.oem_lane1 = self.in_lane2 = self.lane2_confirmed = False

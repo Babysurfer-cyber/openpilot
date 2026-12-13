@@ -10,6 +10,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (REAR_CONF
                                                                        OvertakeSession, OvertakeState)
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_RIGHT
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneLayout
+from openpilot.selfdrive.controls.lib.desire_lib.lane_position import LANE1_LINE_CONFIRM_S
 
 
 @pytest.fixture
@@ -214,6 +215,7 @@ def _passing_policy(inputs):
   inputs.cs.leftLaneLine = 21  # OEM left boundary for lane 1
   policy = AutoOvertake()
   inputs.radar.leadOne.status = False
+  tick(policy, inputs, round(LANE1_LINE_CONFIRM_S / DT_MDL))  # an OEM lane 1 boundary counts once seen this long
   return lane1_session(policy, OvertakeState.PASSING)
 
 

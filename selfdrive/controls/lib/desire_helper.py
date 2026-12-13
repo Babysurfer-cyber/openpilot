@@ -19,7 +19,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import clas
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
-from openpilot.selfdrive.controls.lib.desire_lib.lane_number import LaneContext
+from openpilot.selfdrive.controls.lib.desire_lib.lane_number import AtcGateDropoutHold, LaneContext
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
                                                                     atc_item, same_item)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
@@ -260,6 +260,7 @@ class DesireHelper:
     self.atc_lane_gate_item = NO_ITEM
     self.atc_lane_gate_drops = 0
     self.atc_lane_gate_was_open = False
+    self.atc_gate_dropout = AtcGateDropoutHold()
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
 
@@ -666,6 +667,7 @@ class DesireHelper:
     self.torque_start_ready = False
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
+    desire_log_at_start = self.desireLog
     self.frame += 1
     self._update_params_periodic()
     if math.isfinite(carstate.vEgo) and carstate.vEgo > 0.:
@@ -898,6 +900,9 @@ class DesireHelper:
       # 같은 안내 항목에서 판단이 허용 -> 보류로 바뀐 횟수. 한도에 이르면 그 항목은 보류로 남겨 무한 재시도하지 않습니다.
       if not same_item(self.atc_lane_gate_item, self.atc_item_now):
         self.atc_lane_gate_item, self.atc_lane_gate_drops = self.atc_item_now, 0
+        self.atc_gate_dropout.reset()
+      # 차로 추정 자체의 짧은 소실(내 차로 미상, 지도 차로수 없음)은 직전 판단을 최대 1초 유지해 재시도 횟수를 쓰지 않습니다.
+      gate = self.atc_gate_dropout.update(atc_st, gate)
       if gate[0] and not self.atc_lane_gate[0] and self.atc_lane_gate_was_open:
         self.atc_lane_gate_drops += 1
       self.atc_lane_gate_was_open = not gate[0]
@@ -905,6 +910,7 @@ class DesireHelper:
         gate = ("hold", "retry limit for this guidance item")
     else:
       self.atc_lane_gate_was_open = False
+      self.atc_gate_dropout.reset()
     self.atc_lane_gate_event = ""
     # 상태 변화만 기록합니다. 보류 사유끼리 바뀌는 깜빡임(차로 추정 소실 등)은 1초에 한 번까지만 남깁니다.
     reason_flicker = bool(gate[0] and self.atc_lane_gate[0]) and self.frame - self.atc_lane_gate_log_frame < 20
@@ -914,6 +920,14 @@ class DesireHelper:
       mode = "apply" if self.atcLaneCountGate == 1 else "shadow"
       what = f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
       self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: {what} | {self.lane_context.summary}"
+    elif (judged and self.atc_gate_dropout.holding and self.atc_gate_dropout.dropout_timer < DT_MDL * 1.5
+          and self.frame - self.atc_lane_gate_log_frame >= 20):
+      # 소실을 이어 준 시작 프레임만 기록합니다(1초에 한 번까지).
+      self.atc_lane_gate_log_frame = self.frame
+      mode = "apply" if self.atcLaneCountGate == 1 else "shadow"
+      kept = f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
+      summary = self.lane_context.summary
+      self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: estimate dropout, kept {kept} | {summary}"
     self.atc_lane_gate = gate
     atc_turn_lane_change_held = bool(gate[0] and self.atcLaneCountGate == 1 and atc_turn_type)
     if gate[0] and self.atcLaneCountGate == 1 and not atc_turn_type:
@@ -1504,4 +1518,7 @@ class DesireHelper:
       self.desireLog = f"{self.atc_turn_tracker.log_event} [{mode}]"
     elif self.atc_lane_gate_event:
       self.desireLog = self.atc_lane_gate_event
+    elif self.auto_overtake.cancel_event and self.desireLog == desire_log_at_start:
+      # 추월 취소 사유(IDLE에는 디버그 줄이 없음). 이번 프레임에 다른 기록(BSD 중단 등)이 있으면 그것을 남깁니다.
+      self.desireLog = self.auto_overtake.cancel_event
     return self.desire

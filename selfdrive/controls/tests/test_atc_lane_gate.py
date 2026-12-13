@@ -277,3 +277,111 @@ def test_gate_logs_state_changes_only(make):
       rig.step()
       events.append(rig.helper.atc_lane_gate_event)
   assert 1 <= sum(1 for e in events if e) <= 3, "one event per second at most while only the reason flickers"
+
+
+# ───────────────────────── estimate dropouts ─────────────────────────
+
+def far_left_dip(rig, on=True):
+  """The model's far-left line probability dips: ego lane unknown at once. Drive logs: 1-7 frames at a time. A dip
+  longer than ~0.3 s also pulls LanePosition's 1 s width average under a lane for about a second."""
+  rig.model.laneLineProbs = [.2 if on else .95, .95, .95, .95]
+
+
+def step_route(rig, n=1):
+  for _ in range(n):
+    rig.route_dist -= rig.state.vEgo * 0.05
+    rig.carrot.xDistToTurn = int(round(rig.route_dist))
+    rig.step()
+
+
+def map_gap(rig, count, on=True):
+  rig.state.vehicleNaviMapLaneCountValid = not on and count > 0
+
+
+def test_short_estimate_dropouts_keep_the_judgment_and_use_no_retry(make):
+  # Drive logs: the retry limit of one guidance item was reached within 0.3-3 s by "ego lane unknown" flicker alone.
+  rig = make(P2, 3, apply=1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  rig.route_dist = 1500.
+  guide(rig, 'right', dist=1500)
+  drive(rig, 0.5)
+  assert rig.helper.atc_lane_gate == ("", "") and rig.helper.atc_blinker == 2
+  events = []
+  for i in range(6):
+    far_left = i % 2 == 0
+    if far_left:
+      far_left_dip(rig)
+    else:
+      map_gap(rig, 3)
+    for _ in range(2 if far_left else frames(0.4)):   # 0.1 s probability dip, 0.4 s map count gap
+      step_route(rig)
+      assert rig.helper.lane_context.lanes.atc_lane_gate(2)[0] == "hold", "the estimate really dropped out"
+      assert rig.helper.atc_lane_gate == ("", ""), "the judgment before the dropout stands"
+      assert rig.helper.atc_blinker == 2, "the request and its lamp stay"
+      events.append(rig.helper.atc_lane_gate_event)
+    if far_left:
+      far_left_dip(rig, False)
+    else:
+      map_gap(rig, 3, False)
+    for _ in range(frames(0.6)):
+      step_route(rig)
+      events.append(rig.helper.atc_lane_gate_event)
+  assert rig.helper.atc_lane_gate_drops == 0
+  assert rig.helper.atc_lane_gate == ("", "")
+  kept = [e for e in events if "estimate dropout, kept evaluate" in e]
+  assert 1 <= len(kept) <= 6
+
+
+def test_a_dropout_longer_than_the_hold_holds_and_counts_as_before(make):
+  rig = make(P2, 3, apply=1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  rig.route_dist = 1500.
+  guide(rig, 'right', dist=1500)
+  drive(rig, 0.5)
+  for i in range(2):
+    map_gap(rig, 3)
+    step_route(rig, frames(1.0))
+    assert rig.helper.atc_lane_gate == ("", "")       # bridged up to the hold
+    step_route(rig, 2)
+    assert rig.helper.atc_lane_gate_drops == i + 1     # then a hold, counted as before
+    assert rig.helper.atc_lane_gate == (("hold", "map lane count unavailable") if i == 0
+                                        else ("hold", "retry limit for this guidance item"))
+    step_route(rig)
+    assert rig.helper.atc_blinker == 0
+    map_gap(rig, 3, False)
+    drive(rig, 1.5)
+  assert rig.helper.atc_lane_gate_drops == 2
+  assert rig.helper.atc_lane_gate == ("hold", "retry limit for this guidance item")
+
+
+def test_a_dropout_never_carries_a_judgment_to_the_next_item(make):
+  rig = make(P2, 3, apply=1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  guide(rig, 'right', dist=1500)
+  rig.step(frames(0.5))
+  assert rig.helper.atc_lane_gate == ("", "")
+  far_left_dip(rig)
+  guide(rig, 'right', dist=900)          # a new guidance item while the estimate is out
+  rig.step()
+  assert rig.helper.atc_lane_gate == ("hold", "ego lane unknown")
+
+
+def test_dropout_hold_unit():
+  from openpilot.common.realtime import DT_MDL
+  from openpilot.selfdrive.controls.lib.desire_lib.lane_number import ATC_GATE_DROPOUT_HOLD_S, AtcGateDropoutHold
+  hold = AtcGateDropoutHold()
+  unknown, no_map = ("hold", "ego lane unknown"), ("hold", "map lane count unavailable")
+  block = ("block", "lane 1: no lane on the left")
+  assert hold.update(BLINKER_RIGHT, unknown) == unknown          # nothing judged before: hold
+  assert hold.update(BLINKER_RIGHT, ("", "")) == ("", "")
+  for _ in range(round(ATC_GATE_DROPOUT_HOLD_S / DT_MDL)):
+    assert hold.update(BLINKER_RIGHT, unknown) == ("", "")
+  assert hold.update(BLINKER_RIGHT, no_map) == no_map            # longer than the hold
+  assert hold.update(BLINKER_RIGHT, ("", "")) == ("", "")
+  assert hold.update(BLINKER_LEFT, unknown) == unknown           # another side: judged afresh
+  assert hold.update(BLINKER_LEFT, block) == block
+  assert hold.update(BLINKER_LEFT, unknown) == block             # a block is kept through a dropout too
+  mismatch = ("hold", "lane count mismatch")
+  assert hold.update(BLINKER_LEFT, mismatch) == mismatch         # a measured disagreement is never bridged
+  hold.reset()
+  assert hold.update(BLINKER_LEFT, unknown) == unknown
