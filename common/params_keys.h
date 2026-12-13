@@ -368,6 +368,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VehicleNaviAtcTurnSpeed", {PERSISTENT, INT, "20"}},
     {"VehicleNaviAtcTurnEnd", {PERSISTENT, INT, "6"}},
     {"VehicleNaviAtcMapChange", {PERSISTENT, INT, "0"}},
+    {"VehicleNaviHighwayFork", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 fork ATC input
 
     // Model Selector
     {"DrivingModelName", {PERSISTENT, STRING}},  // 현재 사용 중인 모델 이름
