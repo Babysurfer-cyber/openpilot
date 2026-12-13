@@ -51,6 +51,18 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror -I. selfdrive/ui/tests/$test.cc -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
+      - name: Run forward traffic event (navigation_status.traffic_events) receiver tests with stdlib only
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/safe-test-import:$PWD" python3 -m unittest -v openpilot.selfdrive.carrot.tests.test_navi_traffic_events
+      - name: Check the traffic event cereal schema round trip with pycapnp
+        run: |
+          python3 -m pip install --quiet pycapnp
+          REQUIRE_CEREAL=1 PYTHONPATH="$RUNNER_TEMP/safe-test-import:$PWD" python3 -m unittest -v \
+            openpilot.selfdrive.carrot.tests.test_navi_traffic_events.TestCereal
+      - name: Compile and test the traffic event HUD (placement, hold, icons, ATC independence)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I. selfdrive/ui/tests/test_traffic_event_hud.cc -o "$RUNNER_TEMP/test_traffic_event_hud"
+          "$RUNNER_TEMP/test_traffic_event_hud"
   rolling-route-safety:
     runs-on: ubuntu-latest
     steps:

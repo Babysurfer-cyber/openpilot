@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from collections.abc import Callable
 import math
 import threading
 import time
@@ -9,6 +10,7 @@ from typing import Any, Protocol
 from openpilot.selfdrive.carrot.route_traffic import extract_route_traffic
 from openpilot.selfdrive.carrot.navi_signal_hud import build_signal_hud
 from openpilot.selfdrive.carrot.navi_signal_legacy import read_legacy_signal_hud
+from openpilot.selfdrive.carrot.navi_traffic_events import TrafficEventLog, build_traffic_events
 
 class _NavigationSnapshotSource(Protocol):
   def cereal_snapshot(self) -> dict[str, Any]: ...
@@ -341,7 +343,17 @@ def build_carrot_navi_payload(snapshot: dict[str, Any], publish_mono_ns: int | N
       "offRoute": status.get("off_route") is True,
       "routePresent": status.get("route_present") is True,
     },
+    # Forward incidents on the guidance or SafeGuiding path (display only).
+    "trafficEvents": build_traffic_events(status_meta, status, vehicle_meta["present"], vehicle),
   }
+
+
+def _cloudlog_event(event: str, fields: dict[str, Any]) -> None:
+  try:
+    from openpilot.common.swaglog import cloudlog
+    cloudlog.event(event, **fields)
+  except Exception:
+    pass  # a diagnostic must never interrupt publishing
 
 
 class CarrotNaviCerealPublisher:
@@ -354,6 +366,8 @@ class CarrotNaviCerealPublisher:
     self.pm = messaging_module.PubMaster(["carrotNavi"])
     self._stop = threading.Event()
     self._thread: threading.Thread | None = None
+    self._traffic_event_log = TrafficEventLog()
+    self.event_log: Callable[[str, dict[str, Any]], None] = _cloudlog_event  # traffic event state changes only
 
   def start(self) -> None:
     if self._thread is None:
@@ -371,10 +385,25 @@ class CarrotNaviCerealPublisher:
     if snapshot is None:
       snapshot = self.receiver.cereal_snapshot()
     message = self.messaging.new_message("carrotNavi", valid=True)
-    message.carrotNavi = build_carrot_navi_payload(snapshot, legacy_signal_hud=read_legacy_signal_hud())
+    payload = build_carrot_navi_payload(snapshot, legacy_signal_hud=read_legacy_signal_hud())
+    message.carrotNavi = payload
     self.pm.send("carrotNavi", message)
     self.receiver.record_cereal_publish()
+    self._log_traffic_events(snapshot, payload["trafficEvents"])
     return _integer(snapshot.get("generation"), minimum=0)
+
+  def _log_traffic_events(self, snapshot: dict[str, Any], events: dict[str, Any]) -> None:
+    try:
+      if not snapshot.get("connected", False):
+        fields = self._traffic_event_log.update(None, "control_disconnected")
+      elif not events["meta"]["present"]:
+        fields = self._traffic_event_log.update(None, _text(_record(snapshot, "navigation_status").get("reason"), 32) or "absent")
+      else:
+        fields = self._traffic_event_log.update(events, "update")
+      if fields is not None:
+        self.event_log("carrot_navi_traffic_events", fields)
+    except Exception:
+      self.event_log = lambda _event, _fields: None
 
   def _run(self) -> None:
     last_generation = -1

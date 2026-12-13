@@ -6,6 +6,7 @@
 #include "selfdrive/ui/navi_signal_hud.h"
 #include "selfdrive/ui/auto_overtake_hud.h"
 #include "selfdrive/ui/vehicle_navi_hud.h"
+#include "selfdrive/ui/traffic_event_hud.h"
 
 #include <cassert>
 #include <chrono>
@@ -37,6 +38,8 @@
 #define NANOVG_GLES3_IMPLEMENTATION
 #include <nanovg_gl.h>
 #include <nanovg_gl_utils.h>
+#include "selfdrive/ui/traffic_event_hud_draw.h"
+#include "common/swaglog.h"
 
 #define COLOR_BLACK nvgRGBA(0, 0, 0, 255)
 #define COLOR_BLACK_ALPHA(x) nvgRGBA(0, 0, 0, x)
@@ -1547,10 +1550,12 @@ protected:
         if (nGoPosDist <= 0 || nGoPosTime <= 0) return -1;
         if (s->scene._current_carrot_display == 3) {
           ui_fill_rect(s->vg, { tbt_x, 5, 790, s->fb_h - 15 }, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
+          traffic_event_anchor = {tbt_x, 5, 790, s->fb_h - 15};
         }
         if (s->scene._current_carrot_display == 3);
         else {
           ui_fill_rect(s->vg, { tbt_x, tbt_y - 40, compact_hud_width, 253 }, COLOR_BLACK_ALPHA(120), 30, 2, &stroke_color);
+          traffic_event_anchor = {tbt_x, tbt_y - 40, compact_hud_width, 253};
         }
         // Upper guidance title intentionally hidden for a cleaner, more compact
         // navigation HUD. Keep turn direction, distance, ETA and route progress only.
@@ -1668,7 +1673,17 @@ protected:
         return 0;
     }
 public:
+    // The HUD at the left that the traffic event box sits right of: the stock-navigation box place
+    // unless the CarrotNavi TBT panel was drawn this frame.
+    traffic_event_hud::Rect traffic_event_anchor = traffic_event_hud::STOCK_BOX;
+
     int draw(const UIState* s) {
+        traffic_event_anchor = traffic_event_hud::STOCK_BOX;
+        return drawNavigation(s);
+    }
+
+private:
+    int drawNavigation(const UIState* s) {
         nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_BOTTOM);
         SubMaster& sm = *(s->sm);
         const double now_s = double(nanos_monotonic()) / 1e9;
@@ -1847,6 +1862,64 @@ public:
         drawSpeedLimit(s);
         return drawTurnInfoHud(s);
     }
+};
+
+// Forward traffic events (돌발정보) from CarrotNavi: the nearest verified accident, construction,
+// event, closure or disaster on the guidance / SafeGuiding path, right of the stock-navigation ATC
+// box (or of the TBT panel during destination guidance). Independent of ATC: shown whether the ATC
+// HUD is drawn, hidden or ATC is turned off. Display only; reads nothing back into control.
+class TrafficEventDrawer {
+public:
+    void draw(const UIState* s, const traffic_event_hud::Rect &anchor) {
+        SubMaster& sm = *(s->sm);
+        const double now_s = double(nanos_monotonic()) / 1e9;
+        traffic_event_hud::Input in;
+        const char *path = "";
+        if (sm.alive("carrotNavi") && sm.valid("carrotNavi")) {
+            const auto nav = sm["carrotNavi"].getCarrotNavi();
+            const auto events = nav.getTrafficEvents();
+            const auto meta = events.getMeta();
+            const double received_s = double(meta.getReceivedMonoTimeNanos()) / 1e9;
+            const double age = now_s - received_s;
+            in.live = nav.getConnected();
+            in.fresh = meta.getPresent() && meta.getReceivedMonoTimeNanos() > 0 &&
+                       age >= 0.0 && age <= traffic_event_hud::FRESH_S;
+            in.valid = events.getValid();
+            in.transient = events.getTransient();
+            in.received_s = received_s;
+            const auto list = events.getEvents();
+            if (list.size() > 0) {
+                in.has_event = true;
+                in.id = list[0].getEventId();
+                in.category = list[0].getCategory();
+                in.distance_m = list[0].getDistanceM();
+            }
+            path = events.getPath().cStr();
+        }
+        const bool car_state_live = sm.alive("carState") && sm.valid("carState");
+        const double v_ego = car_state_live ? sm["carState"].getCarState().getVEgo() : 0.0;
+        const auto shown = tracker.update(now_s, in, v_ego);
+        // HUD state changes only (shown / switched / hidden), so the log stays small.
+        switch (tracker.change()) {
+            case traffic_event_hud::Change::shown:
+            case traffic_event_hud::Change::switched:
+                LOGW("traffic_event_hud %s id=%lld category=%d distance_m=%d path=%s",
+                     tracker.change() == traffic_event_hud::Change::shown ? "shown" : "switched",
+                     (long long)shown.id, shown.category, int(shown.distance_m), path);
+                break;
+            case traffic_event_hud::Change::hidden:
+                LOGW("traffic_event_hud hidden reason=%s path=%s", tracker.reason(), path);
+                break;
+            default:
+                break;
+        }
+        if (!shown.visible) return;
+        traffic_event_hud::draw(s->vg, BOLD, traffic_event_hud::box(anchor, s->fb_w), shown,
+                                s->language == "main_ko", s->scene.is_metric);
+    }
+
+private:
+    traffic_event_hud::Tracker tracker;
 };
 bool _blinker_pulse = false;
 
@@ -3729,6 +3802,7 @@ LaneLineDrawer drawLaneLine;
 PathEndDrawer drawPathEnd;
 DesireDrawer drawDesire;
 TurnInfoDrawer drawTurnInfo;
+TrafficEventDrawer drawTrafficEvent;
 
 OnroadAlerts::Alert alert;
 NVGcolor alert_color;
@@ -3791,6 +3865,7 @@ void ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
   }
 
   drawTurnInfo.draw(s);
+  drawTrafficEvent.draw(s, drawTurnInfo.traffic_event_anchor);
 
   // ==========================================================
   // ▼ [후진 변속 시 전체 화면 블랙아웃(음영) 처리] (유저님 오리지널 안전 버전!)
