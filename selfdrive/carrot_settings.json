@@ -2485,17 +2485,17 @@
       "group": "감속제어",
       "name": "MapTurnSpeedFactor",
       "title": "경로턴속도반영비율(100%)",
-      "descr": "작을수록 경로에 따라 속도가 많이 줄어듭니다. (APN 연결시에만)",
+      "descr": "작을수록 경로에 따라 속도가 많이 줄어듭니다. (APN 연결시, 그리고 순정내비 경로 곡선 감속(wip)에도 적용)",
       "egroup": "SPEED",
       "etitle": "MapTurnSpeedFactor",
-      "edescr": "The smaller the value, the more the speed will decrease along the route.",
+      "edescr": "The smaller the value, the more the speed will decrease along the route. Also scales the stock navi route curve slowdown (wip).",
       "min": 50,
       "max": 300,
       "default": 100,
       "unit": 10,
       "cgroup": "速度控制",
       "ctitle": "地图转向速度因子",
-      "cdescr": "值越小，沿路线减速越多。"
+      "cdescr": "值越小，沿路线减速越多。同样用于原车导航路线弯道减速(wip)。"
     },
     {
       "group": "감속제어",
@@ -2543,6 +2543,38 @@
       "min": 0,
       "max": 2,
       "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "VehicleNaviRouteCurve",
+      "title": "순정내비 경로 곡선 감속(1)",
+      "descr": "테스트 중인 기능. 순정내비 목적지 경로의 곡률(CAN ADASIS 곡률 정보)로 커브 앞에서 미리 감속합니다. 감속 중 화면에 route로 표시됩니다.\n0:사용안함\n1:섀도(로그만 기록, 주행 변화 없음)\n2:고속도로·IC·JC에서 적용\n3:모든 도로에서 적용\n목표 속도는 캐롯내비 경로 감속과 같은 반경별 속도표에 경로턴속도반영비율(MapTurnSpeedFactor)을 곱하고, 커브속도 최저속도(AutoCurveSpeedLowerLimit) 아래로는 내리지 않습니다. 감속율은 과속카메라 감속율(AutoNaviSpeedDecelRate)을 사용합니다. 캐롯내비 목적지 안내 등 다른 내비가 안내 중이면 사용하지 않습니다. 진출로를 지나쳐 본선에 남으면 경로가 다시 잡힐 때까지 쉽니다. 곡률→반경 환산은 로그 분석 추정치(실차 검증 전)이므로 폐쇄 시험장 확인 전에는 실제 도로에서 2·3을 사용하지 마세요.",
+      "egroup": "wip",
+      "etitle": "Stock navi route curve slowdown(1)",
+      "edescr": "Feature under test. Slows down ahead of curves using the curvature of the stock navigation destination route (CAN ADASIS curvature profile). Shown as route while it limits the speed.\n0: off\n1: shadow (log only, no driving change)\n2: apply on freeways, IC and JC\n3: apply on all roads\nThe target speed is CarrotNavi's route radius-to-speed table times MapTurnSpeedFactor, never below AutoCurveSpeedLowerLimit; the deceleration uses AutoNaviSpeedDecelRate. Not used while another navigation (such as CarrotNavi destination guidance) is guiding. After a missed exit, while the car stays on the main road, it pauses until the route is recalculated. The curvature-to-radius conversion is a log-analysis estimate (not validated on the vehicle): do not use 2 or 3 on public roads before closed-course checks.",
+      "cgroup": "wip",
+      "ctitle": "原车导航路线弯道减速(1)",
+      "cdescr": "测试中的功能。利用原车导航目的地路线的曲率(CAN ADASIS 曲率信息)在弯道前提前减速。限速时屏幕显示 route。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 在高速/IC/JC 应用\n3: 在所有道路应用\n目标速度为 CarrotNavi 路线减速使用的半径-速度表乘以 MapTurnSpeedFactor，且不低于 AutoCurveSpeedLowerLimit；减速度使用 AutoNaviSpeedDecelRate。其他导航(如 CarrotNavi 目的地引导)正在引导时不使用。错过出口仍留在主路时，暂停直到路线重新计算。曲率到半径的换算是日志分析估计值(尚未实车验证)：完成封闭场地确认前请勿在实际道路使用 2 或 3。",
+      "min": 0,
+      "max": 3,
+      "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "VehicleNaviRouteCurveTime",
+      "title": "순정내비 곡선 목표속도 도달시간(2초)",
+      "descr": "순정내비 경로 곡선 감속에서 커브 시작 몇 초 전에 목표 속도에 도달할지 설정합니다(초). 크게 하면 더 일찍 감속합니다. 0이면 커브 시작 지점에서 목표 속도가 됩니다.",
+      "egroup": "wip",
+      "etitle": "Stock navi curve arrival time(2s)",
+      "edescr": "For the stock navi route curve slowdown: how many seconds before the curve starts the target speed is reached. Larger values slow down earlier; 0 reaches the target at the start of the curve.",
+      "cgroup": "wip",
+      "ctitle": "原车导航弯道目标速度到达时间(2秒)",
+      "cdescr": "原车导航路线弯道减速中，在弯道开始前几秒达到目标速度(秒)。数值越大减速越早；0 表示在弯道起点达到目标速度。",
+      "min": 0,
+      "max": 10,
+      "default": 2,
       "unit": 1
     }
   ]
