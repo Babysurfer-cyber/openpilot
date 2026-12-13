@@ -301,8 +301,8 @@ class CarrotServ:
     self.vehicleNaviAtcTurnSpeed = min(100, max(0, self._get_int_param("VehicleNaviAtcTurnSpeed", 20)))
     self.vehicleNaviAtcTurnEnd = min(30, max(0, self._get_int_param("VehicleNaviAtcTurnEnd", 6)))
     self.vehicleNaviAtcMapChange = self._get_int_param("VehicleNaviAtcMapChange", 0)
-    self.vehicleNaviHighwayFork = min(VEHICLE_NAVI_FORK_ACTIVE, max(VEHICLE_NAVI_FORK_OFF, self._get_int_param(
-      "VehicleNaviHighwayFork", VEHICLE_NAVI_FORK_SHADOW)))
+    # 0 off, 1 shadow (default), 2 apply. Literals: update_params is also compiled on its own in standalone tests.
+    self.vehicleNaviHighwayFork = min(2, max(0, self._get_int_param("VehicleNaviHighwayFork", 1)))
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
