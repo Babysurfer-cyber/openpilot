@@ -2,6 +2,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 from aiohttp import WSMsgType
@@ -665,5 +666,35 @@ def test_rejected_route_stream_and_expiry_reproduce_safe_congestion_loss_while_c
       expired = [f for e, f in events if e == "carrot_navi_item" and f["cause"] == "expired"]
       assert len(expired) == 1 and expired[0]["name"] == "route" and not expired[0]["present"]
       assert expired[0]["reason"] == "expired" and expired[0]["gap_s"] == 3.1 and expired[0]["sequence"] == 5
+      await control.close()
+  asyncio.run(scenario())
+
+
+def test_traffic_events_ride_in_navigation_status_and_never_reach_control():
+  """The collector's list arrives inside navigation_status (no new catalog item), survives the
+  WebSocket and cereal round trip, and an older APK without it publishes an empty, invalid list."""
+  fixture = json.loads((Path(__file__).parent / "fixtures" / "traffic_events_collector_v1.jsonl").read_text(encoding="utf-8").splitlines()[0])
+  status = {"mode": "guidance", "guidance_active": True, "off_route": False, "route_present": True}
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      control, manifest = await negotiate(client)
+      status_ws = await open_item(client, manifest, "navigation_status")
+      vehicle_ws = await open_item(client, manifest, "vehicle")
+      await send_item(receiver, vehicle_ws, update(manifest, "vehicle", {"lat": 37.5, "lon": 127.0, "virtual_gps": False}))
+      await send_item(receiver, status_ws, update(manifest, "navigation_status", status))
+      raw, parsed = typed_control(receiver)
+      assert raw["trafficEvents"]["received"] is False and raw["trafficEvents"]["valid"] is False
+      assert raw["trafficEvents"].get("events", []) == []
+      without = parsed
+      await send_item(receiver, status_ws, update(manifest, "navigation_status",
+                                                  dict(status, traffic_events=fixture), sequence=2))
+      raw, parsed = typed_control(receiver)
+      events = raw["trafficEvents"]
+      assert events["valid"] is True and events["path"] == "route"
+      assert [(e["eventId"], e["category"], e["distanceM"]) for e in events["events"]] == [
+        (101, 1, 700), (102, 2, 2500), (107, 4, 3500), (108, 5, 3750)]
+      # Display only: the typed navigation control is identical with and without events.
+      assert parsed == without
       await control.close()
   asyncio.run(scenario())
