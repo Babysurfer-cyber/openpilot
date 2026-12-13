@@ -327,6 +327,11 @@ struct CarState {
   vehicleNaviCurveValid @129 :Bool;  # selected route held, position live, not dropped after a missed exit
   vehicleNaviCurveDistances @130 :List(Float32);  # m, ascending; a first entry <= 0 is the curve the car is in
   vehicleNaviCurveRadii @131 :List(Float32);  # m, + right / - left; each tighter than every nearer entry
+  # On-screen LIMIT/CAM box only, never a speed input. Hyundai CAN FD: a stock-navi camera, else the 0x4A3 road
+  # limit, else the last 0x4BE speed limit zone, all with current 0x4A3; Hyundai CAN copies speedLimit.
+  # 0 unknown: the UI shows the app's limit.
+  speedLimitDisplay @132 :Float32;  # km/h
+  speedLimitDisplayCamera @133 :Bool;  # speedLimitDisplay is a camera/section limit
 
   struct Tpms {
     fl @0 :Float32;

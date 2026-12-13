@@ -1264,10 +1264,12 @@ def test_deferred_carrot_restore_on_ic_jc_checks_the_4a3_limit_with_options_2_an
 
 
 def test_limit_display_does_not_depend_on_the_auto_mode_option():
-  # The on-screen LIMIT shows carState.speedLimit, which carstate mixes from 4A3 and 4BE for the road;
+  # The on-screen LIMIT shows carState.speedLimitDisplay, which carstate builds from 4A3 and 4BE for the road;
   # AutoModeOption only chooses the limit mode 5 sets the cruise speed from.
   root = Path(__file__).resolve().parents[3]
   ui = (root / 'selfdrive/ui/carrot.cc').read_text(encoding='utf-8')
-  carstate = (root / 'opendbc_repo/opendbc/car/hyundai/carstate.py').read_text(encoding='utf-8')
-  assert 'car_state_hud.getSpeedLimit()' in ui
-  assert 'AutoModeOption' not in ui and 'AutoModeOption' not in carstate
+  hyundai = root / 'opendbc_repo/opendbc/car/hyundai'
+  carstate = (hyundai / 'carstate.py').read_text(encoding='utf-8')
+  display = (hyundai / 'speed_limit_display.py').read_text(encoding='utf-8')
+  assert 'car_state_hud.getSpeedLimitDisplay()' in ui
+  assert all('AutoModeOption' not in text for text in (ui, carstate, display))

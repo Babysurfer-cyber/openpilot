@@ -2998,14 +2998,16 @@ public:
         // ▼▼▼ [추가] carstate.py가 4A3/4BE를 섞어 만든 순정 CAN 정보 가져오기 ▼▼▼
         auto car_state_hud = (*(s->sm))["carState"].getCarState();
         float cs_limit = car_state_hud.getSpeedLimit();
-        float cs_limit_dist = car_state_hud.getSpeedLimitDistance();
+        // Display-only road limit (camera, else 4A3, else the last 4BE zone), independent of
+        // VehicleNaviCanControl and auto mode. cs_limit stays the speed-control limit.
+        float display_limit = car_state_hud.getSpeedLimitDisplay();
 
         bool cam_detected = false;
         // 1. 스마트폰 앱에서 과속카메라로 판정한 경우
         if (xSpdLimit > 0 && xSignType != 22 && xSignType != 4) cam_detected = true;
         
-        // 2. 차량 CAN에서 과속카메라로 판정한 경우 (거리가 0보다 크면 카메라!)
-        if (cs_limit > 0 && cs_limit_dist > 0) cam_detected = true;
+        // 2. 차량 내비(4BE 카메라, 4A3 카메라/구간단속)에서 과속카메라로 판정한 경우
+        if (display_limit > 0 && car_state_hud.getSpeedLimitDisplayCamera()) cam_detected = true;
         // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
         
         // ▼ [추가] 앞차 인식(Lead Vehicle) 및 크루즈 활성화 상태 확인
@@ -3047,7 +3049,7 @@ public:
         
         // ▼▼▼ [수정] 과속카메라 앞 제한속도 110% 기준 색상 변경 ▼▼▼
         NVGcolor speed_color = COLOR_WHITE; // 기본은 항상 흰색
-        float active_cam_limit = (xSpdLimit > 0) ? xSpdLimit : cs_limit;
+        float active_cam_limit = (xSpdLimit > 0) ? xSpdLimit : display_limit;
         
         if (cam_detected && active_cam_limit > 0) {
             // 카메라 제한 속도를 미터/야드법에 맞게 변환
@@ -3319,16 +3321,16 @@ public:
             
             // ▼▼▼ [수정] 4A3/4BE (CAN) 및 외부앱(App) 신호 종합하여 CAM/LIMIT 출력 ▼▼▼
             if (cam_detected) {
-                float target_speed = (xSpdLimit > 0) ? xSpdLimit : cs_limit;
+                float target_speed = (xSpdLimit > 0) ? xSpdLimit : display_limit;
                 disp_speed = (int)(target_speed * ((s->scene.is_metric)?1:KM_TO_MILE) + 0.5);
                 
                 limit_color = COLOR_RED_ALPHA(190);
                 ui_draw_text(s, dx, dy-45, "CAM", 30, COLOR_RED, BOLD);
             }
             else {
-                // ▼▼▼ [수정] 디스플레이 표기용으로만 CAN 4BE 신호(cs_limit)를 최우선 반영 ▼▼▼
-                // 오토모드 실제 제어에는 영향을 주지 않으며 화면의 LIMIT 숫자만 바뀝니다.
-                float target_speed = (cs_limit > 0) ? cs_limit : nRoadLimitSpeed;
+                // ▼▼▼ [수정] 차량 내비 화면 표시용 제한속도(4A3, 없으면 마지막 4BE 구역값)를 최우선 반영 ▼▼▼
+                // 오토모드 실제 제어에는 영향을 주지 않으며 화면의 LIMIT 숫자만 바뀝니다. 없으면 앱 값.
+                float target_speed = (display_limit > 0) ? display_limit : nRoadLimitSpeed;
                 disp_speed = (int)(target_speed * ((s->scene.is_metric)?1.0:KM_TO_MILE) + 0.5);
                 
                 limit_color = COLOR_WHITE_ALPHA(190);
