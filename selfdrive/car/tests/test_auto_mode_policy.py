@@ -1182,3 +1182,75 @@ def test_gap_short_press_does_not_play_auto_off_chime(auto_drive, monkeypatch):
 
   assert helper.current_driving_mode == 5
   assert not played
+
+
+# --- AutoModeOption: 1 as before, 2 every road limit from 4A3 only ---
+
+def set_option(drive, option):
+  helper = drive.helper
+  drive.settings['AutoModeOption'] = option
+  frame, helper.frame = helper.frame, 0
+  helper.update_params(True)
+  helper.frame = frame
+  assert helper.auto_limit_4a3_only == (option == 2)
+
+
+@pytest.mark.parametrize(('option', 'expected'), ((1, 75.), (2, 90.)))
+def test_ic_jc_takes_the_4a3_limit_with_option_2(auto_drive, option, expected):
+  drive = auto_drive
+  set_option(drive, option)
+  configure(drive, speed=100., pure=80., mixed=50., prior=100.)
+  drive.state.navLinkClass = 2
+  assert step(drive, 1.) == expected
+  assert drive.helper.auto_prev_limit == (50. if option == 1 else 80.)
+
+
+@pytest.mark.parametrize(('option', 'expected'), ((1, 60.), (2, 70.)))
+def test_unclassified_road_below_90_takes_the_4a3_limit_with_option_2(auto_drive, option, expected):
+  drive = auto_drive
+  set_option(drive, option)
+  configure(drive, speed=80., pure=60., mixed=40., prior=70.)
+  drive.state.navLinkClass = 0
+  drive.helper.auto_source_high = False  # an unclassified road entered below 90 km/h: mixed source as before
+  assert step(drive, 1.) == expected
+
+
+@pytest.mark.parametrize(('option', 'expected'), ((1, 75.), (2, 100.)))
+def test_without_a_4a3_limit_option_2_leaves_the_set_speed(auto_drive, option, expected):
+  drive = auto_drive
+  set_option(drive, option)
+  configure(drive, speed=100., pure=0., mixed=50., prior=100.)
+  drive.state.navLinkClass = 2
+  speed = step(drive, 1.)
+  for index in range(1, 150):  # past the remembered 4A3 limit
+    speed = step(drive, 1. + index * .01)
+  assert speed == expected
+
+
+@pytest.mark.parametrize(('option', 'expected'), ((1, 60.), (2, 90.)))
+def test_route_clear_target_takes_the_4a3_limit_with_option_2(auto_drive, option, expected):
+  drive = auto_drive
+  set_option(drive, option)
+  configure(drive, speed=100., pure=80., mixed=50., prior=100.)
+  drive.state.navLinkClass = 3
+  assert drive.helper._route_clear_target(drive.state) == expected
+
+
+def test_option_2_keeps_the_mainline_behavior(auto_drive):
+  drive = auto_drive
+  set_option(drive, 2)
+  configure(drive, speed=100., pure=70., mixed=50., prior=100.)
+  assert step(drive, 1.) == 85.
+
+
+@pytest.mark.parametrize(('option', 'released'), ((1, False), (2, True)))
+def test_deferred_carrot_restore_on_ic_jc_checks_the_4a3_limit_with_option_2(auto_drive, option, released):
+  # Without a valid 4BE limit on an IC/JC, option 1 keeps the restore deferred; option 2 only needs 4A3.
+  drive = auto_drive
+  set_option(drive, option)
+  configure(drive, speed=60., pure=80., mixed=0., prior=80.)
+  drive.state.navLinkClass = 2
+  drive.state.speedLimitDataValid = False
+  drive.helper._carrot_restore_deferred_target = 90.
+  step(drive, 1.)
+  assert (drive.helper._carrot_restore_deferred_target is None) == released

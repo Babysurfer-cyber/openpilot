@@ -2576,6 +2576,22 @@
       "max": 10,
       "default": 2,
       "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "AutoModeOption",
+      "title": "오토모드 설정(1)",
+      "descr": "드라이브모드 5(오토모드)가 설정속도를 바꿀 때 쓰는 제한속도를 고릅니다.\n1: 기존처럼 (본선은 4A3, IC·JC와 도로 구분이 없는 길에서 설정속도 90 미만이면 4BE가 섞인 제한속도)\n2: 기존처럼 작동하되 제한속도는 4A3 신호만 사용 (IC·JC나 4BE 카메라 구간에서도 4BE 값으로 설정속도를 바꾸지 않고, 4A3 제한속도가 없으면 자동으로 바꾸지 않음)\n화면의 LIMIT 표시는 바뀌지 않습니다.",
+      "egroup": "wip",
+      "etitle": "Auto mode option(1)",
+      "edescr": "Selects the speed limit drive mode 5 (auto mode) sets the cruise speed from.\n1: as before (4A3 on the mainline; the 4BE-mixed limit on IC/JC, and on roads without a class when the set speed is below 90)\n2: as before, but only the 4A3 speed limit is used (no 4BE value on IC/JC or at 4BE cameras; without a 4A3 limit the set speed is not changed automatically)\nThe LIMIT shown on screen does not change.",
+      "cgroup": "wip",
+      "ctitle": "自动模式设置(1)",
+      "cdescr": "选择驾驶模式 5(自动模式)设定巡航速度时使用的限速。\n1: 与以前相同(主路使用 4A3；IC/JC 以及无道路等级且设定速度低于 90 时使用混合 4BE 的限速)\n2: 其余与以前相同，但限速只使用 4A3 信号(IC/JC 或 4BE 测速区间也不使用 4BE 值；没有 4A3 限速时不自动改变设定速度)\n屏幕上的 LIMIT 显示不变。",
+      "min": 1,
+      "max": 2,
+      "default": 1,
+      "unit": 1
     }
   ]
 }
