@@ -18,11 +18,15 @@ from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIE
                                                      GuidanceOdometer)
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
+from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
+                                                           route_curve_gate, route_curve_limit, target_bucket)
 
 # Stock navigation (vNAVI): the car's ADASIS selected route (CarState.vehicleNaviTurn*).
 VEHICLE_NAVI_TURN_SOURCE_ADASIS = 2
 VEHICLE_NAVI_PASSED_HOLD_M = 35.0  # a published turn may continue to -35 m, never start behind the car
 VEHICLE_NAVI_SAME_ITEM_TOLERANCE_M = 1.0
+# Highway exits/forks of the stock route (CarState.vehicleNaviFork*): 0 off, 1 shadow (log only), 2 ATC fork input.
+VEHICLE_NAVI_FORK_OFF, VEHICLE_NAVI_FORK_SHADOW, VEHICLE_NAVI_FORK_ACTIVE = 0, 1, 2
 # CarrotNavi destination guidance keeps turn ownership this long after it was last confirmed, through a
 # reroute, a TBT or status gap or a short disconnect: the stock route never steps into a CarrotNavi route.
 # Explicit SafeGuiding (its route marker or mode='safe_driving') ends the hold at once.
@@ -194,6 +198,13 @@ class CarrotServ:
     self.vehicleNaviAtcTurnSpeed = 20
     self.vehicleNaviAtcTurnEnd = 6
     self.vehicleNaviAtcMapChange = 0
+    self.vehicleNaviHighwayFork = VEHICLE_NAVI_FORK_SHADOW
+    # Stock-route curve speed (vehicle_navi_curve.py): shadow by default; "route" only with 2 or 3.
+    self.vehicleNaviRouteCurve = ROUTE_CURVE_SHADOW
+    self.vehicleNaviRouteCurveTime = 2.0
+    self.vehicle_navi_curve_gate = "off"
+    self.vehicle_navi_curve = None  # RouteCurveLimit of this frame, None without a usable curve
+    self.vehicle_navi_curve_reference = 0.0  # km/h the limit is compared with in the log
     self.autoTurnControlEnabled = False
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None  # (xTurnInfo, xDistToTurn) as last written by the stock navigation
@@ -298,6 +309,11 @@ class CarrotServ:
     self.vehicleNaviAtcTurnSpeed = min(100, max(0, self._get_int_param("VehicleNaviAtcTurnSpeed", 20)))
     self.vehicleNaviAtcTurnEnd = min(30, max(0, self._get_int_param("VehicleNaviAtcTurnEnd", 6)))
     self.vehicleNaviAtcMapChange = self._get_int_param("VehicleNaviAtcMapChange", 0)
+    # 0 off, 1 shadow (default), 2 apply. Literals: update_params is also compiled on its own in standalone tests.
+    self.vehicleNaviHighwayFork = min(2, max(0, self._get_int_param("VehicleNaviHighwayFork", 1)))
+    # 0 off, 1 shadow (default), 2 motorway/IC/JC, 3 all roads; seconds before the curve to reach its speed.
+    self.vehicleNaviRouteCurve = min(3, max(0, self._get_int_param("VehicleNaviRouteCurve", 1)))
+    self.vehicleNaviRouteCurveTime = float(min(10, max(0, self._get_int_param("VehicleNaviRouteCurveTime", 2))))
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
@@ -1085,19 +1101,35 @@ class CarrotServ:
       return "nav_instruction"
     return None
 
+  @staticmethod
+  def _vehicle_navi_fork(CS):
+    """(xTurnInfo 3/4, distance) of the stock route's next highway exit/fork, or None."""
+    try:
+      info = int(CS.vehicleNaviForkInfo)
+      return (info, float(CS.vehicleNaviForkDistance)) if info in (3, 4) else None
+    except (AttributeError, TypeError, ValueError):
+      return None
+
   def _apply_vehicle_navi_tbt(self, sm, CS, delta_dist):
-    """Feed a selected-route city turn into the existing xTurnInfo/xDistToTurn.
+    """Feed a selected-route city turn or highway exit/fork into the existing xTurnInfo/xDistToTurn.
 
     The distance is replaced from carState every frame (never counted down
     twice here). A new item starts only ahead of the car; a published one may
     continue to -35 m. Nothing here steers or blinks: DesireHelper keeps every
-    existing ATC condition. MPP candidates are never read.
+    existing ATC condition. MPP candidates are never read. A highway exit/fork
+    (fork left 3 / right 4) is fed only with VehicleNaviHighwayFork 2; in
+    shadow (1) it is logged and nothing else changes.
     """
     self.vehicle_navi_blocker = self._vehicle_navi_blocker(sm)
     turn = None
-    if (self.vehicleNaviRouteDrive and self.vehicle_navi_blocker is None and CS is not None and
-        int(CS.vehicleNaviTurnSource) == VEHICLE_NAVI_TURN_SOURCE_ADASIS and int(CS.vehicleNaviTurnInfo) in (1, 2)):
-      info, dist = int(CS.vehicleNaviTurnInfo), float(CS.vehicleNaviTurnDistance)
+    candidate = None
+    if self.vehicleNaviRouteDrive and self.vehicle_navi_blocker is None and CS is not None:
+      if int(CS.vehicleNaviTurnSource) == VEHICLE_NAVI_TURN_SOURCE_ADASIS and int(CS.vehicleNaviTurnInfo) in (1, 2):
+        candidate = int(CS.vehicleNaviTurnInfo), float(CS.vehicleNaviTurnDistance)
+      elif self.vehicleNaviHighwayFork == VEHICLE_NAVI_FORK_ACTIVE:
+        candidate = self._vehicle_navi_fork(CS)
+    if candidate is not None:
+      info, dist = candidate
       written = self.vehicle_navi_written
       same_item = (self.vehicle_navi_tbt_active and written is not None and info == written[0]
                    and dist <= written[1] + VEHICLE_NAVI_SAME_ITEM_TOLERANCE_M)
@@ -1124,6 +1156,21 @@ class CarrotServ:
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None
 
+  def _update_vehicle_navi_curve(self, CS, v_ego_kph):
+    """Speed the stock route's curves allow now (VehicleNaviRouteCurve). Shadow (1) feeds only the log."""
+    self.vehicle_navi_curve_gate = route_curve_gate(self.vehicleNaviRouteCurve, CS, self.vehicle_navi_blocker)
+    limit = None
+    if self.vehicle_navi_curve_gate == "":
+      limit = route_curve_limit(
+        CS, self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit,
+        lambda dist, kph: self.calculate_current_speed(dist, kph, self.vehicleNaviRouteCurveTime, self.autoNaviSpeedDecelRate))
+    self.vehicle_navi_curve = limit
+    try:
+      cruise = float(CS.vCruiseCluster) if CS is not None else 0.0
+    except (AttributeError, TypeError, ValueError):
+      cruise = 0.0
+    self.vehicle_navi_curve_reference = cruise if 0.0 < cruise < 250.0 else v_ego_kph
+
   def _navi_owner_state(self, sm, CS, now):
     """Which navigation owns ATC turns and whether CarrotNavi congestion is usable (for the log)."""
     cached = self.navi_owner_traffic
@@ -1141,7 +1188,13 @@ class CarrotServ:
       vnavi_dist = float(CS.vehicleNaviTurnDistance) if CS is not None else 0.
     except (AttributeError, TypeError, ValueError):
       vnavi_info, vnavi_source, vnavi_dist = -1, 0, 0.
+    fork = self._vehicle_navi_fork(CS) if CS is not None and self.vehicleNaviHighwayFork != VEHICLE_NAVI_FORK_OFF else None
+    try:
+      fork_kind = int(CS.vehicleNaviForkKind) if fork is not None else 0
+    except (AttributeError, TypeError, ValueError):
+      fork_kind = 0
     blocker = self.vehicle_navi_blocker
+    curve = self.vehicle_navi_curve
     if blocker is not None:
       vnavi_block = blocker
     elif not self.vehicleNaviRouteDrive:
@@ -1158,12 +1211,25 @@ class CarrotServ:
       "vnavi_route": vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS and vnavi_info in (1, 2),
       "vnavi_turn": vnavi_info if vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS else -1,
       "vnavi_atc": bool(self.vehicle_navi_tbt_active),
+      # Highway exit/fork: 3 left, 4 right; kind 1 exit, 2 split. In shadow (mode 1) this log is all it does.
+      "vnavi_fork_mode": self.vehicleNaviHighwayFork,
+      "vnavi_fork": fork[0] if fork is not None else -1,
+      "vnavi_fork_kind": fork_kind,
+      # Stock-route curve speed: the limiting curve's target in 10 km/h steps while it is below the set speed.
+      "vnavi_curve_mode": self.vehicleNaviRouteCurve,
+      "vnavi_curve_gate": self.vehicle_navi_curve_gate,
+      "vnavi_curve": target_bucket(curve, self.vehicle_navi_curve_reference),
       "traffic_valid": traffic_valid,
       "traffic_reason": traffic_reason,
       "safe_bar": safe_bar,
     }
     detail = {
       "vnavi_dist_m": round(vnavi_dist) if key["vnavi_route"] and math.isfinite(vnavi_dist) else None,
+      "vnavi_fork_dist_m": round(fork[1]) if fork is not None and math.isfinite(fork[1]) else None,
+      "vnavi_curve_speed": round(curve.speed, 1) if curve is not None else None,
+      "vnavi_curve_dist_m": round(curve.distance) if curve is not None else None,
+      "vnavi_curve_radius_m": round(curve.radius) if curve is not None else None,
+      "vnavi_curve_link": int(getattr(CS, 'navLinkClass', -1)) if CS is not None else -1,
       "traffic_age_s": traffic_age,
       "x_turn": int(self.xTurnInfo),
       "x_dist_m": round(self.xDistToTurn) if math.isfinite(self.xDistToTurn) else None,
@@ -1434,6 +1500,7 @@ class CarrotServ:
     if self.active_carrot <= 1 or self.active_kisa_count > 0:
       self.update_nav_instruction(sm)
     self._apply_vehicle_navi_tbt(sm, CS, delta_dist)
+    self._update_vehicle_navi_curve(CS, v_ego_kph)
     self._log_navi_owner(sm, CS, time.monotonic())
 
     if self.xSpdType < 0 or (self.xSpdType not in [100,101] and self.xSpdDist <= 0) or (self.xSpdType in [100,101] and self.xSpdDist < -250):
@@ -1774,6 +1841,10 @@ class CarrotServ:
         speed_n_sources.append((route_speed, "route"))
     elif self.turnSpeedControlMode in [3, 4]:
       speed_n_sources.append((route_speed, "route"))
+    # Stock-route curves (VehicleNaviRouteCurve 2 motorway/IC/JC, 3 all roads); never while another navigation
+    # owns guidance, so CarrotNavi's own route speed above is not doubled.
+    if self.vehicleNaviRouteCurve in (ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_ALL) and self.vehicle_navi_curve is not None:
+      speed_n_sources.append((self.vehicle_navi_curve.speed, "route"))
 
     # =========================================================
     # ▼ [수정된 모델 턴 감속] 오토모드(5번)와 일반 모드 분리

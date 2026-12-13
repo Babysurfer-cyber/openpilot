@@ -70,6 +70,18 @@ static void test_icon_selection() {
   }
   assert(icon_for(1, "atc right") == hud::TURN_L && icon_for(2, "atc left") == hud::TURN_R);
   assert(icon_for(1, "turn right") == hud::TURN_L && icon_for(2, "turn left") == hud::TURN_R);
+  // A highway exit/fork (xTurnInfo 3/4) always shows the lane change arrow of its side, as the
+  // CarrotNavi HUD does: prepared, active, canceled or with an unknown type alike.
+  for (const char *t : {"fork left prepare", "fork left", "fork left canceled", "", "none", "fork right", "turn left"}) {
+    assert(icon_for(3, t) == hud::LANE_CHANGE_L);
+  }
+  for (const char *t : {"fork right prepare", "fork right", " FORK RIGHT CANCELED ", "", "none", "fork left", "turn right"}) {
+    assert(icon_for(4, t) == hud::LANE_CHANGE_R);
+  }
+  assert(hud::atc_canceled("fork right canceled") && !hud::atc_canceled("fork right"));
+  // The box draws turns and forks only.
+  for (int turn : {1, 2, 3, 4}) assert(hud::drawn_turn(turn));
+  for (int turn : {-1, 0, 5, 6, 7, 8}) assert(!hud::drawn_turn(turn));
   // The registered image names (carrot.cc image table).
   assert(std::string(hud::icon_name(hud::TURN_L)) == "ic_turn_l" && std::string(hud::icon_name(hud::TURN_R)) == "ic_turn_r");
   assert(std::string(hud::icon_name(hud::LANE_CHANGE_L)) == "ic_lane_change_l");
@@ -91,6 +103,14 @@ static void test_atc_intent_blink() {
     assert(!hud::atc_intent_active(1, t) && !hud::atc_intent_active(2, t));
   }
   assert(!hud::atc_intent_active(0, "atc left"));
+  // A fork flashes only while its own ATC is active (inside the window, not canceled).
+  assert(hud::atc_intent_active(3, "fork left") && hud::atc_intent_active(4, " Fork Right "));
+  for (const char *t : {"", "none", "fork left prepare", "fork right prepare", "fork left canceled",
+                        "fork right canceled", "atc left", "atc right", "turn left", "turn right", "straight"}) {
+    assert(!hud::atc_intent_active(3, t) && !hud::atc_intent_active(4, t));
+  }
+  assert(!hud::atc_intent_active(3, "fork right") && !hud::atc_intent_active(4, "fork left"));
+  assert(!hud::atc_intent_active(1, "fork left") && !hud::atc_intent_active(2, "fork right"));
 }
 
 static void test_lane_change_icons_centered() {
@@ -181,6 +201,9 @@ int main() {
   assert(count(ui, "{vehicle_navi_hud::icon_x(icon), y + (h - sz) / 2, sz, sz}") == 1);
   assert(count(ui, "vehicle_navi_hud::icon_name(icon), canceled ? 0.35f : 1.0f);") == 1);
   assert(count(ui, "const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);") == 1);
+  // Turns and highway exits/forks (xTurnInfo 1-4) are drawn; nothing else.
+  assert(count(ui, "if (!carrot_man.getVehicleNaviAtcActive() || !vehicle_navi_hud::drawn_turn(turn)) return -1;") == 1);
+  assert(count(ui, "(turn != 1 && turn != 2)") == 0);
   assert(count(ui, "const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);") == 1);
   assert(count(ui, "const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;") == 1);
   assert(count(ui, "if (vnavi_show_icon) {") == 1);

@@ -3,18 +3,25 @@
 Reads 0x4B4 POSITION (liveness), 0x4B9 SEGMENT (route state, path index) and
 0x4BF STUB (branches). Only stubs of an active selected destination route
 (route state 1, STUB_ROAD_ATTR bit 3) become city-turn hints for the existing
-ATC input (Carrot xTurnInfo 1 left / 2 right). The unguided most-probable
-path (MPP, route state 0) and the raw lane fields are published as read-only
-diagnostics. Nothing here is a steering, blinker or lane-change command.
+ATC input (Carrot xTurnInfo 1 left / 2 right). On motorway, IC and JC links a
+junction's route frame (sub-path 0) and the frames of the branches the route
+does not take (sub-path flags set, type 0x49) give a highway exit/fork hint
+(Carrot xTurnInfo 3 fork left / 4 fork right); a junction where the route keeps
+the main carriageway gives none. The 0x4BA curvature profile of the selected
+route becomes a short list of curves ahead (distance, radius) for an optional
+route-curve speed limit. The unguided most-probable path (MPP, route state 0)
+and the raw lane fields are published as read-only diagnostics. Nothing here
+is a steering, blinker or lane-change command.
 
 Offsets are dead-reckoned from the odometer at receipt (a stub is sent once,
-near the ~2 km horizon edge). The EV6 angle sign and offset origin follow the
-developer branch and are not yet confirmed on a recorded EV6 turn.
+near the ~2 km horizon edge). Recorded EV6 drives (log analysis, not a vehicle
+test) show a positive angle is to the right, and a junction pair announced
+~2 km ahead lands within ~20 m of the LinkClass change at the real exit.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 
-SEGMENT, STUB, POSITION = 0x4B9, 0x4BF, 0x4B4
+SEGMENT, STUB, POSITION, PROFILE_SHORT = 0x4B9, 0x4BF, 0x4B4, 0x4BA
 PADDING = b"\xff" * 8
 
 ROUTE_MPP, ROUTE_SELECTED, ROUTE_RESET, ROUTE_INVALID, ROUTE_UNKNOWN = 0, 1, 2, 3, 4
@@ -40,6 +47,34 @@ ODOMETER_JITTER_M = 0.5
 MPP_MAX_AGE_NS = 10_000_000_000
 LANE_COUNT_RANGE = (1, 14)  # 0 and 15 are unknown codes
 
+# Highway exits and forks (selected route only). Observed on recorded EV6 drives:
+# each junction sends the route branch (sub-path 0, type 0xA9) and ~0.5 s later
+# one frame per other branch (sub-path flags 1): 0x49 a branch the car could take,
+# 0x01 a link merging into the junction, 0x21 at the end of a motorway section.
+HIGHWAY_LINK_CLASSES = (1, 2, 3)  # 4A3 LinkClass: motorway, IC link, JC link
+BRANCH_OUT_TYPE = 0x49
+MAIN_ROAD_FOW = 2  # STUB/SEGMENT form of way of a motorway main carriageway
+BRANCH_MAX_ANGLE = 45.0  # wider branches are side roads or turns, never a fork
+BRANCH_MIN_ANGLE_GAP = 4.0  # deg between the route branch and every other branch (LSB 1.40625)
+BRANCH_SAME_ANGLE = 1.5  # a repeated route frame with another angle makes the junction ambiguous
+FORK_LEFT, FORK_RIGHT = 3, 4  # Carrot xTurnInfo
+FORK_KIND_EXIT, FORK_KIND_SPLIT = 1, 2
+
+# Curvature profile (0x4BA PROFILE SHORT, type 1) of the selected route. Recorded EV6 drives (steering-angle
+# fit, log analysis only): VALUE_0 0..511 is a right curve and 512..1022 a left one (s = value - 1024), and the
+# radius is about 3.6-4.0 m * (512 - |s|) on motorways, ramps and city roads alike; 3.6 keeps the estimate on
+# the tight side. Each point is sent once, near the ~2 km horizon edge; a recalculation re-sends the profile
+# from the car at ~2 points/s. A point's value holds until the next point.
+CURVATURE_PROFILE_TYPE = 1
+PROFILE_INVALID_VALUE = 1023
+CURVE_RADIUS_STEP_M = 3.6
+CURVE_SAME_POINT_M = 2.0  # profile points are >= ~4 m apart; a closer one is the same point again
+CURVE_HOLD_M = 100.0  # a passed point holds until the next point, at most this far
+MAX_CURVE_POINTS = 512
+MAX_PUBLISHED_CURVES = 16
+MOTORWAY_LINK_CLASS = 1
+MISSED_EXIT_M = 30.0  # still on the motorway this far past a route exit: its curves belong to a road not taken
+
 
 def accepted_navigation_batch(cp, address, key, now):
   """Accepted payloads paired with their own receipt times, in receive order.
@@ -61,6 +96,30 @@ def turn_side(angle):
   return 1 if angle < 0 else 2
 
 
+def curve_radius(value):
+  """Signed radius in m (+ right, - left) of a raw 0x4BA curvature VALUE_0, None for the invalid code."""
+  if not 0 <= value < PROFILE_INVALID_VALUE:
+    return None
+  s = value - 1024 if value >= 512 else value
+  return math.copysign(CURVE_RADIUS_STEP_M * (512 - min(abs(s), 511)), s)
+
+
+def curve_staircase(curves, limit=MAX_PUBLISHED_CURVES):
+  """(distance, radius) pairs, each tighter than every nearer one: a further, gentler curve never needs a
+  lower speed. Over the limit, the closest neighbors merge into the nearer distance with the tighter radius,
+  which is never less restrictive."""
+  stairs, tightest = [], math.inf
+  for distance, radius in curves:
+    if abs(radius) < tightest:
+      tightest = abs(radius)
+      stairs.append((distance, radius))
+  while len(stairs) > limit:
+    i = min(range(len(stairs) - 1), key=lambda k: stairs[k + 1][0] - stairs[k][0])
+    stairs[i] = (stairs[i][0], stairs[i + 1][1])
+    del stairs[i + 1]
+  return stairs
+
+
 @dataclass
 class NaviTurnOutput:
   turn_info: int = 0  # 0 none, 1 left, 2 right (selected route only)
@@ -79,14 +138,46 @@ class NaviTurnOutput:
   segment_lane_count: int = 0
   segment_fow: int = 0
   segment_lane_valid: bool = False
+  fork_info: int = 0  # 0 none, 3 fork left, 4 fork right (selected route on a motorway/IC/JC link)
+  fork_distance: float = 0.0
+  fork_kind: int = 0  # 0 none, 1 exit (the route leaves the main carriageway), 2 split
+  fork_lane_count: int = 0  # lanes of the route branch, 0 unknown
+  curve_valid: bool = False  # selected route held, position live, curves not dropped after a missed exit
+  curve_distances: list[float] = field(default_factory=list)  # m from the car; a first entry <= 0 is the current curve
+  curve_radii: list[float] = field(default_factory=list)  # m, + right / - left; each tighter than every nearer one
+
+
+def classify_branch(route, others):
+  """(fork_info, kind) of one selected-route junction, (0, 0) when the route keeps its road or the side is unclear.
+
+  route and others are (angle, lane count, form of way); others holds only 0x49 branches narrower than
+  BRANCH_MAX_ANGLE. A route on the main carriageway with only slip roads beside it passes an exit.
+  """
+  if route is None or not others:
+    return 0, 0
+  angle, _, fow = route
+  if fow == MAIN_ROAD_FOW and all(other[2] != MAIN_ROAD_FOW for other in others):
+    return 0, 0
+  angles = [other[0] for other in others]
+  if angle >= max(angles) + BRANCH_MIN_ANGLE_GAP:
+    side = FORK_RIGHT
+  elif angle <= min(angles) - BRANCH_MIN_ANGLE_GAP:
+    side = FORK_LEFT
+  else:
+    return 0, 0
+  leaves_main = fow != MAIN_ROAD_FOW and any(other[2] == MAIN_ROAD_FOW for other in others)
+  return side, FORK_KIND_EXIT if leaves_main else FORK_KIND_SPLIT
 
 
 class NaviTurn:
   def __init__(self):
-    self.seen = {SEGMENT: 0, STUB: 0}
+    self.seen = {SEGMENT: 0, STUB: 0, PROFILE_SHORT: 0}
     self.path = None  # selected-route path index
     self.route_time = self.reset_time = 0
     self.points = []
+    self.branches = []  # highway junctions of the selected route, sorted by target
+    self.curves = []  # curvature profile points of the selected route, sorted by target
+    self.curve_blocked = False  # a route exit was missed: no curves until the route changes
     self.last_time = self.last_distance = None
     self.explicit_tbt_seen = False
     self.route_state = ROUTE_UNKNOWN
@@ -97,11 +188,14 @@ class NaviTurn:
 
   def _reset(self, now, *, keep_path=False):
     self.points = []
+    self.branches = []
+    self.curves = []
     self.mpp = None
     if not keep_path:
       self.path = None
+      self.curve_blocked = False
     self.reset_time = now
-    self.seen = {SEGMENT: max(self.seen[SEGMENT], now), STUB: max(self.seen[STUB], now)}
+    self.seen = {address: max(seen, now) for address, seen in self.seen.items()}
 
   def _position_live(self, cp, now):
     state = cp.message_states.get(POSITION)
@@ -138,6 +232,9 @@ class NaviTurn:
     live = hda_fresh and position_live
     if not live or self.explicit_tbt_seen:
       self.points = []
+      self.branches = []
+    if not live:
+      self.curves = []
 
     packets = []
     for address, key in ((SEGMENT, "BYTE_1"), (STUB, "STUB_OFFSET")):
@@ -161,20 +258,20 @@ class NaviTurn:
         self._segment(timestamp, payload)
       else:
         self._stub(timestamp, payload, distance, live, route_allowed=not self.explicit_tbt_seen)
+    self._read_profiles(cp, now, distance, live)
 
     if self.path is None or not 0 <= now - self.route_time <= ROUTE_TIMEOUT_NS:
-      self.path, self.points = None, []
+      self.path, self.points, self.branches, self.curves, self.curve_blocked = None, [], [], [], False
     self._publish_diagnostics(out, cp, now, distance, live, position)
+    if live:
+      self._check_missed_exit(distance, link_class)
+      self._publish_curves(out, distance)
     if not live or self.explicit_tbt_seen:
       return None
-    remaining = []
-    for point in self.points:
-      offset = point["target"] - distance
-      if offset <= 0 and point["passed"] is None:
-        point["passed"] = now
-      if offset > -PASSED_HOLD_M and (point["passed"] is None or now - point["passed"] < PASSED_HOLD_NS):
-        remaining.append(point)
-    self.points = remaining
+    self.points = self._remaining(self.points, distance, now)
+    self.branches = self._remaining(self.branches, distance, now)
+    if link_class in HIGHWAY_LINK_CLASSES:
+      self._publish_fork(out, distance, now)
     if link_class not in CITY_LINK_CLASSES or not self.points or self.points[0]["side"] == 0:
       return None
     point = self.points[0]
@@ -182,6 +279,102 @@ class NaviTurn:
       return None
     out.turn_info, out.turn_distance = point["side"], point["target"] - distance
     return out.turn_info, out.turn_distance
+
+  @staticmethod
+  def _remaining(points, distance, now):
+    remaining = []
+    for point in points:
+      offset = point["target"] - distance
+      if offset <= 0 and point["passed"] is None:
+        point["passed"] = now
+      if offset > -PASSED_HOLD_M and (point["passed"] is None or now - point["passed"] < PASSED_HOLD_NS):
+        remaining.append(point)
+    return remaining
+
+  def _publish_fork(self, out, distance, now):
+    # The nearest junction the route takes a side at; junctions it passes on the main road are skipped.
+    for branch in self.branches:
+      if now - branch["created"] < PUBLISH_DELAY_NS or branch["ambiguous"]:
+        continue
+      info, kind = classify_branch(branch["route"], branch["others"])
+      if info:
+        out.fork_info, out.fork_kind = info, kind
+        out.fork_distance = branch["target"] - distance
+        lanes = branch["route"][1]
+        out.fork_lane_count = lanes if LANE_COUNT_RANGE[0] <= lanes <= LANE_COUNT_RANGE[1] else 0
+        return
+
+  def _read_profiles(self, cp, now, distance, live):
+    # After this update's SEGMENT and STUB frames: a profile received before a reset in the same update is
+    # older than reset_time. An unalignable burst drops the curves only; turns and forks keep their own data.
+    state, values = cp.message_states.get(PROFILE_SHORT), cp.vl_all.get(PROFILE_SHORT, {})
+    count = len(values.get("PROSHORT_OFFSET", ()))
+    if count and (state is None or count > len(state.timestamps) or any(len(v) != count for v in values.values())):
+      self.curves = []
+      return
+    for timestamp, payload in accepted_navigation_batch(cp, PROFILE_SHORT, "PROSHORT_OFFSET", now):
+      if timestamp > self.seen[PROFILE_SHORT]:
+        self.seen[PROFILE_SHORT] = timestamp
+        self._profile(timestamp, payload, distance, live)
+
+  def _profile(self, timestamp, payload, distance, live):
+    if not live or timestamp <= self.reset_time or self.path is None or self.curve_blocked:
+      return
+    if int(payload["PROSHORT_PROFILE_TYPE"]) != CURVATURE_PROFILE_TYPE or int(payload["PROSHORT_PATH_INDEX"]) != self.path:
+      return
+    offset = float(payload["PROSHORT_OFFSET"])
+    radius = curve_radius(int(payload["PROSHORT_VALUE_0"]))
+    if radius is None or not 0 <= offset <= MAX_OFFSET_M:
+      return
+    target = distance + offset
+    near = next((c for c in self.curves if abs(c["target"] - target) < CURVE_SAME_POINT_M), None)
+    if near is not None:
+      near["radius"] = radius  # the same point sent again: its latest value
+      return
+    self.curves.append({"target": target, "radius": radius})
+    self.curves.sort(key=lambda c: c["target"])
+    del self.curves[MAX_CURVE_POINTS:]
+
+  def _check_missed_exit(self, distance, link_class):
+    """Past a route exit the profile follows the exit road: a car still on the motorway did not take it."""
+    if link_class != MOTORWAY_LINK_CLASS or self.curve_blocked:
+      return
+    for branch in self.branches:
+      if (not branch["ambiguous"] and distance - branch["target"] >= MISSED_EXIT_M and
+          classify_branch(branch["route"], branch["others"])[1] == FORK_KIND_EXIT):
+        self.curves, self.curve_blocked = [], True
+        return
+
+  def _publish_curves(self, out, distance):
+    passed = [c for c in self.curves if c["target"] <= distance]
+    current = passed[-1] if passed and distance - passed[-1]["target"] <= CURVE_HOLD_M else None
+    self.curves = ([current] if current is not None else []) + self.curves[len(passed):]
+    out.curve_valid = self.path is not None and not self.curve_blocked
+    if out.curve_valid:
+      stairs = curve_staircase((c["target"] - distance, c["radius"]) for c in self.curves)
+      out.curve_distances = [d for d, _ in stairs]
+      out.curve_radii = [r for _, r in stairs]
+
+  def _branch(self, timestamp, target, angle, lane_fow, *, route_frame):
+    """Record a route frame or a 0x49 other-branch frame of a junction near target."""
+    branch = next((b for b in self.branches if abs(b["target"] - target) < SAME_POINT_M), None)
+    if branch is None:
+      if not route_frame:
+        return  # another branch without the route's own frame says nothing about the route's side
+      branch = {"target": target, "route": None, "others": [], "ambiguous": False, "created": timestamp, "passed": None}
+      self.branches.append(branch)
+      self.branches.sort(key=lambda b: b["target"])
+      del self.branches[MAX_POINTS:]
+      if not any(b is branch for b in self.branches):
+        return
+    entry = (angle, (lane_fow >> 4) & 0xF, lane_fow & 0xF)
+    if route_frame:
+      if branch["route"] is None:
+        branch["route"] = entry
+      elif abs(branch["route"][0] - angle) > BRANCH_SAME_ANGLE:
+        branch["ambiguous"] = True  # two route directions at one point: no side
+    elif all(abs(other[0] - angle) > BRANCH_SAME_ANGLE for other in branch["others"]):
+      branch["others"].append(entry)
 
   def _segment(self, timestamp, payload):
     data = bytes(int(payload[f"BYTE_{i + 1}"]) & 0xFF for i in range(8))
@@ -198,6 +391,8 @@ class NaviTurn:
     if route != ROUTE_SELECTED or path in INVALID_PATHS or path != self.path:
       # Cancel, recalculation, MPP or a new path: old candidates are void.
       self.points = []
+      self.branches = []
+      self.curves, self.curve_blocked = [], False
       self.reset_time = timestamp
     if route != ROUTE_MPP or path != (self.mpp or {}).get("path"):
       self.mpp = None
@@ -207,10 +402,17 @@ class NaviTurn:
   def _stub(self, timestamp, payload, distance, live, *, route_allowed):
     if not live or timestamp <= self.reset_time:
       return
-    if int(payload["STUB_BRANCH_TYPE"]) != STUB_BRANCH_TYPE or int(payload["STUB_SUB_PATH_FLAGS"]) != 0:
-      return
+    branch_type, sub_path = int(payload["STUB_BRANCH_TYPE"]), int(payload["STUB_SUB_PATH_FLAGS"])
     path = int(payload["STUB_PATH_INDEX"])
     offset, angle = float(payload["STUB_OFFSET"]), float(payload["STUB_TURN_ANGLE"])
+    lane_fow = int(payload.get("STUB_LANE_FOW", 0))
+    if sub_path != 0 or branch_type != STUB_BRANCH_TYPE:
+      # Another branch of a junction on the selected route: highway fork evidence only, never a turn,
+      # and its own attribute bits never end the route.
+      if (sub_path != 0 and branch_type == BRANCH_OUT_TYPE and self.path is not None and path == self.path and
+          route_allowed and 0 < offset <= MAX_OFFSET_M and abs(angle) < BRANCH_MAX_ANGLE):
+        self._branch(timestamp, distance + offset, angle, lane_fow, route_frame=False)
+      return
     on_route = bool(int(payload["STUB_ROAD_ATTR"]) & STUB_ROUTE_ATTR_BIT)
     if self.path is None:
       # MPP horizon: diagnostics only, never a turn candidate.
@@ -222,9 +424,12 @@ class NaviTurn:
       return
     if not on_route:
       # The stream left the selected route: stop using it until a new SEGMENT.
-      self.points, self.path = [], None
+      self.points, self.branches, self.path = [], [], None
+      self.curves, self.curve_blocked = [], False
       self.reset_time = timestamp
       return
+    if 0 < offset <= MAX_OFFSET_M and abs(angle) < BRANCH_MAX_ANGLE:
+      self._branch(timestamp, distance + offset, angle, lane_fow, route_frame=True)
     if not (0 < offset <= MAX_OFFSET_M and MIN_TURN_ANGLE <= abs(angle) <= MAX_TURN_ANGLE):
       return
     target = distance + offset

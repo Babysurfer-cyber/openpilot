@@ -38,9 +38,13 @@ constexpr float TURN_R_LEFT = 24.0f, TURN_R_RIGHT = 115.0f;
 constexpr float LANE_L_LEFT = 157.0f, LANE_L_RIGHT = 241.0f;
 constexpr float LANE_R_LEFT = 27.0f, LANE_R_RIGHT = 111.0f;
 
-// Which image the box shows: the ATC lane change toward the turn lane ("atc left/right") shows the
-// lane change arrow, everything else the turn arrow of xTurnInfo.
+// Which image the box shows: the ATC lane change toward the turn lane ("atc left/right") and a
+// highway exit/fork (xTurnInfo 3/4) show the lane change arrow, everything else the turn arrow of
+// xTurnInfo.
 enum Icon { TURN_L, TURN_R, LANE_CHANGE_L, LANE_CHANGE_R };
+
+// xTurnInfo values the stock-navigation box draws: 1 turn left, 2 turn right, 3 fork left, 4 fork right.
+inline bool drawn_turn(int turn) { return turn >= 1 && turn <= 4; }
 
 inline const char *icon_name(Icon icon) {
   switch (icon) {
@@ -71,13 +75,18 @@ inline bool atc_canceled(const std::string &atc_type) {
 inline bool atc_intent_active(int turn, const std::string &atc_type) {
   const std::string t = normalized_atc_type(atc_type);
   return (turn == 1 && (t == "atc left" || t == "turn left")) ||
-         (turn == 2 && (t == "atc right" || t == "turn right"));
+         (turn == 2 && (t == "atc right" || t == "turn right")) ||
+         (turn == 3 && t == "fork left") ||
+         (turn == 4 && t == "fork right");
 }
 
-// turn: xTurnInfo (1 left, 2 right). "atc left/right" (also while waiting or canceled) shows the lane
-// change arrow of that side; "turn ..." / "... prepare", an unknown type or a side that does not match
-// xTurnInfo keeps the turn arrow of xTurnInfo.
+// turn: xTurnInfo (1 left, 2 right, 3 fork left, 4 fork right). A fork always shows the lane change
+// arrow of its side, as the CarrotNavi HUD does. For a turn, "atc left/right" (also while waiting or
+// canceled) shows the lane change arrow of that side; "turn ..." / "... prepare", an unknown type or a
+// side that does not match xTurnInfo keeps the turn arrow of xTurnInfo.
 inline Icon icon_for(int turn, const std::string &atc_type) {
+  if (turn == 3) return LANE_CHANGE_L;
+  if (turn == 4) return LANE_CHANGE_R;
   std::string t = normalized_atc_type(atc_type);
   const std::string suffix = " canceled";
   if (atc_canceled(t)) t.resize(t.size() - suffix.size());

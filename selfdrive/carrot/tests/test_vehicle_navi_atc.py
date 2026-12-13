@@ -460,3 +460,147 @@ def test_car_state_reports_the_stock_navigation_source():
   message = log.Event.new_message()
   message.init('carrotMan')
   assert message.carrotMan.vehicleNaviAtcActive is False
+
+
+# --- highway exits/forks of the stock route (VehicleNaviHighwayFork, wip category) ---
+
+def stock_fork(car_state, info=4, distance=300., kind=1, lanes=1):
+  car_state.vehicleNaviForkInfo = info
+  car_state.vehicleNaviForkDistance = distance
+  car_state.vehicleNaviForkKind = kind
+  car_state.vehicleNaviForkLaneCount = lanes
+
+
+def fork_drive(monkeypatch, mode, *, route_drive=True):
+  drive = make_drive(monkeypatch)
+  drive.params.bools = {'VehicleNaviRouteDrive': route_drive}
+  if mode is None:
+    drive.params.unknown = {'VehicleNaviHighwayFork'}
+  else:
+    drive.params.ints = {'VehicleNaviHighwayFork': mode}
+  drive.events = []
+  drive.serv.navi_owner_log = drive.events.append
+  drive.cs.vEgo = drive.cs.vEgoCluster = 100. / 3.6
+  return drive
+
+
+def test_highway_fork_defaults_to_shadow_when_the_key_is_unregistered(monkeypatch):
+  drive = fork_drive(monkeypatch, None)
+  stock_fork(drive.cs, distance=100.)
+  result = drive.update()
+  assert drive.serv.vehicleNaviHighwayFork == carrot_serv.VEHICLE_NAVI_FORK_SHADOW
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1
+
+
+def test_highway_fork_shadow_logs_the_fork_and_never_changes_control(monkeypatch):
+  runs = []
+  for with_fork in (False, True):
+    drive = fork_drive(monkeypatch, 1)
+    run = []
+    for step in range(6):
+      if with_fork:
+        stock_fork(drive.cs, distance=400. - 60. * step)
+      r = drive.update(dt=0.1, move=6.)
+      run.append((r.xTurnInfo, r.xDistToTurn, r.atcType, r.desiredSource, round(r.desiredSpeed, 4), r.vehicleNaviAtcActive))
+    runs.append(run)
+    if with_fork:
+      forks = [event for event in drive.events if event['vnavi_fork'] != -1]
+      assert forks and forks[0]['vnavi_fork'] == 4 and forks[0]['vnavi_fork_kind'] == 1
+      assert forks[0]['vnavi_fork_mode'] == 1 and forks[0]['vnavi_fork_dist_m'] == 400
+      assert 'vnavi_fork' in forks[0]['changed']
+      # Logged on changes only: the shrinking distance is no new event.
+      assert len(forks) == 1
+  assert runs[0] == runs[1]
+  assert runs[1][-1][0] == -1 and runs[1][-1][2] == 'none'
+
+
+@pytest.mark.parametrize(('info', 'atc'), ((3, 'fork left'), (4, 'fork right')))
+def test_highway_fork_active_reaches_the_existing_fork_atc(monkeypatch, info, atc):
+  drive = fork_drive(monkeypatch, 2)
+  stock_fork(drive.cs, info=info, distance=150.)
+  result = drive.update()
+  assert result.vehicleNaviAtcActive is True
+  assert (result.xTurnInfo, result.xDistToTurn) == (info, 150)
+  assert result.atcType == atc
+  assert result.szTBTMainText == '' and drive.serv.xTurnInfoNext == -1
+  # Farther than the speed-dependent preparation window: prepared, not started.
+  stock_fork(drive.cs, info=info, distance=1500.)
+  assert drive.update().atcType == atc + ' prepare'
+
+
+@pytest.mark.parametrize('gate', ('route_drive_off', 'carrot_navi', 'mode_off'))
+def test_highway_fork_needs_route_drive_active_mode_and_no_other_navigation(monkeypatch, gate):
+  drive = fork_drive(monkeypatch, 0 if gate == 'mode_off' else 2, route_drive=gate != 'route_drive_off')
+  stock_fork(drive.cs, distance=150.)
+  message = navigation_message(turn_type=13, distance=600) if gate == 'carrot_navi' else None
+  result = drive.update(message=message)
+  assert result.vehicleNaviAtcActive is False
+  if gate == 'carrot_navi':
+    assert drive.serv.vehicle_navi_blocker == 'carrot_navi'
+    assert (result.xTurnInfo, result.xDistToTurn) == (2, 600)
+  else:
+    assert result.xTurnInfo == -1 and result.atcType == 'none'
+  if gate == 'mode_off':
+    assert all(event['vnavi_fork'] == -1 for event in drive.events)
+
+
+def test_active_fork_holds_to_minus_35_m_then_releases_and_never_rearms(monkeypatch):
+  drive = fork_drive(monkeypatch, 2)
+  stock_fork(drive.cs, distance=5.)
+  drive.update()
+  for distance in (-5., -20., -34.):
+    stock_fork(drive.cs, distance=distance)
+    assert drive.update(move=10.).vehicleNaviAtcActive is True
+    assert drive.serv.xDistToTurn == pytest.approx(distance)
+  stock_fork(drive.cs, distance=-35.)
+  result = drive.update(move=1.)
+  assert result.vehicleNaviAtcActive is False and result.xTurnInfo == -1
+  stock_fork(drive.cs, distance=-30.)
+  assert drive.update().xTurnInfo == -1
+  # The next junction ahead is a new item.
+  stock_fork(drive.cs, info=3, distance=180., kind=2)
+  result = drive.update()
+  assert (result.xTurnInfo, result.xDistToTurn) == (3, 180)
+
+
+def test_cleared_fork_releases_the_active_item_at_once(monkeypatch):
+  drive = fork_drive(monkeypatch, 2)
+  stock_fork(drive.cs, distance=150.)
+  assert drive.update().atcType == 'fork right'
+  stock_fork(drive.cs, info=0, distance=0., kind=0, lanes=0)
+  result = drive.update(move=1.)
+  assert result.vehicleNaviAtcActive is False
+  assert result.xTurnInfo == -1 and result.atcType == 'none'
+
+
+def test_city_turn_of_the_stock_route_comes_before_a_fork(monkeypatch):
+  drive = fork_drive(monkeypatch, 2)
+  stock_turn(drive.cs, info=1, distance=120.)
+  stock_fork(drive.cs, info=4, distance=80.)
+  result = drive.update()
+  assert (result.xTurnInfo, result.xDistToTurn) == (1, 120)
+
+
+@pytest.mark.parametrize(('value', 'expected'), ((9, 2), (-1, 0), (2, 2)))
+def test_highway_fork_mode_is_clamped(monkeypatch, value, expected):
+  drive = fork_drive(monkeypatch, value)
+  drive.update()
+  assert drive.serv.vehicleNaviHighwayFork == expected
+
+
+def test_highway_fork_setting_lives_in_the_wip_category_with_shadow_default():
+  settings = json.loads((REPO / 'selfdrive/carrot_settings.json').read_text(encoding='utf-8'))
+  item = next(item for item in settings['params'] if item['name'] == 'VehicleNaviHighwayFork')
+  assert (item['group'], item['egroup'], item['cgroup']) == ('wip', 'wip', 'wip')
+  assert (item['min'], item['max'], item['default']) == (0, 2, 1)
+  route_drive = next(item for item in settings['params'] if item['name'] == 'VehicleNaviRouteDrive')
+  for key in ('descr', 'edescr', 'cdescr'):
+    assert 'wip' in route_drive[key]
+  source = (REPO / 'common/params_keys.h').read_text(encoding='utf-8')
+  assert re.search(r'\{"VehicleNaviHighwayFork", \{PERSISTENT, INT, "1"\}\}', source)
+
+
+def test_car_state_fork_fields_default_to_none():
+  cs = car.CarState.new_message()
+  assert (cs.vehicleNaviForkInfo, cs.vehicleNaviForkDistance, cs.vehicleNaviForkKind, cs.vehicleNaviForkLaneCount) == (0, 0., 0, 0)

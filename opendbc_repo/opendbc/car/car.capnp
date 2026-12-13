@@ -316,6 +316,17 @@ struct CarState {
   vehicleNaviSegmentLaneCount @122 :UInt8;  # 0x4B9 SEGMENT_LANE_COUNT, may describe a road ahead
   vehicleNaviSegmentFow @123 :UInt8;  # 0x4B9 SEGMENT_FOW
   vehicleNaviSegmentLaneValid @124 :Bool;
+  # Highway exit/fork of the selected route from a junction's STUB pair (route frame + 0x49 other
+  # branch), published only on highway/IC/JC links. Diagnostic unless VehicleNaviHighwayFork is 2.
+  vehicleNaviForkInfo @125 :Int8;  # 0 none, 3 fork left, 4 fork right (Carrot xTurnInfo)
+  vehicleNaviForkDistance @126 :Float32;  # odometer-anchored, m; a published fork holds to -35 m
+  vehicleNaviForkKind @127 :UInt8;  # 0 none, 1 exit (leaves the main carriageway), 2 split
+  vehicleNaviForkLaneCount @128 :UInt8;  # lanes of the route branch, 0 unknown
+  # Curves ahead on the selected route from the 0x4BA curvature profile (radius ~3.6 m * (512 - |value|),
+  # a log fit). Speed input only with VehicleNaviRouteCurve 2 or 3; otherwise diagnostic.
+  vehicleNaviCurveValid @129 :Bool;  # selected route held, position live, not dropped after a missed exit
+  vehicleNaviCurveDistances @130 :List(Float32);  # m, ascending; a first entry <= 0 is the curve the car is in
+  vehicleNaviCurveRadii @131 :List(Float32);  # m, + right / - left; each tighter than every nearer entry
 
   struct Tpms {
     fl @0 :Float32;
