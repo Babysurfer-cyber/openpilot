@@ -8,7 +8,8 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs, DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.navi_turn import NaviTurn
+from opendbc.car.hyundai.navi_turn import SEGMENT, NaviTurn, accepted_navigation_batch
+from opendbc.car.hyundai.speed_limit_display import SpeedLimitDisplay
 from opendbc.car.hyundai.blindspot import CornerBsdSupplement
 from opendbc.car.hyundai.blindspot_inputs import (
   CORNER_MESSAGES, MAX_SAMPLE_AGE_NS, STOCK_BSD_MESSAGE, BlindspotInputState, corner_radar_blocked, read_corner_samples,
@@ -40,6 +41,7 @@ VEHICLE_NAVI_MAX_EVENT_DISTANCE = 2500.0
 VEHICLE_NAVI_PASSED_EVENT_DISTANCE = 30.0
 VEHICLE_NAVI_MAX_EVENTS = 32
 VEHICLE_NAVI_POSITION_TIMEOUT_NS = 1_000_000_000
+PROLONG = 0x4BE  # NEW_MSG_4BE, ADASIS PROFILE LONG
 # EV6 legacy 8-byte navi frames (HDA info, ADASIS POSITION, SEGMENT, PROFILE SHORT, STUB). CAM_0x2a3 (32 B)
 # is never read as turn-by-turn, and other messages keep their parsing.
 VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("HDA_INFO_4A3", "NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BA", "NEW_MSG_4BF")
@@ -130,6 +132,7 @@ class CarState(CarStateBase):
     self.vehicleNaviSegmentTimestamp = 0
     self.vehicleNaviProfileTimestamp = 0
     self.vehicleNaviRouteResetTimestamp = 0
+    self.speed_limit_display = SpeedLimitDisplay()
     self.frame_for_params = 0
     self.vehicleNaviCanControl = False
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
@@ -553,6 +556,8 @@ class CarState(CarStateBase):
       speed_limit_cam = False
 
     self.update_speed_limit(ret, speed_limit_cam)
+    ret.speedLimitDisplay = ret.speedLimit
+    ret.speedLimitDisplayCamera = ret.speedLimit > 0 and ret.speedLimitDistance > 0
 
     if prev_main_buttons == 0 and self.main_buttons[-1] != 0:
       self.main_enabled = not self.main_enabled
@@ -746,6 +751,28 @@ class CarState(CarStateBase):
       self.speedLimitDistance = self.totalDistance
 
     ret.speedLimitDistance = self.speedLimitDistance - self.totalDistance
+
+  def _update_speed_limit_display(self, cp, ret):
+    # On-screen LIMIT/CAM only (speed_limit_display.py): reads its own copy of every 0x4B9/0x4BE receipt and
+    # pure 0x4A3, whatever VehicleNaviCanControl and auto mode are, and writes nothing speed control reads.
+    display = self.speed_limit_display
+    now = cp._last_update_nanos
+    frames = [(timestamp, address, payload) for address, key in ((SEGMENT, "BYTE_1"), (PROLONG, "PROLONG_VALUE"))
+              for timestamp, payload in accepted_navigation_batch(cp, address, key, now)
+              if timestamp > display.seen.get(address, 0)]
+    # Receive order, SEGMENT first at equal receipts (a burst shares one receipt and keeps its order).
+    for timestamp, address, payload in sorted(frames, key=lambda frame: (frame[0], frame[1] != SEGMENT)):
+      display.seen[address] = timestamp
+      if address == SEGMENT:
+        if self._decode_vehicle_navi_segment(payload)["calculated_route"] == 2:
+          display.route_reset(timestamp)
+        continue
+      profile = self._decode_vehicle_navi_profile(payload)
+      event = self._classify_vehicle_navi_profile(profile)
+      if event is not None:
+        display.add(timestamp, event[0], event[1], profile["offset"], self.totalDistance)
+    ret.speedLimitDisplay, ret.speedLimitDisplayCamera = display.update(self.totalDistance, ret.navDataValid,
+                                                                        ret.navSpeedLimit, ret.mapSource)
 
   def _update_vehicle_navi_section(self, cp, ret):
     # 0x4BE previews and MapSource do not distinguish a section's start/end.
@@ -1022,6 +1049,7 @@ class CarState(CarStateBase):
           speed_limit_cam = False
 
     self.update_speed_limit(ret, speed_limit_cam)
+    self._update_speed_limit_display(cp, ret)
     self._update_vehicle_navi_turn(cp, ret)
 
     paddle_button = self.paddle_button_prev
