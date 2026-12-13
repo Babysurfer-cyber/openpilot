@@ -8,12 +8,13 @@ from opendbc.can import CANPacker, CANParser
 from opendbc.car import structs
 from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.navi_turn import (
-  COMPOUND_M, FORK_KIND_EXIT, FORK_KIND_SPLIT, FORK_LEFT, FORK_RIGHT, MAX_OFFSET_M, PASSED_HOLD_M, ROUTE_MPP, ROUTE_RESET,
-  ROUTE_SELECTED, ROUTE_UNKNOWN, NaviTurn, classify_branch,
+  COMPOUND_M, CURVE_HOLD_M, FORK_KIND_EXIT, FORK_KIND_SPLIT, FORK_LEFT, FORK_RIGHT, MAX_OFFSET_M, MAX_PUBLISHED_CURVES,
+  MISSED_EXIT_M, PASSED_HOLD_M, ROUTE_MPP, ROUTE_RESET, ROUTE_SELECTED, ROUTE_UNKNOWN, NaviTurn, classify_branch,
+  curve_radius, curve_staircase,
 )
 
 DBC = "hyundai_canfd_generated"
-NAVI = ("NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BF")
+NAVI = ("NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BA", "NEW_MSG_4BF")
 SEC = 1_000_000_000
 PACKER = CANPacker(DBC)
 PADDING = (0x4B9, b"\xff" * 8, 0)
@@ -637,3 +638,221 @@ def test_car_state_copies_the_fork_fields():
   ret = structs.CarState.new_message(navDataValid=False, navLinkClass=MOTORWAY)
   cs._update_vehicle_navi_turn(rig.parser, ret)
   assert (ret.vehicleNaviForkInfo, ret.vehicleNaviForkKind, ret.vehicleNaviForkDistance) == (0, 0, 0.0)
+
+
+# --- curvature profile (0x4BA PROFILE SHORT, type 1) of the selected route ---
+# VALUE_0 0..511 right, 512..1022 left (s = value - 1024), radius ~3.6 m * (512 - |s|) (EV6 log fit).
+
+def profile(offset=300, value=480, path=8, ptype=1):
+  return PACKER.make_can_msg("NEW_MSG_4BA", 0, {
+    "PROSHORT_OFFSET": offset, "PROSHORT_PATH_INDEX": path, "PROSHORT_DISTANCE": 5,
+    "PROSHORT_VALUE_0": value, "PROSHORT_PROFILE_TYPE": ptype,
+  })
+
+
+def curves(rig):
+  out = rig.turn.output
+  return [(round(d, 1), round(r, 1)) for d, r in zip(out.curve_distances, out.curve_radii, strict=True)]
+
+
+@pytest.mark.parametrize(("value", "radius"), [
+  (0, 1843.2), (384, 460.8), (480, 115.2), (511, 3.6),
+  (1022, -1836.0), (544, -115.2), (513, -3.6), (512, -3.6),  # 512 is the tightest left code
+  (1023, None),
+])
+def test_curve_radius(value, radius):
+  assert curve_radius(value) == (pytest.approx(radius) if radius is not None else None)
+
+
+def test_selected_route_curve_is_published_with_dead_reckoned_distance():
+  rig = Rig().route()
+  rig.step([profile(300, 480)])
+  assert rig.turn.output.curve_valid and curves(rig) == [(300.0, 115.2)]
+  rig.step(move=20.0)
+  assert curves(rig) == [(280.0, 115.2)]
+  rig.step([profile(400, 544)])
+  assert curves(rig) == [(280.0, 115.2)]  # a further, equally tight left curve adds no lower speed
+  rig.step([profile(500, 1000)])
+  assert curves(rig) == [(280.0, 115.2)]
+
+
+def test_further_tighter_curve_follows_a_gentler_nearer_one():
+  rig = Rig().route()
+  rig.step([profile(200, 384)])
+  rig.step([profile(600, 1024 - 488)])
+  rig.step([profile(900, 100)])
+  assert curves(rig) == [(200.0, 460.8), (600.0, -86.4)]
+
+
+@pytest.mark.parametrize("frame", [profile(path=9), profile(ptype=16), profile(value=1023), profile(offset=2001),
+                                   profile(offset=8191)])
+def test_other_path_type_invalid_value_or_offset_is_ignored(frame):
+  rig = Rig().route()
+  rig.step([frame])
+  assert rig.turn.output.curve_valid and curves(rig) == [] and rig.turn.curves == []
+
+
+def test_mpp_profile_is_never_a_curve():
+  rig = Rig()
+  rig.step([segment(route=ROUTE_MPP)])
+  rig.step([profile(300, 480)])
+  assert not rig.turn.output.curve_valid and curves(rig) == [] and rig.turn.curves == []
+
+
+def test_profile_without_any_route_segment_is_ignored():
+  rig = Rig()
+  rig.step([profile(300, 480)])
+  assert not rig.turn.output.curve_valid and rig.turn.curves == []
+
+
+def test_repeated_point_takes_its_latest_value_without_a_duplicate():
+  rig = Rig().route()
+  rig.step([profile(300, 384)])
+  rig.step([profile(299, 480)], move=0.5)
+  assert len(rig.turn.curves) == 1 and curves(rig) == [(299.5, 115.2)]
+
+
+def test_passed_point_holds_until_the_next_point():
+  rig = Rig().route()
+  rig.step([profile(50, 480)])
+  rig.step([profile(150, 10)])
+  rig.step(move=60.0)
+  assert curves(rig) == [(-10.0, 115.2)]  # in the curve; the gentler point ahead needs no lower speed
+  rig.step(move=100.0)
+  assert curves(rig) == [(-10.0, 1807.2)]  # the next point replaced it
+  assert len(rig.turn.curves) == 1
+
+
+def test_passed_point_holds_at_most_curve_hold_m():
+  rig = Rig().route()
+  rig.step([profile(50, 480)])
+  rig.step(move=50.0 + CURVE_HOLD_M)
+  assert curves(rig) == [(-CURVE_HOLD_M, 115.2)]
+  rig.step(move=1.0)
+  assert curves(rig) == [] and rig.turn.curves == []
+
+
+def test_staircase_merges_closest_neighbors_into_the_nearer_distance_with_the_tighter_radius():
+  stairs = curve_staircase([(10.0 * i, 1000.0 - 10.0 * i) for i in range(40)], limit=MAX_PUBLISHED_CURVES)
+  assert len(stairs) == MAX_PUBLISHED_CURVES
+  assert [d for d, _ in stairs] == sorted(d for d, _ in stairs)
+  assert stairs[-1][1] == 610.0  # the tightest radius always stays
+  # Never less restrictive: every input point has a published entry at or before it that is at least as tight.
+  for d, r in [(10.0 * i, 1000.0 - 10.0 * i) for i in range(40)]:
+    assert any(sd <= d and abs(sr) <= abs(r) for sd, sr in stairs)
+  assert curve_staircase([(5.0, -60.0), (50.0, 100.0), (80.0, -59.0)]) == [(5.0, -60.0), (80.0, -59.0)]
+
+
+def test_long_curve_publishes_at_most_max_published_curves():
+  rig = Rig().route()
+  for i in range(40):
+    rig.step([profile(100 + 10 * i, 100 + 10 * i)])
+  assert len(curves(rig)) == MAX_PUBLISHED_CURVES
+  assert curves(rig)[-1][1] == pytest.approx(3.6 * (512 - 490), abs=0.1)
+
+
+def test_profile_before_a_reset_in_the_same_update_is_dropped():
+  rig = Rig().route()
+  t = rig.t
+  rig.step(batches=[(t + 10_000_000, [profile(300, 480)]), (t + 20_000_000, [segment(route=ROUTE_RESET, path=0)]),
+                    (t + 30_000_000, [segment(path=8)]), (t + 40_000_000, [profile(700, 470), position()])])
+  assert rig.turn.output.curve_valid and curves(rig) == [(700.0, 151.2)]
+
+
+def test_profile_at_the_route_start_receipt_is_discarded():
+  rig = Rig()
+  rig.step([segment(), profile(300, 480)])
+  assert rig.turn.curves == []
+  rig.step([profile(300, 480)])
+  assert curves(rig) == [(300.0, 115.2)]
+
+
+@pytest.mark.parametrize("cancel", ["reset", "new_path", "off_route", "reverse", "hda", "position"])
+def test_route_change_or_lost_stream_clears_the_curves(cancel):
+  rig = Rig().route()
+  rig.step([profile(300, 480)])
+  assert curves(rig) == [(300.0, 115.2)]
+  if cancel == "reset":
+    rig.step([segment(route=ROUTE_RESET, path=0)])
+  elif cancel == "new_path":
+    rig.step([segment(path=9)])
+  elif cancel == "off_route":
+    rig.step([stub(500, 0.0, on_route=False)])
+  elif cancel == "reverse":
+    rig.step(reverse=True)
+  elif cancel == "hda":
+    rig.step(hda=False)
+  else:
+    rig.position = False
+    rig.wait(1.2)
+  assert curves(rig) == [] and rig.turn.curves == []
+  rig.position = True
+  rig.wait(1.5)
+  assert curves(rig) == []  # nothing is restored without new profile points
+
+
+def test_explicit_tbt_does_not_drop_the_curves():
+  rig = Rig().route()
+  rig.step([profile(300, 480)])
+  rig.step(tbt=True)
+  assert rig.turn.output.curve_valid and curves(rig) == [(300.0, 115.2)]
+
+
+def test_unalignable_profile_burst_drops_the_curves_only():
+  rig = armed(300, -90.0)
+  rig.step([profile(500, 480)])
+  rig.parser.vl_all[0x4BA]["PROSHORT_OFFSET"].append(300.0)  # values without a matching receipt
+  rig.turn.update(rig.parser, rig.distance, hda_fresh=True, link_class=5)
+  assert rig.turn.curves == [] and rig.turn.points != [] and rig.turn.path == 8
+
+
+def exit_with_ramp_curve(rig):
+  """A route exit to the right at 100 m and a tight ramp curve 150 m behind it on the exit road."""
+  junction(rig, 100, (16.875, RAMP1), [(0.0, MAIN3)])
+  rig.step([profile(250, 488)], link=MOTORWAY)
+  assert fork(rig)[:2] == (FORK_RIGHT, FORK_KIND_EXIT) and curves(rig) == [(250.0, 86.4)]
+  return rig
+
+
+def test_missed_exit_drops_the_exit_road_curves_until_the_route_changes():
+  rig = exit_with_ramp_curve(Rig().route())
+  rig.step(move=100.0 + MISSED_EXIT_M - 1.0, link=MOTORWAY)
+  assert rig.turn.output.curve_valid and curves(rig) == [(121.0, 86.4)]
+  rig.step(move=1.0, link=MOTORWAY)
+  assert not rig.turn.output.curve_valid and curves(rig) == []
+  rig.step([profile(300, 480)], link=MOTORWAY)
+  assert curves(rig) == [] and rig.turn.curves == []
+  rig.step([segment(route=ROUTE_RESET, path=0)], link=MOTORWAY)
+  rig.step([segment(path=8)], link=MOTORWAY)
+  rig.step([profile(300, 480)], link=MOTORWAY)
+  assert rig.turn.output.curve_valid and curves(rig) == [(300.0, 115.2)]
+
+
+@pytest.mark.parametrize("link", [2, 3, -1])
+def test_taken_exit_or_unknown_link_keeps_the_exit_road_curves(link):
+  rig = exit_with_ramp_curve(Rig().route())
+  rig.step(move=100.0 + MISSED_EXIT_M + 2.0, link=link)
+  assert rig.turn.output.curve_valid and curves(rig) == [(118.0, 86.4)]
+
+
+def test_passed_split_on_the_motorway_keeps_the_curves():
+  rig = junction(Rig().route(), 100, (-8.4375, MAIN2), [(8.4375, MAIN2)])
+  rig.step([profile(250, 488)], link=MOTORWAY)
+  assert fork(rig)[:2] == (FORK_LEFT, FORK_KIND_SPLIT)
+  rig.step(move=100.0 + MISSED_EXIT_M + 2.0, link=MOTORWAY)
+  assert rig.turn.output.curve_valid and curves(rig) == [(118.0, 86.4)]
+
+
+def test_car_state_copies_the_curve_fields():
+  rig = Rig().route()
+  rig.step([profile(200, 384)])
+  rig.step([profile(600, 1024 - 488)])
+  cs = car_state_with(rig)
+  ret = structs.CarState.new_message(navDataValid=True, navLinkClass=MOTORWAY, gearShifter=structs.CarState.GearShifter.drive)
+  cs._update_vehicle_navi_turn(rig.parser, ret)
+  assert ret.vehicleNaviCurveValid
+  assert list(ret.vehicleNaviCurveDistances) == pytest.approx([200.0, 600.0])
+  assert list(ret.vehicleNaviCurveRadii) == pytest.approx([460.8, -86.4])
+  ret = structs.CarState.new_message(navDataValid=False, navLinkClass=MOTORWAY)
+  cs._update_vehicle_navi_turn(rig.parser, ret)
+  assert not ret.vehicleNaviCurveValid and len(ret.vehicleNaviCurveDistances) == 0

@@ -70,14 +70,14 @@ def canfd_pt_parser(car=CAR.KIA_EV6):
 def test_canfd_parser_size_checks_only_legacy_navi_messages():
   parser = canfd_pt_parser()
   checked = {parser.dbc.name_to_msg[name].address for name in VEHICLE_NAVI_SIZE_CHECKED_MESSAGES}
-  assert checked == {0x4A3, 0x4B4, 0x4B9, 0x4BF}
+  assert checked == {0x4A3, 0x4B4, 0x4B9, 0x4BA, 0x4BF}
   for address, state in parser.message_states.items():
     assert state.enforce_size == (address in checked), hex(address)
 
 
 def test_navi_messages_are_optional_for_can_validity():
   parser = canfd_pt_parser()
-  for address in (0x4A3, 0x4B4, 0x4B9, 0x4BE, 0x4BF):
+  for address in (0x4A3, 0x4B4, 0x4B9, 0x4BA, 0x4BE, 0x4BF):
     state = parser.message_states[address]
     assert state.ignore_alive and state.counter_fail == 0
     assert state.valid(START, bus_timeout=False)

@@ -40,9 +40,9 @@ VEHICLE_NAVI_MAX_EVENT_DISTANCE = 2500.0
 VEHICLE_NAVI_PASSED_EVENT_DISTANCE = 30.0
 VEHICLE_NAVI_MAX_EVENTS = 32
 VEHICLE_NAVI_POSITION_TIMEOUT_NS = 1_000_000_000
-# EV6 legacy 8-byte navi frames (HDA info, ADASIS POSITION, SEGMENT, STUB). CAM_0x2a3 (32 B)
+# EV6 legacy 8-byte navi frames (HDA info, ADASIS POSITION, SEGMENT, PROFILE SHORT, STUB). CAM_0x2a3 (32 B)
 # is never read as turn-by-turn, and other messages keep their parsing.
-VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("HDA_INFO_4A3", "NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BF")
+VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("HDA_INFO_4A3", "NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BA", "NEW_MSG_4BF")
 # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 BUTTONS_DICT = {Buttons.RES_ACCEL: ButtonType.accelCruise, Buttons.SET_DECEL: ButtonType.decelCruise,
@@ -1065,6 +1065,9 @@ class CarState(CarStateBase):
     ret.vehicleNaviForkDistance = out.fork_distance
     ret.vehicleNaviForkKind = out.fork_kind
     ret.vehicleNaviForkLaneCount = out.fork_lane_count
+    ret.vehicleNaviCurveValid = out.curve_valid
+    ret.vehicleNaviCurveDistances = out.curve_distances
+    ret.vehicleNaviCurveRadii = out.curve_radii
 
   def _lane_line_info_fresh(self, lane_info, parsers):
     parsers = [parser for parser in parsers if parser is not None]
@@ -1121,7 +1124,7 @@ class CarState(CarStateBase):
     # Register 4A3 up front so its cached dictionary also receives late data.
     msgs = [("HDA_INFO_4A3", math.nan), ("NEW_MSG_4B9", math.nan),
             ("NEW_MSG_4BE", math.nan), ("NEW_MSG_4B4", math.nan),
-            ("NEW_MSG_4BF", math.nan)]
+            ("NEW_MSG_4BF", math.nan), ("NEW_MSG_4BA", math.nan)]
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
     if not (CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS):
       # TODO: this can be removed once we add dynamic support to vl_all
@@ -1130,7 +1133,7 @@ class CarState(CarStateBase):
       ]
     pt_parser = CANParser(DBC[CP.carFingerprint][Bus.pt], msgs, CanBus(CP).ECAN)
     # Legacy 8-byte ADASIS frames only: a frame of another length must not enter
-    # vl/vl_all and be decoded as a route, position or turn stub. Optional
+    # vl/vl_all and be decoded as a route, position, curvature profile or turn stub. Optional
     # (NaN-frequency) messages never affect canValid.
     for name in VEHICLE_NAVI_SIZE_CHECKED_MESSAGES:
       pt_parser.message_states[pt_parser.dbc.name_to_msg[name].address].enforce_size = True
