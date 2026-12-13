@@ -2485,17 +2485,17 @@
       "group": "감속제어",
       "name": "MapTurnSpeedFactor",
       "title": "경로턴속도반영비율(100%)",
-      "descr": "작을수록 경로에 따라 속도가 많이 줄어듭니다. (APN 연결시, 그리고 순정내비 경로 곡선 감속(wip)에도 적용)",
+      "descr": "낮추면 카롯내비 경로턴 목표속도가 낮아집니다(경로 좌표 수신 시, 턴속도제어방법 2·3). 남은 거리와 현재·목표속도 차이로 감속 여유를 계산하며, 이미 충분히 느리면 추가 여유를 줄입니다. 급한 감속이 필요하면 접근 여유를 최대 2초 늘리고 회전 직전에는 줄입니다. 작은 단독 꺾임은 주변 경로와 함께 판단하고, 짧고 급한 회전은 좁은 범위에서도 확인합니다. 지난 커브의 제한은 직선에서 해제합니다. 순정내비 경로 곡선 감속(wip)에도 같은 비율을 적용합니다.",
       "egroup": "SPEED",
       "etitle": "MapTurnSpeedFactor",
-      "edescr": "The smaller the value, the more the speed will decrease along the route. Also scales the stock navi route curve slowdown (wip).",
+      "edescr": "Lower values reduce the CarrotNavi route-turn target speed (when route points are received, turn speed control mode 2 or 3). Braking allowance follows remaining distance and the current-to-target speed difference, shrinking when already slow enough. Large speed reductions allow up to two extra seconds of lead, tapering near the turn. Small isolated kinks are checked against surrounding geometry, and compact sharp turns also use a shorter window. Past curve limits release on the following straight. Also scales the stock navi route curve slowdown (wip).",
       "min": 50,
       "max": 300,
       "default": 100,
       "unit": 10,
       "cgroup": "速度控制",
       "ctitle": "地图转向速度因子",
-      "cdescr": "值越小，沿路线减速越多。同样用于原车导航路线弯道减速(wip)。"
+      "cdescr": "数值越低，CarrotNavi路线转弯目标速度越低（收到路线坐标时，转弯速度控制模式2或3）。减速余量根据剩余距离和当前与目标速度之差计算，车速已足够低时减少余量。需要大幅减速时最多额外提前两秒，接近弯道时逐步减少提前量。结合周围路线判断小幅孤立折点，并用较短范围检查紧凑急弯。驶出弯道进入直线后解除已通过弯道的限制。同样用于原车导航路线弯道减速(wip)。"
     },
     {
       "group": "감속제어",
