@@ -22,7 +22,8 @@ Sources (vehicle CAN + camera), every one of them display/decision input only:
   * DesireHelper's lane change FSM state and LaneChangeCrossing: completed lane changes, for tracking.
 
 What is confirmed, and how:
-  physical 1   camera: OEM left boundary (yellow line, road edge, barrier) or the left road edge within one lane.
+  physical 1   camera: OEM left boundary (yellow non-dashed line, road edge, barrier, held 1 s) or the left road
+               edge within one lane.
   physical 2   camera: exactly one real lane on the left (LanePosition.in_lane2).
   physical 3   only by tracking. Physical 2 was seen with a bus-only lane at physical 1 (blue ego-left line), then
                exactly one completed lane change to the right, and the camera now sees exactly one more real lane
@@ -35,7 +36,7 @@ Bus-only lane:
   PRESENT  (position 1) physical 2 with a blue ego-left line (within BLUE_HOLD_S), or physical 1 with a blue
            ego-right line (ego is in the bus-only lane).
   ABSENT   physical 2 with a white ego-left line, or physical 1 with a white ego-right line, and no blue ego line
-           within BLUE_HOLD_S.
+           within BLUE_HOLD_S. A white line read as yellow for less than YELLOW_FLICKER_S stays white.
   UNKNOWN  anything else. A general lane number is then unknown: nothing guesses it.
 
 general lane = physical lane - 1 with an excluded bus-only lane at physical 1, = physical lane without one or with
@@ -50,6 +51,8 @@ the leftmost lane; the map count only bounds. For a turn only its lane change is
           a pocket lane or an unmapped lane is suspected)
   ""      the existing safety conditions (lines, BSD, lane width, steering, lamp) decide as before
 The ATC gate evaluates the current estimate on each update. The CONFIRM_S confidence check is used by auto overtake.
+A dropout of the estimate itself (ego lane unknown, map lane count unavailable) keeps the judgment made just before it
+for up to ATC_GATE_DROPOUT_HOLD_S (AtcGateDropoutHold), for the same guidance item and side.
 
 Confidence: HIGH once the same estimate (physical, general, bus lane, map count) has held for CONFIRM_S with fresh OEM
 line data and no count mismatch; LOW for an estimate that has not; NONE without a general lane number.
@@ -64,7 +67,8 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (BUS_LANE_HOLD_S, GENERAL_ROAD_LANE_MIN_WIDTH_M,
-                                                                       LANE_MIN_WIDTH_M, LanePosition, line_is_blue)
+                                                                       LANE1_LINE_CONFIRM_S, LANE_MIN_WIDTH_M,
+                                                                       LanePosition, line_is_blue, line_is_yellow)
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -79,6 +83,9 @@ ANCHOR_MAX_AGE_S = 1.0           # the estimate a lane change starts from may be
 BUS_EVIDENCE_MAX_AGE_S = 300.0   # a tracked bus-only lane is at most this old (a bus-lane section can end)
 MAP_LANE_COUNT_RANGE = (1, 14)
 RENUMBER_HOLD_S = 10.0           # a general number changed by the schedule alone: no start for this long
+YELLOW_FLICKER_S = LANE1_LINE_CONFIRM_S  # a white line read as yellow for less than this is still the white line
+ATC_GATE_DROPOUT_HOLD_S = 1.0    # ATC lane gate: an estimate dropout keeps the previous judgment this long
+ATC_GATE_DROPOUT_REASONS = ("ego lane unknown", "map lane count unavailable")
 
 
 class BusLane(IntEnum):
@@ -174,6 +181,8 @@ class LaneNumber:
     self._t = 0.0
     self._left_blue_hold = 0.0
     self._right_blue_hold = 0.0
+    self._left_white_age = math.inf   # time since the ego line was last read white
+    self._right_white_age = math.inf
     self._bus_seen_t = -math.inf      # last frame with physical 2 and a blue ego-left line
     self._stable_timer = 0.0
     self._last_key: tuple[int, int, BusLane, int, int] | None = None
@@ -295,8 +304,9 @@ class LaneNumber:
     # A blue line counts even from stale data: it can only restrict.
     self._left_blue_hold = BLUE_HOLD_S if line_is_blue(left_line) else max(0.0, self._left_blue_hold - DT_MDL)
     self._right_blue_hold = BLUE_HOLD_S if line_is_blue(right_line) else max(0.0, self._right_blue_hold - DT_MDL)
-    white_left = info_valid and line_is_white(left_line)
-    white_right = info_valid and line_is_white(right_line)
+    # Followed on every frame, valid or not, so a white line seen before a gap never covers a yellow one after it.
+    white_left = self._white(left_line, "left", info_valid)
+    white_right = self._white(right_line, "right", info_valid)
     no_blue = self._left_blue_hold <= 0.0 and self._right_blue_hold <= 0.0
 
     count = int(getattr(carstate, "vehicleNaviMapLaneCount", 0))
@@ -363,6 +373,18 @@ class LaneNumber:
 
     if physical and bus != BusLane.UNKNOWN:
       self._last_valid = (self._t, physical, bus, position, self._bus_seen_t, self.map_lane_count)
+
+  def _white(self, raw: int, side: str, info_valid: bool) -> bool:
+    """A white ego line in valid OEM data. The OEM camera reads a white line as yellow for a few frames at a time
+    (dashed or not): a yellow reading within YELLOW_FLICKER_S of the last valid white one is still that white line.
+    A blue line never is (its BLUE_HOLD_S restricts on its own), and a yellow line that stays is not white."""
+    name = f"_{side}_white_age"
+    if info_valid and line_is_white(raw):
+      setattr(self, name, 0.0)
+      return True
+    age = getattr(self, name) + DT_MDL
+    setattr(self, name, age)
+    return info_valid and line_is_yellow(raw) and age <= YELLOW_FLICKER_S + 1e-6
 
   # ───────────────────────── tracking ─────────────────────────
   def _follow_lane_change(self, modeldata, fsm_state, fsm_direction) -> None:
@@ -435,6 +457,40 @@ def lane_min_width(carstate) -> float:
   highway = (int(getattr(carstate, "navLinkClass", 0)) in (1, 2, 3)
              and bool(getattr(carstate, "navDataValid", False)))
   return LANE_MIN_WIDTH_M if highway else GENERAL_ROAD_LANE_MIN_WIDTH_M
+
+
+class AtcGateDropoutHold:
+  """Keeps the ATC lane gate judgment through a short dropout of the lane estimate.
+
+  The estimate drops out for a few frames at a time (a model lane line probability dip, a gap in the map lane count).
+  Each dropout turns the gate to hold; an open gate turning to hold uses one of the guidance item's retries
+  (DesireHelper ATC_LANE_GATE_MAX_DROPS), so a flicker can use them all in a few seconds. For up to
+  ATC_GATE_DROPOUT_HOLD_S the judgment made with an estimate just before stands, for the same side. The caller resets
+  it for a new guidance item and whenever the gate is not judged. A longer dropout holds as before.
+  """
+  def __init__(self) -> None:
+    self.reset()
+
+  def reset(self) -> None:
+    self.side = 0
+    self.last: tuple[str, str] | None = None   # the last judgment made with an estimate
+    self.dropout_timer = 0.0
+
+  @property
+  def holding(self) -> bool:
+    return self.last is not None and 0.0 < self.dropout_timer <= ATC_GATE_DROPOUT_HOLD_S + 1e-6
+
+  def update(self, side: int, gate: tuple[str, str]) -> tuple[str, str]:
+    """gate: atc_lane_gate(side) this frame. Returns the judgment to use."""
+    if side != self.side:
+      self.reset()
+      self.side = side
+    if gate[0] == "hold" and gate[1] in ATC_GATE_DROPOUT_REASONS:
+      self.dropout_timer += DT_MDL
+      return self.last if self.holding and self.last is not None else gate
+    self.dropout_timer = 0.0
+    self.last = gate
+    return gate
 
 
 class LaneContext:

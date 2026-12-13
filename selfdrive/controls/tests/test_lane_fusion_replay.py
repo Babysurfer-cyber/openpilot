@@ -9,7 +9,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOverta
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, BLINKER_RIGHT, LaneChangeDirection, LaneChangeState
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import CONFIRM_S, LaneConfidence, lane_min_width
-from openpilot.selfdrive.controls.lib.desire_lib.lane_position import LanePosition
+from openpilot.selfdrive.controls.lib.desire_lib.lane_position import LANE1_LINE_CONFIRM_S, LanePosition
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.replay.lane_fusion import LaneFusion, observe
 
@@ -132,9 +132,11 @@ def test_count_change_resets_confirmation_and_lane_one_stays_blocked():
   assert fusion.lanes.atc_lane_gate(BLINKER_LEFT) == ("hold", "one-lane road (map)")
 
   car.leftLaneLine, car.vehicleNaviMapLaneCount = 21, 2
-  position.update(model, car.leftLaneLine, lane_min_width(car))
-  fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
-                model_ns=next_ns + 50_000_000, bus_operation=BusOperation.UNKNOWN, apply_schedule=True)
+  for _ in range(round(LANE1_LINE_CONFIRM_S / DT_MDL)):   # an OEM lane 1 boundary counts once seen this long
+    next_ns += 50_000_000
+    position.update(model, car.leftLaneLine, lane_min_width(car))
+    fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
+                  model_ns=next_ns, bus_operation=BusOperation.UNKNOWN, apply_schedule=True)
   assert fusion.lanes.atc_lane_gate(BLINKER_LEFT) == ("block", "lane 1: no lane on the left")
 
 

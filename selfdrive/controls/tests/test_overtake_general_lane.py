@@ -633,3 +633,51 @@ def test_policy_session_target():
   session = OvertakeSession(2, 2, LaneLayout(BusLane.ABSENT, 0, 0))
   assert (session.target_general, session.target_physical, session.bus_lane_beyond_target) == (1, 1, False)
   assert AutoOvertake().session is None
+
+
+# ───────────────────────── yellow color flicker ─────────────────────────
+
+YELLOW_DASHED = 20
+
+
+@pytest.mark.parametrize("yellow", [YELLOW_DASHED, YELLOW_SOLID])
+def test_a_short_yellow_reading_of_the_lane2_left_line_keeps_the_estimate(yellow):
+  # Drive logs: the lane 1/2 line read yellow for 0.3-0.45 s at a time; the estimate fell to G? and confidence restarted.
+  feed = Feed()
+  feed.tick(ln.CONFIRM_S + 0.2)
+  assert (feed.lanes.general_lane, feed.lanes.confidence) == (2, LaneConfidence.HIGH)
+  feed.road(P2, left=yellow)
+  for _ in range(frames(ln.YELLOW_FLICKER_S) - 1):   # a solid yellow held the full second is lane 1 (LanePosition)
+    lanes = feed.tick()
+    assert (lanes.physical_lane, lanes.general_lane, lanes.bus_lane) == (2, 2, BusLane.ABSENT)
+    assert lanes.confidence == LaneConfidence.HIGH
+  feed.road(P2, left=WHITE_DASHED)
+  assert feed.tick().confidence == LaneConfidence.HIGH
+
+
+def test_a_yellow_line_that_stays_is_not_the_white_one():
+  feed = Feed()
+  feed.tick(ln.CONFIRM_S + 0.2)
+  feed.road(P2, left=YELLOW_DASHED)
+  feed.tick(ln.YELLOW_FLICKER_S + 0.1)
+  assert feed.lanes.bus_lane == BusLane.UNKNOWN and feed.lanes.general_lane == 0
+
+
+def test_a_yellow_reading_never_hides_a_blue_line():
+  feed = Feed()
+  feed.tick(ln.CONFIRM_S + 0.2)
+  feed.road(P2, left=BLUE_DASHED)
+  feed.tick()
+  feed.road(P2, left=YELLOW_DASHED)
+  lanes = feed.tick(0.5)
+  assert lanes.bus_lane == BusLane.PRESENT and lanes.general_lane == 1
+
+
+def test_white_before_a_data_gap_does_not_cover_yellow_after_it():
+  feed = Feed()
+  feed.tick(ln.CONFIRM_S + 0.2)
+  feed.cs.laneLineInfoValid = False
+  feed.tick(ln.YELLOW_FLICKER_S + 0.1)
+  feed.cs.laneLineInfoValid = True
+  feed.road(P2, left=YELLOW_DASHED)
+  assert feed.tick().bus_lane == BusLane.UNKNOWN
