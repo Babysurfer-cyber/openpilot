@@ -2579,6 +2579,22 @@
     },
     {
       "group": "wip",
+      "name": "VehicleNaviRouteCurveReserve",
+      "title": "순정내비 곡선 감속 반응 보정(0)",
+      "descr": "테스트 중인 기능. 순정내비 경로 곡선 감속(VehicleNaviRouteCurve 2·3)에서, 현재 속도와 커브 목표 속도의 차이가 클수록 감속을 더 일찍 시작합니다.\n0:사용안함\n1:사용(고속도로·IC·JC와 일반 도로 모두)\n차량이 감속을 붙이는 데 걸리는 시간(일정 속도 주행 중 약 3초)만큼 계획보다 늦고, 그만큼 커브 직전에 세게 감속합니다. 이 보정은 그 시간의 절반만큼 감속을 앞당깁니다. 속도 차이가 18 km/h 이상이면 약 1.6초(가속 중이면 더 길게, 이미 감속 중이면 더 짧게), 10 km/h면 약 0.5초, 5 km/h면 약 0.1초입니다. 커브 목표 속도와 목표속도 도달시간(VehicleNaviRouteCurveTime)은 그대로이고, 감속 시작만 앞당겨집니다. 감속이 붙는 시간은 주행 로그 분석으로 정한 추정치(실차 검증 전)입니다.",
+      "egroup": "wip",
+      "etitle": "Stock navi curve response reserve(0)",
+      "edescr": "Feature under test. For the stock navi route curve slowdown (VehicleNaviRouteCurve 2 or 3): the larger the gap between the current speed and the curve's target speed, the earlier the slowdown starts.\n0: off\n1: on (freeways, IC, JC and other roads alike)\nThe car needs time to build its deceleration up (about 3 s from cruising), so it falls behind the plan and brakes harder just before the curve. This starts the slowdown earlier by half that time: about 1.6 s for a gap of 18 km/h or more (longer while accelerating, shorter while already braking), about 0.5 s for 10 km/h and about 0.1 s for 5 km/h. The curve target speed and the arrival time (VehicleNaviRouteCurveTime) are unchanged; only the start moves earlier. The build-up time is a log-analysis estimate (not validated on the vehicle).",
+      "cgroup": "wip",
+      "ctitle": "原车导航弯道减速响应补偿(0)",
+      "cdescr": "测试中的功能。在原车导航路线弯道减速(VehicleNaviRouteCurve 2 或 3)中，当前速度与弯道目标速度相差越大，越早开始减速。\n0: 不使用\n1: 使用(高速/IC/JC 与普通道路均适用)\n车辆建立减速需要时间(匀速行驶时约 3 秒)，因此会落后于计划，并在弯道前更用力地减速。此补偿将减速提前该时间的一半：速度差 18 km/h 以上约 1.6 秒(加速中更长，已在减速时更短)，10 km/h 约 0.5 秒，5 km/h 约 0.1 秒。弯道目标速度和目标速度到达时间(VehicleNaviRouteCurveTime)不变，只提前开始减速。建立减速的时间为日志分析估计值(尚未实车验证)。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "wip",
       "name": "AutoModeOption",
       "title": "오토모드 설정(1)",
       "descr": "드라이브모드 5(오토모드)가 설정속도를 바꿀 때 쓰는 제한속도를 고릅니다.\n1: 기존처럼 (본선은 4A3, IC·JC와 도로 구분이 없는 길에서 설정속도 90 미만이면 4BE가 섞인 제한속도)\n2: 기존처럼 작동하되 제한속도는 4A3 신호만 사용 (IC·JC나 4BE 카메라 구간에서도 4BE 값으로 설정속도를 바꾸지 않고, 4A3 제한속도가 없으면 자동으로 바꾸지 않음)\n3: 기존처럼 작동하되 IC·JC에서도 4A3만 사용 (도로 구분이 없는 길은 1과 같음)\n화면의 LIMIT 표시는 이 설정과 별개로 4A3와 4BE를 함께 써서 도로에 맞는 제한속도를 보여줍니다.",

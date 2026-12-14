@@ -314,6 +314,8 @@ class CarrotServ:
     # 0 off, 1 shadow (default), 2 motorway/IC/JC, 3 all roads; seconds before the curve to reach its speed.
     self.vehicleNaviRouteCurve = min(3, max(0, self._get_int_param("VehicleNaviRouteCurve", 1)))
     self.vehicleNaviRouteCurveTime = float(min(10, max(0, self._get_int_param("VehicleNaviRouteCurveTime", 2))))
+    # 0 off (default), 1 start stock-route curve approaches earlier by the planner's decel build-up (all road classes).
+    self.vehicleNaviRouteCurveReserve = min(1, max(0, self._get_int_param("VehicleNaviRouteCurveReserve", 0)))
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
@@ -1163,7 +1165,8 @@ class CarrotServ:
     if self.vehicle_navi_curve_gate == "":
       limit = route_curve_limit(
         CS, self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit,
-        lambda dist, kph: self.calculate_current_speed(dist, kph, self.vehicleNaviRouteCurveTime, self.autoNaviSpeedDecelRate))
+        lambda dist, kph: self.calculate_current_speed(dist, kph, self.vehicleNaviRouteCurveTime, self.autoNaviSpeedDecelRate),
+        reserve_decel=self.autoNaviSpeedDecelRate if self.vehicleNaviRouteCurveReserve else None)
     self.vehicle_navi_curve = limit
     try:
       cruise = float(CS.vCruiseCluster) if CS is not None else 0.0
@@ -1217,6 +1220,7 @@ class CarrotServ:
       "vnavi_fork_kind": fork_kind,
       # Stock-route curve speed: the limiting curve's target in 10 km/h steps while it is below the set speed.
       "vnavi_curve_mode": self.vehicleNaviRouteCurve,
+      "vnavi_curve_reserve": self.vehicleNaviRouteCurveReserve,
       "vnavi_curve_gate": self.vehicle_navi_curve_gate,
       "vnavi_curve": target_bucket(curve, self.vehicle_navi_curve_reference),
       "traffic_valid": traffic_valid,
@@ -1229,6 +1233,7 @@ class CarrotServ:
       "vnavi_curve_speed": round(curve.speed, 1) if curve is not None else None,
       "vnavi_curve_dist_m": round(curve.distance) if curve is not None else None,
       "vnavi_curve_radius_m": round(curve.radius) if curve is not None else None,
+      "vnavi_curve_reserve_m": round(curve.reserve) if curve is not None else None,
       "vnavi_curve_link": int(getattr(CS, 'navLinkClass', -1)) if CS is not None else -1,
       "traffic_age_s": traffic_age,
       "x_turn": int(self.xTurnInfo),
