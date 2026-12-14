@@ -27,6 +27,7 @@ from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import GPS_MAX_AGE_S
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
+from openpilot.selfdrive.controls.lib.desire_lib.lane_shadow import LaneShadowObserver
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
@@ -443,6 +444,7 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
+  lane_shadow = LaneShadowObserver() if CP.carFingerprint == "KIA_EV6" else None
 
   frame = 0
   custom_lat_delay = 0.0
@@ -597,6 +599,17 @@ def main(demo=False):
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
+
+      # Diagnostic only, after all model outputs have been sent. Disable on fault.
+      if lane_shadow is not None:
+        try:
+          lane_shadow.observe(modelv2_send.modelV2, sm['carState'], sm['carrotMan'], DH,
+                              fresh=modelv2_send.valid and car_state_fresh,
+                              nav_fresh=_receipt_fresh(sm, now, "carrotMan", 10 * DT_MDL), emit=cloudlog.event)
+        except Exception:
+          lane_shadow = None
+          cloudlog.exception("EV6 lane shadow disabled")
+
     last_vipc_frame_id = meta_main.frame_id
 
 
