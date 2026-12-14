@@ -45,21 +45,25 @@ Modes (AutoOvertake param, overtake_mode()): 0 off, 1 automatic overtake and aut
     in the adjacent lane, a car approaching from beyond the EV6's 20 m display range, a short time-to-contact, or
     rear data that cannot report a clear lane blocks; a new rear risk before the line aborts an automatic change.
     The front corner distance (left/rightLongDist) closer than the front gap blocks too.
-  * Mode 1 return speed: no lane-2 car within RIGHT_LANE_SLOW_SCAN_M at or below cruise - 10 km/h (the set speed,
+  * Mode 1 return speed: no lane-2 car within RIGHT_LANE_SLOW_SCAN_M at or below cruise - 5 km/h (the set speed,
     not ego speed). Without a valid set speed, or with a front-right corner object the radar does not track (its
     speed is unknown), the return waits.
   * Mode 2 overtake: any general lane with a general lane on its left (general lane 2 confirmed, or the camera sees
-    two or more real lanes on the left, where no bus-only lane can be the target); the same trigger and safety. The
-    left lamp lights as before, then the driver's left torque approves (TorqueApproval): the same torque condition as
-    a lane change that needs torque (steeringPressed toward the side on that frame). Everything is checked again on
-    that frame. While a request (left or right) waits, a lane-number dropout (the estimate unknown or not yet
-    confirmed again) or a moment the camera loses the target lane or its dashed line (LANE_VIEW_REASONS) holds the
-    start and ends the request only after APPROVAL_TRIGGER_LOST_S; the session's own lane shown again is accepted
-    before CONFIRM_S. A car (BSD, rear side, front gap) still ends it at once, and the start still needs every check
-    on the frame.
+    two or more real lanes on the left, where no bus-only lane can be the target); the same safety. Its trigger has
+    its own thresholds: the lead 10 km/h or more below the set speed, and the nearest lane-1 car within 100 m at
+    least 10 km/h faster than the lead (or none). The left lamp lights as before, then the driver's left torque
+    approves (TorqueApproval): the same torque condition as a lane change that needs torque (steeringPressed toward
+    the side on that frame). Everything is checked again on that frame. No approval within APPROVAL_WAIT_MAX_S
+    (left or right) ends the request and asks again only after NO_APPROVAL_COOLDOWN_S. While a request (left or
+    right) waits, a lane-number dropout (the estimate unknown or not yet confirmed again) or a moment the camera
+    loses the target lane or its dashed line (LANE_VIEW_REASONS) holds the start and ends the request only after
+    APPROVAL_TRIGGER_LOST_S, at most APPROVAL_WAIT_MAX_S + APPROVAL_TRIGGER_LOST_S after the request; the session's
+    own lane shown again is accepted before CONFIRM_S. A car (BSD, rear side, front gap) still ends it at once, and
+    the start still needs every check on the frame.
   * Mode 2 return: only from general lane 1 (HIGH), with or without an earlier overtake. Lane-2 cars within the
-    scan range must all drive at or above the set speed (condition A), or radar and front corner radar must both
-    report the lane empty with healthy, fresh data (condition B). The right lamp lights, then right torque approves.
+    scan range must all drive at or above the set speed - 2 km/h (condition A), or radar and front corner radar must
+    both report the lane empty with healthy, fresh data (condition B). The right lamp lights, then right torque
+    approves.
 """
 from dataclasses import dataclass
 from enum import IntEnum
@@ -83,7 +87,7 @@ LaneChangeDirection = log.LaneChangeDirection
 LEAD_MAX_DIST_M = 100.0
 LEAD_MIN_SPEED_KPH = 60.0
 LEAD_SLOWER_THAN_CRUISE_KPH = 15.0
-RETURN_SLOWER_THAN_CRUISE_KPH = 10.0  # mode 1: a lane-2 car this much (or more) below the set speed holds the return
+RETURN_SLOWER_THAN_CRUISE_KPH = 5.0   # mode 1: a lane-2 car this much (or more) below the set speed holds the return
 SPEED_EPS_KPH = 1e-3                  # Float32 radar speed rounding at the boundaries
 LEFT_LANE_FASTER_KPH = 15.0
 LEFT_LANE_SCAN_M = 150.0
@@ -105,7 +109,7 @@ BSD_HOLD_S = 1.0
 # turn signal
 LAMP_CONFIRM_TIMEOUT_S = 1.0
 LAMP_LOST_S = 1.5
-START_WAIT_MAX_S = 10.0         # LaneChangeNeedTorque 1: waiting for the driver's torque
+START_WAIT_MAX_S = 10.0         # mode 1: allowed to start but not started (LaneChangeNeedTorque 1: no torque)
 FSM_IDLE_MAX_S = 0.3            # the FSM must follow a signaled request
 
 # passing / return
@@ -123,7 +127,13 @@ COOLDOWN_S = 10.0
 
 # mode 2 (driver approval)
 MODE_OFF, MODE_AUTO, MODE_APPROVAL = 0, 1, 2
-NO_APPROVAL_COOLDOWN_S = 30.0   # no approval within START_WAIT_MAX_S: do not ask again for this long
+# Mode 2 has its own trigger thresholds; mode 1 keeps LEAD_SLOWER_THAN_CRUISE_KPH / LEFT_LANE_SCAN_M / LEFT_LANE_FASTER_KPH.
+APPROVAL_LEAD_SLOWER_THAN_CRUISE_KPH = 10.0   # the lead this much (or more) below the set speed
+APPROVAL_LEFT_LANE_SCAN_M = 100.0             # the nearest lane-1 car within this distance ...
+APPROVAL_LEFT_LANE_FASTER_KPH = 10.0          # ... at least this much faster than the lead (no car: fast)
+APPROVAL_WAIT_MAX_S = 5.0       # lamp lit and everything allowed: waiting for the driver's torque (overtake and return)
+APPROVAL_RETURN_BELOW_CRUISE_KPH = 2.0   # return condition A: every lane-2 car at or above the set speed - this
+NO_APPROVAL_COOLDOWN_S = 30.0   # no approval within APPROVAL_WAIT_MAX_S: do not ask again for this long
 APPROVAL_TRIGGER_LOST_S = 2.0   # mode 2 request: a lane-number or lane-view dropout ends it only after this; the
                                 # start is held meanwhile (other trigger losses: TRIGGER_LOST_S, a car: at once)
 # _approval_lane_block reasons that only say the estimate dropped out for a moment (never a measured other lane)
@@ -583,6 +593,11 @@ class AutoOvertake:
     v_cruise_kph = self._v_cruise_kph(carstate)
     if not math.isfinite(v_cruise_kph):
       return False, "no cruise speed"
+    if self.mode == MODE_APPROVAL:
+      lead_slower, left_scan, left_faster = (APPROVAL_LEAD_SLOWER_THAN_CRUISE_KPH, APPROVAL_LEFT_LANE_SCAN_M,
+                                             APPROVAL_LEFT_LANE_FASTER_KPH)
+    else:
+      lead_slower, left_scan, left_faster = LEAD_SLOWER_THAN_CRUISE_KPH, LEFT_LANE_SCAN_M, LEFT_LANE_FASTER_KPH
     lead = radarState.leadOne
     if not (lead.status and lead.radar and math.isfinite(_finite(lead.vLead))
             and 0.0 < lead.dRel <= LEAD_MAX_DIST_M):
@@ -591,12 +606,12 @@ class AutoOvertake:
     if lead_kph < LEAD_MIN_SPEED_KPH:
       return False, "lead below 60"
     # Float32 radar speed can round an exact threshold slightly above its nominal value.
-    if v_cruise_kph - lead_kph < LEAD_SLOWER_THAN_CRUISE_KPH - 1e-5:
+    if v_cruise_kph - lead_kph < lead_slower - 1e-5:
       return False, "lead not slow"
-    left = [lead for lead in adjacent_lane_leads(radarState.leadsLeft) if float(lead.dRel) <= LEFT_LANE_SCAN_M]
+    left = [lead for lead in adjacent_lane_leads(radarState.leadsLeft) if float(lead.dRel) <= left_scan]
     # An empty lane 1 counts as fast: nothing is ahead there.
     # Allow for Float32 radar speed rounding at the inclusive speed-difference boundary.
-    if left and float(left[0].vLead) * CV.MS_TO_KPH < lead_kph + LEFT_LANE_FASTER_KPH - 1e-5:
+    if left and float(left[0].vLead) * CV.MS_TO_KPH < lead_kph + left_faster - 1e-5:
       return False, "lane 1 not faster"
     if self._decel_control_active(carrotMan, v_cruise_kph):
       return False, "decel control"
@@ -682,8 +697,9 @@ class AutoOvertake:
     """Speed condition of the return lane, against the cruise set speed (never ego speed). Every lane-2 car within
     RIGHT_LANE_SLOW_SCAN_M counts, not only the nearest. Cars behind ego are not in the front radar's lists.
 
-    mode 1: no car at or below set speed - RETURN_SLOWER_THAN_CRUISE_KPH (100 km/h: 90 holds, 91 passes).
-    mode 2: A) every car at or above the set speed, or B) no car, confirmed by radar and front corner radar.
+    mode 1: no car at or below set speed - RETURN_SLOWER_THAN_CRUISE_KPH (100 km/h: 95 holds, 96 passes).
+    mode 2: A) every car at or above set speed - APPROVAL_RETURN_BELOW_CRUISE_KPH (100 km/h: 98 passes, 97 holds), or
+    B) no car, confirmed by radar and front corner radar.
     Both: an unknown set speed, or a front-right corner object without a radar track (unknown speed), holds."""
     v_cruise_kph = self._v_cruise_kph(carstate)
     if not math.isfinite(v_cruise_kph):
@@ -704,9 +720,9 @@ class AutoOvertake:
     if self.mode == MODE_APPROVAL:
       if not speeds:
         return True, "lane 2 empty (radar + corner)"
-      if slowest < v_cruise_kph - SPEED_EPS_KPH:
-        return False, "lane 2 car below set speed"
-      return True, "lane 2 cars at or above set speed"
+      if slowest < v_cruise_kph - APPROVAL_RETURN_BELOW_CRUISE_KPH - SPEED_EPS_KPH:
+        return False, "lane 2 car below set speed -2"
+      return True, "lane 2 cars at or above set speed -2"
     if speeds and slowest <= v_cruise_kph - RETURN_SLOWER_THAN_CRUISE_KPH + SPEED_EPS_KPH:
       return False, "slow car in lane 2"
     return True, "lane 2 speed ok" if speeds else "lane 2 empty"
@@ -815,11 +831,12 @@ class AutoOvertake:
       else:
         self.approval.reset()
       self.awaiting_approval = self.start_allowed
+    wait_max = APPROVAL_WAIT_MAX_S if self.mode == MODE_APPROVAL else START_WAIT_MAX_S
     if self.start_allowed:
       self.start_allowed_timer += DT_MDL
-      if self.start_allowed_timer > START_WAIT_MAX_S:
+      if self.start_allowed_timer > wait_max:
         return "no driver approval" if self.mode == MODE_APPROVAL else "lane change not started"
-    if self.mode == MODE_APPROVAL and self.state_timer > START_WAIT_MAX_S + APPROVAL_TRIGGER_LOST_S:
+    if self.mode == MODE_APPROVAL and self.state_timer > APPROVAL_WAIT_MAX_S + APPROVAL_TRIGGER_LOST_S:
       return "no driver approval"   # held starts (dropouts) never stretch a request beyond this
 
     expected = LaneChangeDirection.left if direction == BLINKER_LEFT else LaneChangeDirection.right

@@ -817,12 +817,12 @@ def test_slow_car_in_lane2_keeps_lane1(rig):
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
 
 
-def test_return_slow_car_threshold_is_10_kph_below_the_set_speed(rig):
-  # Work order: mode 1 holds the return for a lane-2 car 10 km/h or more below the cruise set speed (was 20).
+def test_return_slow_car_threshold_is_5_kph_below_the_set_speed(rig):
+  # Mode 1 holds the return for a lane-2 car 5 km/h or more below the cruise set speed (was 10, before that 20).
   assert rig.state.vCruise == 110.
-  rig.right_car(dist=70., kph=101.)
+  rig.right_car(dist=70., kph=106.)
   assert rig.ovt._return_speed(rig.state, rig.radar) == (True, "lane 2 speed ok")
-  rig.right_car(dist=70., kph=100.)
+  rig.right_car(dist=70., kph=105.)
   assert rig.ovt._return_speed(rig.state, rig.radar) == (False, "slow car in lane 2")
 
 

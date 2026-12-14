@@ -10,6 +10,7 @@ import pytest
 
 from cereal import car, log
 from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib import auto_overtake as ovt_module
 from openpilot.selfdrive.controls.lib.desire_lib import lane_number as ln
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (MODE_APPROVAL, MODE_AUTO, MODE_OFF, AutoOvertake,
@@ -200,7 +201,7 @@ def test_left_front_corner_object_closer_than_the_gap_blocks(monkeypatch):
 
 # ───────────────────────── mode 1: return speed ─────────────────────────
 
-@pytest.mark.parametrize("kph,ok", [(80, False), (89, False), (90, False), (91, True), (95, True), (100, True),
+@pytest.mark.parametrize("kph,ok", [(80, False), (90, False), (94, False), (95, False), (96, True), (100, True),
                                     (110, True)])
 def test_mode1_return_speed_table(kph, ok):
   assert policy_return_speed(MODE_AUTO, 100., [kph])[0] == ok
@@ -211,23 +212,23 @@ def test_mode1_return_speed_other_cases():
   assert policy_return_speed(MODE_AUTO, 100., [110, 85]) == (False, "slow car in lane 2")   # every car, not the nearest
   assert policy_return_speed(MODE_AUTO, math.nan, []) == (False, "no cruise speed")
   assert policy_return_speed(MODE_AUTO, 100., [], corner=30.) == (False, "front-right object without radar speed")
-  assert policy_return_speed(MODE_AUTO, 100., [95], corner=40.5)[0]   # the corner object is the radar's car
+  assert policy_return_speed(MODE_AUTO, 100., [97], corner=40.5)[0]   # the corner object is the radar's car
 
 
 def test_mode1_reference_is_the_set_speed_not_ego_speed():
-  # ego at 80 km/h behind traffic, set speed 100: a 89 km/h lane-2 car still holds the return
-  assert policy_return_speed(MODE_AUTO, 100., [89])[0] is False
+  # ego at 80 km/h behind traffic, set speed 100: a 95 km/h lane-2 car still holds the return
+  assert policy_return_speed(MODE_AUTO, 100., [95])[0] is False
 
 
 def test_mode1_slow_car_holds_the_return_and_a_faster_one_lets_it_go(monkeypatch):
   rig = Rig(monkeypatch)  # set speed 110
   rig.to_passing()
-  rig.right_car(dist=70., kph=100.)
+  rig.right_car(dist=70., kph=105.)
   assert rig.run_until(S.RETURN_WAIT, 15.0)
   assert not rig.run_until(S.SIGNAL_RIGHT, 3.0)
   assert rig.ovt.reason == "slow car in lane 2"
-  assert "cruise 110 lane2 [100@70] d-10" in rig.ovt.debug
-  rig.right_car(dist=70., kph=101.)
+  assert "cruise 110 lane2 [105@70] d-5" in rig.ovt.debug
+  rig.right_car(dist=70., kph=106.)
   assert rig.run_until(S.SIGNAL_RIGHT, 2.0)
 
 
@@ -238,13 +239,91 @@ def test_mode1_needs_no_torque(monkeypatch):
   assert rig.run_until(S.CHANGING_LEFT, 1.0)
 
 
+# ───────────────────────── trigger thresholds per mode ─────────────────────────
+
+@pytest.mark.parametrize("mode,lead_kph,ok", [
+  (1, 95., True), (1, 96., False),     # mode 1: the lead 15 km/h or more below the set speed (110)
+  (2, 100., True), (2, 101., False),   # mode 2: 10 km/h or more
+])
+def test_lead_below_the_set_speed_per_mode(monkeypatch, mode, lead_kph, ok):
+  rig = Rig(monkeypatch, AutoOvertake=mode)   # set speed 110
+  rig.lead(dist=60., kph=lead_kph)
+  assert rig.run_until(S.ARMED, 8.0) == ok
+
+
+@pytest.mark.parametrize("mode,dist,kph,ok", [
+  (1, 90., 100., True), (1, 90., 99., False),   # mode 1: the nearest lane-1 car 15 km/h faster than the lead (85)
+  (1, 140., 70., False),                         # ... looked at within 150 m
+  (2, 90., 95., True), (2, 90., 94., False),     # mode 2: 10 km/h faster
+  (2, 99., 94., False), (2, 101., 70., True),    # ... looked at within 100 m only
+])
+def test_lane1_car_per_mode(monkeypatch, mode, dist, kph, ok):
+  rig = Rig(monkeypatch, AutoOvertake=mode)
+  rig.left_car(dist=dist, kph=kph)
+  assert rig.run_until(S.ARMED, 8.0) == ok
+
+
+def test_lane1_check_uses_the_nearest_car_in_mode2(monkeypatch):
+  rig = mode2(monkeypatch)
+  leads = rig.radar.init('leadsLeft', 2)
+  for lead, (dist, kph) in zip(leads, ((50., 100.), (80., 70.)), strict=True):   # the nearer one decides
+    lead.status, lead.dRel, lead.dPath, lead.vLead = True, dist, 3.5, kph * CV.KPH_TO_MS
+  assert rig.run_until(S.ARMED, 8.0)
+
+
+def test_approval_wait_values():
+  assert ovt_module.APPROVAL_WAIT_MAX_S == 5.0
+  assert ovt_module.APPROVAL_WAIT_MAX_S + ovt_module.APPROVAL_TRIGGER_LOST_S == 7.0   # with held starts
+  assert ovt_module.START_WAIT_MAX_S == 10.0                                          # mode 1 unchanged
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_mode2_request_ends_5s_after_it_is_shown(monkeypatch, side):
+  if side == "right":
+    rig = lane1(monkeypatch)
+    awaiting_right(rig)
+  else:
+    rig = mode2(monkeypatch)
+    awaiting_left(rig)
+  waited = rig.ovt.start_allowed_timer   # shown (lamp lit, everything allowed) this long already
+  while rig.ovt.awaiting_approval and waited < 10.0:
+    rig.step()
+    waited += DT_MDL
+  assert rig.ovt.reason == "no driver approval"
+  assert ovt_module.APPROVAL_WAIT_MAX_S - 0.06 <= waited <= ovt_module.APPROVAL_WAIT_MAX_S + 0.11
+  assert rig.ovt.cooldown > ovt_module.NO_APPROVAL_COOLDOWN_S - 1.0 or rig.ovt.retry_holdoff > \
+    ovt_module.NO_APPROVAL_COOLDOWN_S - 1.0
+
+
+def test_settings_describe_the_tuned_values():
+  settings = json.loads((ROOT / "selfdrive/carrot_settings.json").read_text())
+  found = []
+
+  def walk(o):
+    if isinstance(o, dict):
+      if o.get("name") == "AutoOvertake":
+        found.append(o)
+      for v in o.values():
+        walk(v)
+    elif isinstance(o, list):
+      for v in o:
+        walk(v)
+  walk(settings)
+  descr = found[0]["descr"]
+  assert "5km/h 이상 느린 차가 있으면 복귀하지 않습니다" in descr
+  assert "설정속도보다 10km/h 이상 느리고, 좌측 차로 100m 이내" in descr
+  assert "5초 안에" in descr and "설정속도 -2km/h 이상" in descr
+  menu = (ROOT / "selfdrive/ui/qt/offroad/settings.cc").read_text()
+  assert "no lane-2 car 5 km/h or more below" in menu and "set speed - 2 km/h" in menu and "within 5 s" in menu
+
+
 # ───────────────────────── mode 2: overtake ─────────────────────────
 
 def test_mode2_waits_for_left_torque_and_never_steers_without_it(monkeypatch):
   rig = mode2(monkeypatch)
   awaiting_left(rig)
   assert "torque:" in rig.helper.desireLog
-  for _ in range(frames(ovt_module.START_WAIT_MAX_S - 1.0)):
+  for _ in range(frames(ovt_module.APPROVAL_WAIT_MAX_S - 1.0)):
     rig.step()
     assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.run_until(S.IDLE, 2.0)
@@ -416,7 +495,8 @@ def test_mode2_atc_has_priority_while_waiting(monkeypatch):
 # ───────────────────────── mode 2: return from general lane 1 ─────────────────────────
 
 @pytest.mark.parametrize("speeds,ok", [
-  ([90], False), ([95], False), ([99], False), ([100], True), ([110], True), ([110, 90], False), ([], True),
+  ([90], False), ([95], False), ([97], False), ([98], True), ([99], True), ([100], True), ([110], True),
+  ([110, 90], False), ([110, 97], False), ([110, 98], True), ([], True),
 ])
 def test_mode2_return_speed_table(speeds, ok):
   assert policy_return_speed(MODE_APPROVAL, 100., speeds)[0] == ok
@@ -424,7 +504,8 @@ def test_mode2_return_speed_table(speeds, ok):
 
 def test_mode2_return_speed_other_cases():
   assert policy_return_speed(MODE_APPROVAL, 100., []) == (True, "lane 2 empty (radar + corner)")
-  assert policy_return_speed(MODE_APPROVAL, 100., [100, 120]) == (True, "lane 2 cars at or above set speed")
+  assert policy_return_speed(MODE_APPROVAL, 100., [98, 120]) == (True, "lane 2 cars at or above set speed -2")
+  assert policy_return_speed(MODE_APPROVAL, 100., [120, 97]) == (False, "lane 2 car below set speed -2")  # every car
   assert policy_return_speed(MODE_APPROVAL, 100., [], corner=30.) == (False, "front-right object without radar speed")
   assert policy_return_speed(MODE_APPROVAL, math.nan, [110]) == (False, "no cruise speed")
 
@@ -437,10 +518,10 @@ def test_mode2_lane1_with_a_car_below_the_set_speed_asks_nothing(monkeypatch):
     rig.step()
     assert rig.ovt.state == S.RETURN_WAIT and rig.helper.atc_blinker == 0
     assert rig.helper.auto_overtake_state == 0
-  assert rig.ovt.reason == "lane 2 car below set speed"
+  assert rig.ovt.reason == "lane 2 car below set speed -2"
 
 
-@pytest.mark.parametrize("kph", [100., 110., None])
+@pytest.mark.parametrize("kph", [98., 100., 110., None])
 def test_mode2_lane1_asks_for_right_torque_without_a_prior_overtake(monkeypatch, kph):
   rig = lane1(monkeypatch)
   if kph is not None:
@@ -457,7 +538,7 @@ def test_mode2_lane1_asks_for_right_torque_without_a_prior_overtake(monkeypatch,
 def test_mode2_no_right_torque_no_return(monkeypatch):
   rig = lane1(monkeypatch)
   awaiting_right(rig)
-  for _ in range(frames(ovt_module.START_WAIT_MAX_S - 1.0)):
+  for _ in range(frames(ovt_module.APPROVAL_WAIT_MAX_S - 1.0)):
     rig.step()
     assert rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.run_until(S.RETURN_WAIT, 2.0) and rig.ovt.reason == "no driver approval"
@@ -482,7 +563,7 @@ def test_mode2_right_approval_returns(monkeypatch):
   ("far rear", "right rear car approaching from far"),
   ("near rear", "lane 2 car behind"),
   ("bsd", "right BSD"),
-  ("slow car", "lane 2 car below set speed"),
+  ("slow car", "lane 2 car below set speed -2"),
 ])
 def test_mode2_return_wait_is_released_and_torque_cannot_override(monkeypatch, cause, reason):
   rig = lane1(monkeypatch)
@@ -553,7 +634,7 @@ def test_mode2_lane1_evaluation_is_logged_on_change_not_every_frame(monkeypatch)
     events.append(rig.ovt.log_event)   # one-frame records (desireLog keeps the last one)
   notes = [x for x in events if x.startswith("OVT M2 return:")]
   assert 1 <= len(notes) <= 4
-  assert any("lane 2 car below set speed" in x and "cruise 100 lane2 [95@60] d-5" in x for x in notes)
+  assert any("lane 2 car below set speed -2" in x and "cruise 100 lane2 [95@60] d-5" in x for x in notes)
 
 
 # ───────────────────────── mode 2: waiting through a dropout ─────────────────────────
@@ -681,7 +762,7 @@ def test_mode2_flickering_request_is_bounded(monkeypatch):
     rig.step()
     elapsed += 1.55
   assert rig.ovt.state == S.IDLE and rig.ovt.reason == "no driver approval"
-  assert elapsed <= ovt_module.START_WAIT_MAX_S + ovt_module.APPROVAL_TRIGGER_LOST_S + 1.6
+  assert elapsed <= ovt_module.APPROVAL_WAIT_MAX_S + ovt_module.APPROVAL_TRIGGER_LOST_S + 1.6
 
 
 def test_mode2_return_lane_view_flicker_keeps_the_request(monkeypatch):
