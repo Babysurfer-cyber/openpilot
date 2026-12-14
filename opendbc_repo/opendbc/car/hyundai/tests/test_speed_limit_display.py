@@ -172,6 +172,14 @@ def test_carstate_route_reset_in_the_same_update_drops_the_old_camera():
   assert car.step(START + 200_000_000, [road(255), profile(CAMERA_50, 40)], odometer=2) == (50, True)
 
 
+def test_carstate_shows_a_rear_camera_at_its_low_bits_limit():
+  # A rear-facing flag (value >> 9 == 0x321) sits above the 9 speed/kind bits and is never part of the limit.
+  car = Car()
+  assert car.step(START, [road(255), profile((0x321 << 9) | CAMERA_50, 40)], odometer=0) == (50, True)
+  assert car.step(START + 100_000_000, [road(255), profile((0x321 << 9) | ZONE_80)], odometer=1) == (50, True)
+  assert car.step(START + 200_000_000, [road(255)], odometer=40) == (0, False)  # passed; the flagged zone was ignored
+
+
 def test_carstate_processes_a_frame_once():
   car = Car()
   car.step(START, [road(255), profile(CAMERA_50, 40)], odometer=0)

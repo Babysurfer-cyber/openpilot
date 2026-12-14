@@ -42,6 +42,9 @@ VEHICLE_NAVI_PASSED_EVENT_DISTANCE = 30.0
 VEHICLE_NAVI_MAX_EVENTS = 32
 VEHICLE_NAVI_POSITION_TIMEOUT_NS = 1_000_000_000
 PROLONG = 0x4BE  # NEW_MSG_4BE, ADASIS PROFILE LONG
+# Type-16 PROLONG_VALUE: kind in bits 0-3 and speed code in bits 4-8 (limit = (code - 1) * 5 km/h).
+# Bits above them are a flag (value >> 9 == 0x321: rear-facing camera), never part of the speed.
+VEHICLE_NAVI_PROFILE_LOW_MASK = 0x1FF
 # EV6 legacy 8-byte navi frames (HDA info, ADASIS POSITION, SEGMENT, PROFILE SHORT, STUB). CAM_0x2a3 (32 B)
 # is never read as turn-by-turn, and other messages keep their parsing.
 VEHICLE_NAVI_SIZE_CHECKED_MESSAGES = ("HDA_INFO_4A3", "NEW_MSG_4B4", "NEW_MSG_4B9", "NEW_MSG_4BA", "NEW_MSG_4BF")
@@ -609,14 +612,18 @@ class CarState(CarStateBase):
       return "bump", 0, 6
 
     # ▼▼▼ 카메라 및 국도 제한속도 구역 디코딩 복구 ▼▼▼
-    kind = val & 0xF
-    speed_code = val >> 4
+    # Kind and speed come from the low 9 bits only. A flagged (rear-facing) camera enforces the
+    # same limit, so it stays a camera; a zone never carries a flag.
+    low = val & VEHICLE_NAVI_PROFILE_LOW_MASK
+    flagged = val != low
+    kind = low & 0xF
+    speed_code = low >> 4
     if speed_code > 0:
       speed_limit = (speed_code - 1) * 5
       if speed_limit > 0:
         if kind in (0, 1, 2) and 0 < offset <= VEHICLE_NAVI_MAX_EVENT_DISTANCE:
           return "camera", speed_limit, kind
-        elif kind == 7:
+        elif kind == 7 and not flagged:
           return "speed_limit_zone", speed_limit, kind
     return None
 
