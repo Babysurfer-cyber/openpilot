@@ -171,13 +171,15 @@ class LaneFusion:
       oem_boundary = line_is_lane1_boundary(right_line) or (line_is_white(right_line) and not line_is_dashed(right_line))
       if topology.right.shape != "margin" or not oem_boundary:
         reason = reason or "right road boundary not corroborated"
+    # A baseline lane 2 may already be true at the current 2.5/3.0 m
+    # thresholds. Never count that baseline as independent corroboration
+    # after this offline experiment rejected the topology.
+    candidate = copy(position)
+    candidate.in_lane2 = not reason
     if not reason:
-      candidate = copy(position)
-      candidate.in_lane2 = True
       candidate.right_lane_exists = False  # The independently observed right edge encloses ego.
-      position = candidate
       reason = "two-lane topology corroborated"
-    self.lanes.update(position, model, car, fsm_state, fsm_direction,
+    self.lanes.update(candidate, model, car, fsm_state, fsm_direction,
                       bus_operation=bus_operation, apply_schedule=apply_schedule)
     # A tracked bus layout still has the original numbering semantics.
     if self.lanes.bus_lane == BusLane.PRESENT:
