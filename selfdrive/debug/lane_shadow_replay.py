@@ -23,7 +23,7 @@ from openpilot.selfdrive.debug.atc_lane_change_replay import (
 LIMITS = {"carState": CAR_STATE_MAX_AGE_NS, "carControl": CAR_CONTROL_MAX_AGE_NS,
           "radarState": RECEIPT_MAX_AGE_NS, "carrotMan": RECEIPT_MAX_AGE_NS}
 FIELDS = ("file ns eof old new total candidates left right confidence reason change crossed tracked nav atc side " +
-          "gate detail drops held mode projected lamp fsm overtake cpu_us").split()
+          "gate detail drops held mode projected lamp fsm overtake cpu_us left_edge right_edge").split()
 
 
 @contextmanager
@@ -90,11 +90,12 @@ def compare(paths, emit, *, verify=False):
           raise AssertionError(f"Unexpected decision change at {now}")
         yield (Path(path).name, now, md.timestampEof, dh.lane_context.physical_lane, r.physical, r.total,
                "/".join(map(str, r.possible)), r.left.source, r.right.source, r.confidence, r.reason, int(r.layout_changing),
-               r.crossing, r.tracked, "stale" if not nav_ok else "stock" if nav.vehicleNaviAtcActive else "carrot",
+               r.crossing, r.tracked,
+               "stale" if not nav_ok else "stock" if nav.vehicleNaviAtcActive else "carrot" if nav.atcType not in ("", "none") else "idle",
                nav.atcType, dh.atc_gate_dropout.side,
                dh.atc_lane_gate[0] or ("open" if dh.atc_gate_dropout.side else ""), dh.atc_lane_gate[1], dh.atc_lane_gate_drops,
                int(dh.atc_gate_dropout.holding), dh.atcLaneCountGate, projected_gate(r, dh, nav_ok), dh.atc_blinker,
-               str(dh.lane_change_state), dh.auto_overtake_state, round(us, 1))
+               str(dh.lane_change_state), dh.auto_overtake_state, round(us, 1), *r.outermost)
 
 
 if __name__ == "__main__":

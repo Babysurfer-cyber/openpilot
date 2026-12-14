@@ -60,6 +60,12 @@ class Estimate:
   age_s: float | None = None
 
   @property
+  def outermost(self) -> tuple[bool | None, bool | None]:
+    if self.layout_changing or self.reason not in ("", "confirming", "no-count", "weak-side", "ambiguous"):
+      return None, None
+    return self.left.outermost, self.right.outermost
+
+  @property
   def confidence(self) -> str:
     if self.physical:
       return "confirmed"
@@ -112,6 +118,7 @@ class LaneShadow:
     self.last_step = 0
     self.support_ns = 0
     self.last_support_ns = 0
+    self.continuous_since_ns = 0
 
   def _invalidate(self):
     self.pending = self.anchor = self.centered_ns = self.last_known_ns = 0
@@ -199,10 +206,10 @@ class LaneShadow:
       self._invalidate()
       if unstable:
         reason = "layout"
-      elif not total:
-        reason = "no-count"
-      else:
+      elif "conflict" in sources or now < self.blue_until_ns:
         reason = "conflict" if "conflict" in sources else "bus-boundary"
+      else:
+        reason = "no-count" if reliable and min(-ego_l[0], ego_r[0]) > NEAR_M else "weak-ego"
     else:
       if math.isfinite(cs.vEgo) and cs.vEgo > 0 and not cs.standstill:
         step = self._motion(md, now, -ego_l[0], ego_r[0], reliable)
@@ -240,9 +247,13 @@ class LaneShadow:
     elif self.last_support_ns == previous:
       self.support_ns = min(STABLE_NS, self.support_ns + now - previous)
     if candidate:
+      # After an interruption require a continuous observation window before
+      # reusing accumulated evidence. Never publish through the interruption.
+      if self.last_support_ns != previous:
+        self.continuous_since_ns = now
       self.last_support_ns = now
     physical = 0
-    if candidate and self.support_ns >= STABLE_NS:
+    if candidate and self.support_ns >= STABLE_NS and now - self.continuous_since_ns >= MAX_FRAME_GAP_NS:
       physical = self.anchor = candidate
       self.last_known_ns = now
     elif candidate:
@@ -311,7 +322,7 @@ class LaneShadowObserver:
     # Only small scalars are retained. Do not serialize model arrays, route IDs or coordinates.
     emit("ev6LaneShadow", eof=now, old=old, physical=result.physical, total=result.total, possible=result.possible,
          remaining=[result.physical - 1, result.total - result.physical] if result.physical else None,
-         outermost=[left.outermost, right.outermost], confidence=result.confidence, reason=result.reason,
+         outermost=result.outermost, confidence=result.confidence, reason=result.reason,
          supplement=result.physical if not old else 0, conflict=bool(old and result.physical and old != result.physical),
          age=round(result.age_s, 2) if result.age_s is not None else None, sides=[left.source, right.source],
          road=cs.navLinkClass if fresh and cs.navDataValid else None, oem=[cs.leftLaneLine, cs.rightLaneLine],

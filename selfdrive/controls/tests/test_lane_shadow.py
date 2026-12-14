@@ -115,6 +115,7 @@ def test_no_shadow_permission_during_confidence_dip_or_disagreement():
   assert not e.physical and e.age_s == pytest.approx(.05)
   assert projected_gate(e, gate(), True) == "hold"
   md.laneLineProbs[0] = .8
+  assert not step(tracker, md, cs, 3).physical
   assert step(tracker, md, cs).physical == 3
   other, state = scene(1)
   other.timestampEof = md.timestampEof
@@ -141,6 +142,7 @@ def test_map_count_change_and_incompatible_layout():
   assert step(tracker, md, cs).layout_changing
   e = step(tracker, md, cs, 30)
   assert e.reason == "map-conflict" and not e.physical and tracker.crossings == 0
+  assert e.outermost == (None, None)
   cs.vehicleNaviMapLaneCount = 1
   assert not step(tracker, md, cs, 25).physical
 
