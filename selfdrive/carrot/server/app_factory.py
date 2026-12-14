@@ -1,7 +1,7 @@
 from aiohttp import web
 
 from .core import log_mw, on_startup, on_cleanup, WEB_DIR
-from . import routes_static, routes_api, routes_ws
+from . import carrot_web, routes_static, routes_api, routes_ws
 
 
 def make_app() -> web.Application:
@@ -37,6 +37,8 @@ def make_app() -> web.Application:
   # downloads
   app.router.add_get("/download/tmux.log", routes_api.handle_download_tmux)
   app.router.add_get("/download/params_backup.json", routes_api.handle_download_params_backup)
+
+  carrot_web.register(app)
 
   # foldered static assets
   app.router.add_static("/", str(WEB_DIR), show_index=True)

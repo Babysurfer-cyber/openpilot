@@ -60,6 +60,7 @@
       <div id="settingScreenHost" class="screen-host">
         <!-- Groups Screen -->
         <div id="settingScreenGroups" class="screen">
+          <a href="/carrot/" class="btn btn--filled">Carrot Web · 콤마 설정</a>
           <div id="settingCarRow" class="row-between mb-md" style="padding:var(--sp-md) 0; border-bottom:1px solid var(--md-outline-var);">
             <div id="curCarLabelSetting" style="font-weight:700; font-size:var(--fs-title-md);">-</div>
             <button id="btnChangeCar" class="btn">Change</button>
@@ -230,7 +231,8 @@
         <canvas id="carrotOverlayCanvas" class="carrot-stage__canvas"></canvas>
         <canvas id="carrotHudCanvas" class="carrot-stage__hud"></canvas>
 
-        <div id="visionStartOverlay" class="vision-start-overlay">
+        <div id="visionStartOverlay" class="vision-start-overlay" style="flex-direction:column; gap:14px;">
+          <a class="btn" href="/carrot/" style="text-decoration:none">Carrot Web · 콤마 설정</a>
           <button id="btnStartVision" class="btn btn--filled" type="button" style="font-size:1.2rem; padding: 16px 32px; border-radius: 99px;">
             ▶ 주행 비전 시작
           </button>
