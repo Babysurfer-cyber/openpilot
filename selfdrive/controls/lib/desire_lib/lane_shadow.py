@@ -1,7 +1,7 @@
 """EV6 physical lane observations. This module has no output to a controller.
 
-A count constrains a set of possibilities. Only a marked neighbour or a bounded
-road margin can anchor the count. Distance alone never creates extra neighbours.
+A count constrains a set of possibilities. Only a marked neighbor or a bounded
+road margin can anchor the count. Distance alone never creates extra neighbors.
 """
 from dataclasses import dataclass
 import math
@@ -125,7 +125,7 @@ class LaneShadow:
     self.crossing.reset()
 
   def _motion(self, md, now, left, right, reliable):
-    # Arm only after a centred observation followed by movement up to
+    # Arm only after a centered observation followed by movement up to
     # a boundary. The return of a confident line on the opposite side
     # must then be observed twice. Neither a lamp nor an FSM is evidence.
     if self.crossing.direction is not None:
@@ -268,6 +268,7 @@ def projected_gate(estimate: Estimate, helper, nav_fresh: bool) -> str:
   side = helper.atc_gate_dropout.side
   if not side:
     return "inactive"
+  kind: str
   kind, reason = helper.atc_lane_gate
   if not nav_fresh or helper.atc_gate_dropout.holding:
     return "hold"
@@ -289,12 +290,12 @@ def projected_gate(estimate: Estimate, helper, nav_fresh: bool) -> str:
 class LaneShadowObserver:
   """EV6 only. Compare after publication. No writes to the helper, messages or parameters."""
   def __init__(self):
-    self.tracker = LaneShadow()
+    self.tracker: LaneShadow = LaneShadow()
     self.last_event_ns = 0
     self.last_key: tuple = ()
 
   def observe(self, md, cs, nav, helper, *, fresh: bool, nav_fresh: bool, emit) -> Estimate:
-    result = self.tracker.update(md, cs, fresh=fresh)
+    result: Estimate = self.tracker.update(md, cs, fresh=fresh)
     now = int(md.timestampEof)
     if now <= 0 or (self.last_event_ns and 0 <= now - self.last_event_ns < LOG_INTERVAL_NS):
       return result

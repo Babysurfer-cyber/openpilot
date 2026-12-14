@@ -1,4 +1,4 @@
-"""Read-only lane evidence. Widths here are synthetic model distances in metres."""
+"""Read-only lane evidence. Widths here are synthetic model distances in meters."""
 from copy import deepcopy
 from types import SimpleNamespace as NS
 
@@ -164,7 +164,7 @@ def test_manual_crossing_requires_lateral_motion_and_relabel(direction):
   near = shift(md, -direction)
   assert not step(tracker, near, cs, 2).crossing
   md.timestampEof = near.timestampEof
-  assert not step(tracker, md, cs, 25).crossing  # cancelled, back to centre
+  assert not step(tracker, md, cs, 25).crossing  # canceled, back to center
   assert tracker.crossings == 0
   near = shift(md, -direction)
   step(tracker, near, cs)
