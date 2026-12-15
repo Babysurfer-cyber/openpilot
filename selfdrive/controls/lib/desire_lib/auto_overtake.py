@@ -161,6 +161,7 @@ class AtcPhase(IntEnum):
   PREPARE   "<maneuver> prepare": the maneuver is still beyond the ATC start distance (160-350 m); ATC is not acting
   ACTIVE    "<maneuver>": ATC acts inside the start distance (turn/fork/atc left/right, straight)
   CANCELED  "<maneuver> canceled": the driver paused the acting ATC maneuver
+  A turn already made ("turn left/right done", carrot_serv atc_guidance.atc_turn_done_type) is NONE: ATC no longer acts.
   """
   NONE = 0
   PREPARE = 1
@@ -307,6 +308,8 @@ def atc_phase(atc_type: str) -> AtcPhase:
     if atc_type.endswith(suffix):
       phase, base = suffix_phase, atc_type[:-len(suffix)].strip()
       break
+  if atc_type.endswith(" done"):
+    return AtcPhase.NONE
   return AtcPhase.NONE if base in ATC_IDLE_TYPES else phase
 
 

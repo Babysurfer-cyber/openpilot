@@ -20,6 +20,11 @@ correction, a GPS jump, repeated reception after a dropout, a navigation source 
 announces the turn just made. A different maneuver (another xTurnInfo, e.g. the opposite turn) or a same-side turn
 clearly ahead of the completed one is a new item.
 
+While the completed record is kept, completed_side names its side. With AtcTurnBlinkerOff 1 DesireHelper publishes it
+(modelV2.meta.atcTurnDone) and carrot_serv ends the guidance item's ATC turn too: atcType "turn left/right done" and no
+turn deceleration (atc_guidance.atc_turn_done_type). The record follows the item (xTurnInfo and odometer position),
+not atcType, so the ended guidance does not undo it.
+
 The thresholds below have not been validated on a real ATC turn: the logs available when this was written contain no
 ATC turn (atcType never "turn ..."). The AtcTurnBlinkerOff param keeps the result in shadow (log only) by default.
 """
@@ -122,6 +127,12 @@ class AtcTurnTracker:
   @property
   def log_event(self) -> str:
     return "; ".join(self.events)
+
+  @property
+  def completed_side(self) -> int:
+    """Side of the completed turn while its record is kept (released by a new maneuver, a new same-side item clearly
+    ahead or RELEASE_TRAVEL_M), else BLINKER_NONE. carrot_serv applies it only to a current turn item of that side."""
+    return self.done.side if self.done is not None else BLINKER_NONE
 
   @property
   def suppress(self) -> bool:
