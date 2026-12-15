@@ -375,6 +375,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AutoModeOption", {PERSISTENT, INT, "1"}},  // drive mode 5 speed limit: 1 as before (4A3 mainline, 4BE-mixed IC/JC), 2 4A3 only, 3 4A3 on IC/JC too
     {"LowSpeedNoseIn", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow: log low-speed nose-in cut-ins (cloudlog nose_in_shadow), 2 apply: also publish a held nose as leadTwo
     {"FarLeadAccelSuppress", {PERSISTENT, INT, "0"}},  // 0 off, 1 soften (accel ceiling 0.2 m/s^2 from 20 s to approach), 2 suppress (0.0 from 40 s) for a far slower in-path lead
+    {"ModelDecelSpeed", {PERSISTENT, INT, "0"}},  // 0 off, 1 shadow (cloudlog model_decel only), 2 apply: the model's deceleration as the MDECEL carrot speed source
+    {"ModelDecelSpeedFactor", {PERSISTENT, INT, "100"}},  // % of the model's speed reduction ModelDecelSpeed uses (50-200, higher slows down more)
 
     // Model Selector
     {"DrivingModelName", {PERSISTENT, STRING}},  // 현재 사용 중인 모델 이름
