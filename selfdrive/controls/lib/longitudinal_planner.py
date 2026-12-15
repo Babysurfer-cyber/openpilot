@@ -17,6 +17,7 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
   apply_cutin_predecel_accel_limit,
   get_cutin_predecel_accel_limit,
 )
+from openpilot.selfdrive.controls.lib.far_lead_accel import FarLeadAccelSuppressor, FarLeadInputs
 from openpilot.selfdrive.controls.lib.human_like_lane_changes import HumanLikeLaneChanges
 from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_speed_error, get_accel_from_plan
@@ -130,6 +131,27 @@ class LongitudinalPlanner:
     self.params = Params()
     self._human_like_lane_changes = HumanLikeLaneChanges()
     self.overtake_accel = OvertakeAccelBoost()
+    self.far_lead = FarLeadAccelSuppressor(dt)
+
+  def _update_far_lead(self, sm, carrot, v_ego, v_cruise, max_accel, reset_state, radar_state_current, overtake_gain):
+    meta = sm['modelV2'].meta
+    cs = sm['carState']
+    inputs = FarLeadInputs(
+      v_ego=v_ego, a_ego=cs.aEgo, a_desired=self.a_desired, v_cruise=v_cruise,
+      steering_deg=cs.steeringAngleDeg, t_follow=self.mpc.t_follow, lead=sm['radarState'].leadOne,
+      lane_change=meta.laneChangeState != log.LaneChangeState.off or bool(getattr(carrot, 'lane_change_active', False)),
+      blinker=bool(cs.leftBlinker or cs.rightBlinker),
+      overtaking=bool(self.overtake_accel.overtaking or overtake_gain > 1.0),
+      engaged=bool(sm['carControl'].longActive and not reset_state and not cs.gasPressed and radar_state_current),
+      a_target=self.output_a_target,
+      comfort_brake=float(getattr(carrot, 'comfort_brake', 2.5)), stop_distance=float(getattr(carrot, 'stop_distance', 6.0)),
+    )
+    self.far_lead.update(inputs)
+    limited = self.far_lead.apply(max_accel)
+    for event, fields in self.far_lead.events:
+      cloudlog.event("far_lead_accel", phase=event, maxAccelBefore=round(float(max_accel), 2),
+                     maxAccelAfter=round(float(limited), 2), aTargetPrev=round(float(self.output_a_target), 2), **fields)
+    return limited
 
   @staticmethod
   def parse_model(model_msg):
@@ -283,6 +305,11 @@ class LongitudinalPlanner:
       if radar_state_current and not reset_state and not sm['carState'].gasPressed
       else None
     )
+    # Far slower lead: lower only the acceleration ceiling (far_lead_accel.py). Mode 0 never touches it.
+    self.far_lead.read_mode(self.params)
+    if self.far_lead.mode or math.isfinite(self.far_lead.cap_now):
+      accel_limits_turns[1] = self._update_far_lead(sm, carrot, v_ego, v_cruise, accel_limits_turns[1],
+                                                    reset_state, radar_state_current, overtake_gain)
     # clip limits, cannot init MPC outside of bounds
     accel_limits_turns[0] = min(accel_limits_turns[0], self.a_desired + 0.05)
     accel_limits_turns[1] = apply_cutin_predecel_accel_limit(
