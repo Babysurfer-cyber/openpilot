@@ -1671,7 +1671,8 @@ class CarrotServ:
       v_ego*3.6, sm, self.xTurnInfoNext, self.xDistToTurnNext, False, highway=atc_highway,
       controlled_access=atc_controlled_access)
     # AtcTurnBlinkerOff 1: a turn the car has already made (DesireHelper's turn tracker) ends with its turn signal:
-    # the item stays announced but ATC no longer turns or slows down for it (atc_guidance.atc_turn_done_type).
+    # ATC no longer turns or slows down for the item and the UI no longer shows it (atc_guidance.atc_turn_done_type).
+    # xTurnInfo/xDistToTurn stay: DesireHelper's turn tracker identifies the item by them.
     atc_done_type = atc_turn_done_type(self.atcType, self.xTurnInfo, self._atc_turn_done_side(sm))
     if atc_done_type:
       self.atcType = atc_done_type

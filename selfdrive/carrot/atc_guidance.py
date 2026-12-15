@@ -15,8 +15,9 @@ than the hysteresis back out of the largest start distance it opened with.
 
 A turn the car has already made ends here too (AtcTurnBlinkerOff 1): DesireHelper's turn tracker publishes the side of
 a completed turn (modelV2.meta.atcTurnDone) and the current turn item of that side becomes "turn left/right done":
-no ATC turn state (no turn signal, no turn desire) and no turn deceleration for the rest of its guidance. The
-navigation guidance itself (xTurnInfo, xDistToTurn) is unchanged.
+no ATC turn state (no turn signal, no turn desire) and no turn deceleration for the rest of its guidance, and the
+UI no longer shows it (no turn icon, distance or route bar marker: vehicle_navi_hud.h atc_turn_done). carrotMan keeps
+xTurnInfo and xDistToTurn as they are: the turn tracker and the route guards identify the item by them.
 """
 import math
 
