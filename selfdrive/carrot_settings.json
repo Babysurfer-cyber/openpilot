@@ -2624,6 +2624,22 @@
       "max": 2,
       "default": 1,
       "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "FarLeadAccelSuppress",
+      "title": "전방 차량 가속 억제(0)",
+      "descr": "테스트 중인 기능. 멀리 앞에 나보다 느린 차(정지·저속 차 포함)가 있을 때, 설정 속도까지 가속했다가 곧 다시 감속하는 불필요한 가속을 줄입니다.\n0:사용안함(기존 제어 그대로)\n1:가속 완화(접근 시간 20초부터, 100 m 이내 선행차, 가속 상한 0.2 m/s²)\n2:가속 억제(접근 시간 40초부터, 120 m 이내 선행차, 가속 상한 0, 현재 속도 유지)\n접근 시간: 선행차까지 거리에서 MPC 차간 거리(추종 시간·정지 거리·속도 차 반영)를 뺀 간격을 지금 접근 속도로 줄이는 데 걸리는 시간.\n동작 조건: 선행차가 내 경로 위(옆으로 0.75 m 이내), 같은 차로 이어서 추적되고, 초속 0.5 m 이상 빠르게 다가가며(2초 뒤 선행차 가속을 반영해도), 차간 거리보다 10 m 이상 멀리 있을 때. 레이더로 0.5초 이상, 카메라만이면 확률 0.9 이상으로 1초 이상 본 차만 쓰고, 거의 정지한 차(초속 2 m 미만)는 2초 이상 봐야 씁니다. 자차 15 km/h 이상, 핸들 45° 이내에서만 동작합니다.\n해제: 선행차가 나보다 빨라지거나 빨라질 가속을 하거나, 경로에서 1.2 m 넘게 벗어나거나, 빠져나가는 중이거나, 다른 차로 바뀌거나, 1초 넘게 사라지거나, 차간 거리 안으로 들어오거나, 접근 시간이 25초(1) / 48초(2)를 넘으면 해제하고 3초 동안 다시 켜지지 않습니다. 차로 변경·방향지시등·자동 추월(추월 중)·가속 페달 중에는 동작하지 않습니다.\n가속 상한만 낮추고 감속·정지·차간 거리·크루즈 속도 제어는 그대로이며, 이 기능이 스스로 제동하지는 않습니다. 상한은 현재 가속에서 0.5 m/s³로 서서히 내려가고 해제 시 1.0 m/s³로 서서히 돌아옵니다. 주행 중 바꿔도 약 1초 안에 적용됩니다. 실차 검증 전(로그 분석과 시뮬레이션만)입니다.",
+      "egroup": "wip",
+      "etitle": "Far lead acceleration suppression(0)",
+      "edescr": "Feature under test. When a slower car (stopped or slow) is far ahead, it avoids accelerating toward the set speed only to brake again soon after.\n0: off (existing control)\n1: soften (from 20 s time-to-approach, lead within 100 m, acceleration ceiling 0.2 m/s²)\n2: suppress (from 40 s time-to-approach, lead within 120 m, acceleration ceiling 0, hold the current speed)\nTime-to-approach: the distance to the lead minus the MPC following distance (following time, stop distance and speed difference), divided by the current closing speed.\nActive when the lead is in our path (within 0.75 m of it), tracked as the same car, we close on it by at least 0.5 m/s (also 2 s ahead given the lead's acceleration), and it is at least 10 m beyond the following distance. Only a lead seen by the radar for 0.5 s, or by the camera alone with probability 0.9 or more for 1 s, is used; a nearly stopped lead (below 2 m/s) needs 2 s. Works from 15 km/h with the wheel within 45°.\nReleased when the lead becomes or is about to become faster than us, leaves our path by more than 1.2 m, is cutting out, changes to another car, is lost for more than 1 s, comes within the following distance, or the approach time exceeds 25 s (1) / 48 s (2); it then stays off for 3 s. Not active during a lane change, with a turn signal on, while the automatic overtake is overtaking, or with the gas pedal pressed.\nOnly the acceleration ceiling is lowered: braking, stopping, following distance and cruise speed control are unchanged, and this feature never brakes by itself. The ceiling eases down from the current acceleration at 0.5 m/s³ and back up at 1.0 m/s³. A change while driving applies within about 1 s. Not validated on the vehicle (log analysis and simulation only).",
+      "cgroup": "wip",
+      "ctitle": "前车加速抑制(0)",
+      "cdescr": "测试中的功能。当前方远处有比本车慢的车辆(包括停止或低速车辆)时，减少先加速到设定速度、随后又要减速的不必要加速。\n0: 不使用(现有控制)\n1: 加速缓和(接近时间 20 秒起，前车 100 m 以内，加速上限 0.2 m/s²)\n2: 加速抑制(接近时间 40 秒起，前车 120 m 以内，加速上限 0，保持当前速度)\n接近时间：到前车的距离减去 MPC 跟车距离(跟车时间、停车距离和速度差)后，以当前接近速度缩小该间距所需的时间。\n工作条件：前车位于本车路径上(偏离 0.75 m 以内)、持续追踪为同一车辆，本车以至少 0.5 m/s 接近(考虑前车 2 秒后的加速也如此)，且比跟车距离远 10 m 以上。仅使用雷达连续看到 0.5 秒以上的车辆，或仅摄像头时以概率 0.9 以上连续看到 1 秒以上的车辆；几乎静止的车辆(低于 2 m/s)需要 2 秒。仅在本车 15 km/h 以上、方向盘 45° 以内时工作。\n解除：前车变得或即将变得比本车快、偏离路径超过 1.2 m、正在驶出、换成另一辆车、丢失超过 1 秒、进入跟车距离以内，或接近时间超过 25 秒(1) / 48 秒(2)；解除后 3 秒内不再启动。变道、打转向灯、自动超车(超车中)或踩油门时不工作。\n只降低加速上限，减速、停车、跟车距离和巡航速度控制保持不变，本功能不会自行制动。上限从当前加速以 0.5 m/s³ 缓慢下降，解除时以 1.0 m/s³ 缓慢恢复。行驶中更改约 1 秒内生效。尚未实车验证(仅日志分析和仿真)。",
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "unit": 1
     }
   ]
 }
