@@ -19,7 +19,7 @@ from openpilot.selfdrive.car.car_specific import CarSpecificEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.lane_change_alert import pre_lane_change_event
-from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer
+from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer, atc_turn_audio
 from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnouncer
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
@@ -283,7 +283,7 @@ class SelfdriveD:
           pass  # 차선변경 안내음은 실제 시작 시점으로 옮겼습니다(위, atc_announce.py).
         elif "prepare" in atc_type:
           pass
-        elif "turn" in atc_type and "turn" not in self.atc_type_last:   # fork left/right -> turn left/right
+        elif atc_turn_audio(atc_type, self.atc_type_last):   # fork left/right -> turn left/right ("... done" is no turn)
           self.events.add(EventName.audioTurn)
         self.atc_type_last = atc_type
 

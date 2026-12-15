@@ -141,11 +141,32 @@ static void test_lane_change_icons_centered() {
   assert(std::fabs(hud::arrow_offset(hud::LANE_CHANGE_R) * 256.0f / hud::ICON_SIZE + 60.0f) < 3.0f);
 }
 
+// A turn carrot_serv ended ("turn left/right done", AtcTurnBlinkerOff 1) has no screen guidance left. Only the
+// current turn item of the same side is ended: a fork, another side, "prepare", "canceled" or a live turn is drawn.
+static void test_atc_turn_done() {
+  assert(hud::atc_turn_done(1, "turn left done") && hud::atc_turn_done(2, "turn right done"));
+  assert(hud::atc_turn_done(1, " Turn Left Done ") && hud::atc_turn_done(2, "TURN RIGHT DONE"));
+  assert(!hud::atc_turn_done(2, "turn left done") && !hud::atc_turn_done(1, "turn right done"));
+  for (int turn : {0, 3, 4, 5, 6, 7, 8, -1}) {
+    assert(!hud::atc_turn_done(turn, "turn left done") && !hud::atc_turn_done(turn, "turn right done"));
+  }
+  for (const char *t : {"turn left", "atc left", "turn left prepare", "atc left canceled", "fork left", "none", "",
+                        "turn left done canceled", "turn left doneX", "done"}) {
+    assert(!hud::atc_turn_done(1, t));
+  }
+  for (const char *t : {"turn right", "atc right", "turn right prepare", "fork right done", "fork right"}) {
+    assert(!hud::atc_turn_done(2, t) && !hud::atc_turn_done(4, t));
+  }
+  // An ended turn is not an active intent (no blinking) either.
+  assert(!hud::atc_intent_active(1, "turn left done") && !hud::atc_intent_active(2, "turn right done"));
+}
+
 int main() {
   const float slot_center = hud::ICON_SLOT_X + hud::ICON_SIZE / 2.0f;
   test_icon_selection();
   test_atc_intent_blink();
   test_lane_change_icons_centered();
+  test_atc_turn_done();
 
   // The distance text keeps its original place (box x + 16 + icon 128 + 12), for every distance.
   static_assert(hud::TEXT_X == hud::BOX_X + 16 + hud::ICON_SIZE + 12, "distance text position as before");
@@ -208,6 +229,11 @@ int main() {
   assert(count(ui, "const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;") == 1);
   assert(count(ui, "if (vnavi_show_icon) {") == 1);
   assert(count(ui, "vnavi_decel_active") == 0);
+  // An ended turn: no stock box, no TBT icon or distance, no route bar marker (display only).
+  assert(count(ui, "if (vehicle_navi_hud::atc_turn_done(turn, vnavi_atc_type)) return -1;") == 1);
+  assert(count(ui, "atc_turn_ended = vehicle_navi_hud::atc_turn_done(xTurnInfo, atc_type.toStdString());") == 1);
+  assert(count(ui, "!atc_type.endsWith(\" canceled\", Qt::CaseInsensitive) && !atc_turn_ended;") == 1);
+  assert(count(ui, "bool atc_turn_ended = false;") == 1 && count(ui, "atc_turn_ended = false;") == 3);  // + 2 resets
   // TurnInfoDrawer has a QString atc_type member: a local of that name fails the device build (-Wshadow).
   assert(count(ui, "const std::string atc_type") == 0);
   // The images are the registered ones, unchanged.

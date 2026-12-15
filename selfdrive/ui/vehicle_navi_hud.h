@@ -70,6 +70,14 @@ inline bool atc_canceled(const std::string &atc_type) {
   return t.size() >= suffix.size() && t.compare(t.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+// A turn the car has already made (AtcTurnBlinkerOff 1): carrot_serv turns the current turn item of that side into
+// "turn left/right done" (atc_guidance.atc_turn_done_type). Its guidance is over on screen too: no stock-navigation
+// box, no TBT icon or distance and no route bar marker for it, until navigation moves on to the next item.
+inline bool atc_turn_done(int turn, const std::string &atc_type) {
+  const std::string t = normalized_atc_type(atc_type);
+  return (turn == 1 && t == "turn left done") || (turn == 2 && t == "turn right done");
+}
+
 // Only an active, direction-matched ATC intent flashes. Preparation, cancellation,
 // unknown types and speed-only mode ("none") retain the steady arrow.
 inline bool atc_intent_active(int turn, const std::string &atc_type) {

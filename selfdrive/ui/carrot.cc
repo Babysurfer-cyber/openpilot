@@ -1253,6 +1253,8 @@ private:
     bool route_atc_guidance_present = false;
     bool route_atc_maneuver = false;
     int route_atc_distance_m = 0;
+    // carrot_serv ended the current turn ("turn left/right done"): no maneuver icon, distance or route marker.
+    bool atc_turn_ended = false;
     // Meters along the bar's route; fractional only for the SafeGuiding preview.
     struct CongestionSegment { double start_m; double length_m; int code; };
     std::vector<CongestionSegment> route_traffic_segments;
@@ -1444,7 +1446,7 @@ protected:
             // existing inverted position triangle (y - 25), and it crosses
             // the full traffic bar. Never modify ATC steering or braking.
             const bool has_atc_maneuver = route_atc_maneuver &&
-                !atc_type.endsWith(" canceled", Qt::CaseInsensitive);
+                !atc_type.endsWith(" canceled", Qt::CaseInsensitive) && !atc_turn_ended;
             const auto atc = route_progress::atc_marker(
                 route_state, route_atc_guidance_present, has_atc_maneuver,
                 route_atc_distance_m);
@@ -1488,6 +1490,8 @@ protected:
         // "atc left/right" (lane change toward the turn lane) and a fork show the lane change arrow, "turn ..." the turn arrow.
         // (a local name distinct from the TurnInfoDrawer::atc_type member: the device build uses -Werror -Wshadow)
         const std::string vnavi_atc_type = carrot_man.getAtcType();
+        // A turn the car has already made ends its guidance on screen as well (vehicle_navi_hud::atc_turn_done).
+        if (vehicle_navi_hud::atc_turn_done(turn, vnavi_atc_type)) return -1;
         const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);
         const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
 
@@ -1699,6 +1703,7 @@ private:
                 xTurnInfo = -1;
                 xDistToTurn = 0;
                 atc_decel_active = false;
+                atc_turn_ended = false;
                 const auto status = nav.getNavigationStatus();
                 const auto vehicle = nav.getVehicle();
                 const auto fresh = [now_s](const auto &meta) {
@@ -1806,6 +1811,7 @@ private:
             atc_icon_display_distance_m = 0.0f;
             atc_type = "";
             atc_decel_active = false;
+            atc_turn_ended = false;
             route_state = {};
             route_traffic_valid = false;
             route_traffic_segments.clear();
@@ -1837,6 +1843,13 @@ private:
             if (atc_type.compare("none", Qt::CaseInsensitive) == 0 ||
                 atc_type.compare("null", Qt::CaseInsensitive) == 0 || atc_type == "0") {
                 atc_type = "";
+            }
+            // A turn the car has already made (carrot_serv "turn left/right done", AtcTurnBlinkerOff 1): its
+            // maneuver icon, distance and route marker end here, until navigation moves on to the next item.
+            atc_turn_ended = vehicle_navi_hud::atc_turn_done(xTurnInfo, atc_type.toStdString());
+            if (atc_turn_ended) {
+                xTurnInfo = -1;
+                xDistToTurn = 0;
             }
             const QString desired_src = QString::fromStdString(carrot_man.getDesiredSource()).trimmed();
             const bool car_state_live = sm.alive("carState") && sm.valid("carState");

@@ -15,7 +15,7 @@ from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DIS
                                                              CarrotNaviControl, get_carrot_navi_control)
 from openpilot.selfdrive.carrot.route_congestion_cruise import traffic_snapshot_reason
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
-                                                     GuidanceOdometer)
+                                                     GuidanceOdometer, atc_turn_done_type)
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
@@ -178,6 +178,7 @@ class CarrotServ:
     self.totalDistance = 0
     # selfdriveState.distanceTraveled checked for resets and jumps (atc_guidance.py)
     self.guidance_odometer = GuidanceOdometer()
+    self.atc_turn_done_logged = ""  # last atc_turn_done_type logged (transitions only)
     # False from an odometer reset/jump until the source sends the item's distance again
     self.atc_distance_verified = True
     self.atc_distance_known = True  # this frame's travel was counted
@@ -877,6 +878,27 @@ class CarrotServ:
       if angle is not None:
         maneuver_turn_speed = max(maneuver_turn_speed, atc_city_turn_speed(angle, turn_speed, self.nRoadLimitSpeed, approach))
     return maneuver_turn_speed, maneuver_fork_speed
+
+  @staticmethod
+  def _atc_turn_done_side(sm) -> int:
+    """modelV2.meta.atcTurnDone (0 none, 1 left, 2 right); 0 when modelV2 is not arriving (SubMaster keeps the last)."""
+    try:
+      if not sm.alive['modelV2']:
+        return 0
+      return int(sm['modelV2'].meta.atcTurnDone)
+    except Exception:
+      return 0
+
+  def _log_atc_turn_done(self, atc_done_type: str) -> None:
+    if atc_done_type == self.atc_turn_done_logged:
+      return
+    self.atc_turn_done_logged = atc_done_type
+    try:
+      from openpilot.common.swaglog import cloudlog
+      cloudlog.event("atc_turn_done", atc_type=atc_done_type or "released", x_turn=int(self.xTurnInfo),
+                     x_dist=float(self.xDistToTurn))
+    except Exception:
+      pass
 
   def update_auto_turn(self, v_ego_kph, sm, x_turn_info, x_dist_to_turn, check_steer=False, *, highway=False,
                        controlled_access=False):
@@ -1648,6 +1670,14 @@ class CarrotServ:
     atc_desired_next, _, _, _ = self.update_auto_turn(
       v_ego*3.6, sm, self.xTurnInfoNext, self.xDistToTurnNext, False, highway=atc_highway,
       controlled_access=atc_controlled_access)
+    # AtcTurnBlinkerOff 1: a turn the car has already made (DesireHelper's turn tracker) ends with its turn signal:
+    # ATC no longer turns or slows down for the item and the UI no longer shows it (atc_guidance.atc_turn_done_type).
+    # xTurnInfo/xDistToTurn stay: DesireHelper's turn tracker identifies the item by them.
+    atc_done_type = atc_turn_done_type(self.atcType, self.xTurnInfo, self._atc_turn_done_side(sm))
+    if atc_done_type:
+      self.atcType = atc_done_type
+      atc_desired = 250
+    self._log_atc_turn_done(atc_done_type)
     if self.atc_paused:
       # The next maneuver lies behind the canceled fork, on the route the car is not taking: no deceleration for it
       # until navigation reroutes (a new current item clears the cancel and judges its next item again).

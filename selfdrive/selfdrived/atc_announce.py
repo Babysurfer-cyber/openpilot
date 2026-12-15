@@ -11,7 +11,9 @@ actually starts (modelV2.meta.laneChangeState off/preLaneChange -> laneChangeSta
 - the ATC turn-signal request (modelV2.meta.atcBlinker) points in the direction of the change. desire_helper clears
   it when the driver's lever leads, so a driver's start is not announced as ATC's (carrot-wip has no such check).
 A lost or invalid modelV2 forgets the previous state: a change already running when it comes back is not announced.
-The "turn" voice (audioTurn) is unchanged.
+The "turn" voice (audioTurn) plays as before when a turn guidance appears after a non-turn one (atc_turn_audio).
+A turn already made ("turn left/right done", carrot_serv with AtcTurnBlinkerOff 1) is not a turn guidance: ending a
+turn is silent, and the next turn plays even when it follows the finished one directly.
 """
 from cereal import log
 
@@ -22,6 +24,18 @@ STARTS_FROM = (int(LaneChangeState.off), int(LaneChangeState.preLaneChange))
 DIRECTION_NAMES = {int(LaneChangeDirection.left): "left", int(LaneChangeDirection.right): "right"}
 # modelV2.meta.atcBlinker: 0 none, 1 left, 2 right
 ATC_BLINKER = {"left": 1, "right": 2}
+
+
+ATC_TURN_DONE_SUFFIX = " done"  # carrot/atc_guidance.py
+
+
+def _is_turn(atc_type: str) -> bool:
+  return "turn" in atc_type and not atc_type.endswith(ATC_TURN_DONE_SUFFIX)
+
+
+def atc_turn_audio(atc_type: str, last: str) -> bool:
+  """selfdrived's audioTurn condition for a changed carrotMan.atcType (after its "prepare" cases)."""
+  return _is_turn(atc_type) and not _is_turn(last)
 
 
 def as_int(value) -> int:
