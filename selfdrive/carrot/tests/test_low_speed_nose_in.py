@@ -16,6 +16,7 @@ from openpilot.selfdrive.carrot.radar_motion.nose_in import (
   LowSpeedNoseInDetector,
   NoseInPoint,
   lead_positions,
+  merge_lead_two,
   points_from_live_tracks,
 )
 from openpilot.selfdrive.carrot.radar_motion.primary import VisionLead
@@ -214,6 +215,153 @@ def test_lead_positions_skip_missing_and_inactive_leads():
   assert lead_positions(leads) == ((6.0, 0.5), (3.0, -1.0))
 
 
+# Apply mode
+
+def held_detector(**scene_kwargs):
+  detector = LowSpeedNoseInDetector(apply=True)
+  starts = []
+  t = None
+  for t, kwargs in nose_scene(**scene_kwargs):
+    detector.update(t, **kwargs)
+    starts += [c for c in detector.hold_changes if c.kind == "start"]
+  return detector, starts, t
+
+
+def step(detector, t, *, v_ego=5 * KPH, front=None, track_id=39, corner=True, lead_d=8.0, sensor_v=None):
+  """One more frame: front=(d, y) of the nose, or None for no front return."""
+  points = []
+  v_rel = (1.0 if sensor_v is None else sensor_v) - v_ego
+  if front is not None:
+    points.append(NoseInPoint(FRONT, track_id, front[0], front[1], v_rel))
+    if corner:
+      points.append(NoseInPoint(CORNER, 5924, front[0] - 2.0, 2.4 if front[1] > 0 else -2.4, v_rel))
+  detector.update(t, v_ego, 0.0, tuple(points), lead_d)
+  return detector.hold_changes
+
+
+def test_apply_holds_an_inward_nose_as_a_physical_lead():
+  detector, starts, _ = held_detector()
+  assert [c.track_id for c in starts] == [39]
+  lead = detector.lead
+  assert lead is not None
+  assert lead["status"] and lead["radar"] and lead["radarSource"] == "frontRadar" and lead["radarTrackId"] == 39
+  assert lead["dRel"] == pytest.approx(4.5) and lead["yRel"] == pytest.approx(1.2)
+  assert lead["vLead"] == pytest.approx(1.0) and lead["vLeadK"] == lead["vLead"]
+  assert lead["aLeadK"] == 0.0 and lead["aLeadTau"] == N.NOSE_LEAD_A_LEAD_TAU_S
+  assert starts[0].log_fields()["kind"] == "start"
+
+
+def test_shadow_never_holds():
+  detector = LowSpeedNoseInDetector()
+  for t, kwargs in nose_scene():
+    assert detector.update(t, **kwargs) is not None
+    assert detector.lead is None and detector.hold_changes == []
+
+
+def test_apply_needs_inward_motion():
+  # Born at 1.4 m and staying there: logged, but not applied.
+  detector, starts, _ = held_detector(y_start=1.4, y_end=1.4)
+  assert starts == [] and detector.lead is None
+  assert len(run(nose_scene(y_start=1.4, y_end=1.4))) == 1
+
+
+def test_apply_starts_only_at_or_below_20_kph():
+  detector, starts, _ = held_detector(v_ego=25 * KPH, nose_speed=25 * KPH + 0.6)
+  assert starts == [] and detector.lead is None
+
+
+def test_hold_lasts_to_30_kph_then_ends():
+  detector, _, t = held_detector()
+  t += DT
+  assert step(detector, t, v_ego=25 * KPH, front=(4.5, 1.2), sensor_v=25 * KPH) == []
+  assert detector.lead is not None
+  t += DT
+  changes = step(detector, t, v_ego=31 * KPH, front=(4.5, 1.2), sensor_v=31 * KPH)
+  assert [(c.kind, c.reason) for c in changes] == [("end", "ego speed")]
+  assert detector.lead is None
+
+
+@pytest.mark.parametrize("front, reason", (((4.5, 1.85), "left the lane"), ((10.5, 1.2), "moved ahead"), ((0.4, 1.2), "alongside")))
+def test_hold_release(front, reason):
+  detector, _, t = held_detector()
+  changes = step(detector, t + DT, front=front)
+  assert [(c.kind, c.reason) for c in changes] == [("end", reason)]
+  assert changes[0].held_s > 0.0 and detector.lead is None
+
+
+def test_hold_keeps_a_stopped_nose_while_we_are_stopped():
+  detector, _, t = held_detector(v_ego=0.0, stop_after_s=1.0)
+  for _ in range(400):  # 20 s stopped side by side
+    t += DT
+    assert step(detector, t, v_ego=0.0, front=(4.5, 1.2), sensor_v=0.0) == []
+  assert detector.lead is not None and detector.lead["vLead"] == 0.0
+
+
+def test_hold_survives_a_short_dropout_and_follows_a_reborn_track():
+  detector, _, t = held_detector()
+  for _ in range(4):  # 0.2 s without a front return: the last lead stays
+    t += DT
+    assert step(detector, t, front=None) == []
+    assert detector.lead is not None and detector.lead["radarTrackId"] == 39
+  t += DT
+  assert step(detector, t, front=(4.6, 1.3), track_id=77) == []
+  assert detector.lead["radarTrackId"] == 77
+  changes = []
+  for _ in range(7):  # 0.35 s lost
+    t += DT
+    changes += step(detector, t, front=None)
+  assert [(c.kind, c.reason) for c in changes] == [("end", "track lost")]
+
+
+@pytest.mark.parametrize("front, sensor_v", (((4.5, -1.2), 1.0), ((4.5, 1.2), 4.0), ((6.5, 1.2), 1.0)))
+def test_handover_needs_the_same_side_speed_and_place(front, sensor_v):
+  detector, _, t = held_detector()
+  changes = []
+  for _ in range(8):
+    t += DT
+    changes += step(detector, t, front=front, track_id=77, corner=False, sensor_v=sensor_v)
+  assert [(c.kind, c.reason) for c in changes] == [("end", "track lost")]
+
+
+def test_a_closer_nose_takes_over():
+  detector, _, t = held_detector(d_start=7.0, lead_d=None)
+  assert detector.lead["dRel"] == pytest.approx(6.5)
+  changes = []
+  for t2, kwargs in nose_scene(d_start=5.0, track_id=58, y_start=-1.9, y_end=-1.2, corner_y=-2.4):
+    held = NoseInPoint(FRONT, 39, 6.5, 1.2, 1.0 - 5 * KPH)
+    kwargs["points"] = kwargs["points"] + (held,)
+    detector.update(t + DT + t2 - 100.0, **kwargs)
+    changes += detector.hold_changes
+  assert [(c.kind, c.reason, c.track_id) for c in changes] == [("end", "closer nose", 39), ("start", "nose in", 58)]
+  assert detector.lead["radarTrackId"] == 58
+
+
+def test_reset_and_frame_gaps_end_the_hold():
+  detector, _, t = held_detector()
+  ended = detector.reset()
+  assert ended is not None and (ended.kind, ended.reason) == ("end", "reset") and detector.lead is None
+  detector, _, t = held_detector()
+  changes = step(detector, t + 0.5, front=(4.5, 1.2))
+  assert [(c.kind, c.reason) for c in changes] == [("end", "reset")]
+
+
+NOSE = {"status": True, "dRel": 4.0, "yRel": 1.2}
+
+
+@pytest.mark.parametrize("lead_one, lead_two, expected", (
+  (None, None, "nose"),
+  ({"status": True, "dRel": 9.0, "yRel": 0.0}, None, "nose"),
+  ({"status": True, "dRel": 4.5, "yRel": 0.4}, None, "two"),  # the nose is leadOne already
+  (None, {"status": True, "dRel": 3.0, "yRel": -1.0}, "two"),  # a closer leadTwo stays
+  (None, {"status": True, "dRel": 6.0, "yRel": -1.0}, "nose"),
+  (None, {"status": False, "dRel": 3.0, "yRel": 0.0}, "nose"),
+))
+def test_merge_lead_two(lead_one, lead_two, expected):
+  result = merge_lead_two(dict(NOSE), lead_one, lead_two)
+  assert result == (NOSE if expected == "nose" else lead_two)
+  assert merge_lead_two(None, lead_one, lead_two) is lead_two
+
+
 # DPathRadarD hook
 
 class FakeSm(dict):
@@ -249,9 +397,10 @@ def make_radar(monkeypatch, mode):
   return runtime.DPathRadarD(car_params())
 
 
-def drive(radar):
+def drive(radar, apply_logged=None):
   logged, states = [], []
   radar.nose_in_log = logged.append
+  radar.nose_in_apply_log = (apply_logged if apply_logged is not None else []).append
   v_ego = 5 * KPH
   for t, kwargs in nose_scene(v_ego=v_ego, duration_s=2.0):
     points = [dict(trackId=10, radarSource="frontRadar", dRel=8.0, yRel=0.0, vRel=0.0, vLead=v_ego, measured=True, trackState=2)]
@@ -287,6 +436,51 @@ def test_hook_failure_disables_only_the_detector(monkeypatch):
   assert len(states) > 1
 
 
+def test_apply_mode_publishes_the_held_nose_as_lead_two(monkeypatch):
+  shadow, apply = make_radar(monkeypatch, 1), make_radar(monkeypatch, 2)
+  assert not shadow.nose_in.apply and apply.nose_in.apply
+  _, shadow_states = drive(shadow)
+  applied = []
+  logged, apply_states = drive(apply, applied)
+  assert [fields["band"] for fields in logged] == ["fire"]
+  assert [fields["kind"] for fields in applied] == ["start"]
+  changed = 0
+  for before, after in zip(shadow_states, apply_states, strict=True):
+    with log.RadarState.from_bytes(before) as b, log.RadarState.from_bytes(after) as a:
+      assert a.leadOne.to_dict() == b.leadOne.to_dict()
+      if a.leadTwo.to_dict() != b.leadTwo.to_dict():
+        changed += 1
+        assert a.leadTwo.status and a.leadTwo.radar and a.leadTwo.radarTrackId == 39
+        assert str(a.leadTwo.radarSource) == "frontRadar"
+        assert a.leadTwo.dRel < b.leadOne.dRel
+  assert changed > 0
+
+
+def test_apply_mode_failure_falls_back_to_the_controller_leads(monkeypatch):
+  plain, broken = make_radar(monkeypatch, 0), make_radar(monkeypatch, 2)
+
+  def boom(*args, **kwargs):
+    raise RuntimeError("boom")
+
+  monkeypatch.setattr(broken.nose_in, "update", boom)
+  _, plain_states = drive(plain)
+  _, broken_states = drive(broken)
+  assert broken.nose_in is None
+  assert broken_states == plain_states
+
+
+def test_invalid_inputs_log_the_end_of_a_hold(monkeypatch):
+  radar = make_radar(monkeypatch, 2)
+  applied = []
+  drive(radar, applied)
+  assert radar.nose_in.lead is not None
+  sm = FakeSm(200.0, 5 * KPH)
+  sm.all_checks = lambda: False
+  radar.update(sm, car.RadarData.new_message(points=[]))
+  assert [(fields["kind"], fields["reason"]) for fields in applied] == [("start", "nose in"), ("end", "reset")]
+  assert radar.nose_in.lead is None
+
+
 def test_param_is_registered_in_shadow_by_default():
   from pathlib import Path
   import json
@@ -295,4 +489,4 @@ def test_param_is_registered_in_shadow_by_default():
   assert '{"LowSpeedNoseIn", {PERSISTENT, INT, "1"}}' in keys
   items = {item["name"]: item for item in json.loads((repo / "selfdrive/carrot_settings.json").read_text(encoding="utf-8"))["params"]}
   item = items["LowSpeedNoseIn"]
-  assert item["group"] == "wip" and (item["min"], item["max"], item["default"]) == (0, 1, 1)
+  assert item["group"] == "wip" and (item["min"], item["max"], item["default"]) == (0, 2, 1)
