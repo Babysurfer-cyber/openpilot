@@ -215,15 +215,15 @@ def manager_thread() -> None:
     if shutdown:
       break
 
-def compile_pending_model() -> None:
+def compile_pending_model(data_dir: str = "/data", openpilot_dir: str = "/data/openpilot") -> None:
   """Check for pending model compilation and compile if needed"""
   from pathlib import Path
   import subprocess
   import shutil
 
-  MODELS_TMP_DIR = Path("/data/models_tmp")
-  MODELS_DIR = Path("/data/models")
-  MODELS_BACKUP_DIR = Path("/data/models_backup")
+  MODELS_TMP_DIR = Path(data_dir) / "models_tmp"
+  MODELS_DIR = Path(data_dir) / "models"
+  MODELS_BACKUP_DIR = Path(data_dir) / "models_backup"
 
   if not MODELS_TMP_DIR.exists():
     return
@@ -231,8 +231,11 @@ def compile_pending_model() -> None:
   # Check if ONNX files exist
   vision_onnx = MODELS_TMP_DIR / "driving_vision.onnx"
   policy_onnx = MODELS_TMP_DIR / "driving_policy.onnx"
+  # 단일 파일 콤마 모델(예: Scarab): vision/policy 대신 driving_supercombo.onnx 하나
+  supercombo_onnx = MODELS_TMP_DIR / "driving_supercombo.onnx"
+  is_supercombo = supercombo_onnx.exists()
 
-  if not vision_onnx.exists() or not policy_onnx.exists():
+  if not is_supercombo and (not vision_onnx.exists() or not policy_onnx.exists()):
     cloudlog.warning("model_compile: ONNX files not found, cleaning up")
     shutil.rmtree(MODELS_TMP_DIR, ignore_errors=True)
     return
@@ -247,7 +250,6 @@ def compile_pending_model() -> None:
     return
 
   try:
-    openpilot_dir = "/data/openpilot"
     metadata_script = f"{openpilot_dir}/selfdrive/modeld/get_model_metadata.py"
     compile_script = f"{openpilot_dir}/tinygrad_repo/examples/openpilot/compile3.py"
 
@@ -261,7 +263,12 @@ def compile_pending_model() -> None:
     # off-policy 모델이 있으면 함께 컴파일
     model_names = ["driving_vision", "driving_policy"]
     off_policy_onnx = MODELS_TMP_DIR / "driving_off_policy.onnx"
-    if off_policy_onnx.exists():
+    if is_supercombo:
+      # 상태 텐서(프레임/desire/feature 이력)를 되먹이는 전용 컴파일러를 쓴다
+      model_names = ["driving_supercombo"]
+      compile_script = f"{openpilot_dir}/selfdrive/modeld/compile_supercombo.py"
+      cloudlog.warning("model_compile: Single-file model detected")
+    elif off_policy_onnx.exists():
       model_names.append("driving_off_policy")
       cloudlog.warning("model_compile: Off-policy model detected, will compile 3 models")
 

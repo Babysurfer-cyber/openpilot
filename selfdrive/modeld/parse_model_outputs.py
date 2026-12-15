@@ -154,6 +154,15 @@ class Parser:
     self._parse_lead_if_exists(outs)
     return outs
 
+  def parse_supercombo_outputs(self, outs: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Single-file comma model (e.g. Scarab): every head is in one output vector.
+
+    parse_policy_outputs also parses desire_pred/meta/lead when it sees them, so hand it only the
+    policy heads; each head is parsed exactly once. Unparsed heads (action, hidden_state) stay raw.
+    """
+    policy: dict[str, np.ndarray] = {k: outs.pop(k) for k in ('plan', 'desire_state') if k in outs}
+    return {**self.parse_vision_outputs(outs), **self.parse_policy_outputs(policy)}
+
   def parse_outputs(self, outs: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     outs = self.parse_vision_outputs(outs)
     outs = self.parse_off_policy_outputs(outs)

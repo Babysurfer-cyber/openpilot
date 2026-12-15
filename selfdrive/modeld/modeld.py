@@ -9,6 +9,7 @@ if USBGPU:
 from tinygrad.tensor import Tensor
 import time
 import pickle
+from typing import Any
 import numpy as np
 import cereal.messaging as messaging
 from cereal import car, log
@@ -49,20 +50,36 @@ REQUIRED_MODEL_FILES = [
     'driving_policy_metadata.pkl',
 ]
 
-def validate_model_files(base: Path) -> bool:
-    """모델 디렉토리의 4개 필수 파일 모두 존재하는지 검증"""
-    for filename in REQUIRED_MODEL_FILES:
+# 단일 파일 콤마 모델(driving_supercombo.onnx, 예: Scarab)을 compile_supercombo.py로 컴파일한 결과
+SUPERCOMBO_MODEL_FILES = [
+    'driving_supercombo_tinygrad.pkl',
+    'driving_supercombo_metadata.pkl',
+]
+
+def validate_model_files(base: Path, filenames: list[str] = REQUIRED_MODEL_FILES, warn: bool = True) -> bool:
+    """모델 디렉토리의 필수 파일(기본: 분리형 4개)이 모두 존재하는지 검증"""
+    for filename in filenames:
         filepath = base / filename
         if not filepath.exists():
-            cloudlog.warning(f"Model file missing: {filepath}")
+            if warn:
+                cloudlog.warning(f"Model file missing: {filepath}")
             return False
         if filepath.stat().st_size == 0:
-            cloudlog.warning(f"Model file empty: {filepath}")
+            if warn:
+                cloudlog.warning(f"Model file empty: {filepath}")
             return False
     return True
 
 def get_model_paths():
     """커스텀 모델 폴더가 유효하면 사용, 아니면 기본 모델"""
+    if CUSTOM_MODEL_PATH.exists() and validate_model_files(CUSTOM_MODEL_PATH, SUPERCOMBO_MODEL_FILES, warn=False):
+        cloudlog.info(f"Using custom single-file model from {CUSTOM_MODEL_PATH}")
+        return {
+            'supercombo_pkl': CUSTOM_MODEL_PATH / SUPERCOMBO_MODEL_FILES[0],
+            'supercombo_meta': CUSTOM_MODEL_PATH / SUPERCOMBO_MODEL_FILES[1],
+            'models_dir': CUSTOM_MODEL_PATH,
+        }
+
     if CUSTOM_MODEL_PATH.exists() and validate_model_files(CUSTOM_MODEL_PATH):
         cloudlog.info(f"Using custom model from {CUSTOM_MODEL_PATH}")
         base = CUSTOM_MODEL_PATH
@@ -115,14 +132,19 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
                                                      ModelConstants.T_IDXS,
                                                      action_t=long_action_t,
                                                      vEgoStopping=vEgoStopping)
-    desired_accel = smooth_value(desired_accel, prev_action.desiredAcceleration, LONG_SMOOTH_SECONDS)
-    desired_velocity_now = smooth_value(desired_velocity_now, prev_action.desiredVelocity, LONG_SMOOTH_SECONDS)
-
     desired_curvature = get_curvature_from_plan(plan[:,Plan.T_FROM_CURRENT_EULER][:,2],
                                                 plan[:,Plan.ORIENTATION_RATE][:,2],
                                                 ModelConstants.T_IDXS,
                                                 v_ego,
                                                 lat_action_t)
+    if 'action' in model_output:
+      # 단일 파일 콤마 모델(Scarab 등)은 action_t 시점의 제어값을 직접 출력한다 (콤마 1.0 modeld와 같은 해석):
+      # [0] 횡가속도, [1] 종가속도. shouldStop/desiredVelocity는 plan 기준을 유지한다.
+      desired_accel = float(model_output['action'][0, 1])
+      desired_curvature = float(model_output['action'][0, 0]) / max(2.5, v_ego)**2
+    desired_accel = smooth_value(desired_accel, prev_action.desiredAcceleration, LONG_SMOOTH_SECONDS)
+    desired_velocity_now = smooth_value(desired_velocity_now, prev_action.desiredVelocity, LONG_SMOOTH_SECONDS)
+
     if v_ego > MIN_LAT_CONTROL_SPEED:
       desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, lat_smooth_seconds)
     else:
@@ -356,6 +378,102 @@ class ModelState:
     return combined_outputs_dict
 
 
+class SupercomboModelState:
+  """단일 파일 콤마 모델(driving_supercombo.onnx, 예: Scarab). compile_supercombo.py로 컴파일된다.
+
+  모델이 프레임/desire/feature 이력을 상태 텐서에 직접 들고 있으므로, 콤마 1.0 modeld처럼 매 프레임 실행한다
+  (프레임 드롭 시 실행을 건너뛰면 모델 내부 이력이 한 칸씩 어긋난다).
+  """
+  prev_desire: np.ndarray  # for tracking the rising edge of the pulse
+
+  def __init__(self, model_paths: dict[str, Path]):
+    self._models_dir = model_paths['models_dir']
+    with open(model_paths['supercombo_meta'], 'rb') as f:
+      metadata = pickle.load(f)
+    self.output_slices = metadata['output_slices']
+    output_size = metadata['output_shapes']['outputs'][1]
+
+    artifact = pickle.loads(read_file_chunked(str(model_paths['supercombo_pkl'])))
+    self.model_run = artifact['run']
+    specs = artifact['input_specs']
+    self.state_names = list(artifact['state_names'])
+    self.host_names = list(artifact['host_names'])
+    self.desire_key = next(k for k in self.host_names if k.startswith('desire'))
+    self.vision_input_names = ['img', 'big_img']
+    cloudlog.warning(f"Single-file model loaded: output_size={output_size}, inputs={list(specs.keys())}")
+
+    self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
+    self.numpy_inputs = {k: np.zeros(specs[k][0], dtype=np.dtype(specs[k][1])) for k in self.host_names}
+    self.host_inputs = {k: Tensor(v, device='NPY').realize() for k, v in self.numpy_inputs.items()}
+    self.states = {k: Tensor(np.zeros(specs[k][0], dtype=np.dtype(specs[k][1])), device=specs[k][2]).contiguous().realize()
+                   for k in self.state_names}
+
+    self.img_queues = {'img': Tensor.zeros(IMG_QUEUE_SHAPE, dtype='uint8').contiguous().realize(),
+                       'big_img': Tensor.zeros(IMG_QUEUE_SHAPE, dtype='uint8').contiguous().realize()}
+    self.full_frames : dict[str, Tensor] = {}
+    self._blob_cache : dict[tuple[str, int], Tensor] = {}
+    self.transforms_np = {k: np.zeros((3,3), dtype=np.float32) for k in self.img_queues}
+    self.transforms = {k: Tensor(v, device='NPY').realize() for k, v in self.transforms_np.items()}
+    self.output = np.zeros(output_size, dtype=np.float32)
+    self.parser = Parser()
+    self.frame_buf_params : dict[str, tuple[int, int, int, int]] = {}
+    self.update_imgs: Any = None  # compiled warp (TinyJit), loaded on the first frame
+
+  def slice_outputs(self, model_outputs: np.ndarray, output_slices: dict[str, slice]) -> dict[str, np.ndarray]:
+    return {k: model_outputs[np.newaxis, v] for k,v in output_slices.items()}
+
+  def run(self, bufs: dict[str, VisionBuf], transforms: dict[str, np.ndarray],
+                inputs: dict[str, np.ndarray], prepare_only: bool) -> dict[str, np.ndarray] | None:
+    # Model decides when action is completed, so desire input is just a pulse triggered on rising edge
+    desire_input = inputs[self.desire_key]
+    desire_input[0] = 0
+    new_desire = np.where(desire_input - self.prev_desire > .99, desire_input, 0)
+    self.prev_desire[:] = desire_input
+    if self.update_imgs is None:
+      for key in bufs.keys():
+        w, h = bufs[key].width, bufs[key].height
+        self.frame_buf_params[key] = get_nv12_info(w, h)
+      warp_name = f'warp_{w}x{h}_tinygrad.pkl'
+      warp_path = self._models_dir / warp_name
+      if not warp_path.exists():
+        warp_path = DEFAULT_MODEL_PATH / warp_name
+      with open(warp_path, "rb") as f:
+        self.update_imgs = pickle.load(f)
+
+    for key in bufs.keys():
+      ptr = bufs[key].data.ctypes.data
+      yuv_size = self.frame_buf_params[key][3]
+      cache_key = (key, ptr)
+      if cache_key not in self._blob_cache:
+        self._blob_cache[cache_key] = Tensor.from_blob(ptr, (yuv_size,), dtype='uint8')
+      self.full_frames[key] = self._blob_cache[cache_key]
+    for key in bufs.keys():
+      self.transforms_np[key][:,:] = transforms[key][:,:]
+
+    out = self.update_imgs(self.img_queues['img'], self.full_frames['img'], self.transforms['img'],
+                           self.img_queues['big_img'], self.full_frames['big_img'], self.transforms['big_img'])
+    self.img_queues['img'], self.img_queues['big_img'] = out[0].realize(), out[2].realize()
+
+    self.numpy_inputs[self.desire_key][:] = new_desire
+    for k in self.host_names:
+      if k != self.desire_key:
+        self.numpy_inputs[k][:] = np.asarray(inputs[k], dtype=self.numpy_inputs[k].dtype).reshape(self.numpy_inputs[k].shape)
+
+    self.output = self.model_run(self.img_queues['img'], self.img_queues['big_img'],
+                                 **self.host_inputs, **self.states).contiguous().realize().uop.base.buffer.numpy().flatten()
+    outputs_dict = self.parser.parse_supercombo_outputs(self.slice_outputs(self.output, self.output_slices))
+    if SEND_RAW_PRED:
+      outputs_dict['raw_pred'] = self.output.copy()
+    return outputs_dict
+
+
+def load_model_state() -> ModelState | SupercomboModelState:
+  model_paths = get_model_paths()
+  if 'supercombo_pkl' in model_paths:
+    return SupercomboModelState(model_paths)
+  return ModelState()
+
+
 def _receipt_fresh(sm, now: float, service: str, max_age: float) -> bool:
   return sm.all_valid([service]) and 0.0 < sm.recv_time[service] <= now < sm.recv_time[service] + max_age
 
@@ -380,7 +498,7 @@ def main(demo=False):
 
   st = time.monotonic()
   cloudlog.warning("loading model")
-  model = ModelState()
+  model = load_model_state()
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
   # visionipc clients
@@ -537,9 +655,12 @@ def main(demo=False):
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
+    lat_action_t = lat_delay + DT_MDL
+    long_action_t = long_delay + DT_MDL
     inputs:dict[str, np.ndarray] = {
       model.desire_key: vec_desire,
       'traffic_convention': traffic_convention,
+      'action_t': np.array([lat_action_t, long_action_t], dtype=np.float32),  # 단일 파일 콤마 모델 입력
     }
 
     mt1 = time.perf_counter()
@@ -552,7 +673,7 @@ def main(demo=False):
       drivingdata_send = messaging.new_message('drivingModelData')
       posenet_send = messaging.new_message('cameraOdometry')
 
-      action = get_action_from_model(model_output, prev_action, lat_delay + DT_MDL, long_delay + DT_MDL, v_ego, lat_smooth_seconds, vEgoStopping)
+      action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds, vEgoStopping)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
