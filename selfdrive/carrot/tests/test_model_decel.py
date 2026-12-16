@@ -6,9 +6,9 @@ import pytest
 
 from cereal import car, log
 from openpilot.selfdrive.carrot import carrot_serv
-from openpilot.selfdrive.carrot.model_decel import (FLOOR_KPH, MODEL_DECEL_ACTIVE, MODEL_DECEL_OFF, MODEL_DECEL_SHADOW,
-                                                    PLAN_HORIZON_S, ModelDecel, factor_ratio, lead_range_m,
-                                                    plan_final_speed)
+from openpilot.selfdrive.carrot.model_decel import (FLOOR_KPH, MODEL_DECEL_ACTIVE, MODEL_DECEL_NO_FLOOR, MODEL_DECEL_OFF,
+                                                    MODEL_DECEL_SHADOW, PLAN_HORIZON_S, STOP_PLAN_KPH, ModelDecel,
+                                                    factor_ratio, lead_range_m, plan_final_speed, plan_stops)
 from openpilot.selfdrive.carrot.tests.test_carrot_navi_atc import MemoryParams, NavigationSubMaster, native_message
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
@@ -27,9 +27,9 @@ def final_kph(v0=V, decel=1.0, factor_pct=100, ratio=1.0):
 
 
 class Run:
-  def __init__(self, mode=MODEL_DECEL_ACTIVE, factor=100):
+  def __init__(self, mode=MODEL_DECEL_ACTIVE, factor=100, **kwargs):
     self.events = []
-    self.md = ModelDecel(log=self.events.append)
+    self.md = ModelDecel(log=self.events.append, **kwargs)
     self.mode, self.factor, self.now = mode, factor, 0.0
 
   def step(self, a=-1.0, *, n=1, **kwargs):
@@ -162,7 +162,167 @@ def test_shadow_computes_and_logs_the_same_target():
   assert shadow.events[0]["mode"] == MODEL_DECEL_SHADOW
 
 
-# carrot_serv: the "MDECEL" source is added only in apply mode (2).
+# Mode 3: no fixed floor, stops held until the gas pedal.
+
+LOW = 15.0 / 3.6  # m/s
+STOPPED = [0.0] * len(T)
+
+
+def going(v0=0.0):
+  return [min(15.0, v0 + 1.0 * t) for t in T]
+
+
+def stop_run(**kwargs):
+  """A mode 3 episode below the floor that brings the car to a standstill (the request fades, the plan still stops)."""
+  run = Run(MODEL_DECEL_NO_FLOOR, **kwargs)
+  assert run.step(-1.0, n=6, plan_v=plan(v0=LOW, decel=2.0), v_ego=LOW) == 0.0  # the plan stops within 3 s
+  assert run.step(-0.05, n=30, plan_v=plan(v0=0.5, decel=1.0), v_ego=0.5) == 0.0  # faded for 1.5 s: still on
+  assert run.step(-0.03, plan_v=STOPPED, v_ego=0.0, standstill=True) == 0.0
+  assert run.md.holding and run.events[-1]["phase"] == "hold"
+  return run
+
+
+def test_plan_stops_looks_at_the_lowest_speed_of_the_whole_plan():
+  edge = STOP_PLAN_KPH / 3.6
+  assert plan_stops([5.0] * (len(T) - 1) + [edge])  # at 10 s
+  assert not plan_stops([5.0] * (len(T) - 1) + [edge + 0.05])
+  assert plan_stops([edge * 0.95] * len(T)) and not plan_stops([edge * 0.95] * len(T), ratio=0.9)  # cluster km/h
+  assert not plan_stops([math.nan] * len(T)) and not plan_stops([]) and not plan_stops(None)
+
+
+def test_mode3_acts_below_the_floor_where_mode2_is_idle():
+  two, three = Run(MODEL_DECEL_ACTIVE), Run(MODEL_DECEL_NO_FLOOR)
+  args = dict(plan_v=plan(v0=LOW), v_ego=LOW)
+  assert two.step(-1.0, n=6, **args) is None and two.md.gate == "low_speed"
+  assert three.step(-1.0, n=6, **args) == pytest.approx((LOW - PLAN_HORIZON_S) * 3.6)
+  assert three.events[0]["mode"] == MODEL_DECEL_NO_FLOOR
+
+
+def test_mode3_target_goes_down_to_0_and_the_ratio_has_no_floor():
+  assert Run(MODEL_DECEL_NO_FLOOR).step(-1.0, n=6, plan_v=plan(v0=LOW, decel=2.0), v_ego=LOW) == 0.0
+  # 50 % of 50.4 km/h: mode 2 stops at its floor
+  assert Run(MODEL_DECEL_NO_FLOOR, factor=50).step(-1.0, n=6, plan_v=plan(decel=2.0)) == pytest.approx(25.2)
+  assert Run(MODEL_DECEL_ACTIVE, factor=50).step(-1.0, n=6, plan_v=plan(decel=2.0)) == FLOOR_KPH
+
+
+def test_mode3_never_starts_at_a_standstill():
+  run = Run(MODEL_DECEL_NO_FLOOR)
+  assert run.step(-1.0, n=40, plan_v=STOPPED, v_ego=0.0, standstill=True) is None
+  assert run.md.gate == "low_speed" and run.events == []
+
+
+def test_mode3_a_stop_plan_keeps_the_episode_through_a_faded_request():
+  run = Run(MODEL_DECEL_NO_FLOOR)
+  run.step(-1.0, n=6, plan_v=plan(v0=LOW, decel=2.0), v_ego=LOW)
+  assert run.step(-0.05, n=100, plan_v=plan(v0=1.0, decel=1.0), v_ego=1.0) == 0.0  # 5 s faded, plan stops
+  assert plan_stops(plan(v0=1.0, decel=1.0)) and not plan_stops(going(1.0))
+  # once the plan no longer stops, the request has long been back above OFF_ACCEL: it ends at once
+  assert run.step(0.3, plan_v=going(1.0), v_ego=1.0) is None
+  assert run.events[-1] == {**run.events[-1], "phase": "end", "reason": "recovered"}
+
+
+def test_mode3_a_slowdown_that_does_not_stop_ends_as_in_mode2():
+  run = Run(MODEL_DECEL_NO_FLOOR)
+  slow = [max(10.0 / 3.6, LOW - 1.0 * t) for t in T]  # slows to 10 km/h, no stop
+  assert run.step(-1.0, n=6, plan_v=slow, v_ego=LOW) == pytest.approx(10.0)
+  assert run.step(-0.05, n=9, plan_v=slow, v_ego=3.0) is not None
+  assert run.step(-0.05, plan_v=slow, v_ego=3.0) is None  # 0.5 s above OFF_ACCEL
+  assert run.events[-1]["reason"] == "recovered"
+
+
+def test_mode3_above_the_floor_a_recovered_request_ends_even_with_a_stop_plan():
+  run = Run(MODEL_DECEL_NO_FLOOR)
+  v = 40.0 / 3.6
+  run.step(-2.0, n=6, plan_v=plan(v0=v, decel=4.0), v_ego=v)
+  assert run.step(-0.05, n=10, plan_v=plan(v0=v, decel=4.0), v_ego=v) is None
+  assert run.events[-1]["reason"] == "recovered"
+
+
+@pytest.mark.parametrize("kwargs", (
+  {"a_model": 0.8, "plan_v": going()},  # the model wants to go
+  {"model_ok": False},
+  {"a_model": math.nan},
+  {"radar_ok": False},
+  {"brake": True},
+  {"lead_dist": 3.0},
+  {"v_ego": 0.3, "standstill": False},  # creeping: still held at 0
+))
+def test_mode3_stop_hold_is_not_released_by_the_model_radar_brake_or_a_lead(kwargs):
+  run = stop_run()
+  args = {"a_model": -0.03, "plan_v": STOPPED, "v_ego": 0.0, "standstill": True, **kwargs}
+  assert run.step(n=200, **args) == 0.0  # 10 s
+  assert run.md.holding and run.md.gate == "hold"
+  assert run.events[-1]["phase"] == "hold"
+
+
+@pytest.mark.parametrize(("kwargs", "mode", "reason"), (
+  ({"gas": True}, MODEL_DECEL_NO_FLOOR, "gas"),
+  ({"long_active": False}, MODEL_DECEL_NO_FLOOR, "disengaged"),
+  ({"signal_stop": True}, MODEL_DECEL_NO_FLOOR, "signal"),
+  ({}, MODEL_DECEL_ACTIVE, "off"),
+  ({}, MODEL_DECEL_OFF, "off"),
+))
+def test_mode3_stop_hold_ends_on_gas_disengage_signal_logic_or_a_mode_change(kwargs, mode, reason):
+  run = stop_run()
+  run.step(n=40, a_model=0.8, plan_v=going(), v_ego=0.0, standstill=True)
+  run.mode = mode
+  assert run.step(a_model=0.8, plan_v=going(), v_ego=0.0, standstill=True, **kwargs) is None
+  end = run.events[-1]
+  assert end["phase"] == "end" and end["reason"] == reason
+  assert end["hold_s"] == pytest.approx(41 * DT) and end["target_min_kph"] == 0.0
+  assert not run.md.holding
+
+
+def test_mode3_a_stop_the_signal_logic_holds_is_left_to_it():
+  run = Run(MODEL_DECEL_NO_FLOOR)
+  run.step(-1.0, n=6, plan_v=plan(v0=LOW, decel=2.0), v_ego=LOW)
+  assert run.step(-0.03, plan_v=STOPPED, v_ego=0.0, standstill=True, signal_stop=True) is None
+  assert run.events[-1]["reason"] == "signal" and not run.md.holding
+  assert run.step(-1.0, n=40, plan_v=STOPPED, v_ego=0.0, standstill=True) is None  # no new episode while stopped
+
+
+def test_mode3_shadow_hold_ends_once_the_real_car_moves_off():
+  run = stop_run(shadow=True, fields={"shadow_no_floor": True})
+  assert run.step(-0.03, n=20, plan_v=STOPPED, v_ego=0.0, standstill=True) == 0.0
+  assert run.step(0.5, plan_v=going(1.0), v_ego=1.0, standstill=False) is None
+  assert run.events[-1]["reason"] == "moved"
+  assert all(e["shadow_no_floor"] for e in run.events)
+
+
+def test_mode3_closed_loop_stops_and_never_drives_off_by_itself():
+  """Kinematic car following min(cruise, target) with the request fading near the stop like the recorded stops."""
+  run = Run(MODEL_DECEL_NO_FLOOR)
+  cruise, x, v, stop_x = 50.0 / 3.6, 0.0, 30.0 / 3.6, 40.0
+  speeds = []
+  for k in range(1200):  # 60 s
+    t = k * DT
+    go = t >= 25.0
+    gas = 45.0 <= t < 45.5
+    dist = max(stop_x - x, 0.0)
+    if go:
+      a_model, plan_v = 0.8, going(v)
+    elif dist < 0.5 or v < 0.05:
+      a_model, plan_v = -0.03, STOPPED
+    else:
+      b = min(3.0, v * v / (2 * dist))
+      a_model, plan_v = (-b if v > 1.5 else -0.05), plan(v0=v, decel=b)
+    target = run.step(a_model, plan_v=plan_v, v_ego=v, standstill=v < 0.05, gas=gas)
+    v_set = cruise if target is None else min(cruise, int(target) / 3.6)
+    a = 1.5 if gas else min(1.5, max(-2.0, (v_set - v) / 2.0))
+    v = max(0.0, v + a * DT)
+    x += v * DT
+    speeds.append((t, v))
+    if t < 25.0:
+      x_stop = x
+  stopped = [t for t, sp in speeds if sp < 0.05]
+  assert stopped and stopped[0] < 25.0
+  assert stop_x - 1.5 < x_stop <= stop_x  # stops short of the point, not past it
+  assert all(sp < 0.05 for t, sp in speeds if stopped[0] <= t < 45.0)  # the model asks to go from 25 s: held
+  assert any(sp > 1.0 for t, sp in speeds if t > 45.0)  # the gas pedal drives off
+  assert [e["phase"] for e in run.events] == ["start", "hold", "end"] and run.events[-1]["reason"] == "gas"
+
+
+# carrot_serv: the "MDECEL" source is added only in apply modes (2, 3).
 
 class DecelParams(MemoryParams):
   mode = 0
@@ -250,3 +410,58 @@ def test_carrot_serv_close_lead_missing_radar_or_plan_keeps_it_idle(serv_drive):
   serv_drive.sm.data['modelV2'].velocity.x = []
   assert serv_drive.drive(MODEL_DECEL_ACTIVE).desiredSource != "MDECEL"
   assert serv_drive.serv.model_decel.gate == "model"
+
+
+def test_carrot_serv_mode3_adds_targets_below_the_floor(serv_drive):
+  serv_drive.sm.data['carState'] = car.CarState.new_message(vEgo=LOW, vEgoCluster=LOW, vCruiseCluster=100.)
+  serv_drive.sm.data['modelV2'].velocity.x = plan(v0=LOW)
+  assert serv_drive.drive(MODEL_DECEL_ACTIVE).desiredSource != "MDECEL"  # mode 2: idle below the floor
+  result = serv_drive.drive(MODEL_DECEL_NO_FLOOR)
+  assert result.desiredSource == "MDECEL"
+  assert result.desiredSpeed == int((LOW - PLAN_HORIZON_S) * 3.6)
+  serv_drive.sm.data['modelV2'].velocity.x = plan(v0=LOW, decel=2.0)
+  assert serv_drive.drive(MODEL_DECEL_NO_FLOOR, n=1).desiredSpeed == 0
+
+
+def test_carrot_serv_shadow_also_logs_mode3(serv_drive):
+  shadow_events = []
+  serv_drive.serv.model_decel_no_floor.log = shadow_events.append
+  serv_drive.sm.data['carState'] = car.CarState.new_message(vEgo=LOW, vEgoCluster=LOW, vCruiseCluster=100.)
+  serv_drive.sm.data['modelV2'].velocity.x = plan(v0=LOW)
+  result = serv_drive.drive(MODEL_DECEL_SHADOW)
+  assert result.desiredSource != "MDECEL" and result.desiredSpeed > 70
+  assert serv_drive.events == []  # mode 1 itself is idle below the floor
+  assert shadow_events[0] == {**shadow_events[0], "phase": "start", "mode": MODEL_DECEL_NO_FLOOR, "shadow_no_floor": True}
+  serv_drive.drive(MODEL_DECEL_OFF, n=1)
+  assert shadow_events[-1]["reason"] == "off"
+
+
+def test_carrot_serv_mode3_hands_a_signal_logic_stop_over(serv_drive):
+  serv_drive.sm.data['carState'] = car.CarState.new_message(vEgo=LOW, vEgoCluster=LOW, vCruiseCluster=100.)
+  serv_drive.sm.data['modelV2'].velocity.x = plan(v0=LOW, decel=2.0)
+  assert serv_drive.drive(MODEL_DECEL_NO_FLOOR).desiredSpeed == 0
+  serv_drive.sm.data['carState'] = car.CarState.new_message(vEgo=0., vEgoCluster=0., vCruiseCluster=100.,
+                                                            standstill=True)
+  serv_drive.sm.data['modelV2'].velocity.x = [0.0] * len(T)
+  serv_drive.sm.data['longitudinalPlan'] = log.LongitudinalPlan.new_message(xState=5)
+  for table in (serv_drive.sm.seen, serv_drive.sm.alive, serv_drive.sm.valid, serv_drive.sm.updated):
+    table['longitudinalPlan'] = True
+  serv_drive.sm.recv_time['longitudinalPlan'] = 100.
+  result = serv_drive.drive(MODEL_DECEL_NO_FLOOR, n=1)
+  assert result.desiredSource != "MDECEL"
+  assert serv_drive.events[-1]["reason"] == "signal"
+
+
+def test_carrot_serv_mode3_holds_a_model_stop(serv_drive):
+  serv_drive.sm.data['carState'] = car.CarState.new_message(vEgo=LOW, vEgoCluster=LOW, vCruiseCluster=100.)
+  serv_drive.sm.data['modelV2'].velocity.x = plan(v0=LOW, decel=2.0)
+  serv_drive.drive(MODEL_DECEL_NO_FLOOR)
+  serv_drive.sm.data['carState'] = car.CarState.new_message(vEgo=0., vEgoCluster=0., vCruiseCluster=100.,
+                                                            standstill=True)
+  serv_drive.sm.data['modelV2'].velocity.x = going()
+  serv_drive.sm.data['modelV2'].action.desiredAcceleration = 0.8
+  result = serv_drive.drive(MODEL_DECEL_NO_FLOOR, n=40)
+  assert (result.desiredSource, result.desiredSpeed) == ("MDECEL", 0)
+  serv_drive.sm.data['carState'].gasPressed = True
+  assert serv_drive.drive(MODEL_DECEL_NO_FLOOR, n=1).desiredSource != "MDECEL"
+  assert serv_drive.events[-1]["reason"] == "gas"
