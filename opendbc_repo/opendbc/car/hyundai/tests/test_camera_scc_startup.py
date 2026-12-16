@@ -52,12 +52,12 @@ class Drive:
   def admit(self):
     self.state._update_camera_scc_steering(self.pt, self.cam)
 
-  def output(self, *, active=False, frame=50, enabled=None, **kwargs):
+  def output(self, *, active=False, frame=50, enabled=None):
     enabled = active if enabled is None else enabled
     control = structs.CarControl.new_message(enabled=enabled, latActive=active, hudControl={"leadVisible": True})
     return hyundaicanfd.create_steering_messages_camera_scc(
       frame, self.output_packer, self.params, BUSES, control, active, 40 if active else 0,
-      self.state, 5.2, 60, self.angle, **kwargs,
+      self.state, 5.2, 60, self.angle,
     )
 
   def ready(self):
@@ -266,83 +266,42 @@ def test_non_camera_scc_command_generation_keeps_its_existing_behavior(active):
   assert parser.vl["LKAS"]["TORQUE_REQUEST"] == (40 if active else 0)
 
 
+
 def lfa_payload(messages):
   return next(message[1] for message in messages if message[0] == 0x12A and message[2] == BUSES.ECAN)
 
 
-@pytest.mark.parametrize("enabled,active", ((False, False), (True, True), (True, False)))
-def test_cluster_lane_white_off_keeps_the_torque_lfa_unchanged(enabled, active):
-  default = Drive()
-  default.ready()
-  off = Drive()
-  off.ready()
-  expected = default.output(active=active, enabled=enabled)
-  assert off.output(active=active, enabled=enabled, cluster_lane_white=hyundaicanfd.CLUSTER_LANE_WHITE_OFF) == expected
-  output = decode(expected, "LFA", BUSES.ECAN)
-  assert output["LKA_ACTIVE"] == 0
-  assert output["HAS_LANE_SAFETY"] == 0
-
-
-@pytest.mark.parametrize("mode,safety", ((1, 0), (2, 1)))
 @pytest.mark.parametrize("active", (False, True))
-def test_cluster_lane_white_draws_both_lines_while_engaged(mode, safety, active):
+def test_engaged_torque_lfa_draws_both_cluster_lane_lines_white(active):
   # Engaged cruise with lateral paused (driver override, lane change) keeps the lines white.
   drive = Drive()
   drive.ready()
-  output = decode(drive.output(active=active, enabled=True, cluster_lane_white=mode), "LFA", BUSES.ECAN)
+  output = decode(drive.output(active=active, enabled=True), "LFA", BUSES.ECAN)
   assert output["LKA_ACTIVE"] == 3
-  assert output["HAS_LANE_SAFETY"] == safety
+  assert output["HAS_LANE_SAFETY"] == 0
   assert output["LKA_MODE"] == 2
   assert output["STEER_REQ"] == int(active)
   assert output["TORQUE_REQUEST"] == (40 if active else 0)
 
 
-@pytest.mark.parametrize("mode", (1, 2))
-def test_cluster_lane_white_is_off_while_disengaged(mode):
+def test_disengaged_torque_lfa_leaves_the_cluster_lane_lines_grey():
   drive = Drive()
   drive.ready()
-  output = decode(drive.output(active=False, enabled=False, cluster_lane_white=mode), "LFA", BUSES.ECAN)
+  output = decode(drive.output(active=False, enabled=False), "LFA", BUSES.ECAN)
   assert output["LKA_ACTIVE"] == 0
   assert output["HAS_LANE_SAFETY"] == 0
 
 
-@pytest.mark.parametrize("mode", (1, 2))
-def test_cluster_lane_white_changes_only_display_bits_never_panda_checked_ones(mode):
-  base = Drive()
-  base.ready()
-  white = Drive()
-  white.ready()
-  before = lfa_payload(base.output(active=True))
-  after = lfa_payload(white.output(active=True, cluster_lane_white=mode))
+def test_cluster_lane_lines_change_only_display_bits_never_panda_checked_ones():
+  # Same command, engaged vs not: only LKA_ACTIVE (and the checksum) may differ.
+  idle = Drive()
+  idle.ready()
+  engaged = Drive()
+  engaged.ready()
+  before = lfa_payload(idle.output(active=False, enabled=False))
+  after = lfa_payload(engaged.output(active=False, enabled=True))
   changed = {bit for bit in range(len(before) * 8) if (before[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
-  allowed = set(range(16)) | {27, 28} | ({80} if mode == 2 else set())  # checksum, LKA_ACTIVE, HAS_LANE_SAFETY
-  assert {27, 28} <= changed <= allowed
+  assert {27, 28} <= changed <= set(range(16)) | {27, 28}
   # panda's steering check: TORQUE_REQUEST bits 41-51 and STEER_REQ bit 52
-  torque = (((after[6] & 0xF) << 7) | (after[5] >> 1)) - 1024
-  assert torque == 40
-  assert after[6] >> 4 & 1 == 1
-
-
-def test_cluster_lane_white_leaves_angle_control_frames_alone():
-  plain = Drive(angle=True)
-  plain.cam.vl["LFA"]
-  plain.receive("LFA")
-  plain.ready()
-  white = Drive(angle=True)
-  white.cam.vl["LFA"]
-  white.receive("LFA")
-  white.ready()
-  assert white.output(active=True, cluster_lane_white=2) == plain.output(active=True)
-
-
-@pytest.mark.parametrize("mode,engaged,expected", (
-  (0, True, {"LKA_ACTIVE": 0, "HAS_LANE_SAFETY": 0}),
-  (1, False, {"LKA_ACTIVE": 0, "HAS_LANE_SAFETY": 0}),
-  (1, True, {"LKA_ACTIVE": 3, "HAS_LANE_SAFETY": 0}),
-  (2, True, {"LKA_ACTIVE": 3, "HAS_LANE_SAFETY": 1}),
-  (-1, True, {"LKA_ACTIVE": 0, "HAS_LANE_SAFETY": 0}),
-))
-def test_apply_cluster_lane_white_modes(mode, engaged, expected):
-  values = {"LKA_ACTIVE": 0, "HAS_LANE_SAFETY": 0, "TORQUE_REQUEST": 12, "STEER_REQ": 1}
-  assert hyundaicanfd.apply_cluster_lane_white(values, mode, engaged) is values
-  assert values == {**expected, "TORQUE_REQUEST": 12, "STEER_REQ": 1}
+  assert (((after[6] & 0xF) << 7) | (after[5] >> 1)) - 1024 == 0
+  assert after[6] >> 4 & 1 == 0

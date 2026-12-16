@@ -2672,22 +2672,6 @@
       "max": 200,
       "default": 100,
       "unit": 5
-    },
-    {
-      "group": "wip",
-      "name": "ClusterLaneWhite",
-      "title": "크루즈 시 계기판 차선 흰색(0)",
-      "descr": "테스트 중인 기능. 오픈파일럿 크루즈가 켜져 있는 동안 계기판의 좌우 차선을 흰색으로 표시하도록 LFA 메시지(0x12A)에 차선 인식 값을 넣습니다. 오픈파일럿이 실행되면 순정 LFA 대신 오픈파일럿 LFA가 나가면서 차선 인식 값이 0이 되어 흰색 차선이 사라지던 것을 보완합니다.\n0:사용안함\n1:LKA_ACTIVE=3(양쪽 차선 인식) 전송\n2:1번 + HAS_LANE_SAFETY=1(순정과 같은 값) 전송. 1번으로 흰색이 되지 않을 때 시험용이며 계기판 차로 안전 설정 메뉴가 보일 수 있습니다.\n순정 카메라는 이 값을 차선 인식에 따라 보냅니다(1 왼쪽만, 2 오른쪽만, 3 양쪽). 이 설정은 실제 인식과 관계없이 크루즈 중에는 양쪽(3)을 보냅니다.\n조향 토크·조향 요청 값은 바꾸지 않습니다. 카메라 SCC 토크 조향 차량에만 적용됩니다. 주행 중 바꿔도 약 0.5초 안에 적용됩니다. 로그 분석으로 찾은 신호이며 실차 검증 전입니다.",
-      "egroup": "wip",
-      "etitle": "Cluster lane lines white with cruise(0)",
-      "edescr": "Feature under test. While openpilot cruise is engaged, puts a lane recognition value into the LFA message (0x12A) so the cluster draws the left and right lane lines white. When openpilot runs, its LFA replaces the stock one and this value becomes 0, so the white lane lines disappear; this restores them.\n0: Off\n1: send LKA_ACTIVE=3 (both lanes recognized)\n2: option 1 plus HAS_LANE_SAFETY=1 (the stock value). For testing when option 1 does not turn the lines white; the cluster may show the lane safety settings menu.\nThe stock camera sends this value from its lane recognition (1 left only, 2 right only, 3 both). This setting sends both (3) during cruise regardless of actual recognition.\nSteering torque and steer request values are unchanged. Applies only to camera-SCC cars with torque steering. A change while driving applies within about 0.5 s. The signal was found by log analysis and is not validated on the vehicle.",
-      "cgroup": "wip",
-      "ctitle": "巡航时仪表车道线白色(0)",
-      "cdescr": "测试中的功能。openpilot 巡航开启期间，在 LFA 消息(0x12A)中写入车道识别值，使仪表将左右车道线显示为白色。openpilot 运行时由 openpilot 的 LFA 替代原厂 LFA，该值变为 0，白色车道线随之消失；本设置用于弥补这一点。\n0: 不使用\n1: 发送 LKA_ACTIVE=3(两侧车道均识别)\n2: 选项 1 加上 HAS_LANE_SAFETY=1(与原厂相同的值)。用于选项 1 无法变为白色时的测试，仪表可能会显示车道安全设置菜单。\n原厂摄像头根据车道识别发送该值(1 仅左侧，2 仅右侧，3 两侧)。本设置在巡航期间不论实际识别情况都发送两侧(3)。\n不改变转向扭矩和转向请求值。仅适用于摄像头 SCC 扭矩转向车辆。行驶中更改约 0.5 秒内生效。该信号通过日志分析找到，尚未实车验证。",
-      "min": 0,
-      "max": 2,
-      "default": 0,
-      "unit": 1
     }
   ]
 }

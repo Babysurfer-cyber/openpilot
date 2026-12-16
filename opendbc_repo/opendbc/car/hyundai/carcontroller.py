@@ -180,7 +180,6 @@ class CarController(CarControllerBase):
     self.camera_scc_params = Params().get_int("HyundaiCameraSCC")
     self.is_ldws_car = Params().get_bool("IsLdwsCar")
     self.enable_corner_radar = 0
-    self.cluster_lane_white = 0
 
     # 💡 [수정] radarState와 modelV2를 모두 수신하도록 변경
     self.sm = messaging.SubMaster(['radarState', 'modelV2'])
@@ -283,7 +282,6 @@ class CarController(CarControllerBase):
       self.canfd_debug = params.get_int("CanfdDebug")
       self.camera_scc_params = params.get_int("HyundaiCameraSCC")
       self.enable_corner_radar = params.get_int("EnableCornerRadar")
-      self.cluster_lane_white = params.get_int("ClusterLaneWhite")
 
     actuators = CC.actuators
     hud_control = CC.hudControl
@@ -413,7 +411,6 @@ class CarController(CarControllerBase):
         can_sends.extend(hyundaicanfd.create_steering_messages_camera_scc(
           self.frame, self.packer, self.CP, self.CAN, CC, apply_steer_req, apply_torque,
           CS, apply_angle, self.lkas_max_torque, angle_control,
-          cluster_lane_white=self.cluster_lane_white,
         ))
       else:
         can_sends.extend(hyundaicanfd.create_steering_messages(
