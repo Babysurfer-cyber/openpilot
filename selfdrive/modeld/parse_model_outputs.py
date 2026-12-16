@@ -154,6 +154,20 @@ class Parser:
     self._parse_lead_if_exists(outs)
     return outs
 
+  def parse_supercombo_outputs(self, outs: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Single-graph models (Scarab): parse every head exactly once.
+
+    parse_vision_outputs already handles lane lines, road edges, desire_pred,
+    meta and lead, so only the plan and desire_state remain. 'action' and
+    'hidden_state' stay raw, as upstream openpilot reads them.
+    """
+    outs = self.parse_vision_outputs(outs)
+    plan_mhp = self.is_mhp(outs, 'plan', ModelConstants.IDX_N * ModelConstants.PLAN_WIDTH)
+    plan_in_N, plan_out_N = (ModelConstants.PLAN_MHP_N, ModelConstants.PLAN_MHP_SELECTION) if plan_mhp else (0, 0)
+    self.parse_mdn('plan', outs, in_N=plan_in_N, out_N=plan_out_N, out_shape=(ModelConstants.IDX_N, ModelConstants.PLAN_WIDTH))
+    self.parse_categorical_crossentropy('desire_state', outs, out_shape=(ModelConstants.DESIRE_PRED_WIDTH,))
+    return outs
+
   def parse_outputs(self, outs: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     outs = self.parse_vision_outputs(outs)
     outs = self.parse_off_policy_outputs(outs)
