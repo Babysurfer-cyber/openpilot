@@ -19,7 +19,6 @@
 
 #include "common/params.h"
 #include "common/keys.h"
-#include "selfdrive/ui/qt/offroad/model_files.h"
 #include "system/hardware/hw.h"
 
 #include <algorithm>
@@ -38,11 +37,19 @@ namespace {
 constexpr int ED25519_PUBLIC_KEY_LEN = 32;
 constexpr int ED25519_SIGNATURE_LEN = 64;
 
+const QStringList REQUIRED_MODEL_FILES = {
+  "driving_vision_tinygrad.pkl",
+  "driving_policy_tinygrad.pkl",
+  "driving_vision_metadata.pkl",
+  "driving_policy_metadata.pkl",
+};
+
 bool hasValidCustomModel(const QString &dir) {
-  return model_files::has_installed_model([&](const std::string &filename) {
-    QFileInfo fi(dir + "/" + QString::fromStdString(filename));
-    return fi.exists() && fi.size() > 0;
-  });
+  for (const QString &filename : REQUIRED_MODEL_FILES) {
+    QFileInfo fi(dir + "/" + filename);
+    if (!fi.exists() || fi.size() <= 0) return false;
+  }
+  return true;
 }
 
 QByteArray jsonDumpsString(const QString &s) {
@@ -385,7 +392,7 @@ void ModelManagerDialog::fetchModelList() {
 
 void ModelManagerDialog::onModelListReceived(QNetworkReply *reply) {
   if (reply->error() != QNetworkReply::NoError) {
-    showCommaModelsAfterError(tr("Network error: %1").arg(reply->errorString()));
+    statusLabel->setText(tr("Network error: %1").arg(reply->errorString()));
     return;
   }
 
@@ -394,53 +401,18 @@ void ModelManagerDialog::onModelListReceived(QNetworkReply *reply) {
   QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
 
   if (parseError.error != QJsonParseError::NoError) {
-    showCommaModelsAfterError(tr("JSON parse error: %1").arg(parseError.errorString()));
+    statusLabel->setText(tr("JSON parse error: %1").arg(parseError.errorString()));
     return;
   }
 
   // Manifest signature verification (Ed25519 over canonical JSON).
   if (!verifyManifestSignature(doc)) {
-    showCommaModelsAfterError(tr("Signature verification failed"));
+    statusLabel->setText(tr("Signature verification failed"));
     return;
   }
 
   parseModelList(doc);
-  appendCommaModels();
   showModelList();
-}
-
-void ModelManagerDialog::appendCommaModels() {
-  // 콤마 공식 모델: 주소와 sha256/크기가 코드에 고정되어 있어 매니페스트 서명 없이도 무결성을 검증한다.
-  for (const auto &m : model_files::comma_models()) {
-    const QString url = QString::fromStdString(model_files::comma_model_url(m));
-    if (!model_files::is_sha256_hex(m.sha256) || !url.startsWith(model_files::COMMA_MODEL_URL_PREFIX)) continue;
-    bool duplicate = false;
-    for (const ModelInfo &existing : models) {
-      duplicate = duplicate || existing.id.compare(m.id, Qt::CaseInsensitive) == 0 ||
-                  existing.name.compare(m.name, Qt::CaseInsensitive) == 0;
-    }
-    if (duplicate) continue;
-
-    ModelInfo model;
-    model.id = m.id;
-    model.name = m.name;
-    model.baseUrl = model_files::COMMA_MODEL_URL_PREFIX;
-    model.addedAt = m.added_at;
-    model.minimumSelectorVersion = 1;
-    FileInfo info;
-    info.size = m.size;
-    info.sha256 = m.sha256;
-    info.url = url;
-    model.files[m.filename] = info;
-    models.append(model);
-  }
-}
-
-void ModelManagerDialog::showCommaModelsAfterError(const QString &error) {
-  models.clear();
-  appendCommaModels();
-  showModelList();
-  statusLabel->setText(error + "\n" + tr("Only comma models are listed."));
 }
 
 void ModelManagerDialog::parseModelList(const QJsonDocument &doc) {
@@ -485,10 +457,7 @@ void ModelManagerDialog::parseModelList(const QJsonDocument &doc) {
       model.files[filename] = info;
     }
 
-    // 분리형은 최소 2개 ONNX, 단일 파일 콤마 모델은 driving_supercombo.onnx 하나
-    std::set<std::string> names;
-    for (auto fit = model.files.cbegin(); fit != model.files.cend(); ++fit) names.insert(fit.key().toStdString());
-    if (model_files::is_downloadable_set(names)) {
+    if (model.files.size() >= 2) {  // 최소 2개 ONNX 파일 필요
       models.append(model);
     }
   }
@@ -659,8 +628,7 @@ void ModelManagerDialog::downloadNextFile() {
   }
 
   QString filename = filenames[currentFileIndex];
-  const QString fileUrl = currentDownload.files[filename].url;
-  QString url = fileUrl.isEmpty() ? currentDownload.baseUrl + "/" + filename : fileUrl;
+  QString url = currentDownload.baseUrl + "/" + filename;
   QString filepath = currentTmpDir + "/" + filename;
 
   statusLabel->setText(tr("Downloading %1...").arg(filename));
@@ -952,7 +920,12 @@ bool ModelManagerDialog::isValidModelId(const QString &id) {
 
 bool ModelManagerDialog::isValidFilename(const QString &filename) {
   // 허용된 파일명만 (allowlist) - ONNX 파일
-  return model_files::is_allowed_onnx(filename.toStdString());
+  static QStringList allowedFiles = {
+      "driving_policy.onnx",
+      "driving_vision.onnx",
+      "driving_off_policy.onnx"
+  };
+  return allowedFiles.contains(filename);
 }
 
 void ModelManagerDialog::showError(const QString &message) {
