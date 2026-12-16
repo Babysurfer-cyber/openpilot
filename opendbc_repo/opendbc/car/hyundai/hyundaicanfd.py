@@ -113,7 +113,30 @@ class CanBus(CanBusBase):
 
 
 
-def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
+CLUSTER_LANE_WHITE_OFF = 0
+CLUSTER_LANE_WHITE_ACTIVE = 1  # LKA_ACTIVE = 3 while engaged
+CLUSTER_LANE_WHITE_SAFETY = 2  # also HAS_LANE_SAFETY = 1
+
+
+def apply_cluster_lane_white(values, mode, engaged):
+  """ClusterLaneWhite (wip): ask the cluster to draw both lane lines white while openpilot is engaged.
+
+  In EV6 logs the stock camera's LFA LKA_ACTIVE follows its lane recognition
+  (1 left only, 2 right only, 3 both, 0 none) and stock LFA always carries
+  HAS_LANE_SAFETY = 1; the camera-SCC torque LFA below sends 0 for both, and the
+  stock white cluster lane lines are gone while openpilot runs. Only display
+  fields change: panda checks TORQUE_REQUEST and STEER_REQ, which stay as given.
+  """
+  if mode <= CLUSTER_LANE_WHITE_OFF or not engaged:
+    return values
+  values["LKA_ACTIVE"] = 3
+  if mode >= CLUSTER_LANE_WHITE_SAFETY:
+    values["HAS_LANE_SAFETY"] = 1
+  return values
+
+
+def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control,
+                                        cluster_lane_white=CLUSTER_LANE_WHITE_OFF):
   # Start command replacement and MDPS feedback forwarding together. Before
   # actual samples are ready, leave the existing Panda stock forwarding in
   # place rather than replacing an active LFA with an unpaired idle command.
@@ -195,6 +218,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["VALUE64"] = 0  # STEER_MODE, NEW_SIGNAL_2
     values["HAS_LANE_SAFETY"] = 0
     values["LKA_ACTIVE"] = 0 # NEW_SIGNAL_1
+    apply_cluster_lane_white(values, cluster_lane_white, CC.enabled)
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0
