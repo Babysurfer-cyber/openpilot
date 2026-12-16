@@ -20,6 +20,7 @@ from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
                                                            route_curve_gate, route_curve_limit, target_bucket)
+from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.carrot.model_decel import (FACTOR_DEFAULT_PCT, MODEL_DECEL_ACTIVE, MODEL_DECEL_OFF, ModelDecel,
                                                     SOURCE as MODEL_DECEL_SOURCE)
 
@@ -1217,9 +1218,12 @@ class CarrotServ:
     radar_ok = fresh('radarState')
     lead_dist = None
     a_model = None
+    plan_v = ()
     try:
       if model_ok:
-        a_model = float(sm['modelV2'].action.desiredAcceleration)
+        model = sm['modelV2']
+        a_model = float(model.action.desiredAcceleration)
+        plan_v = list(model.velocity.x)
       if radar_ok:
         lead = sm['radarState'].leadOne
         lead_dist = float(lead.dRel) if lead.status else None
@@ -1236,8 +1240,9 @@ class CarrotServ:
       return None
     return self.model_decel.update(
       time.monotonic(), self.modelDecelSpeed, self.modelDecelSpeedFactor, long_active=long_active,
-      model_ok=model_ok, radar_ok=radar_ok, a_model=a_model, v_ego=v_ego, v_clu_ratio=ratio, gas=gas, brake=brake,
-      standstill=standstill, lead_dist=lead_dist, other_limit_kph=other_limit_kph)
+      model_ok=model_ok, radar_ok=radar_ok, a_model=a_model, plan_t=ModelConstants.T_IDXS, plan_v=plan_v, v_ego=v_ego,
+      v_clu_ratio=ratio, gas=gas, brake=brake, standstill=standstill, lead_dist=lead_dist,
+      other_limit_kph=other_limit_kph)
 
   def _navi_owner_state(self, sm, CS, now):
     """Which navigation owns ATC turns and whether CarrotNavi congestion is usable (for the log)."""

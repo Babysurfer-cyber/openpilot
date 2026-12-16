@@ -2645,13 +2645,13 @@
       "group": "wip",
       "name": "ModelDecelSpeed",
       "title": "모델 감속 적용(0)",
-      "descr": "테스트 중인 기능. 주행 모델이 판단한 감속(Scarab은 모델의 가감속 출력, 다른 모델은 경로에서 계산한 값)을 경로 감속처럼 목표속도 후보(MDECEL)로 추가합니다. 감속만 하고 가속은 하지 않으며, 30 km/h 아래로는 낮추지 않습니다(정지는 기존 신호정지·레이더가 맡습니다).\n0:사용안함\n1:섀도(로그만 기록, 주행 변화 없음)\n2:적용\n시작: 모델이 0.5 m/s² 이상의 감속을 0.3초 이상 요구할 때. 종료: 요구가 0.2 m/s² 미만으로 0.5초 이상 줄어들 때.\n목표속도: 현재속도에서, 모델 감속으로 2초 동안 줄어드는 속도에 모델감속 반영비율을 곱한 만큼 뺀 값. 차가 느려지면 목표도 같이 내려가서, 모델이 감속을 원하는 동안 그 감속을 따라갑니다.\n제외: 오픈파일럿이 속도를 제어하지 않을 때, 가속·브레이크 페달을 밟을 때, 30 km/h 이하, 레이더가 앞차를 max(30 m, 3초 거리) 안에서 추종할 때(MPC가 이미 감속합니다).\n작동 중에는 다른 감속 원인처럼 자동추월을 시작하지 않습니다.",
+      "descr": "테스트 중인 기능. 주행 모델이 감속을 원할 때, 모델이 감속해서 도달하려는 최종 목표속도를 경로 감속처럼 목표속도 후보(MDECEL)로 추가합니다. 감속만 하고 가속은 하지 않으며, 30 km/h 아래로는 낮추지 않습니다(정지는 기존 신호정지·레이더가 맡습니다).\n0:사용안함\n1:섀도(로그만 기록, 주행 변화 없음)\n2:적용\n시작·종료: 모델의 가감속 출력(Scarab은 모델의 가감속 출력, 다른 모델은 경로에서 계산한 값)이 0.5 m/s² 이상의 감속을 0.3초 이상 요구하면 시작하고, 요구가 0.2 m/s² 미만으로 0.5초 이상 줄어들면 끝납니다.\n목표속도: 모델 최종 목표속도(모델 경로가 앞으로 3초 안에 예측한 가장 낮은 속도) × 모델감속 반영비율.\n제외: 오픈파일럿이 속도를 제어하지 않을 때, 가속·브레이크 페달을 밟을 때, 30 km/h 이하, 레이더가 앞차를 max(30 m, 3초 거리) 안에서 추종할 때(MPC가 이미 감속합니다).\n작동 중에는 다른 감속 원인처럼 자동추월을 시작하지 않습니다.",
       "egroup": "wip",
       "etitle": "Model deceleration(0)",
-      "edescr": "Feature under test. Adds the driving model's deceleration (Scarab: the model's acceleration output; other models: the value computed from the plan) as a target speed source (MDECEL), like the route slowdown. It only slows down, never accelerates, and never targets below 30 km/h (stops stay with the existing signal stop and the radar).\n0: Off\n1: Shadow (log only, driving unchanged)\n2: Apply\nStart: the model asks for 0.5 m/s^2 or more deceleration for 0.3 s. End: the request stays below 0.2 m/s^2 for 0.5 s.\nTarget: the current speed minus the speed the model's deceleration removes in 2 s, times the model deceleration ratio. As the car slows the target moves down with it, so the car follows the model's deceleration while the model asks for it.\nNot used: when openpilot does not control the speed, while a pedal is pressed, at or below 30 km/h, or while the radar follows a lead within max(30 m, 3 s) (the MPC already brakes).\nWhile it acts, auto overtake does not start, as with other slowdown sources.",
+      "edescr": "Feature under test. When the driving model wants to slow down, adds the final target speed the model is slowing down to as a target speed source (MDECEL), like the route slowdown. It only slows down, never accelerates, and never targets below 30 km/h (stops stay with the existing signal stop and the radar).\n0: Off\n1: Shadow (log only, driving unchanged)\n2: Apply\nStart/end: starts when the model's acceleration output (Scarab: the model's acceleration output; other models: the value computed from the plan) asks for 0.5 m/s^2 or more deceleration for 0.3 s, and ends when the request stays below 0.2 m/s^2 for 0.5 s.\nTarget: the model's final target speed (the lowest speed the model's plan predicts within the next 3 s) times the model deceleration ratio.\nNot used: when openpilot does not control the speed, while a pedal is pressed, at or below 30 km/h, or while the radar follows a lead within max(30 m, 3 s) (the MPC already brakes).\nWhile it acts, auto overtake does not start, as with other slowdown sources.",
       "cgroup": "wip",
       "ctitle": "模型减速(0)",
-      "cdescr": "测试中的功能。将驾驶模型判断的减速(Scarab为模型的加减速输出，其他模型为由规划路径计算的值)像路线减速一样作为目标速度来源(MDECEL)加入。只减速不加速，目标不低于30 km/h(停车仍由现有信号停车和雷达负责)。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 应用\n开始: 模型持续0.3秒要求0.5 m/s²以上的减速。结束: 要求持续0.5秒低于0.2 m/s²。\n目标速度: 当前速度减去模型减速在2秒内降低的速度乘以模型减速反映比例。车速降低时目标也随之降低，模型要求减速期间跟随该减速。\n不使用: openpilot未控制速度、踩下油门或刹车、30 km/h以下、雷达在max(30 m, 3秒距离)内跟随前车时(MPC已在减速)。\n作用期间与其他减速来源一样不开始自动超车。",
+      "cdescr": "测试中的功能。当驾驶模型想要减速时，将模型减速要达到的最终目标速度像路线减速一样作为目标速度来源(MDECEL)加入。只减速不加速，目标不低于30 km/h(停车仍由现有信号停车和雷达负责)。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 应用\n开始/结束: 模型的加减速输出(Scarab为模型的加减速输出，其他模型为由规划路径计算的值)持续0.3秒要求0.5 m/s²以上的减速时开始，要求持续0.5秒低于0.2 m/s²时结束。\n目标速度: 模型最终目标速度(模型规划路径在未来3秒内预测的最低速度) × 模型减速反映比例。\n不使用: openpilot未控制速度、踩下油门或刹车、30 km/h以下、雷达在max(30 m, 3秒距离)内跟随前车时(MPC已在减速)。\n作用期间与其他减速来源一样不开始自动超车。",
       "min": 0,
       "max": 2,
       "default": 0,
@@ -2661,17 +2661,17 @@
       "group": "wip",
       "name": "ModelDecelSpeedFactor",
       "title": "모델감속 반영비율(100%)",
-      "descr": "모델 감속 적용(wip)이 목표속도를 얼마나 낮출지 정합니다. 100%는 모델이 원하는 감속 그대로이고, 높이면 목표속도가 더 낮아져 더 감속하고, 낮추면 덜 감속합니다.\n예) 모델 감속 1.0 m/s²일 때 목표속도는 현재속도보다 100%: 7.2 km/h, 150%: 10.8 km/h, 50%: 3.6 km/h 낮습니다.\n경로턴속도반영비율과 반대로 숫자가 클수록 더 감속합니다. 시작·종료 조건은 바뀌지 않습니다.",
+      "descr": "모델 감속 적용(wip)의 목표속도를 정합니다. 모델 최종 목표속도(모델 경로가 앞으로 3초 안에 예측한 가장 낮은 속도)에 이 비율을 곱합니다. 경로턴속도반영비율처럼 낮추면 목표속도가 낮아져 더 감속하고, 높이면 덜 감속합니다.\n예) 모델 최종 목표속도 60 km/h일 때 100%: 60 km/h, 90%: 54 km/h, 120%: 72 km/h.\n100%보다 높으면 목표가 현재속도보다 높아져 약한 감속에는 개입하지 않을 수 있습니다. 시작·종료 조건은 바뀌지 않습니다.",
       "egroup": "wip",
       "etitle": "Model deceleration ratio(100%)",
-      "edescr": "How far the model deceleration (wip) lowers its target speed. 100% follows the model's own deceleration; higher lowers the target further and slows down more, lower slows down less.\nExample: at a model deceleration of 1.0 m/s^2 the target is below the current speed by 7.2 km/h at 100%, 10.8 km/h at 150%, 3.6 km/h at 50%.\nUnlike the route turn speed ratio, a larger number slows down more. Start and end conditions do not change.",
+      "edescr": "Sets the target speed of the model deceleration (wip): the model's final target speed (the lowest speed the model's plan predicts within the next 3 s) times this ratio. Like the route turn speed ratio, lower values lower the target and slow down more; higher values slow down less.\nExample: at a model final target of 60 km/h, 100%: 60 km/h, 90%: 54 km/h, 120%: 72 km/h.\nAbove 100% the target can be above the current speed, so mild slowdowns may not act. Start and end conditions do not change.",
       "cgroup": "wip",
       "ctitle": "模型减速反映比例(100%)",
-      "cdescr": "设置模型减速(wip)将目标速度降低多少。100%为模型本身的减速，提高则目标速度更低、减速更多，降低则减速更少。\n例) 模型减速1.0 m/s²时，目标速度比当前速度低: 100%为7.2 km/h，150%为10.8 km/h，50%为3.6 km/h。\n与路线转向速度比例相反，数值越大减速越多。开始和结束条件不变。",
+      "cdescr": "设置模型减速(wip)的目标速度: 模型最终目标速度(模型规划路径在未来3秒内预测的最低速度)乘以此比例。与路线转向速度比例一样，数值越低目标速度越低、减速越多，数值越高减速越少。\n例) 模型最终目标速度为60 km/h时，100%: 60 km/h，90%: 54 km/h，120%: 72 km/h。\n高于100%时目标可能高于当前速度，轻微减速时可能不起作用。开始和结束条件不变。",
       "min": 50,
       "max": 200,
       "default": 100,
-      "unit": 10
+      "unit": 5
     }
   ]
 }
