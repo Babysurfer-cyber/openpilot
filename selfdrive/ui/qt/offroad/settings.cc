@@ -21,7 +21,6 @@
 #include "selfdrive/ui/qt/offroad/developer_panel.h"
 #include "selfdrive/ui/qt/offroad/firehose.h"
 #include "selfdrive/ui/qt/offroad/model_manager.h"
-#include "selfdrive/ui/qt/offroad/model_files.h"
 
 TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
   // param, title, desc, icon
@@ -843,10 +842,17 @@ CarrotPanel::CarrotPanel(QWidget* parent) : QWidget(parent) {
   // 모델 선택 버튼
   QString currentModelName = QString::fromStdString(Params().get("DrivingModelName")).trimmed();
   auto hasValidCustomModel = []() {
-    return model_files::has_installed_model([](const std::string &filename) {
-      QFileInfo fi("/data/models/" + QString::fromStdString(filename));
-      return fi.exists() && fi.size() > 0;
-    });
+    static const QStringList requiredFiles = {
+      "driving_vision_tinygrad.pkl",
+      "driving_policy_tinygrad.pkl",
+      "driving_vision_metadata.pkl",
+      "driving_policy_metadata.pkl",
+    };
+    for (const QString &filename : requiredFiles) {
+      QFileInfo fi("/data/models/" + filename);
+      if (!fi.exists() || fi.size() <= 0) return false;
+    }
+    return true;
   };
   bool hasCustomModel = hasValidCustomModel();
   QString modelBtnText = (hasCustomModel && !currentModelName.isEmpty()) ? currentModelName : tr("Default Model");

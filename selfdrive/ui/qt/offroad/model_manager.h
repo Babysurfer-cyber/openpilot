@@ -22,7 +22,6 @@ const QString DEFAULT_MODEL_NAME = "DTRv6";
 struct FileInfo {
   qint64 size;
   QString sha256;
-  QString url;  // 비어 있으면 baseUrl + "/" + filename (내장 콤마 모델은 해시 주소)
 };
 
 class ModelInfo {
@@ -86,8 +85,6 @@ private:
 
   void setupUI();
   void parseModelList(const QJsonDocument &doc);
-  void appendCommaModels();
-  void showCommaModelsAfterError(const QString &error);
   void showModelList();
   void showCurrentModelInfo();
   void finishDownloadUI();
