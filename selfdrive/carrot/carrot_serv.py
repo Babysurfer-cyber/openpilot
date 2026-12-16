@@ -20,6 +20,9 @@ from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
                                                            route_curve_gate, route_curve_limit, target_bucket)
+from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.selfdrive.carrot.model_decel import (FACTOR_DEFAULT_PCT, MODEL_DECEL_ACTIVE, MODEL_DECEL_OFF, ModelDecel,
+                                                    SOURCE as MODEL_DECEL_SOURCE)
 
 # Stock navigation (vNAVI): the car's ADASIS selected route (CarState.vehicleNaviTurn*).
 VEHICLE_NAVI_TURN_SOURCE_ADASIS = 2
@@ -206,6 +209,10 @@ class CarrotServ:
     self.vehicle_navi_curve_gate = "off"
     self.vehicle_navi_curve = None  # RouteCurveLimit of this frame, None without a usable curve
     self.vehicle_navi_curve_reference = 0.0  # km/h the limit is compared with in the log
+    # The driving model's deceleration as a speed source (model_decel.py): off by default, "MDECEL" only with 2.
+    self.modelDecelSpeed = MODEL_DECEL_OFF
+    self.modelDecelSpeedFactor = FACTOR_DEFAULT_PCT
+    self.model_decel = ModelDecel()
     self.autoTurnControlEnabled = False
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None  # (xTurnInfo, xDistToTurn) as last written by the stock navigation
@@ -317,6 +324,9 @@ class CarrotServ:
     self.vehicleNaviRouteCurveTime = float(min(10, max(0, self._get_int_param("VehicleNaviRouteCurveTime", 2))))
     # 0 off (default), 1 start stock-route curve approaches earlier by the planner's decel build-up (all road classes).
     self.vehicleNaviRouteCurveReserve = min(1, max(0, self._get_int_param("VehicleNaviRouteCurveReserve", 0)))
+    # 0 off (default), 1 shadow (log only), 2 the model's deceleration as the "MDECEL" speed source; ratio 50-200 %.
+    self.modelDecelSpeed = min(2, max(0, self._get_int_param("ModelDecelSpeed", 0)))
+    self.modelDecelSpeedFactor = min(200, max(50, self._get_int_param("ModelDecelSpeedFactor", 100)))
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
@@ -1196,6 +1206,44 @@ class CarrotServ:
       cruise = 0.0
     self.vehicle_navi_curve_reference = cruise if 0.0 < cruise < 250.0 else v_ego_kph
 
+  def _update_model_decel(self, sm, CS, other_limit_kph):
+    """Target (cluster km/h) the model's deceleration sets now, None while it is idle (model_decel.py)."""
+    def fresh(name, check_valid=True):
+      try:
+        return bool(sm.alive[name] and (sm.valid[name] or not check_valid))
+      except (KeyError, AttributeError):
+        return False
+
+    model_ok = fresh('modelV2')
+    radar_ok = fresh('radarState')
+    lead_dist = None
+    a_model = None
+    plan_v = ()
+    try:
+      if model_ok:
+        model = sm['modelV2']
+        a_model = float(model.action.desiredAcceleration)
+        plan_v = list(model.velocity.x)
+      if radar_ok:
+        lead = sm['radarState'].leadOne
+        lead_dist = float(lead.dRel) if lead.status else None
+      long_active = fresh('carControl', check_valid=False) and bool(sm['carControl'].longActive)
+      if CS is not None:
+        v_ego, ratio = float(CS.vEgo), float(CS.vCluRatio)
+        gas, brake, standstill = bool(CS.gasPressed), bool(CS.brakePressed), bool(CS.standstill)
+        cruise = float(CS.vCruiseCluster)
+        if 0.0 < cruise < 250.0:
+          other_limit_kph = min(other_limit_kph, cruise)
+      else:
+        v_ego, ratio, gas, brake, standstill = math.nan, 1.0, False, False, False
+    except (AttributeError, KeyError, TypeError, ValueError):
+      return None
+    return self.model_decel.update(
+      time.monotonic(), self.modelDecelSpeed, self.modelDecelSpeedFactor, long_active=long_active,
+      model_ok=model_ok, radar_ok=radar_ok, a_model=a_model, plan_t=ModelConstants.T_IDXS, plan_v=plan_v, v_ego=v_ego,
+      v_clu_ratio=ratio, gas=gas, brake=brake, standstill=standstill, lead_dist=lead_dist,
+      other_limit_kph=other_limit_kph)
+
   def _navi_owner_state(self, sm, CS, now):
     """Which navigation owns ATC turns and whether CarrotNavi congestion is usable (for the log)."""
     cached = self.navi_owner_traffic
@@ -1894,6 +1942,11 @@ class CarrotServ:
       model_turn_speed = max(30.0, max(sm['modelV2'].meta.modelTurnSpeed, self.autoCurveSpeedLowerLimit) * 1.25)
       if model_turn_speed < 200 and abs(vturn_speed) < 0:
         speed_n_sources.append((model_turn_speed, "MODEL"))
+
+    # The driving model's deceleration (model_decel.py, ModelDecelSpeed): shadow (1) only logs what it would do.
+    model_decel_speed = self._update_model_decel(sm, CS, min(speed for speed, _ in speed_n_sources))
+    if model_decel_speed is not None and self.modelDecelSpeed == MODEL_DECEL_ACTIVE:
+      speed_n_sources.append((model_decel_speed, MODEL_DECEL_SOURCE))
 
     desired_speed, source = min(speed_n_sources, key=lambda x: x[0])
     # =========================================================
