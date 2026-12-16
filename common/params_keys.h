@@ -377,7 +377,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FarLeadAccelSuppress", {PERSISTENT, INT, "0"}},  // 0 off, 1 soften (accel ceiling 0.2 m/s^2 from 20 s to approach), 2 suppress (0.0 from 40 s) for a far slower in-path lead
     {"ModelDecelSpeed", {PERSISTENT, INT, "0"}},  // 0 off, 1 shadow (cloudlog model_decel only), 2 apply: the model's final target speed as the MDECEL carrot speed source while the model asks to slow down
     {"ModelDecelSpeedFactor", {PERSISTENT, INT, "100"}},  // % of the model's final target speed ModelDecelSpeed uses (50-200, lower slows down more)
-    {"ClusterLaneWhite", {PERSISTENT, INT, "0"}},  // camera-SCC torque LFA while engaged: 0 off, 1 LKA_ACTIVE=3 (cluster lane lines white), 2 also HAS_LANE_SAFETY=1
 
     // Model Selector
     {"DrivingModelName", {PERSISTENT, STRING}},  // 현재 사용 중인 모델 이름
