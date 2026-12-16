@@ -1,35 +1,27 @@
 ## Neural networks in openpilot
 To view the architecture of the ONNX networks, you can use [netron](https://netron.app/)
 
-## Driving Model (vision model + temporal policy model)
-### Vision inputs (Full size: 799906 x float32)
-* **image stream**
-  * Two consecutive images (256 * 512 * 3 in RGB) recorded at 20 Hz : 393216 = 2 * 6 * 128 * 256
-    * Each 256 * 512 image is represented in YUV420 with 6 channels : 6 * 128 * 256
-      * Channels 0,1,2,3 represent the full-res Y channel and are represented in numpy as Y[::2, ::2], Y[::2, 1::2], Y[1::2, ::2], and Y[1::2, 1::2]
-      * Channel 4 represents the half-res U channel
-      * Channel 5 represents the half-res V channel
-* **wide image stream**
-  * Two consecutive images (256 * 512 * 3 in RGB) recorded at 20 Hz : 393216 = 2 * 6 * 128 * 256
-    * Each 256 * 512 image is represented in YUV420 with 6 channels : 6 * 128 * 256
-      * Channels 0,1,2,3 represent the full-res Y channel and are represented in numpy as Y[::2, ::2], Y[::2, 1::2], Y[1::2, ::2], and Y[1::2, 1::2]
-      * Channel 4 represents the half-res U channel
-      * Channel 5 represents the half-res V channel
-### Policy inputs
-* **desire**
-  * one-hot encoded buffer to command model to execute certain actions, bit needs to be sent for the past 5 seconds (at 20FPS) : 100 * 8
-* **traffic convention**
-  * one-hot encoded vector to tell model whether traffic is right-hand or left-hand traffic : 2
-* **lateral control params**
-  * speed and steering delay for predicting the desired curvature: 2
-* **previous desired curvatures**
-  * vector of previously predicted desired curvatures: 100 * 1
-* **feature buffer**
-  * a buffer of intermediate features including the current feature to form a 5 seconds temporal context (at 20FPS) : 100 * 512
+## Driving Model: Scarab (`driving_supercombo.onnx`)
+A single graph that keeps its own temporal history. modeld feeds it the current frames and
+desire pulse; the recurrent state outputs are written back into the state inputs on the GPU.
+It is compiled and run with the pinned tinygrad in `tinygrad_scarab/` (see `selfdrive/modeld/scarab_runtime.py`).
 
+* sha256 `586696c9557db8523c1bf47d21e6dcb6bfd7a6076eab39e550dbaa21cf80840c`, 69,699,274 bytes
+* checkpoint `22843c35-4236-4971-bc3b-934fb0cddfc2/40960/b387361f-2abe-4fd3-b341-2f920dcd4aea/1`
 
-### Driving Model output format (Full size: XXX x float32)
-Refer to **slice_outputs** and **parse_vision_outputs/parse_policy_outputs** in modeld.
+### Inputs
+* **new_img** uint8 2 * 6 * 128 * 256: the warped road and wide road frames, YUV420 in 6 channels
+  (channels 0-3 full-res Y as Y[::2, ::2], Y[::2, 1::2], Y[1::2, ::2], Y[1::2, 1::2]; 4 half-res U; 5 half-res V)
+* **desire** float32 8: one-hot desire, sent only on its rising edge
+* **traffic_convention** float32 1 * 2: one-hot right-hand / left-hand traffic
+* **action_t** float32 1 * 2: lateral and longitudinal times at which the action outputs apply
+* **state_img_q** uint8 2 * 5 * 6 * 128 * 256, **state_desire_q** float32 132 * 1 * 8, **state_feat_q** float32 128 * 1 * 512:
+  recurrent history, fed back from **next_state_img_q**, **next_state_desire_q** and **next_state_feat_q**
+
+### Output
+**outputs** float32 1 * 2580. The slices are stored in the ONNX `output_slices` metadata; see
+**parse_supercombo_outputs** in `parse_model_outputs.py`. `action` (4 values, not parsed) holds the lateral acceleration
+in [0] and the acceleration in [1] at `action_t`; modeld turns them into `modelV2.action` as upstream does.
 
 
 ## Driver Monitoring Model

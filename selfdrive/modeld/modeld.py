@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
+"""Driving model daemon for the built-in Scarab model.
+
+Scarab is the only driving model on this branch. It runs on the pinned
+tinygrad in tinygrad_scarab/ (see scarab_runtime.py); custom models in
+/data/models are not used. Everything after inference (action, DesireHelper,
+carrot meta fields, message filling) is the same as on the base branch.
+"""
 import os
-from openpilot.system.hardware import TICI
-os.environ['DEV'] = 'QCOM' if TICI else 'CPU'
-USBGPU = "USBGPU" in os.environ
-if USBGPU:
-  os.environ['DEV'] = 'AMD'
-  os.environ['AMD_IFACE'] = 'USB'
-from tinygrad.tensor import Tensor
+import sys
 import time
-import pickle
 import numpy as np
 import cereal.messaging as messaging
 from cereal import car, log
-from pathlib import Path
 from cereal.messaging import PubMaster, SubMaster
-from msgq.visionipc import VisionIpcClient, VisionStreamType, VisionBuf
+from msgq.visionipc import VisionIpcClient, VisionStreamType
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
@@ -22,107 +21,47 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
-from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import GPS_MAX_AGE_S
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
-from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
-from openpilot.common.file_chunker import read_file_chunked
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
+from openpilot.selfdrive.modeld import scarab_runtime
 
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
-
-# 커스텀 모델 경로
-CUSTOM_MODEL_PATH = Path('/data/models')
-DEFAULT_MODEL_PATH = Path(__file__).parent / 'models'
-
-# 모델에 필요한 필수 파일 목록
-REQUIRED_MODEL_FILES = [
-    'driving_vision_tinygrad.pkl',
-    'driving_policy_tinygrad.pkl',
-    'driving_vision_metadata.pkl',
-    'driving_policy_metadata.pkl',
-]
-
-def validate_model_files(base: Path) -> bool:
-    """모델 디렉토리의 4개 필수 파일 모두 존재하는지 검증"""
-    for filename in REQUIRED_MODEL_FILES:
-        filepath = base / filename
-        if not filepath.exists():
-            cloudlog.warning(f"Model file missing: {filepath}")
-            return False
-        if filepath.stat().st_size == 0:
-            cloudlog.warning(f"Model file empty: {filepath}")
-            return False
-    return True
-
-def get_model_paths():
-    """커스텀 모델 폴더가 유효하면 사용, 아니면 기본 모델"""
-    if CUSTOM_MODEL_PATH.exists() and validate_model_files(CUSTOM_MODEL_PATH):
-        cloudlog.info(f"Using custom model from {CUSTOM_MODEL_PATH}")
-        base = CUSTOM_MODEL_PATH
-    else:
-        cloudlog.info("Using default built-in model")
-        base = DEFAULT_MODEL_PATH
-
-    # on_policy 네이밍 우선 탐색, 없으면 기존 policy 네이밍
-    on_policy_pkl = base / 'driving_on_policy_tinygrad.pkl'
-    on_policy_meta = base / 'driving_on_policy_metadata.pkl'
-    if on_policy_pkl.exists() and on_policy_meta.exists():
-        policy_pkl = on_policy_pkl
-        policy_meta = on_policy_meta
-    else:
-        policy_pkl = base / 'driving_policy_tinygrad.pkl'
-        policy_meta = base / 'driving_policy_metadata.pkl'
-
-    paths = {
-        'vision_pkl': base / 'driving_vision_tinygrad.pkl',
-        'policy_pkl': policy_pkl,
-        'vision_meta': base / 'driving_vision_metadata.pkl',
-        'policy_meta': policy_meta,
-        'models_dir': base,
-    }
-
-    # off-policy 모델이 있으면 경로 추가
-    off_policy_pkl = base / 'driving_off_policy_tinygrad.pkl'
-    off_policy_meta = base / 'driving_off_policy_metadata.pkl'
-    if off_policy_pkl.exists() and off_policy_meta.exists():
-        cloudlog.info(f"Off-policy model found at {base}")
-        paths['off_policy_pkl'] = off_policy_pkl
-        paths['off_policy_meta'] = off_policy_meta
-
-    return paths
+FRESH_INTERPRETER_ENV = 'SCARAB_MODELD_FRESH'
 
 LAT_SMOOTH_SECONDS = 0.13
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
-RECOVERY_POWER = 1.0  # planplus 차선 복귀 강도
-
-IMG_QUEUE_SHAPE = (6*(ModelConstants.MODEL_RUN_FREQ//ModelConstants.MODEL_CONTEXT_FREQ + 1), 128, 256)
-assert IMG_QUEUE_SHAPE[0] == 30
 
 
 def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
                           lat_action_t: float, long_action_t: float, v_ego: float, lat_smooth_seconds: float, vEgoStopping: float) -> log.ModelDataV2.Action:
     plan = model_output['plan'][0]
-    desired_accel, should_stop, _, desired_velocity_now = get_accel_from_plan(plan[:,Plan.VELOCITY][:,0],
+    plan_accel, should_stop, _, desired_velocity_now = get_accel_from_plan(plan[:,Plan.VELOCITY][:,0],
                                                      plan[:,Plan.ACCELERATION][:,0],
                                                      ModelConstants.T_IDXS,
                                                      action_t=long_action_t,
                                                      vEgoStopping=vEgoStopping)
+    if 'action' in model_output:
+      # Scarab outputs the lateral acceleration and acceleration for the requested action_t, as upstream reads them
+      desired_accel = float(model_output['action'][0, 1])
+      desired_curvature = float(model_output['action'][0, 0]) / max(2.5, v_ego) ** 2
+    else:
+      desired_accel = plan_accel
+      desired_curvature = get_curvature_from_plan(plan[:,Plan.T_FROM_CURRENT_EULER][:,2],
+                                                  plan[:,Plan.ORIENTATION_RATE][:,2],
+                                                  ModelConstants.T_IDXS,
+                                                  v_ego,
+                                                  lat_action_t)
     desired_accel = smooth_value(desired_accel, prev_action.desiredAcceleration, LONG_SMOOTH_SECONDS)
     desired_velocity_now = smooth_value(desired_velocity_now, prev_action.desiredVelocity, LONG_SMOOTH_SECONDS)
 
-    desired_curvature = get_curvature_from_plan(plan[:,Plan.T_FROM_CURRENT_EULER][:,2],
-                                                plan[:,Plan.ORIENTATION_RATE][:,2],
-                                                ModelConstants.T_IDXS,
-                                                v_ego,
-                                                lat_action_t)
     if v_ego > MIN_LAT_CONTROL_SPEED:
       desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, lat_smooth_seconds)
     else:
@@ -142,218 +81,22 @@ class FrameMeta:
     if vipc is not None:
       self.frame_id, self.timestamp_sof, self.timestamp_eof = vipc.frame_id, vipc.timestamp_sof, vipc.timestamp_eof
 
-class InputQueues:
-  def __init__ (self, model_fps, env_fps, n_frames_input):
-    assert env_fps % model_fps == 0
-    assert env_fps >= model_fps
-    self.model_fps = model_fps
-    self.env_fps = env_fps
-    self.n_frames_input = n_frames_input
 
-    self.dtypes = {}
-    self.shapes = {}
-    self.q = {}
+def ensure_fresh_interpreter(demo: bool) -> None:
+  """Restart modeld in an interpreter that never imported the legacy tinygrad.
 
-  def update_dtypes_and_shapes(self, input_dtypes, input_shapes) -> None:
-    self.dtypes.update(input_dtypes)
-    if self.env_fps == self.model_fps:
-      self.shapes.update(input_shapes)
-    else:
-      for k in input_shapes:
-        shape = list(input_shapes[k])
-        if 'img' in k:
-          n_channels = shape[1] // self.n_frames_input
-          shape[1] = (self.env_fps // self.model_fps + (self.n_frames_input - 1)) * n_channels
-        else:
-          shape[1] = (self.env_fps // self.model_fps) * shape[1]
-        self.shapes[k] = tuple(shape)
-
-  def reset(self) -> None:
-    self.q = {k: np.zeros(self.shapes[k], dtype=self.dtypes[k]) for k in self.dtypes.keys()}
-
-  def enqueue(self, inputs:dict[str, np.ndarray]) -> None:
-    for k in inputs.keys():
-      if inputs[k].dtype != self.dtypes[k]:
-        raise ValueError(f'supplied input <{k}({inputs[k].dtype})> has wrong dtype, expected {self.dtypes[k]}')
-      input_shape = list(self.shapes[k])
-      input_shape[1] = -1
-      single_input = inputs[k].reshape(tuple(input_shape))
-      sz = single_input.shape[1]
-      self.q[k][:,:-sz] = self.q[k][:,sz:]
-      self.q[k][:,-sz:] = single_input
-
-  def get(self, *names) -> dict[str, np.ndarray]:
-    if self.env_fps == self.model_fps:
-      return {k: self.q[k] for k in names}
-    else:
-      out = {}
-      for k in names:
-        shape = self.shapes[k]
-        if 'img' in k:
-          n_channels = shape[1] // (self.env_fps // self.model_fps + (self.n_frames_input - 1))
-          out[k] = np.concatenate([self.q[k][:, s:s+n_channels] for s in np.linspace(0, shape[1] - n_channels, self.n_frames_input, dtype=int)], axis=1)
-        elif 'pulse' in k:
-          # any pulse within interval counts
-          out[k] = self.q[k].reshape((shape[0], shape[1] * self.model_fps // self.env_fps, self.env_fps // self.model_fps, -1)).max(axis=2)
-        else:
-          idxs = np.arange(-1, -shape[1], -self.env_fps // self.model_fps)[::-1]
-          out[k] = self.q[k][:, idxs]
-      return out
-
-class ModelState:
-  inputs: dict[str, np.ndarray]
-  output: np.ndarray
-  prev_desire: np.ndarray  # for tracking the rising edge of the pulse
-
-  @property
-  def desire_key(self) -> str:
-    """desire로 시작하는 키를 동적으로 찾음 (desire, desire_pulse 등)"""
-    return next(key for key in self.numpy_inputs if key.startswith('desire'))
-
-  def __init__(self):
-    # compile_pending_model() 완료 후 실행되므로 여기서 경로 결정
-    model_paths = get_model_paths()
-    vision_pkl_path = model_paths['vision_pkl']
-    policy_pkl_path = model_paths['policy_pkl']
-    vision_meta_path = model_paths['vision_meta']
-    policy_meta_path = model_paths['policy_meta']
-    off_policy_pkl_path = model_paths.get('off_policy_pkl')
-    off_policy_meta_path = model_paths.get('off_policy_meta')
-    self._models_dir = model_paths['models_dir']
-    cloudlog.warning(f"Model paths resolved: keys={list(model_paths.keys())}, " +
-                     f"off_policy_pkl={off_policy_pkl_path}, off_policy_meta={off_policy_meta_path}")
-
-    with open(vision_meta_path, 'rb') as f:
-      vision_metadata = pickle.load(f)
-      self.vision_input_shapes =  vision_metadata['input_shapes']
-      self.vision_input_names = list(self.vision_input_shapes.keys())
-      self.vision_output_slices = vision_metadata['output_slices']
-      vision_output_size = vision_metadata['output_shapes']['outputs'][1]
-
-    with open(policy_meta_path, 'rb') as f:
-      policy_metadata = pickle.load(f)
-      self.policy_input_shapes =  policy_metadata['input_shapes']
-      self.policy_output_slices = policy_metadata['output_slices']
-      policy_output_size = policy_metadata['output_shapes']['outputs'][1]
-
-    self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
-
-    # policy inputs
-    self.numpy_inputs = {k: np.zeros(self.policy_input_shapes[k], dtype=np.float32) for k in self.policy_input_shapes}
-    cloudlog.info(f"Using desire key: {self.desire_key}")
-    self.full_input_queues = InputQueues(ModelConstants.MODEL_CONTEXT_FREQ, ModelConstants.MODEL_RUN_FREQ, ModelConstants.N_FRAMES)
-    for k in [self.desire_key, 'features_buffer']:
-      self.full_input_queues.update_dtypes_and_shapes({k: self.numpy_inputs[k].dtype}, {k: self.numpy_inputs[k].shape})
-    self.full_input_queues.reset()
-
-    self.img_queues = {'img': Tensor.zeros(IMG_QUEUE_SHAPE, dtype='uint8').contiguous().realize(),
-                       'big_img': Tensor.zeros(IMG_QUEUE_SHAPE, dtype='uint8').contiguous().realize()}
-    self.full_frames : dict[str, Tensor] = {}
-    self._blob_cache : dict[int, Tensor] = {}
-    self.transforms_np = {k: np.zeros((3,3), dtype=np.float32) for k in self.img_queues}
-    self.transforms = {k: Tensor(v, device='NPY').realize() for k, v in self.transforms_np.items()}
-    self.vision_output = np.zeros(vision_output_size, dtype=np.float32)
-    self.policy_inputs = {k: Tensor(v, device='NPY').realize() for k,v in self.numpy_inputs.items()}
-    self.policy_output = np.zeros(policy_output_size, dtype=np.float32)
-
-    # off-policy 모델 조건부 로드
-    self.has_off_policy = (off_policy_pkl_path is not None and off_policy_meta_path is not None
-                           and Path(off_policy_pkl_path).exists() and Path(off_policy_meta_path).exists())
-    cloudlog.warning(f"Off-policy check: has_off_policy={self.has_off_policy}")
-    if self.has_off_policy:
-      with open(off_policy_meta_path, 'rb') as f:
-        off_policy_metadata = pickle.load(f)
-        self.off_policy_input_shapes = off_policy_metadata['input_shapes']
-        self.off_policy_output_slices = off_policy_metadata['output_slices']
-        off_policy_output_size = off_policy_metadata['output_shapes']['outputs'][1]
-      self.off_policy_output = np.zeros(off_policy_output_size, dtype=np.float32)
-      cloudlog.info(f"Off-policy model loaded: output_size={off_policy_output_size}, inputs={list(self.off_policy_input_shapes.keys())}")
-
-    self.parser = Parser()
-    self.frame_buf_params : dict[str, tuple[int, int, int, int]] = {}
-    self.update_imgs = None
-    self.vision_run = pickle.loads(read_file_chunked(str(vision_pkl_path)))
-    self.policy_run = pickle.loads(read_file_chunked(str(policy_pkl_path)))
-
-    if self.has_off_policy:
-      self.off_policy_run = pickle.loads(read_file_chunked(str(off_policy_pkl_path)))
-
-  def slice_outputs(self, model_outputs: np.ndarray, output_slices: dict[str, slice]) -> dict[str, np.ndarray]:
-    parsed_model_outputs = {k: model_outputs[np.newaxis, v] for k,v in output_slices.items()}
-    return parsed_model_outputs
-
-  def run(self, bufs: dict[str, VisionBuf], transforms: dict[str, np.ndarray],
-                inputs: dict[str, np.ndarray], prepare_only: bool) -> dict[str, np.ndarray] | None:
-    # Model decides when action is completed, so desire input is just a pulse triggered on rising edge
-    desire_input = inputs[self.desire_key]
-    desire_input[0] = 0
-    new_desire = np.where(desire_input - self.prev_desire > .99, desire_input, 0)
-    self.prev_desire[:] = desire_input
-    if self.update_imgs is None:
-      for key in bufs.keys():
-        w, h = bufs[key].width, bufs[key].height
-        self.frame_buf_params[key] = get_nv12_info(w, h)
-      warp_name = f'warp_{w}x{h}_tinygrad.pkl'
-      warp_path = self._models_dir / warp_name
-      if not warp_path.exists():
-        warp_path = DEFAULT_MODEL_PATH / warp_name
-      with open(warp_path, "rb") as f:
-        self.update_imgs = pickle.load(f)
-
-    for key in bufs.keys():
-      ptr = bufs[key].data.ctypes.data
-      yuv_size = self.frame_buf_params[key][3]
-      # There is a ringbuffer of imgs, just cache tensors pointing to all of them
-      cache_key = (key, ptr)
-      if cache_key not in self._blob_cache:
-        self._blob_cache[cache_key] = Tensor.from_blob(ptr, (yuv_size,), dtype='uint8')
-      self.full_frames[key] = self._blob_cache[cache_key]
-    for key in bufs.keys():
-      self.transforms_np[key][:,:] = transforms[key][:,:]
-
-    out = self.update_imgs(self.img_queues['img'], self.full_frames['img'], self.transforms['img'],
-                           self.img_queues['big_img'], self.full_frames['big_img'], self.transforms['big_img'])
-    self.img_queues['img'], self.img_queues['big_img'] = out[0].realize(), out[2].realize()
-    vision_inputs = {'img': out[1], 'big_img': out[3]}
-
-    if prepare_only:
-      return None
-
-    self.vision_output = self.vision_run(**vision_inputs).contiguous().realize().uop.base.buffer.numpy().flatten()
-    vision_outputs_dict = self.parser.parse_vision_outputs(self.slice_outputs(self.vision_output, self.vision_output_slices))
-
-    self.full_input_queues.enqueue({'features_buffer': vision_outputs_dict['hidden_state'], self.desire_key: new_desire})
-    for k in [self.desire_key, 'features_buffer']:
-      self.numpy_inputs[k][:] = self.full_input_queues.get(k)[k]
-    self.numpy_inputs['traffic_convention'][:] = inputs['traffic_convention']
-
-    self.policy_output = self.policy_run(**self.policy_inputs).contiguous().realize().uop.base.buffer.numpy().flatten()
-    policy_outputs_dict = self.parser.parse_policy_outputs(self.slice_outputs(self.policy_output, self.policy_output_slices))
-
-    # off-policy 모델 실행 (있을 때만)
-    if self.has_off_policy:
-      self.off_policy_output = self.off_policy_run(**self.policy_inputs).contiguous().realize().uop.base.buffer.numpy().flatten()
-      off_policy_outputs_dict = self.parser.parse_off_policy_outputs(self.slice_outputs(self.off_policy_output, self.off_policy_output_slices))
-      off_policy_outputs_dict.pop('plan')  # off-policy의 plan은 버린다
-      # 합성 순서: vision → off_policy → policy (policy가 최종 덮어쓰기)
-      combined_outputs_dict = {**vision_outputs_dict, **off_policy_outputs_dict, **policy_outputs_dict}
-    else:
-      combined_outputs_dict = {**vision_outputs_dict, **policy_outputs_dict}
-
-    # off-policy의 plan + policy의 planplus 합산
-    if 'planplus' in combined_outputs_dict and 'plan' in combined_outputs_dict:
-      combined_outputs_dict['plan'] = combined_outputs_dict['plan'] + RECOVERY_POWER * combined_outputs_dict['planplus']
-    elif 'planplus' in combined_outputs_dict and 'plan' not in combined_outputs_dict:
-      combined_outputs_dict['plan'] = combined_outputs_dict['planplus']
-      combined_outputs_dict['plan_stds'] = combined_outputs_dict['planplus_stds']
-
-    if SEND_RAW_PRED:
-      raw_parts = [self.vision_output.copy(), self.policy_output.copy()]
-      if self.has_off_policy:
-        raw_parts.append(self.off_policy_output.copy())
-      combined_outputs_dict['raw_pred'] = np.concatenate(raw_parts)
-
-    return combined_outputs_dict
+  The manager preimports every process module (driver monitoring imports the
+  legacy tinygrad_repo runtime) and forks its children from that state. exec
+  keeps the pid the manager tracks and starts from clean modules.
+  """
+  if os.environ.get(FRESH_INTERPRETER_ENV) == '1':
+    if loaded := scarab_runtime.loaded_tinygrad():
+      raise RuntimeError(f"tinygrad already imported in the fresh modeld interpreter: {loaded[:3]}")
+    return
+  os.environ[FRESH_INTERPRETER_ENV] = '1'
+  sys.stdout.flush()
+  sys.stderr.flush()
+  os.execv(sys.executable, [sys.executable, '-m', 'openpilot.selfdrive.modeld.modeld'] + (['--demo'] if demo else []))
 
 
 def _receipt_fresh(sm, now: float, service: str, max_age: float) -> bool:
@@ -371,17 +114,10 @@ def _auto_overtake_inputs_valid(sm, now: float, car_state_fresh: bool) -> bool:
 
 
 def main(demo=False):
+  ensure_fresh_interpreter(demo)
   cloudlog.warning("modeld init")
-
-  if not USBGPU:
-    # USB GPU currently saturates a core so can't do this yet,
-    # also need to move the aux USB interrupts for good timings
-    config_realtime_process(7, 54)
-
-  st = time.monotonic()
-  cloudlog.warning("loading model")
-  model = ModelState()
-  cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
+  scarab_runtime.activate()
+  from openpilot.selfdrive.modeld.scarab_model import ScarabModelState  # needs the pinned tinygrad
 
   # visionipc clients
   while True:
@@ -406,12 +142,23 @@ def main(demo=False):
   if use_extra_client:
     cloudlog.warning(f"connected extra cam with buffer size: {vipc_client_extra.buffer_len} ({vipc_client_extra.width} x {vipc_client_extra.height})")
 
+  # the warp is compiled per camera resolution, so the model loads after the cameras connect
+  cam_w, cam_h = vipc_client_main.width, vipc_client_main.height
+  st = time.monotonic()
+  cloudlog.warning("loading model")
+  model = ScarabModelState(cam_w, cam_h)
+  model.warmup()
+  cloudlog.warning(f"Scarab {model.model_checkpoint} loaded in {time.monotonic() - st:.1f}s " +
+                   f"(tinygrad {scarab_runtime.REVISION[:8]}), modeld starting")
+
+  config_realtime_process(7, 54)
+
   # messaging
   pm = PubMaster(["modelV2", "drivingModelData", "cameraOdometry"])
   # comma GNSS for the Gyeongbu bus-lane section and the clock cross-check (bus_lane_schedule.py)
   gps_service = get_gps_location_service(Params())
   sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "carrotMan",
-                  "radarState", gps_service])
+                  "radarState", "controlsState", gps_service])
 
   publish_state = PublishState()
   params = Params()
@@ -531,19 +278,24 @@ def main(demo=False):
     run_count = run_count + 1
 
     frame_drop_ratio = frames_dropped / (1 + frames_dropped)
-    prepare_only = vipc_dropped_frames > 0
-    if prepare_only:
-      cloudlog.error(f"skipping model eval. Dropped {vipc_dropped_frames} frames")
+    if vipc_dropped_frames > 0:
+      # the graph advances its own image/feature history, so it runs on every received frame
+      cloudlog.error(f"dropped {vipc_dropped_frames} frames")
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
-    inputs:dict[str, np.ndarray] = {
-      model.desire_key: vec_desire,
+    frame_delay = DT_MDL  # compensate for time passed since the frame was captured
+    action_delay = DT_MDL / 2  # middle of the interval between model output and the next frame
+    lat_action_t = lat_delay + frame_delay + action_delay
+    long_action_t = long_delay + frame_delay + action_delay
+    inputs: dict[str, np.ndarray] = {
+      'desire_pulse': vec_desire,
       'traffic_convention': traffic_convention,
+      'action_t': np.array([lat_action_t, long_action_t], dtype=np.float32),
     }
 
     mt1 = time.perf_counter()
-    model_output = model.run(bufs, transforms, inputs, prepare_only)
+    model_output = model.run(bufs, transforms, inputs, raw_pred=bool(SEND_RAW_PRED))
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
 
@@ -552,7 +304,10 @@ def main(demo=False):
       drivingdata_send = messaging.new_message('drivingModelData')
       posenet_send = messaging.new_message('cameraOdometry')
 
-      action = get_action_from_model(model_output, prev_action, lat_delay + DT_MDL, long_delay + DT_MDL, v_ego, lat_smooth_seconds, vEgoStopping)
+      if not sm['carControl'].latActive:
+        # as upstream: the curvature smoothing starts from the car's curvature when lateral control engages
+        prev_action.desiredCurvature = sm['controlsState'].curvature
+      action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds, vEgoStopping)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
@@ -607,6 +362,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--demo', action='store_true', help='A boolean for demo mode.')
     args = parser.parse_args()
+    if os.environ.get(FRESH_INTERPRETER_ENV) == '1':
+      # started by ensure_fresh_interpreter(): restore what the manager's launcher set up
+      from setproctitle import setproctitle
+      setproctitle(PROCESS_NAME)
+      cloudlog.bind(daemon="modeld")
     main(demo=args.demo)
   except KeyboardInterrupt:
     cloudlog.warning("got SIGINT")
+  except Exception:
+    # after the exec the manager's launcher no longer reports the crash
+    cloudlog.exception("modeld: Scarab model failed")
+    raise
