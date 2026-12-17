@@ -1192,6 +1192,7 @@ struct ModelDataV2 {
     autoOvertakeState @22 :UInt8;  # 0: none, 1: overtake waiting, 2: overtaking, 3: return waiting (HUD only)
     laneChangeWaitReason @23 :UInt8;  # preLaneChange only. 0: none, 1: BSD holds the start, 2: BSD data unavailable, 3: ATC turn signal not confirmed yet, 4: another start condition refuses torque
     atcTurnDone @24 :UInt8;  # 0: none, 1: left, 2: right. AtcTurnBlinkerOff 1: the ATC turn DesireHelper saw completed (atc_turn_tracker); carrot_serv ends that side's current turn item
+    clusterLaneBlockedDirection @25 :UInt8;  # display only: 0 none, 1 left, 2 right; confirmed BSD/solid-line refusal
 
     # deprecated
     brakeDisengageProbDEPRECATED @2 :Float32;
