@@ -382,6 +382,7 @@ class AutoOvertake:
     self.lamp = BLINKER_NONE         # turn signal to light (modelV2.meta.atcBlinker)
     self.start_allowed = False       # the FSM may start the requested lane change this frame
     self.reason = ""
+    self.cluster_blocked_direction = BLINKER_NONE  # display only, current evaluation
 
   # ───────────────────────── outputs ─────────────────────────
   @property
@@ -513,6 +514,16 @@ class AutoOvertake:
   def _v_cruise_kph(carstate) -> float:
     v_cruise = _finite(getattr(carstate, "vCruise", math.nan))
     return v_cruise if V_CRUISE_MIN_KPH <= v_cruise <= V_CRUISE_MAX_KPH else math.nan
+
+  def _note_cluster_side_block(self, carstate, direction, reason):
+    """Display only: an actual BSD or confirmed solid-line refusal, not other waits."""
+    side = "left" if direction == BLINKER_LEFT else "right"
+    line = carstate.leftLaneLine if direction == BLINKER_LEFT else carstate.rightLaneLine
+    if reason == f"{side} BSD" or (
+      reason == f"{side} line not dashed" and getattr(carstate, "laneLineInfoValid", False)
+      and int(line) % 10 in (1, 4)
+    ):
+      self.cluster_blocked_direction = direction
 
   def _side_safe(self, carstate, radarState, direction: int, check_lane: bool = True) -> tuple[bool, str]:
     """check_lane False: only the cars (BSD, rear side, front gap), not the camera's view of the lane."""
@@ -880,6 +891,7 @@ class AutoOvertake:
     self.awaiting_approval = False
     self.log_event = ""
     self.cancel_event = ""
+    self.cluster_blocked_direction = BLINKER_NONE
     mode = mode if mode in (MODE_OFF, MODE_AUTO, MODE_APPROVAL) else MODE_OFF
     if mode != self.mode:
       if self.active:
@@ -961,6 +973,8 @@ class AutoOvertake:
         return
       self.trigger_lost_timer = 0.0
       safe, reason = self._side_safe(carstate, radarState, BLINKER_LEFT)
+      if not safe:
+        self._note_cluster_side_block(carstate, BLINKER_LEFT, reason)
       self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0
       if self.clear_timer >= SIDE_CLEAR_CONFIRM_S:
         lanes = self.lanes
@@ -1077,6 +1091,9 @@ class AutoOvertake:
       elif approval:
         self.lane1_timer = 0.0
       safe, reason = self._return_lane_safe(carstate, radarState, carrotMan)
+      # A passive mode-2 lane-1 evaluation is not an active return request.
+      if not safe and not (approval and self._lane1_session):
+        self._note_cluster_side_block(carstate, BLINKER_RIGHT, reason)
       if safe and self.retry_holdoff > 0.0:
         safe, reason = False, "retry holdoff"
       self.clear_timer = self.clear_timer + DT_MDL if safe else 0.0

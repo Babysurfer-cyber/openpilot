@@ -393,3 +393,51 @@ def test_hazard_lamps_alone_do_not_indicate_lane_change():
   drive.ready()
   drive.state.out.leftBlinker = drive.state.out.rightBlinker = True
   assert decode(drive.output(active=True), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+
+
+@pytest.mark.parametrize("side,grey", ((1, 2), (2, 1)))
+@pytest.mark.parametrize("frame,white_phase", ((40, False), (49, False), (50, True), (99, True), (100, False)))
+def test_cluster_blocked_side_blinks_without_changing_opposite_line_or_steering(side, grey, frame, white_phase):
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.laneChangeState = 1
+  drive.state.MD.meta.laneChangeDirection = side
+  drive.state.MD.meta.clusterLaneBlockedDirection = side
+  output = decode(drive.output(active=True, frame=frame), "LFA", BUSES.ECAN)
+  assert output["LKA_ACTIVE"] == (3 if white_phase else grey)
+  assert output["LKA_ACTIVE"] & grey == grey
+  assert output["STEER_REQ"] == 1
+  assert output["TORQUE_REQUEST"] == 40
+  assert output["HAS_LANE_SAFETY"] == 0
+
+  # Once the refusal clears, the requested side stays grey even in white phase.
+  drive.state.MD.meta.clusterLaneBlockedDirection = 0
+  assert decode(drive.output(active=True, frame=50), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == grey
+  # Cancellation/completion restores both sides.
+  drive.state.MD.meta.laneChangeState = 0
+  drive.state.MD.meta.laneChangeDirection = 0
+  assert decode(drive.output(active=True, frame=50), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+
+
+@pytest.mark.parametrize("side,grey", ((1, 2), (2, 1)))
+def test_overtake_wait_block_can_blink_before_fsm_request(side, grey):
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.clusterLaneBlockedDirection = side
+  assert decode(drive.output(active=True, frame=40), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == grey
+  assert decode(drive.output(active=True, frame=50), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+
+
+def test_cluster_block_warning_does_not_override_conflict_or_stale_model():
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.clusterLaneBlockedDirection = 1
+  drive.state.MD.meta.laneChangeState = 1
+  drive.state.MD.meta.laneChangeDirection = 1
+  drive.state.out.rightBlinker = True
+  assert decode(drive.output(active=True, frame=50), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  drive.state.out.rightBlinker = False
+  drive.state.MD_valid = False
+  assert decode(drive.output(active=True, frame=50), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  drive.state.MD_valid = True
+  assert decode(drive.output(enabled=False, frame=50), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
