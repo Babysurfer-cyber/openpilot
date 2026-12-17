@@ -18,7 +18,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LANE_CHANGE_WAIT_NOT_READY)
 from openpilot.selfdrive.controls.tests import test_lane_change_timeout as base
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, frames
-from openpilot.selfdrive.selfdrived.lane_change_alert import pre_lane_change_event
+from openpilot.selfdrive.selfdrived.lane_change_alert import lane_change_event, pre_lane_change_event
 
 EventName = log.OnroadEvent.EventName
 LaneChangeDirection = log.LaneChangeDirection
@@ -83,10 +83,8 @@ class Rig(base.Rig):
   def event(self):
     """The alert selfdrived shows for this frame (None: no alert)."""
     h = self.helper
-    if h.lane_change_state == LCS.preLaneChange:
-      return pre_lane_change_event(h.lane_change_direction, self.state.leftBlindspot, self.state.rightBlindspot,
-                                   h.lane_change_wait_reason)
-    return EventName.laneChange if h.lane_change_state in EXECUTING else None
+    return lane_change_event(h.lane_change_state, h.lane_change_direction, h.lane_change_wait_reason,
+                             h.auto_overtake_state, self.state.leftBlindspot, self.state.rightBlindspot)
 
 
 @pytest.fixture(params=('left', 'right'))

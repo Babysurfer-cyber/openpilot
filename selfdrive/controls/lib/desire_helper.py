@@ -945,7 +945,9 @@ class DesireHelper:
       atc_enabled = False
 
     # 자동 추월 요청은 운전자 입력과 ATC 요청이 없을 때만 ATC 요청처럼 FSM에 들어갑니다.
+    # 모드 2는 운전자 토크 승인 전에는 요청이 없습니다(FSM off, 실제 깜빡이 없음, 계기판 차선 점멸만).
     ovt_enabled = (self.auto_overtake.request in (BLINKER_LEFT, BLINKER_RIGHT)
+                   and not self.auto_overtake.approval_pending
                    and not driver_enabled and not atc_enabled)
     if ovt_enabled:
       atc_st = self.auto_overtake.request
@@ -1146,9 +1148,9 @@ class DesireHelper:
                            and not side.side_object_detected
                            and not self.auto_overtake.bsd_active(blinker_state))
               if self.auto_overtake.requires_torque:
-                # 모드 2: 운전자 토크 승인(요청 이후 새로 누르고 유지한 토크)이 확인된 프레임에서만 시작합니다.
-                # 승인은 안전 조건을 대신하지 않습니다(ovt_ready는 그대로 필요).
-                ovt_start = ovt_ready and torque_applied and self.auto_overtake.torque_approved
+                # 모드 2: 대기 중 순간 토크 1회로 받은 승인(유지 불필요) 이후, 실제 램프 점등 확인과
+                # 안전 조건 재검사를 통과한 프레임에서 시작합니다. 승인은 안전 조건을 대신하지 않습니다.
+                ovt_start = ovt_ready and self.auto_overtake.torque_approved
               else:
                 ovt_start = ovt_ready and (self.laneChangeNeedTorque <= 0 or torque_applied)
               if ovt_start:
@@ -1506,7 +1508,8 @@ class DesireHelper:
     atc_turn_request = self.atc_blinker if (atc_lamp and self.atc_type in TURN_TYPES and not ovt_enabled) else 0
 
     # 자동 추월/복귀 깜빡이도 같은 CanfdBlinkerKick 경로로 켭니다. 운전자 입력이나 실제 ATC 요청이 있으면 양보합니다.
-    ovt_lamp = self.auto_overtake.lamp
+    # 모드 2 승인 대기 중에는 추월 깜빡이를 요청하지 않습니다(승인 후에만 점등).
+    ovt_lamp = BLINKER_NONE if self.auto_overtake.approval_pending else self.auto_overtake.lamp
     if (not overtake_aborted and ovt_lamp in (BLINKER_LEFT, BLINKER_RIGHT)
         and not driver_enabled and (ovt_enabled or not atc_lamp)):
       self.atc_blinker = int(ovt_lamp)

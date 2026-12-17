@@ -18,7 +18,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.car.car_specific import CarSpecificEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
-from openpilot.selfdrive.selfdrived.lane_change_alert import pre_lane_change_event
+from openpilot.selfdrive.selfdrived.lane_change_alert import lane_change_event
 from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer, atc_turn_audio
 from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnouncer
 from openpilot.selfdrive.selfdrived.state import StateMachine
@@ -287,16 +287,12 @@ class SelfdriveD:
           self.events.add(EventName.audioTurn)
         self.atc_type_last = atc_type
 
-    # Handle lane change
-    if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
-      meta = self.sm['modelV2'].meta
-      event = pre_lane_change_event(meta.laneChangeDirection, CS.leftBlindspot, CS.rightBlindspot,
-                                    meta.laneChangeWaitReason)
-      if event is not None:
-        self.events.add(event)
-    elif self.sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting,
-                                                    LaneChangeState.laneChangeFinishing):
-      self.events.add(EventName.laneChange)
+    # Handle lane change (also the steer prompt of an AutoOvertake mode 2 request waiting for torque, FSM off)
+    meta = self.sm['modelV2'].meta
+    event = lane_change_event(meta.laneChangeState, meta.laneChangeDirection, meta.laneChangeWaitReason,
+                              meta.autoOvertakeState, CS.leftBlindspot, CS.rightBlindspot)
+    if event is not None:
+      self.events.add(event)
 
     for i, pandaState in enumerate(self.sm['pandaStates']):
       # All pandas must match the list of safetyConfigs, and if outside this list, must be silent or noOutput
