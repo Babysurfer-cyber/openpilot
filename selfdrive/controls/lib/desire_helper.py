@@ -176,7 +176,7 @@ class DesireHelper:
     self.lane_change_available_left = False
     self.lane_change_available_right = False
     self.lane_change_blocked = 0  # 0: none, 1: BSD, 2: lane line
-    self.cluster_lane_blocked_direction = BLINKER_NONE  # display only
+    self.cluster_lane_intent_direction = BLINKER_NONE  # display only
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
     self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
 
@@ -1476,29 +1476,25 @@ class DesireHelper:
     self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
 
-    # Cluster warning is separate from laneChangeBlocked (physical one-touch
-    # lamp-hold policy). Observe the final state; never feed this into a gate.
-    self.cluster_lane_blocked_direction = BLINKER_NONE
-    if (self.lane_change_state == LaneChangeState.preLaneChange
-        and desire_enabled and side is not None and blinker_state in (BLINKER_LEFT, BLINKER_RIGHT)):
-      torque_applied = carstate.steeringPressed and (
-        carstate.steeringTorque > 0 if blinker_state == BLINKER_LEFT else carstate.steeringTorque < 0)
-      solid = (getattr(carstate, "laneLineInfoValid", False)
-               and side.lane_line_info_mod in (1, 4))
-      bsd = ((self.laneChangeBsd >= 0 and side.bsd_hold_counter > 0
-              and (self.laneChangeBsd == 1 or not torque_applied))
-             or (ovt_enabled and self.auto_overtake.bsd_active(blinker_state)))
-      solid_refusal = solid and (
-        (ovt_enabled and not self.auto_overtake.start_allowed)
-        or (not ovt_enabled and self.laneLineCheck >= 1 and not side.lane_change_available_geom
-            and not (self.laneLineCheck >= 2 and torque_applied))
-        or (atc_line_hold_scope and not torque_applied and self.atc_line_hold.held(blinker_state)))
-      if bsd or solid_refusal or self.lane_change_blocked == 1 or (solid and self.lane_change_blocked == 2):
-        self.cluster_lane_blocked_direction = blinker_state
-    if (self.cluster_lane_blocked_direction == BLINKER_NONE and not driver_enabled
-        and not atc_owns_request and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)):
-      self.cluster_lane_blocked_direction = getattr(self.auto_overtake, "cluster_blocked_direction", BLINKER_NONE)
-
+    # Display only. Observe the final FSM/request; never influence its gates.
+    self.cluster_lane_intent_direction = BLINKER_NONE
+    if lateral_active and not steering_pressed_cancel:
+      if self.lane_change_state != LaneChangeState.off:
+        direction = self.lane_change_direction
+        if direction in (LaneChangeDirection.left, LaneChangeDirection.right):
+          self.cluster_lane_intent_direction = BLINKER_LEFT if direction == LaneChangeDirection.left else BLINKER_RIGHT
+        elif desire_enabled and blinker_state in (BLINKER_LEFT, BLINKER_RIGHT):
+          self.cluster_lane_intent_direction = blinker_state
+      elif (driver_enabled and desire_enabled and self.one_touch_triggered
+            and not self.one_touch_completed and not self.bsd_stalk_cancelled
+            and self.maneuver_type == "lane_change"):
+        self.cluster_lane_intent_direction = driver_st
+      elif (atc_enabled and desire_enabled and not driver_enabled and not self.bsd_cancelled
+            and not atc_turn_done and (atc_lane_change_requested or self.atc_pre_lane_move
+                                      or self.carrot_lane_change_count > 0)):
+        self.cluster_lane_intent_direction = atc_st
+      elif not driver_enabled and (not atc_enabled or ovt_enabled) and not overtake_aborted:
+        self.cluster_lane_intent_direction = self.auto_overtake.cluster_intent_direction
 
     # CanfdBlinkerKick: the turn signal ATC wants lit (modelV2.meta.atcBlinker). Only ATC's own request: never while
     # the driver's lever request leads, after a BSD/stalk cancel, or once a manual crossing consumed it. The car side
