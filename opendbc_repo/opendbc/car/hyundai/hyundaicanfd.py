@@ -113,7 +113,7 @@ class CanBus(CanBusBase):
 
 
 
-def cluster_lane_display_value(CC, CS):
+def cluster_lane_display_value(CC, CS, frame):
   """LKA_ACTIVE display bits: left=1, right=2; clear only requested side(s)."""
   if not CC.enabled or not getattr(CS, "MD_valid", False):
     return 0
@@ -156,6 +156,11 @@ def cluster_lane_display_value(CC, CS):
   # current intent signals above, or retain the conservative grey fallback.
   if state != 0 and not suppressed:
     return 0
+  # Blink only a confirmed refused side. A conflict still falls back to
+  # both grey. The control loop is 100 Hz: 50 frames per half-period.
+  blocked = int(getattr(meta, "clusterLaneBlockedDirection", 0))
+  if blocked in (1, 2) and suppressed in (0, blocked):
+    return (3 & ~blocked) if frame % 100 < 50 else 3
   return 3 & ~suppressed
 
 
@@ -243,7 +248,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     # The stock camera's LKA_ACTIVE follows its lane recognition (1 left only,
     # 2 right only, 3 both) and the cluster draws a recognized line white; with
     # 0 the lines stay grey. Suspend white only on the requested side.
-    values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS)
+    values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0
