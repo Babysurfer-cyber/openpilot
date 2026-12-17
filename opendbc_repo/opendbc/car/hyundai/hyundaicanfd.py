@@ -114,54 +114,46 @@ class CanBus(CanBusBase):
 
 
 def cluster_lane_display_value(CC, CS, frame):
-  """LKA_ACTIVE display bits: left=1, right=2; clear only requested side(s)."""
-  if not CC.enabled or not getattr(CS, "MD_valid", False):
+  """Display only: white while engaged; blink one intended lane with its lamp."""
+  if not CC.enabled:
     return 0
 
   carstate = CS.out
-  suppressed = 0
-  left_lamp, right_lamp = bool(carstate.leftBlinker), bool(carstate.rightBlinker)
-  if left_lamp != right_lamp:  # Hazards alone are not a lane-change request.
-    suppressed |= 1 if left_lamp else 2
+  left, right = bool(carstate.leftBlinker), bool(carstate.rightBlinker)
+  raw_left, raw_right = bool(carstate.leftBlinkerLampRaw), bool(carstate.rightBlinkerLampRaw)
+  feedback = bool(carstate.blinkerLampFeedbackValid)
+  if (left and right) or (feedback and raw_left and raw_right):
+    return 3  # Hazards are not a directional request.
 
-  # Use the actual stalk side before the first lamp edge, not the lever level
-  # (1=tap, 2=latched), which does not encode direction.
-  if carstate.blinkerLever:
+  # A physical tap is visible before the next model frame. A latched lever
+  # alone (a normal turn) must not make the lane display blink.
+  direction = 0
+  if carstate.blinkerLever == 1:
     stalk = getattr(CS, "blinker_stalks", None) or {}
-    left = bool(stalk.get("LEFT_BLINKER") or stalk.get("LEFT_BLINKER_TAP"))
-    right = bool(stalk.get("RIGHT_BLINKER") or stalk.get("RIGHT_BLINKER_TAP"))
-    if left or right:
-      suppressed |= int(left) | (int(right) << 1)
-    elif not suppressed:
-      return 0  # Direction unavailable: do not claim either line is white.
+    tap_left = bool(stalk.get("LEFT_BLINKER_TAP") or stalk.get("LEFT_BLINKER"))
+    tap_right = bool(stalk.get("RIGHT_BLINKER_TAP") or stalk.get("RIGHT_BLINKER"))
+    if tap_left != tap_right:
+      direction = 1 if tap_left else 2
 
-  meta = CS.MD.meta
-  state = getattr(meta.laneChangeState, "raw", meta.laneChangeState)
-  direction = getattr(meta.laneChangeDirection, "raw", meta.laneChangeDirection)
-  desire = getattr(meta.desire, "raw", meta.desire)
-  if state != 0 and direction in (1, 2):
-    suppressed |= direction
-  if desire in (3, 4):
-    suppressed |= desire - 2
-  if meta.atcBlinker in (1, 2):
-    suppressed |= meta.atcBlinker
-  # State 1: armed left overtake; 4/5: left/right driver approval.
-  # Passing and passive return evaluation alone are not a request.
-  if meta.autoOvertakeState in (1, 4):
-    suppressed |= 1
-  elif meta.autoOvertakeState == 5:
-    suppressed |= 2
+  if not direction and getattr(CS, "MD_valid", False):
+    direction = int(getattr(CS.MD.meta, "clusterLaneIntentDirection", 0))
+  if direction not in (1, 2):
+    return 3
 
-  # PreLaneChange can precede the publication of its direction. Use other
-  # current intent signals above, or retain the conservative grey fallback.
-  if state != 0 and not suppressed:
-    return 0
-  # Blink only a confirmed refused side. A conflict still falls back to
-  # both grey. The control loop is 100 Hz: 50 frames per half-period.
-  blocked = int(getattr(meta, "clusterLaneBlockedDirection", 0))
-  if blocked in (1, 2) and suppressed in (0, blocked):
-    return (3 & ~blocked) if frame % 100 < 50 else 3
-  return 3 & ~suppressed
+  lamp_active = (left or raw_left) if direction == 1 else (right or raw_right)
+  opposite = (right or (feedback and raw_right)) if direction == 1 else (left or (feedback and raw_left))
+  if opposite:
+    return 3  # Conflicting signals: never blink the opposite line.
+
+  # The debounced lamp remains active through its OFF phase. Follow fresh
+  # raw feedback, not the debounced bit, to match the actual lamp edges.
+  # Before the lamp starts (e.g. overtake preparation) use the existing
+  # 1-second nominal cluster blink cadence; no lamp is commanded here.
+  if feedback and lamp_active:
+    grey_phase = raw_left if direction == 1 else raw_right
+  else:
+    grey_phase = frame % 100 < 50
+  return (3 & ~direction) if grey_phase else 3
 
 
 def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
@@ -245,9 +237,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["STEER_REQ"] = 1 if lat_active else 0
     values["VALUE64"] = 0  # STEER_MODE, NEW_SIGNAL_2
     values["HAS_LANE_SAFETY"] = 0
-    # The stock camera's LKA_ACTIVE follows its lane recognition (1 left only,
-    # 2 right only, 3 both) and the cluster draws a recognized line white; with
-    # 0 the lines stay grey. Suspend white only on the requested side.
+    # Cluster display: white while engaged, blink the intended side only.
     values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
 
     values["DampingGain"] = 0 if lat_active else 100
