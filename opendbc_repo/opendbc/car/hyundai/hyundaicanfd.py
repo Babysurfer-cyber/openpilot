@@ -114,24 +114,20 @@ class CanBus(CanBusBase):
 
 
 def cluster_lane_display_value(CC, CS, frame):
-  """Display only: white while engaged; blink one intended lane with its lamp."""
+  """Display only: white while engaged; blink one intended lane at a fixed rate."""
   if not CC.enabled:
     return 0
 
   carstate = CS.out
-  left, right = bool(carstate.leftBlinker), bool(carstate.rightBlinker)
-  raw_left, raw_right = bool(carstate.leftBlinkerLampRaw), bool(carstate.rightBlinkerLampRaw)
-  feedback = bool(carstate.blinkerLampFeedbackValid)
-  if (left and right) or (feedback and raw_left and raw_right):
-    return 3  # Hazards are not a directional request.
-
-  # A physical tap is visible before the next model frame. A latched lever
-  # alone (a normal turn) must not make the lane display blink.
   direction = 0
+  # A physical one-touch input is available before the next model frame.
+  # A latched lever alone is not a lane-change request.
   if carstate.blinkerLever == 1:
     stalk = getattr(CS, "blinker_stalks", None) or {}
     tap_left = bool(stalk.get("LEFT_BLINKER_TAP") or stalk.get("LEFT_BLINKER"))
     tap_right = bool(stalk.get("RIGHT_BLINKER_TAP") or stalk.get("RIGHT_BLINKER"))
+    if tap_left and tap_right:
+      return 3
     if tap_left != tap_right:
       direction = 1 if tap_left else 2
 
@@ -140,20 +136,9 @@ def cluster_lane_display_value(CC, CS, frame):
   if direction not in (1, 2):
     return 3
 
-  lamp_active = (left or raw_left) if direction == 1 else (right or raw_right)
-  opposite = (right or (feedback and raw_right)) if direction == 1 else (left or (feedback and raw_left))
-  if opposite:
-    return 3  # Conflicting signals: never blink the opposite line.
-
-  # The debounced lamp remains active through its OFF phase. Follow fresh
-  # raw feedback, not the debounced bit, to match the actual lamp edges.
-  # Before the lamp starts (e.g. overtake preparation) use the existing
-  # 1-second nominal cluster blink cadence; no lamp is commanded here.
-  if feedback and lamp_active:
-    grey_phase = raw_left if direction == 1 else raw_right
-  else:
-    grey_phase = frame % 100 < 50
-  return (3 & ~direction) if grey_phase else 3
+  # Fixed nominal indicator cadence, independent of physical lamp feedback:
+  # 100 Hz control frames, 0.5 s grey and 0.5 s white.
+  return (3 & ~direction) if frame % 100 < 50 else 3
 
 
 def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
