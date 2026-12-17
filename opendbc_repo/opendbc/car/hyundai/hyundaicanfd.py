@@ -1,10 +1,11 @@
 import copy
 import math  # <--- 이 부분이 있는지 확인하고 없으면 추가
 import numpy as np
-from opendbc.car import CanBusBase
+from opendbc.car import CanBusBase, DT_CTRL
 from opendbc.car.crc import CRC16_XMODEM
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
 from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
+from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
 from openpilot.common.params import Params
 from opendbc.car.common.conversions import Conversions as CV
 from cereal import log
@@ -137,8 +138,10 @@ def cluster_lane_display_value(CC, CS, frame):
     return 3
 
   # Fixed nominal indicator cadence, independent of physical lamp feedback:
-  # 100 Hz control frames, 0.5 s grey and 0.5 s white.
-  return (3 & ~direction) if frame % 100 < 50 else 3
+  # Reuse the stock EV6 flasher period measured in the blinker-kick logs.
+  # At 100 Hz: 35 frames grey, 35 frames white (0.70 s total).
+  period_frames = round(LAMP_PERIOD / DT_CTRL)
+  return (3 & ~direction) if frame % period_frames < period_frames // 2 else 3
 
 
 def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
