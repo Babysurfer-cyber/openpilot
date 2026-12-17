@@ -55,12 +55,13 @@ Modes (AutoOvertake param, overtake_mode()): 0 off, 1 automatic overtake and aut
     least 10 km/h faster than the lead (or none). While the request waits, no turn signal is lit and no lane-change
     request reaches the FSM: only the cluster blinks the lane on that side (cluster_intent_direction) and the HUD
     asks for torque (display 4/5). One momentary press toward the side approves (TorqueApproval: the torque
-    condition of a lane change that needs torque, steeringPressed toward the side, on a frame where every check
-    passes); it need not be held. Only then the lamp and the lane-change request go out (_approval_signal); the
-    lane change starts once the lamp is seen lit and LaneChangeDelay passed, with every check passing again on the
-    start frame. A lamp that does not light within LAMP_CONFIRM_TIMEOUT_S or stops, a check that holds the start,
-    or no start within APPROVAL_START_MAX_S (+ LaneChangeDelay) withdraws the approval: the lamp goes off and the
-    request waits for a new press (released first). No approval within APPROVAL_WAIT_MAX_S of shown request
+    condition of a lane change that needs torque, steeringPressed toward the side, beginning while the request is
+    shown); it need not be held, and torque applied before the request showed never approves. Only then the lamp
+    and the lane-change request go out (_approval_signal); the lane change starts once the lamp is seen lit and
+    LaneChangeDelay passed, with every check passing again on the start frame. A lamp that does not light within
+    LAMP_CONFIRM_TIMEOUT_S or stops, a check that holds the start, or no start within APPROVAL_START_MAX_S
+    (+ LaneChangeDelay) withdraws the approval: the lamp goes off and the request waits for a new press (released
+    first). No approval within APPROVAL_WAIT_MAX_S of shown request
     (left or right) ends the request and asks again only after NO_APPROVAL_COOLDOWN_S. While a request (left or
     right) waits, a lane-number dropout (the estimate unknown or not yet confirmed again) or a moment the camera
     loses the target lane or its dashed line (LANE_VIEW_REASONS) holds it and ends the request only after
@@ -139,7 +140,7 @@ APPROVAL_LEAD_SLOWER_THAN_CRUISE_KPH = 10.0   # the lead this much (or more) bel
 APPROVAL_LEFT_LANE_SCAN_M = 100.0             # the nearest lane-1 car within this distance ...
 APPROVAL_LEFT_LANE_FASTER_KPH = 10.0          # ... at least this much faster than the lead (no car: fast)
 APPROVAL_WAIT_MAX_S = 5.0       # request shown (everything allowed): waiting for the driver's torque (overtake and return)
-APPROVAL_START_MAX_S = 2.0      # approved: the lane change must start within this (+ LaneChangeDelay), lamp included
+APPROVAL_START_MAX_S = 5.0      # approved: the lane change must start within this (+ LaneChangeDelay), lamp included
 APPROVAL_RETURN_BELOW_CRUISE_KPH = 2.0   # return condition A: every lane-2 car at or above the set speed - this
 NO_APPROVAL_COOLDOWN_S = 30.0   # no approval within APPROVAL_WAIT_MAX_S: do not ask again for this long
 APPROVAL_TRIGGER_LOST_S = 2.0   # mode 2 request: a lane-number or lane-view dropout ends it only after this; the
@@ -243,24 +244,29 @@ class TorqueApproval:
   """Mode 2: one press of the driver's steering torque toward the requested side approves one lane change.
 
   The press is the torque condition of a lane change that needs torque (LaneChangeNeedTorque 1, DesireHelper
-  torque_applied): carState.steeringPressed (EPS torque over the car's threshold) with the torque toward the side. It
-  counts on a frame where the request is shown (every check passed) and is kept from then on: the driver need not
-  keep steering. A press already held when the request is first shown counts on that frame. An approval that was
-  withdrawn (lamp not lit, a check failed, expired) is not given again by the same press: the torque must be
-  released first.
+  torque_applied): carState.steeringPressed (EPS torque over the car's threshold) with the torque toward the side.
+  Only a press that begins while the request is shown counts: its first frame is a shown frame and the request was
+  already shown on the frame before. It is kept from then on: the driver need not keep steering. Torque applied
+  before that never approves, however long it is held: before the request (ARMED, PASSING, RETURN_WAIT), while it
+  is held (a dropout or a solid line), on the frame it first shows, or the press that gave an approval that was
+  withdrawn (lamp not lit, a check failed, expired). The driver releases and presses again.
+  track() follows the press on every frame (AutoOvertake.update calls it first), so the start of a press is known
+  whatever the state.
   """
   def __init__(self) -> None:
+    self.held = {BLINKER_LEFT: False, BLINKER_RIGHT: False}     # pressed toward the side on the last frame
+    self.began = {BLINKER_LEFT: False, BLINKER_RIGHT: False}    # a press toward the side began on this frame
     self.reset()
 
   def reset(self) -> None:
+    """No approval. The press history (held/began) is kept: a press held through it still cannot approve."""
     self.approved = False
     self.age = 0.0              # time since the approval
-    self.release_needed = False
+    self.release_needed = False  # a press is held that began too early: it must be released first
+    self.was_shown = False      # the request was shown on the last waiting frame
 
   def withdraw(self) -> None:
-    self.approved = False
-    self.age = 0.0
-    self.release_needed = True
+    self.reset()
 
   @property
   def state(self) -> str:
@@ -271,16 +277,24 @@ class TorqueApproval:
     toward = carstate.steeringTorque > 0 if direction == BLINKER_LEFT else carstate.steeringTorque < 0
     return bool(carstate.steeringPressed) and toward
 
-  def update(self, carstate, direction: int, shown: bool) -> bool:
-    """Called on every waiting frame. True on the frame the press approves."""
-    pressed = self.pressed(carstate, direction)
-    if self.release_needed:
-      self.release_needed = pressed
+  def track(self, carstate) -> None:
+    """Every frame, before anything else: which side's press is held and which began on this frame."""
+    for direction in (BLINKER_LEFT, BLINKER_RIGHT):
+      pressed = self.pressed(carstate, direction)
+      self.began[direction] = pressed and not self.held[direction]
+      self.held[direction] = pressed
+
+  def update(self, direction: int, shown: bool) -> bool:
+    """Called on every waiting frame, after track(). True on the frame the press approves."""
+    was_shown, self.was_shown = self.was_shown, shown
+    if self.approved:
       return False
-    if shown and pressed and not self.approved:
+    if shown and was_shown and self.began[direction]:
       self.approved = True
       self.age = 0.0
+      self.release_needed = False
       return True
+    self.release_needed = self.held[direction]
     return False
 
 
@@ -388,6 +402,7 @@ class AutoOvertake:
     self.lamp_off_timer = 0.0        # time since the lamp was last seen on
     self.start_allowed_timer = 0.0
     self.approval_wait_timer = 0.0   # mode 2 request: shown and waiting for the driver's torque this long
+    self.request_wait_timer = 0.0    # mode 2 request: waiting for the torque (shown or held, not approved) this long
     self.lane_view_timer = 0.0       # mode 2 request: the camera's view of the target lane lost this long
     self.fsm_idle_timer = 0.0
     self.seen_starting = False
@@ -501,6 +516,7 @@ class AutoOvertake:
       self.lamp_on_timer = self.lamp_off_timer = 0.0
       self.start_allowed_timer = 0.0
       self.approval_wait_timer = 0.0
+      self.request_wait_timer = 0.0
       self.lane_view_timer = 0.0
       self.fsm_idle_timer = 0.0
       self.seen_starting = self.seen_finishing = False
@@ -905,8 +921,9 @@ class AutoOvertake:
 
     Waiting: no lane-change request and no lamp (request/lamp stay BLINKER_NONE, so the FSM stays off and
     modelV2.meta.atcBlinker is 0). The request is shown (awaiting_approval: HUD 4/5, the cluster blinks the side's
-    lane) on frames where every check passes and the lamp feedback is valid; one press toward the side on such a
-    frame approves (TorqueApproval). trigger_ok False (a held lane number or lane view) only holds it.
+    lane) on frames where every check passes and the lamp feedback is valid; one press toward the side that begins
+    while it is shown approves (TorqueApproval; a press held from before must be released first). trigger_ok False
+    (a held lane number or lane view) only holds it.
     Approved: the lamp and the lane-change request go out from that frame. The start is allowed once the lamp is
     seen lit and LaneChangeDelay passed, with every check passing again on the frame (DesireHelper adds its own).
     The approval is withdrawn (lamp off, wait for a new press) when the lamp is not lit within
@@ -955,7 +972,7 @@ class AutoOvertake:
     # waiting for the driver's torque: nothing is requested and no lamp is lit
     shown = trigger_ok and raw_valid
     self.awaiting_approval = shown
-    if self.approval.update(carstate, direction, shown):
+    if self.approval.update(direction, shown):
       self.awaiting_approval = False
       self.lamp_confirmed = False
       self.lamp_on_timer = self.lamp_off_timer = 0.0
@@ -968,8 +985,10 @@ class AutoOvertake:
       self.approval_wait_timer += DT_MDL
       if self.approval_wait_timer > APPROVAL_WAIT_MAX_S:
         return "no driver approval"
-    if self.state_timer > APPROVAL_WAIT_MAX_S + APPROVAL_TRIGGER_LOST_S:
-      return "no driver approval"   # held requests (dropouts) never stretch the wait beyond this
+    self.request_wait_timer += DT_MDL
+    if self.request_wait_timer > APPROVAL_WAIT_MAX_S + APPROVAL_TRIGGER_LOST_S:
+      return "no driver approval"   # held requests (dropouts) never stretch the wait beyond this (approved time
+                                    # is not waiting: a withdrawn approval leaves the rest of the wait)
     return ""
 
   def _withdraw_approval(self, direction: int, reason: str):
@@ -1006,6 +1025,7 @@ class AutoOvertake:
     window). Without it a blue line seen mid-change is the far line of the target lane, never the crossed one.
     bus_operation / apply_schedule: bus_lane_schedule's answer and whether the general lanes are numbered with it.
     mode: overtake_mode(AutoOvertake); a change while active ends the sequence and any pending approval."""
+    self.approval.track(carstate)   # every frame: a press that began before the request must never approve it
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
     self.awaiting_approval = False
