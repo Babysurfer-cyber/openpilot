@@ -37,29 +37,19 @@ namespace {
 constexpr int ED25519_PUBLIC_KEY_LEN = 32;
 constexpr int ED25519_SIGNATURE_LEN = 64;
 
-bool nonemptyModelFile(const QString &dir, const QString &name) {
-  QFileInfo fi(dir + "/" + name);
-  return fi.isFile() && fi.size() > 0;
-}
-
-bool hasModelPair(const QString &dir, const QString &stem) {
-  return nonemptyModelFile(dir, stem + "_tinygrad.pkl") &&
-         nonemptyModelFile(dir, stem + "_metadata.pkl");
-}
+const QStringList REQUIRED_MODEL_FILES = {
+  "driving_vision_tinygrad.pkl",
+  "driving_policy_tinygrad.pkl",
+  "driving_vision_metadata.pkl",
+  "driving_policy_metadata.pkl",
+};
 
 bool hasValidCustomModel(const QString &dir) {
-  if (!hasModelPair(dir, "driving_vision") ||
-      !(hasModelPair(dir, "driving_on_policy") || hasModelPair(dir, "driving_policy"))) return false;
-  bool hasOff = QFileInfo::exists(dir + "/driving_off_policy.onnx") ||
-                QFileInfo::exists(dir + "/driving_off_policy_tinygrad.pkl") ||
-                QFileInfo::exists(dir + "/driving_off_policy_metadata.pkl");
-  return !hasOff || hasModelPair(dir, "driving_off_policy");
-}
-
-QString installedModelName() {
-  if (!hasValidCustomModel(MODELS_DIR)) return {};
-  QString name = QString::fromStdString(Params().get("DrivingModelName")).trimmed();
-  return name.endsWith(" (Installing...)") ? QString() : name;
+  for (const QString &filename : REQUIRED_MODEL_FILES) {
+    QFileInfo fi(dir + "/" + filename);
+    if (!fi.exists() || fi.size() <= 0) return false;
+  }
+  return true;
 }
 
 QByteArray jsonDumpsString(const QString &s) {
@@ -363,11 +353,17 @@ void ModelManagerDialog::setupUI() {
 }
 
 void ModelManagerDialog::showCurrentModelInfo() {
-  QString modelName = installedModelName();
-  if (hasValidCustomModel(MODELS_DIR)) {
+  QString modelName = QString::fromStdString(Params().get("DrivingModelName")).trimmed();
+  if (modelName.isEmpty()) {
+    modelName = DEFAULT_MODEL_NAME;
+  }
+  bool hasCustomModel = hasValidCustomModel(MODELS_DIR);
+
+  if (hasCustomModel && !modelName.isEmpty()) {
     qint64 size = calculateDirSize(MODELS_DIR);
-    if (modelName.isEmpty()) modelName = tr("Custom (unidentified)");
-    currentModelLabel->setText(tr("Current Model: %1 (%2)").arg(modelName).arg(formatSize(size)));
+    currentModelLabel->setText(tr("Current Model: %1 (%2)")
+                                   .arg(modelName)
+                                   .arg(formatSize(size)));
   } else {
     currentModelLabel->setText(tr("Current Model: Default (Built-in)"));
   }
@@ -461,11 +457,7 @@ void ModelManagerDialog::parseModelList(const QJsonDocument &doc) {
       model.files[filename] = info;
     }
 
-    const bool hasVision = model.files.contains("driving_vision.onnx");
-    const bool hasPolicy = model.files.contains("driving_policy.onnx") ||
-                           model.files.contains("driving_on_policy.onnx");
-    const bool requireOff = model.id.compare("OPv7", Qt::CaseInsensitive) == 0;
-    if (hasVision && hasPolicy && (!requireOff || model.files.contains("driving_off_policy.onnx"))) {
+    if (model.files.size() >= 2) {  // 최소 2개 ONNX 파일 필요
       models.append(model);
     }
   }
@@ -480,7 +472,13 @@ void ModelManagerDialog::showModelList() {
   }
 
   // 현재 사용 중인 모델명 가져오기
-  QString currentModelName = installedModelName();
+  QString currentModelName = QString::fromStdString(Params().get("DrivingModelName")).trimmed();
+  if (currentModelName.endsWith(" (Installing...)")) {
+    currentModelName.chop(16);
+  }
+  if (currentModelName.isEmpty()) {
+    currentModelName = DEFAULT_MODEL_NAME;
+  }
 
   statusLabel->setText(tr("Select a model and tap Download"));
 
@@ -536,7 +534,13 @@ void ModelManagerDialog::onModelClicked(int row, int column) {
   downloadBtn->setEnabled(true);
 
   // 현재 사용 중인 모델명 가져오기
-  QString currentModelName = installedModelName();
+  QString currentModelName = QString::fromStdString(Params().get("DrivingModelName")).trimmed();
+  if (currentModelName.endsWith(" (Installing...)")) {
+    currentModelName.chop(16);
+  }
+  if (currentModelName.isEmpty()) {
+    currentModelName = DEFAULT_MODEL_NAME;
+  }
 
   // 선택된 모델 정보 표시
   for (const ModelInfo &model : models) {
@@ -569,7 +573,14 @@ void ModelManagerDialog::onDownloadClicked() {
   for (const ModelInfo &model : models) {
     if (model.id == selectedModelId) {
       // 현재 사용 중인 모델인지 확인
-      QString currentModelName = installedModelName();
+      QString currentModelName = QString::fromStdString(Params().get("DrivingModelName")).trimmed();
+      // "(Installing...)" 접미사 제거하여 비교
+      if (currentModelName.endsWith(" (Installing...)")) {
+        currentModelName.chop(16);  // " (Installing...)" 길이
+      }
+      if (currentModelName.isEmpty()) {
+        currentModelName = DEFAULT_MODEL_NAME;
+      }
       // 대소문자 무시 비교 (name 또는 id와 비교)
       bool isCurrentModel = (model.name.compare(currentModelName, Qt::CaseInsensitive) == 0) ||
                             (model.id.compare(currentModelName, Qt::CaseInsensitive) == 0);
@@ -718,7 +729,8 @@ void ModelManagerDialog::finalizeDownload() {
   // PendingModelName 파라미터에 모델명 저장 (재부팅 시 manager.py가 컴파일)
   Params params;
   params.put("PendingModelName", currentDownload.name.toStdString());
-  // Keep the active model name until manager has successfully installed the new files.
+  // DrivingModelName도 즉시 설정 (UI 표시용, 컴파일 완료 전에도 모델명 확인 가능)
+  params.put("DrivingModelName", currentDownload.name.toStdString() + " (Installing...)");
 
   statusLabel->setText(tr("Download complete!\n\n"
                           "The model will be compiled automatically on next boot.\n"
@@ -910,7 +922,6 @@ bool ModelManagerDialog::isValidFilename(const QString &filename) {
   // 허용된 파일명만 (allowlist) - ONNX 파일
   static QStringList allowedFiles = {
       "driving_policy.onnx",
-      "driving_on_policy.onnx",
       "driving_vision.onnx",
       "driving_off_policy.onnx"
   };

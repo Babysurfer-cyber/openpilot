@@ -32,7 +32,6 @@ from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
 from openpilot.common.file_chunker import read_file_chunked
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
-from openpilot.selfdrive.modeld.model_files import model_names
 
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
@@ -42,40 +41,62 @@ SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 CUSTOM_MODEL_PATH = Path('/data/models')
 DEFAULT_MODEL_PATH = Path(__file__).parent / 'models'
 
-def validate_model_files(base: Path) -> bool:
-    """Require complete compiled vision/policy pairs (and off-policy, if present)."""
-    valid = bool(model_names(base, compiled=True))
-    if not valid:
-        cloudlog.warning(f"Model files incomplete: {base}")
-    return valid
+# 모델에 필요한 필수 파일 목록
+REQUIRED_MODEL_FILES = [
+    'driving_vision_tinygrad.pkl',
+    'driving_policy_tinygrad.pkl',
+    'driving_vision_metadata.pkl',
+    'driving_policy_metadata.pkl',
+]
 
+def validate_model_files(base: Path) -> bool:
+    """모델 디렉토리의 4개 필수 파일 모두 존재하는지 검증"""
+    for filename in REQUIRED_MODEL_FILES:
+        filepath = base / filename
+        if not filepath.exists():
+            cloudlog.warning(f"Model file missing: {filepath}")
+            return False
+        if filepath.stat().st_size == 0:
+            cloudlog.warning(f"Model file empty: {filepath}")
+            return False
+    return True
 
 def get_model_paths():
-    """Use a complete custom model, otherwise the built-in model."""
-    names = model_names(CUSTOM_MODEL_PATH, compiled=True)
-    if names:
+    """커스텀 모델 폴더가 유효하면 사용, 아니면 기본 모델"""
+    if CUSTOM_MODEL_PATH.exists() and validate_model_files(CUSTOM_MODEL_PATH):
         cloudlog.info(f"Using custom model from {CUSTOM_MODEL_PATH}")
         base = CUSTOM_MODEL_PATH
     else:
         cloudlog.info("Using default built-in model")
         base = DEFAULT_MODEL_PATH
-        names = model_names(base, compiled=True)
-    if not names:
-        raise RuntimeError(f"Incomplete driving model files: {base}")
-    policy = names[1]
+
+    # on_policy 네이밍 우선 탐색, 없으면 기존 policy 네이밍
+    on_policy_pkl = base / 'driving_on_policy_tinygrad.pkl'
+    on_policy_meta = base / 'driving_on_policy_metadata.pkl'
+    if on_policy_pkl.exists() and on_policy_meta.exists():
+        policy_pkl = on_policy_pkl
+        policy_meta = on_policy_meta
+    else:
+        policy_pkl = base / 'driving_policy_tinygrad.pkl'
+        policy_meta = base / 'driving_policy_metadata.pkl'
+
     paths = {
         'vision_pkl': base / 'driving_vision_tinygrad.pkl',
-        'policy_pkl': base / f'{policy}_tinygrad.pkl',
+        'policy_pkl': policy_pkl,
         'vision_meta': base / 'driving_vision_metadata.pkl',
-        'policy_meta': base / f'{policy}_metadata.pkl',
+        'policy_meta': policy_meta,
         'models_dir': base,
     }
-    if 'driving_off_policy' in names:
-        cloudlog.info(f"Off-policy model found at {base}")
-        paths['off_policy_pkl'] = base / 'driving_off_policy_tinygrad.pkl'
-        paths['off_policy_meta'] = base / 'driving_off_policy_metadata.pkl'
-    return paths
 
+    # off-policy 모델이 있으면 경로 추가
+    off_policy_pkl = base / 'driving_off_policy_tinygrad.pkl'
+    off_policy_meta = base / 'driving_off_policy_metadata.pkl'
+    if off_policy_pkl.exists() and off_policy_meta.exists():
+        cloudlog.info(f"Off-policy model found at {base}")
+        paths['off_policy_pkl'] = off_policy_pkl
+        paths['off_policy_meta'] = off_policy_meta
+
+    return paths
 
 LAT_SMOOTH_SECONDS = 0.13
 LONG_SMOOTH_SECONDS = 0.3
