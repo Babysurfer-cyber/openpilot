@@ -4046,8 +4046,16 @@ public:
 
         // bottom_left
         QString gitBranch = QString::fromStdString(params.get("GitBranch"));
-        // this branch always runs the built-in Scarab model; DrivingModelName belongs to the model selector
-        QString drivingModelName = "Scarab";
+        QString drivingModelName = QString::fromStdString(params.get("DrivingModelName"));
+
+        // 👇 [이 부분 추가!] 화면에 그리기 전에 (Installing...) 꼬리표가 있으면 잘라냅니다.
+        if (drivingModelName.endsWith(" (Installing...)")) {
+            drivingModelName.chop(16);
+        }
+
+        if (drivingModelName.isEmpty()) {
+            drivingModelName = DEFAULT_MODEL_NAME;
+        }
         sprintf(bottom_left, "%s (%s)", gitBranch.toStdString().c_str(), drivingModelName.toStdString().c_str());
 
         // bottom_right

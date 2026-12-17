@@ -1,23 +1,17 @@
 import os
 import glob
-from SCons.Script import Action
 from openpilot.common.file_chunker import chunk_file, get_chunk_paths
-from openpilot.selfdrive.modeld import scarab_runtime
 
 Import('env', 'arch')
 chunker_file = File("#common/file_chunker.py")
 lenv = env.Clone()
 
 tinygrad_root = env.Dir("#").abspath
-def source_files(directory):
-  return ["#"+x for x in glob.glob(env.Dir(directory).relpath + "/**", recursive=True, root_dir=tinygrad_root)
-          if 'pycache' not in x and os.path.isfile(os.path.join(tinygrad_root, x))]
-tinygrad_files = source_files("#tinygrad_repo")
+tinygrad_files = ["#"+x for x in glob.glob(env.Dir("#tinygrad_repo").relpath + "/**", recursive=True, root_dir=tinygrad_root)
+                  if 'pycache' not in x and os.path.isfile(os.path.join(tinygrad_root, x))]
 
 def estimate_pickle_max_size(onnx_size):
   return 1.2 * onnx_size  + 10 * 1024 * 1024  # 20% + 10MB is plenty
-
-# ***** driver monitoring: legacy tinygrad_repo runtime *****
 
 # compile warp
 # THREADS=0 is need to prevent bug: https://github.com/tinygrad/tinygrad/issues/14689
@@ -27,7 +21,7 @@ tg_flags = {
 }.get(arch, 'DEV=CPU CPU_LLVM=1 THREADS=0')
 
 # Get model metadata
-for model_name in ['dmonitoring_model']:
+for model_name in ['driving_vision', 'driving_policy', 'dmonitoring_model']:
   fn = File(f"models/{model_name}").abspath
   script_files = [File(Dir("#selfdrive/modeld").File("get_model_metadata.py").abspath)]
   cmd = f'{tg_flags} python3 {Dir("#selfdrive/modeld").abspath}/get_model_metadata.py {fn}.onnx'
@@ -64,31 +58,28 @@ def tg_compile(flags, model_name):
     do_chunk,
   )
 
-tg_compile(tg_flags, 'dmonitoring_model')
+# Compile small models
+for model_name in ['driving_vision', 'driving_policy', 'dmonitoring_model']:
+  tg_compile(tg_flags, model_name)
 
-# ***** Scarab driving model: pinned upstream tinygrad (tinygrad_scarab/) *****
-# scarab_runtime.py holds upstream openpilot's compiler flags for these weights and
-# checks the ONNX hash. compile_onnx.py and compile_warp.py verify the captured JIT,
-# a changed input and the saved artifact before the target is written.
+# Off-policy model metadata (conditional: only if onnx exists)
+_off_policy_fn = File("models/driving_off_policy").abspath
+if os.path.exists(_off_policy_fn + ".onnx"):
+  _off_policy_script = [File(Dir("#selfdrive/modeld").File("get_model_metadata.py").abspath)]
+  _off_policy_cmd = f'{tg_flags} python3 {Dir("#selfdrive/modeld").abspath}/get_model_metadata.py {_off_policy_fn}.onnx'
+  lenv.Command(_off_policy_fn + "_metadata.pkl", [_off_policy_fn + ".onnx"] + tinygrad_files + _off_policy_script, _off_policy_cmd)
+  tg_compile(tg_flags, 'driving_off_policy')
 
-def scarab_compiler_available():
-  if arch == 'larch64':
-    return True
-  # tinygrad's CPU:LLVM backend needs libLLVM on PC
-  return scarab_runtime.find_llvm() is not None
-
-if scarab_compiler_available():
-  # the runtime and compiler sources only: a README or manifest edit must not trigger a recompile on the device
-  scarab_deps = source_files("#tinygrad_scarab/tinygrad") + source_files("#tinygrad_scarab/examples") + \
-                [File("scarab_runtime.py"), File("#system/camerad/cameras/nv12_info.py")]
-  scarab_cmd = f'python3 {File("scarab_runtime.py").abspath}'
-  onnx_path = File("models/driving_supercombo.onnx").abspath
-  model_pkl = File("models/scarab_tinygrad.pkl").abspath
-  lenv.Command(model_pkl, [onnx_path] + scarab_deps,
-               Action(f'{scarab_cmd} model --onnx {onnx_path} --output {model_pkl}', "  [SCARAB] $TARGET"))
-  for cam in [_ar_ox_fisheye, _os_fisheye]:
-    w, h = cam.width, cam.height
-    warp_pkl = File(f"models/scarab_warp_{w}x{h}_tinygrad.pkl").abspath
-    lenv.Command(warp_pkl, scarab_deps, Action(f'{scarab_cmd} warp --camera {w}x{h} --output {warp_pkl}', "  [SCARAB] $TARGET"))
-else:
-  print("\033[93mmodeld: LLVM not found, skipping Scarab compilation. Install LLVM to compile the driving model.\033[0m")
+# Compile BIG model if USB GPU is available
+if "USBGPU" in os.environ:
+  import subprocess
+  # because tg doesn't support multi-process
+  devs = subprocess.check_output('python3 -c "from tinygrad import Device; print(list(Device.get_available_devices()))"', shell=True, cwd=env.Dir('#').abspath)
+  if b"AMD" in devs:
+    print("USB GPU detected... building")
+    flags = "DEV=AMD AMD_IFACE=USB AMD_LLVM=1 NOLOCALS=0 IMAGE=0"
+    bp = tg_compile(flags, "big_driving_policy")
+    bv = tg_compile(flags, "big_driving_vision")
+    lenv.SideEffect('lock', [bp, bv])  # tg doesn't support multi-process so build serially
+  else:
+    print("USB GPU not detected... skipping")
