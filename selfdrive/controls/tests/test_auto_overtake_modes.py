@@ -299,7 +299,7 @@ def test_approval_wait_values():
   assert ovt_module.APPROVAL_WAIT_MAX_S == 5.0
   assert ovt_module.APPROVAL_WAIT_MAX_S + ovt_module.APPROVAL_TRIGGER_LOST_S == 7.0   # with held starts
   assert ovt_module.START_WAIT_MAX_S == 10.0                                          # mode 1 unchanged
-  assert ovt_module.APPROVAL_START_MAX_S == 2.0                                       # approved: start within
+  assert ovt_module.APPROVAL_START_MAX_S == 5.0                                       # approved: start within
   assert ovt_module.LAMP_CONFIRM_TIMEOUT_S == 1.0 and ovt_module.LAMP_LOST_S == 1.5
 
 
@@ -339,8 +339,13 @@ def test_settings_describe_the_tuned_values():
   assert "5km/h 이상 느린 차가 있으면 복귀하지 않습니다" in descr
   assert "설정속도보다 10km/h 이상 느리고, 좌측 차로 100m 이내" in descr
   assert "5초 안에" in descr and "설정속도 -2km/h 이상" in descr
+  assert "승인은 5초 + 차선변경 지연 설정값 동안 유효합니다" in descr
+  assert "요청이 표시되기 전부터 주던 토크는 승인되지 않습니다" in descr
+  assert "5 s + the lane change delay setting" in found[0]["edescr"] and "5秒+变道延迟设定值" in found[0]["cdescr"]
   menu = (ROOT / "selfdrive/ui/qt/offroad/settings.cc").read_text()
   assert "no lane-2 car 5 km/h or more below" in menu and "set speed - 2 km/h" in menu and "within 5 s" in menu
+  assert "torque applied before the request shows does not count" in menu
+  assert "the approval lasts 5 s + the lane change delay setting" in menu
 
 
 # ───────────────────────── mode 2: overtake ─────────────────────────
@@ -406,19 +411,44 @@ def test_mode2_a_short_press_toward_the_side_starts(monkeypatch):
   assert rig.run_until(S.CHANGING_LEFT, 0.2)
 
 
-def test_mode2_a_press_held_from_before_counts_only_once_the_request_allows_the_start(monkeypatch):
+def test_mode2_a_press_held_from_before_the_request_never_approves(monkeypatch):
   rig = mode2(monkeypatch)
-  torque(rig, 'left')   # the driver already leans on the wheel
+  torque(rig, 'left')   # the driver already leans on the wheel before anything is asked
   assert rig.run_until(S.ARMED, 8.0)
-  for _ in range(frames(4.0)):
+  assert rig.run_until(S.SIGNAL_LEFT, 4.0)
+  for _ in range(frames(2.0)):          # the request is shown with the press still held: it never approves
     rig.step()
-    if rig.helper.lane_change_state == LCS.laneChangeStarting:
-      break
-    # nothing starts before the request is shown and every check passes (lamp lit, target lane clear)
-    assert rig.ovt.state in (S.ARMED, S.SIGNAL_LEFT)
-  assert rig.helper.lane_change_state == LCS.laneChangeStarting
-  # the start frame: the request was signaled, the lamp seen lit and every check passed on this frame
+    assert rig.ovt.state == S.SIGNAL_LEFT and rig.ovt.awaiting_approval
+    assert not rig.ovt.approval.approved and rig.ovt.approval.state == "release"
+    lamp_off_while_waiting(rig, 'left')
+  assert approve(rig, 'left')           # released, then pressed while the request is shown: it starts
   assert rig.ovt.state == S.SIGNAL_LEFT and rig.ovt.lamp_confirmed and rig.ovt.start_allowed
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_mode2_a_press_that_begins_before_the_request_shows_never_approves(monkeypatch, side):
+  # ARMED (overtake) or RETURN_WAIT (return): the press begins one frame before the request is shown
+  if side == 'left':
+    rig = mode2(monkeypatch)
+    assert rig.run_until(S.ARMED, 8.0)
+    signal = S.SIGNAL_LEFT
+  else:
+    rig = lane1(monkeypatch)
+    assert rig.run_until(S.RETURN_WAIT, ln.CONFIRM_S + 2.0)
+    signal = S.SIGNAL_RIGHT
+  while rig.ovt.state != signal:
+    torque(rig, side)                   # (re)pressed every frame until the request appears
+    rig.step()
+    assert rig.ovt.state != S.IDLE
+  for _ in range(frames(1.0)):
+    rig.step()
+    assert not rig.ovt.approval.approved and rig.helper.atc_blinker == 0
+  assert rig.ovt.awaiting_approval and rig.ovt.approval.state == "release"
+  torque(rig, None)
+  rig.step()
+  assert rig.ovt.approval.state == "waiting"
+  press_once(rig, side)                 # a press that begins while the request is shown approves
+  approved_lamp_requested(rig, side)
 
 
 def test_mode2_opposite_torque_cancels(monkeypatch):
@@ -743,7 +773,13 @@ def test_mode2_line_type_flicker_does_not_end_the_request(monkeypatch):
     assert rig.ovt.state == S.SIGNAL_LEFT and not rig.ovt.start_allowed and not rig.ovt.approval.approved
     lamp_off_while_waiting(rig, 'left')
   rig.state.leftLaneLine = WHITE_DASHED
-  rig.step()                              # shown again with the press still held: it approves on this frame
+  for _ in range(frames(0.5)):            # shown again with the press still held: a press from the hold never counts
+    rig.step()
+    assert rig.ovt.awaiting_approval and rig.ovt.approval.state == "release"
+    lamp_off_while_waiting(rig, 'left')
+  torque(rig, None)
+  rig.step()
+  press_once(rig, 'left')                 # released and pressed again while shown: it approves
   approved_lamp_requested(rig, 'left')
   rig.step()
   assert rig.helper.lane_change_state == LCS.laneChangeStarting
@@ -807,6 +843,7 @@ def test_mode2_return_lane_view_flicker_keeps_the_request(monkeypatch):
     assert rig.ovt.state == S.SIGNAL_RIGHT and not rig.ovt.start_allowed
     lamp_off_while_waiting(rig, 'right')
   rig.state.rightLaneLine = WHITE_DASHED
+  rig.step()                              # shown again: a press must begin after this frame
   press_once(rig, 'right')
   approved_lamp_requested(rig, 'right')
   rig.step()
@@ -849,6 +886,12 @@ class _Torque:
     self.steeringPressed, self.steeringTorque = pressed, value
 
 
+def step_approval(approval, carstate, direction, shown):
+  """One frame as AutoOvertake runs it: track() first, then update() while the request waits."""
+  approval.track(carstate)
+  return approval.update(direction, shown)
+
+
 @pytest.mark.parametrize("direction,pressed,value,approved", [
   (BLINKER_LEFT, True, 1., True),
   (BLINKER_LEFT, True, -1., False),     # the wrong way
@@ -861,29 +904,72 @@ class _Torque:
 def test_torque_approval_is_the_lane_change_torque_condition(direction, pressed, value, approved):
   # DesireHelper: torque_applied = steeringPressed and (torque > 0 left / torque < 0 right), on the frame.
   approval = TorqueApproval()
-  assert approval.update(_Torque(pressed, value), direction, shown=True) == approved
+  assert not step_approval(approval, _Torque(), direction, shown=True)   # the request shows, nothing pressed
+  assert step_approval(approval, _Torque(pressed, value), direction, shown=True) == approved
   assert approval.approved == approved
   assert approval.state == ("approved" if approved else "waiting")
-  assert not approval.update(_Torque(), direction, shown=True)   # released: a given approval is kept
+  assert not step_approval(approval, _Torque(), direction, shown=True)   # released: a given approval is kept
   assert approval.approved == approved
   approval.reset()
   assert not approval.approved and approval.state == "waiting"
 
 
-def test_torque_approval_counts_only_while_shown_and_once():
+def test_torque_approval_counts_only_a_press_that_begins_while_shown_and_once():
   approval = TorqueApproval()
-  press = _Torque(True, 1.)
-  assert not approval.update(press, BLINKER_LEFT, shown=False)   # the request is not shown (held): no approval
-  assert approval.update(press, BLINKER_LEFT, shown=True)        # a press held from before counts once shown
-  assert not approval.update(press, BLINKER_LEFT, shown=True)    # once: True only on the approving frame
-  approval.age = 0.7
-  approval.withdraw()                                            # lamp not lit, a check failed or expired
-  assert not approval.approved and approval.age == 0.0 and approval.state == "release"
+  free, press = _Torque(), _Torque(True, 1.)
+  assert not step_approval(approval, free, BLINKER_LEFT, shown=False)
+  assert not step_approval(approval, press, BLINKER_LEFT, shown=False)   # begins while held (not shown)
   for _ in range(5):
-    assert not approval.update(press, BLINKER_LEFT, shown=True)  # the same press does not approve again
-  assert not approval.update(_Torque(), BLINKER_LEFT, shown=True)   # released
+    assert not step_approval(approval, press, BLINKER_LEFT, shown=True)  # shown later: a press from before never counts
+    assert approval.state == "release"
+  assert not step_approval(approval, free, BLINKER_LEFT, shown=True)     # released
   assert approval.state == "waiting"
-  assert approval.update(press, BLINKER_LEFT, shown=True)        # a new press approves
+  assert step_approval(approval, press, BLINKER_LEFT, shown=True)        # a new press approves
+  assert not step_approval(approval, press, BLINKER_LEFT, shown=True)    # once: True only on the approving frame
+  approval.age = 0.7
+  approval.withdraw()                                                     # lamp not lit, a check failed or expired
+  assert not approval.approved and approval.age == 0.0
+  for _ in range(5):
+    assert not step_approval(approval, press, BLINKER_LEFT, shown=True)  # the same press does not approve again
+    assert approval.state == "release"
+  assert not step_approval(approval, free, BLINKER_LEFT, shown=True)     # released
+  assert approval.state == "waiting"
+  assert step_approval(approval, press, BLINKER_LEFT, shown=True)        # a new press does
+
+
+def test_torque_approval_ignores_a_press_before_the_request_or_on_its_first_frame():
+  # before the request (ARMED, PASSING, RETURN_WAIT) only track() runs: the press is followed, not counted
+  approval = TorqueApproval()
+  approval.track(_Torque(True, 1.))
+  approval.track(_Torque(True, 1.))
+  assert not approval.update(BLINKER_LEFT, shown=True)    # the request shows with the press held
+  assert approval.state == "release"
+  # a press that begins on the very frame the request first shows came before it too
+  approval = TorqueApproval()
+  approval.track(_Torque())
+  assert not step_approval(approval, _Torque(True, 1.), BLINKER_LEFT, shown=True)
+  assert approval.state == "release"
+  # the same after a hold: the press must begin once the request is shown again
+  approval = TorqueApproval()
+  assert not step_approval(approval, _Torque(), BLINKER_LEFT, shown=False)
+  assert not step_approval(approval, _Torque(True, 1.), BLINKER_LEFT, shown=True)
+  assert not step_approval(approval, _Torque(), BLINKER_LEFT, shown=True)
+  assert step_approval(approval, _Torque(True, 1.), BLINKER_LEFT, shown=True)
+  # a new state (or the mode changed) resets the approval but keeps the press history
+  approval.reset()
+  assert not step_approval(approval, _Torque(), BLINKER_RIGHT, shown=True)
+  approval.track(_Torque(True, -1.))
+  approval.reset()
+  for _ in range(3):
+    assert not step_approval(approval, _Torque(True, -1.), BLINKER_RIGHT, shown=True)   # held across the reset
+    assert approval.state == "release"
+
+
+def test_auto_overtake_follows_the_press_on_every_frame():
+  src = (ROOT / "selfdrive/controls/lib/desire_lib/auto_overtake.py").read_text()
+  body = src[src.index("  def update(self, *, carstate"):]
+  body = body[body.index('"""', body.index('"""') + 3) + 3:]
+  assert body.lstrip().startswith("self.approval.track(carstate)")   # before any early return
 
 
 # ───────────────────────── HUD ─────────────────────────
@@ -1041,25 +1127,35 @@ def test_mode2_lamp_that_stops_withdraws_the_approval(monkeypatch):
   assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state != LCS.laneChangeStarting
 
 
-def test_mode2_approval_expires_without_a_start(monkeypatch):
-  rig = waiting(monkeypatch, 'left')
+@pytest.mark.parametrize("delay", [0, 10, 20])   # LaneChangeDelay 0 / 1.0 / 2.0 s
+def test_mode2_approval_expires_5s_plus_the_lane_change_delay_without_a_start(monkeypatch, delay):
+  rig = waiting(monkeypatch, 'left', LaneChangeDelay=delay)
   # DesireHelper's own start checks (target lane / side object) keep refusing the start
   monkeypatch.setattr(AutoOvertake, "torque_approved", property(lambda self: False))
   press_once(rig, 'left')
   approved_lamp_requested(rig, 'left')
+  validity = ovt_module.APPROVAL_START_MAX_S + delay / 10.
   withdrawn = None
-  for i in range(frames(3.0)):
+  for i in range(frames(validity + 1.0)):
     rig.step()
     assert rig.helper.lane_change_state != LCS.laneChangeStarting
     if not rig.ovt.approval.approved:
       withdrawn = i
       break
+    assert rig.helper.atc_blinker == 1 and rig.ovt.state == S.SIGNAL_LEFT   # the approval holds the whole time
   assert withdrawn is not None
-  assert frames(ovt_module.APPROVAL_START_MAX_S) - 2 <= withdrawn <= frames(ovt_module.APPROVAL_START_MAX_S) + 1
+  assert frames(validity) - 2 <= withdrawn <= frames(validity) + 1
   assert rig.ovt.reason == "approval withdrawn: approval expired" and rig.ovt.state == S.SIGNAL_LEFT
   assert rig.helper.atc_blinker == 0 and rig.ovt.lamp == BLINKER_NONE
   rig.step()
   assert rig.helper.lane_change_state == LCS.off
+  # the time the approval held is not waiting time: the request still asks, and a new press approves again
+  for _ in range(frames(0.5)):
+    rig.step()
+    assert rig.ovt.state == S.SIGNAL_LEFT and rig.ovt.awaiting_approval
+    lamp_off_while_waiting(rig, 'left')
+  press_once(rig, 'left')
+  approved_lamp_requested(rig, 'left')
 
 
 @pytest.mark.parametrize("cause,reasons", [
