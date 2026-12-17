@@ -36,6 +36,11 @@ class Drive:
     self.state.mdps = self.state.lfa = self.state.lfa_alt = None
     self.state.adrv_0x161 = self.state.steer_touch_2af = None
     self.state.controls_ready_count = 201
+    self.state.out = structs.CarState.new_message()
+    self.state.MD_valid = True
+    self.state.MD = SimpleNamespace(meta=SimpleNamespace(
+      laneChangeState=0, desire=0, atcBlinker=0, autoOvertakeState=0,
+    ))
     self.pt = CANParser(DBC, [("MDPS", 100)] if registered else [], BUSES.ECAN)
     commands = [("LFA_ALT", 100)] if angle else [("LFA", 100)]
     self.cam = CANParser(DBC, commands if registered else [], BUSES.CAM)
@@ -273,7 +278,7 @@ def lfa_payload(messages):
 
 @pytest.mark.parametrize("active", (False, True))
 def test_engaged_torque_lfa_draws_both_cluster_lane_lines_white(active):
-  # Engaged cruise with lateral paused (driver override, lane change) keeps the lines white.
+  # Engaged cruise with lateral paused but no maneuver keeps the lines white.
   drive = Drive()
   drive.ready()
   output = decode(drive.output(active=active, enabled=True), "LFA", BUSES.ECAN)
@@ -305,3 +310,73 @@ def test_cluster_lane_lines_change_only_display_bits_never_panda_checked_ones():
   # panda's steering check: TORQUE_REQUEST bits 41-51 and STEER_REQ bit 52
   assert (((after[6] & 0xF) << 7) | (after[5] >> 1)) - 1024 == 0
   assert after[6] >> 4 & 1 == 0
+
+
+@pytest.mark.parametrize("car_fields,meta_fields", (
+  ({"blinkerLever": 1}, {}),
+  ({"blinkerLever": 2}, {}),
+  ({"leftBlinker": True}, {}),
+  ({"rightBlinker": True}, {}),
+  ({}, {"atcBlinker": 1}),
+  ({}, {"atcBlinker": 2}),
+  ({}, {"laneChangeState": 1}),
+  ({}, {"laneChangeState": 2}),
+  ({}, {"laneChangeState": 3}),
+  ({}, {"desire": 3}),
+  ({}, {"desire": 4}),
+  ({}, {"autoOvertakeState": 1}),
+  ({}, {"autoOvertakeState": 4}),
+  ({}, {"autoOvertakeState": 5}),
+))
+def test_cluster_lane_white_pauses_and_restores_without_changing_steering(car_fields, meta_fields):
+  drive = Drive()
+  drive.ready()
+  baseline = lfa_payload(drive.output(active=True))
+  for name, value in car_fields.items():
+    setattr(drive.state.out, name, value)
+  for name, value in meta_fields.items():
+    setattr(drive.state.MD.meta, name, value)
+  messages = drive.output(active=True)
+  output = decode(messages, "LFA", BUSES.ECAN)
+  assert output["LKA_ACTIVE"] == 0
+  assert output["HAS_LANE_SAFETY"] == 0
+  assert output["LKA_MODE"] == 2
+  assert output["STEER_REQ"] == 1
+  assert output["TORQUE_REQUEST"] == 40
+
+  # Independently initialized packers have identical counter values.
+  reference = Drive()
+  reference.ready()
+  reference.state.out = drive.state.out
+  reference.state.MD = drive.state.MD
+  after = lfa_payload(reference.output(active=True))
+  changed = {bit for bit in range(len(baseline) * 8) if (baseline[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
+  assert {27, 28} <= changed <= set(range(16)) | {27, 28}
+
+  drive.state.out = structs.CarState.new_message()
+  drive.state.MD.meta = SimpleNamespace(laneChangeState=0, desire=0, atcBlinker=0, autoOvertakeState=0)
+  assert decode(drive.output(active=True), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+
+
+@pytest.mark.parametrize("overtake_state", (0, 2, 3))
+def test_no_active_lane_change_request_keeps_white_during_pass_or_return_evaluation(overtake_state):
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.autoOvertakeState = overtake_state
+  assert decode(drive.output(active=True), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+
+
+def test_stale_model_leaves_lines_grey_until_fresh_idle_model():
+  drive = Drive()
+  drive.ready()
+  drive.state.MD_valid = False
+  assert decode(drive.output(active=True), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  drive.state.MD_valid = True
+  assert decode(drive.output(active=True), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+
+
+def test_hazard_lamps_alone_do_not_indicate_lane_change():
+  drive = Drive()
+  drive.ready()
+  drive.state.out.leftBlinker = drive.state.out.rightBlinker = True
+  assert decode(drive.output(active=True), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
