@@ -225,27 +225,36 @@ def compile_pending_model() -> None:
   MODELS_DIR = Path("/data/models")
   MODELS_BACKUP_DIR = Path("/data/models_backup")
 
-  if not MODELS_TMP_DIR.exists():
-    return
-
-  # Check if ONNX files exist
-  vision_onnx = MODELS_TMP_DIR / "driving_vision.onnx"
-  policy_onnx = MODELS_TMP_DIR / "driving_policy.onnx"
-
-  if not vision_onnx.exists() or not policy_onnx.exists():
-    cloudlog.warning("model_compile: ONNX files not found, cleaning up")
-    shutil.rmtree(MODELS_TMP_DIR, ignore_errors=True)
-    return
-
-  cloudlog.warning("model_compile: Found pending model, starting compilation...")
+  from openpilot.selfdrive.modeld.model_files import model_names
 
   params = Params()
+  # Old selectors wrote the pending name as if it were the active model.
+  # Do not retain that unverified label, or a label for a missing model.
+  active_name = params.get("DrivingModelName")
+  if active_name and (active_name.endswith(" (Installing...)")
+                      or not model_names(MODELS_DIR, compiled=True)):
+    params.remove("DrivingModelName")
+
+  if not MODELS_TMP_DIR.exists():
+    params.remove("PendingModelName")
+    return
+
   model_name = params.get("PendingModelName")
   if not model_name:
     cloudlog.warning("model_compile: PendingModelName is empty, cleaning up")
     shutil.rmtree(MODELS_TMP_DIR, ignore_errors=True)
     return
 
+  require_off = model_name.casefold() == "opv7"
+  names = model_names(MODELS_TMP_DIR, compiled=False, require_off_policy=require_off)
+  if not names:
+    cloudlog.error("model_compile: Required ONNX files missing or empty")
+    shutil.rmtree(MODELS_TMP_DIR, ignore_errors=True)
+    params.remove("PendingModelName")
+    return
+
+  cloudlog.warning(f"model_compile: Found pending {model_name}, compiling {names}")
+  swapped = False
   try:
     openpilot_dir = "/data/openpilot"
     metadata_script = f"{openpilot_dir}/selfdrive/modeld/get_model_metadata.py"
@@ -258,14 +267,7 @@ def compile_pending_model() -> None:
     env["JIT_BATCH_SIZE"] = "0"
     env["IMAGE"] = "2"
 
-    # off-policy 모델이 있으면 함께 컴파일
-    model_names = ["driving_vision", "driving_policy"]
-    off_policy_onnx = MODELS_TMP_DIR / "driving_off_policy.onnx"
-    if off_policy_onnx.exists():
-      model_names.append("driving_off_policy")
-      cloudlog.warning("model_compile: Off-policy model detected, will compile 3 models")
-
-    for model in model_names:
+    for model in names:
       onnx_path = str(MODELS_TMP_DIR / f"{model}.onnx")
       pkl_path = str(MODELS_TMP_DIR / f"{model}_tinygrad.pkl")
       meta_path = str(MODELS_TMP_DIR / f"{model}_metadata.pkl")
@@ -295,32 +297,37 @@ def compile_pending_model() -> None:
     for warp_file in builtin_models.glob("warp_*_tinygrad.pkl"):
       shutil.copy2(warp_file, MODELS_TMP_DIR / warp_file.name)
 
-    # Install: backup → swap → cleanup
+    if model_names(MODELS_TMP_DIR, compiled=True, require_off_policy=require_off) != names:
+      raise RuntimeError("Compiled model files missing or empty")
+
+    # Publish only a complete model. Keep the previous directory until the
+    # active name has been committed, so compilation errors leave it intact.
     cloudlog.warning("model_compile: Installing model...")
-
-    if MODELS_BACKUP_DIR.exists():
-      shutil.rmtree(MODELS_BACKUP_DIR)
-
     if MODELS_DIR.exists():
+      if MODELS_BACKUP_DIR.exists():
+        shutil.rmtree(MODELS_BACKUP_DIR)
       MODELS_DIR.rename(MODELS_BACKUP_DIR)
-
     MODELS_TMP_DIR.rename(MODELS_DIR)
-
-    if MODELS_BACKUP_DIR.exists():
-      shutil.rmtree(MODELS_BACKUP_DIR)
+    swapped = True
 
     params.put("DrivingModelName", model_name)
     params.remove("PendingModelName")
-
     cloudlog.warning(f"model_compile: Successfully installed {model_name}")
+    shutil.rmtree(MODELS_BACKUP_DIR, ignore_errors=True)
 
   except Exception as e:
     cloudlog.error(f"model_compile: Failed - {e}")
     shutil.rmtree(MODELS_TMP_DIR, ignore_errors=True)
-    # 백업에서 기존 모델 복원
+    if swapped:
+      shutil.rmtree(MODELS_DIR, ignore_errors=True)
     if MODELS_BACKUP_DIR.exists() and not MODELS_DIR.exists():
       MODELS_BACKUP_DIR.rename(MODELS_DIR)
       cloudlog.warning("model_compile: Restored previous model from backup")
+    if swapped:
+      if active_name and not active_name.endswith(" (Installing...)") and model_names(MODELS_DIR, compiled=True):
+        params.put("DrivingModelName", active_name)
+      else:
+        params.remove("DrivingModelName")
     params.remove("PendingModelName")
 
 
