@@ -1,11 +1,12 @@
 """AutoOvertake mode 2: one prompt sound when the driver's steering torque is requested.
 
-modelV2.meta.autoOvertakeState 4 (left torque request) and 5 (right torque request) are shown only while the lamp is
-lit and the target lane was rechecked. The existing preLaneChange alert (no sound) and the lane-change-steer HUD icon
-already show it; this adds the existing prompt sound (EventName.audioPrompt) once:
+modelV2.meta.autoOvertakeState 4 (left torque request) and 5 (right torque request) are shown only while the request
+waits for the driver's approval with every check passing. The turn signal stays off then (it lights only after the
+approval) and the lane-change FSM stays off, so the HUD label and the cluster's blinking lane show it; this adds the
+existing prompt sound (EventName.audioPrompt) once:
 - on the model frame the state enters 4 or 5 (from any other value), and
 - at most once per REPEAT_MIN_S per direction, so a request that drops and comes back (a car briefly in the gap,
-  the lamp's flash) does not sound again and again.
+  a withdrawn approval) does not sound again and again.
 A lost or invalid modelV2 forgets the previous state, so a request still shown when it comes back counts as new
 (the per-direction interval still applies). Display/sound only: nothing here feeds control.
 """

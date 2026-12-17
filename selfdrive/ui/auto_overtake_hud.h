@@ -11,8 +11,9 @@ enum State : int {
   kWaiting = 1,    // 추월 대기: start conditions met, waiting for lane 1 to clear
   kOvertaking = 2, // 추월 중: left signal, lane change and passing in lane 1
   kReturning = 3,  // 복귀 대기: passed, waiting for lane 2 / returning
-  // AutoOvertake mode 2 (driver approval): the lamp is lit and the target lane
-  // was rechecked; nothing steers until the driver's torque toward that side.
+  // AutoOvertake mode 2 (driver approval): the request is shown and every
+  // check passed, with the turn signal still off; nothing is signaled or
+  // steered until the driver's torque toward that side approves it.
   kSteerLeft = 4,  // 추월: 좌측 조향
   kSteerRight = 5, // 복귀: 우측 조향
 };
