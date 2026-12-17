@@ -1123,8 +1123,6 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
 
         if corner_radar_cutin:
           values['HDA_MODE2'] = 4
-        elif bsd_warning_active:
-          values['HDA_MODE2'] = 2
         else:
           values['HDA_MODE2'] = 1
 
