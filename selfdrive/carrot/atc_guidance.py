@@ -12,6 +12,12 @@ limit and the distance moves with GPS and navigation corrections, so near the bo
 close repeatedly for one item ("fork right" <-> "fork right prepare"): the lamp, the lane change request and the
 announcement restarted each time. Once open, the window stays open for the same item, unless the item moves more
 than the hysteresis back out of the largest start distance it opened with.
+
+A turn the car has already made ends here too (AtcTurnBlinkerOff 1): DesireHelper's turn tracker publishes the side of
+a completed turn (modelV2.meta.atcTurnDone) and the current turn item of that side becomes "turn left/right done":
+no ATC turn state (no turn signal, no turn desire) and no turn deceleration for the rest of its guidance, and the
+UI no longer shows it (no turn icon, distance or route bar marker: vehicle_navi_hud.h atc_turn_done). carrotMan keeps
+xTurnInfo and xDistToTurn as they are: the turn tracker and the route guards identify the item by them.
 """
 import math
 
@@ -25,6 +31,11 @@ ODOMETER_JUMP_MARGIN_M = 5.0
 ATC_ITEM_MATCH_M = 100.0
 # An open window closes again only if the same item moves this much beyond the start distance it opened with.
 ATC_WINDOW_HYSTERESIS_M = 50.0
+
+# carrotMan.atcType of a current turn item whose turn is over (atc_turn_done_type)
+ATC_TURN_DONE_SUFFIX = " done"
+# xTurnInfo of the turns -> modelV2.meta.atcTurnDone side (desire_lib/constants BLINKER_LEFT/RIGHT) and its name
+ATC_TURN_SIDES = {1: (1, "left"), 2: (2, "right")}
 
 # carrotMan.atcHoldReason
 ATC_HOLD_NONE = 0
@@ -98,3 +109,17 @@ class AtcActivationWindow:
       self.item, self.start = (turn_info, anchor), start
       return True
     return False
+
+
+def atc_turn_done_type(atc_type: str, x_turn_info: int, done_side: int) -> str:
+  """carrotMan.atcType for a turn item DesireHelper saw completed ("turn left/right done"), or "" to keep atc_type.
+
+  Only a turn item (xTurnInfo 1/2) of the completed side inside its ATC window ("turn ..." or "atc ..."): a far
+  "prepare", a fork, another side or no guidance is never ended here."""
+  side = ATC_TURN_SIDES.get(x_turn_info)
+  if side is None or side[0] != done_side:
+    return ""
+  name = side[1]
+  if atc_type not in (f"turn {name}", f"atc {name}"):
+    return ""
+  return f"turn {name}{ATC_TURN_DONE_SUFFIX}"

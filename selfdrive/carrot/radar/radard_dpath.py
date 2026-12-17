@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import Any
 
 from cereal import car, log, messaging
@@ -12,6 +13,14 @@ from opendbc.car.hyundai.values import HyundaiExtFlags, HyundaiFlags
 from openpilot.selfdrive.carrot.radar import effective_radar_track_mode
 from openpilot.selfdrive.carrot.radar_motion.coordinates import device_yaw_to_radar
 from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
+from openpilot.selfdrive.carrot.radar_motion.nose_in import (
+  LowSpeedNoseInDetector,
+  NoseInHoldChange,
+  lead_positions,
+  merge_lead_two,
+  points_from_live_tracks,
+)
+from openpilot.selfdrive.carrot.radar_motion.primary import vision_lead_from_model
 from openpilot.selfdrive.carrot.radar_motion import (
   DPathRadarController,
   RADAR_MOTION_MAX_TIME_SKEW_S,
@@ -23,6 +32,8 @@ CORNER_RADAR_FLAGS = int(
   | HyundaiExtFlags.CORNER_RADAR_OBJECTS_180
 )
 PRODUCTION_CUT_IN_SENSITIVITY = 3
+NOSE_IN_PARAM = "LowSpeedNoseIn"  # 0 off, 1 shadow (log only), 2 apply (leadTwo)
+NOSE_IN_APPLY = 2
 MAX_POSE_AGE_S = 0.20
 MAX_POSE_FUTURE_S = 0.05
 EMPTY_LEAD = {
@@ -83,6 +94,23 @@ def _model_measurement_time_s(sm: messaging.SubMaster) -> float:
   return float(timestamp_eof_ns if timestamp_eof_ns > 0 else model_log_ns) * 1e-9
 
 
+def _param_int(params: Params, key: str, default: int = 0) -> int:
+  try:
+    return int(params.get_int(key))
+  except Exception:
+    return default
+
+
+def _log_nose_in(fields: dict[str, Any]) -> None:
+  from openpilot.common.swaglog import cloudlog
+  cloudlog.event("nose_in_shadow", **fields)
+
+
+def _log_nose_in_apply(fields: dict[str, Any]) -> None:
+  from openpilot.common.swaglog import cloudlog
+  cloudlog.event("nose_in_apply", **fields)
+
+
 class DPathRadarD:
   """Own and publish radarState without importing controls.radard."""
 
@@ -107,6 +135,10 @@ class DPathRadarD:
     self._inputs_ready = True
     self.radar_state = log.RadarState.new_message()
     self.radar_state_valid = False
+    nose_in_mode = _param_int(params, NOSE_IN_PARAM)
+    self.nose_in = LowSpeedNoseInDetector(apply=nose_in_mode >= NOSE_IN_APPLY) if nose_in_mode >= 1 else None
+    self.nose_in_log = _log_nose_in
+    self.nose_in_apply_log = _log_nose_in_apply
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData) -> None:
     self.radar_state_valid = sm.all_checks()
@@ -139,6 +171,8 @@ class DPathRadarD:
     if not self.radar_state_valid:
       if self._inputs_ready:
         self.controller = DPathRadarController(**self._controller_config)
+        if self.nose_in is not None:
+          self._log_nose_in_changes([self.nose_in.reset()])
       self._inputs_ready = False
       return
     self._inputs_ready = True
@@ -174,6 +208,42 @@ class DPathRadarD:
     self.radar_state.leadCutInRisk = with_source(output.lead_cutin_risk)
     self.radar_state.leadsLeft2 = [with_source(lead) for lead in output.leads_left2]
     self.radar_state.leadsRight2 = [with_source(lead) for lead in output.leads_right2]
+    self._update_nose_in(time_s, v_ego, sm, rr, output)
+
+  def _update_nose_in(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData, output: Any) -> None:
+    """Log low-speed nose-ins; in apply mode publish a held nose as leadTwo."""
+    if self.nose_in is None:
+      return
+    try:
+      lead_one = output.lead_one if output.lead_one and output.lead_one.get("status", True) else None
+      events = self.nose_in.update(
+        time_s=time_s,
+        v_ego=v_ego,
+        steering_deg=float(sm["carState"].steeringAngleDeg),
+        points=points_from_live_tracks(rr.points),
+        lead_one_d=float(lead_one["dRel"]) if lead_one is not None else None,
+        recognised_positions=lead_positions((output.lead_one, output.lead_two, *output.leads_cutin)),
+        vision=vision_lead_from_model(sm["modelV2"]),
+      )
+      for event in events:
+        self.nose_in_log(event.log_fields())
+      self._log_nose_in_changes(self.nose_in.hold_changes)
+      lead_two = merge_lead_two(self.nose_in.lead, output.lead_one, output.lead_two)
+      if self.nose_in.apply and lead_two is not None and lead_two is self.nose_in.lead:
+        self.radar_state.leadTwo = {**empty_lead(), **lead_two}
+    except Exception:
+      # The detector must never interrupt the radar: drop it and keep the controller's leads.
+      self.nose_in = None
+      try:
+        from openpilot.common.swaglog import cloudlog
+        cloudlog.exception("nose_in_shadow disabled")
+      except Exception:
+        pass
+
+  def _log_nose_in_changes(self, changes: Iterable[NoseInHoldChange | None]) -> None:
+    for change in changes:
+      if change is not None:
+        self.nose_in_apply_log(change.log_fields())
 
   def publish(self, pm: messaging.PubMaster) -> None:
     radar_msg = messaging.new_message("radarState")

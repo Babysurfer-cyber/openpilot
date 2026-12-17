@@ -113,6 +113,52 @@ class CanBus(CanBusBase):
 
 
 
+def cluster_lane_display_value(CC, CS):
+  """LKA_ACTIVE display bits: left=1, right=2; clear only requested side(s)."""
+  if not CC.enabled or not getattr(CS, "MD_valid", False):
+    return 0
+
+  carstate = CS.out
+  suppressed = 0
+  left_lamp, right_lamp = bool(carstate.leftBlinker), bool(carstate.rightBlinker)
+  if left_lamp != right_lamp:  # Hazards alone are not a lane-change request.
+    suppressed |= 1 if left_lamp else 2
+
+  # Use the actual stalk side before the first lamp edge, not the lever level
+  # (1=tap, 2=latched), which does not encode direction.
+  if carstate.blinkerLever:
+    stalk = getattr(CS, "blinker_stalks", None) or {}
+    left = bool(stalk.get("LEFT_BLINKER") or stalk.get("LEFT_BLINKER_TAP"))
+    right = bool(stalk.get("RIGHT_BLINKER") or stalk.get("RIGHT_BLINKER_TAP"))
+    if left or right:
+      suppressed |= int(left) | (int(right) << 1)
+    elif not suppressed:
+      return 0  # Direction unavailable: do not claim either line is white.
+
+  meta = CS.MD.meta
+  state = getattr(meta.laneChangeState, "raw", meta.laneChangeState)
+  direction = getattr(meta.laneChangeDirection, "raw", meta.laneChangeDirection)
+  desire = getattr(meta.desire, "raw", meta.desire)
+  if state != 0 and direction in (1, 2):
+    suppressed |= direction
+  if desire in (3, 4):
+    suppressed |= desire - 2
+  if meta.atcBlinker in (1, 2):
+    suppressed |= meta.atcBlinker
+  # State 1: armed left overtake; 4/5: left/right driver approval.
+  # Passing and passive return evaluation alone are not a request.
+  if meta.autoOvertakeState in (1, 4):
+    suppressed |= 1
+  elif meta.autoOvertakeState == 5:
+    suppressed |= 2
+
+  # PreLaneChange can precede the publication of its direction. Use other
+  # current intent signals above, or retain the conservative grey fallback.
+  if state != 0 and not suppressed:
+    return 0
+  return 3 & ~suppressed
+
+
 def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
   # Start command replacement and MDPS feedback forwarding together. Before
   # actual samples are ready, leave the existing Panda stock forwarding in
@@ -194,7 +240,10 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["STEER_REQ"] = 1 if lat_active else 0
     values["VALUE64"] = 0  # STEER_MODE, NEW_SIGNAL_2
     values["HAS_LANE_SAFETY"] = 0
-    values["LKA_ACTIVE"] = 0 # NEW_SIGNAL_1
+    # The stock camera's LKA_ACTIVE follows its lane recognition (1 left only,
+    # 2 right only, 3 both) and the cluster draws a recognized line white; with
+    # 0 the lines stay grey. Suspend white only on the requested side.
+    values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS)
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0

@@ -248,9 +248,11 @@ class DesireHelper:
     self.bus_operation = BusOperation.UNKNOWN
     self.lane_context = LaneContext()
     # ATC 교차로 회전의 실제 완료(atc_turn_tracker.py). AtcTurnBlinkerOff 0: 섀도(기록만, 기본), 1: 완료된 회전의
-    # 깜빡이 요청을 안내 종료 전에 끝내고, 같은 안내 항목으로 다시 켜지 않습니다.
+    # 깜빡이 요청을 안내 종료 전에 끝내고, 같은 안내 항목으로 다시 켜지 않습니다. 완료된 회전의 방향은
+    # modelV2.meta.atcTurnDone으로 내보내 carrot_serv가 그 안내 항목의 ATC 회전(회전 상태·회전 감속)도 끝냅니다.
     self.atcTurnBlinkerOff = 0
     self.atc_turn_tracker = AtcTurnTracker()
+    self.atc_turn_done_side = BLINKER_NONE
     # ATC 차선변경("atc left/right")의 차로수 판단(lane_number.LaneNumber.atc_lane_gate). AtcLaneCountGate 0: 섀도
     # (기록만, 기본), 1: 보류·차단이면 그 ATC 차선변경 요청과 깜빡이를 내지 않습니다.
     self.atcLaneCountGate = 0
@@ -882,6 +884,8 @@ class DesireHelper:
     except Exception:
       traceback.print_exc()
       self.atc_turn_tracker = AtcTurnTracker()
+    # 적용 모드에서만 carrot_serv에 완료된 회전을 알립니다(같은 방향의 현재 회전 안내 항목만 종료, atc_guidance.py).
+    self.atc_turn_done_side = self.atc_turn_tracker.completed_side if self.atcTurnBlinkerOff == 1 else BLINKER_NONE
     # 완료된 회전의 안내(같은 항목)는 회전/차선변경 요청과 깜빡이를 다시 만들지 않습니다(적용 모드만).
     atc_turn_done = (self.atcTurnBlinkerOff == 1 and self.atc_turn_tracker.suppress
                      and self.carrot_lane_change_count == 0 and not atc_executing)

@@ -148,6 +148,7 @@ APPROACH_JERK = 0.8
 RESPONSE_TIME = 2.0
 RELEASE_HOLD = 0.35
 RELEASE_RATE_KPH = 7.2
+MODEL_END = int(np.searchsorted(ModelConstants.T_IDXS, MAX_MODEL_TIME, side="right"))
 
 @dataclass(frozen=True)
 class CurveSpeed:
@@ -167,32 +168,33 @@ def curve_speed(model, v_ego, sensitivity=1.0, lower_limit_kph=30.0, *, speed_ra
               model.velocity.x, model.orientationRate.z)
     if any(len(value) != ModelConstants.IDX_N for value in values):
       return None
-    end = int(np.searchsorted(ModelConstants.T_IDXS, MAX_MODEL_TIME, side="right"))
-    position = np.asarray(values[:3], dtype=float)[:, :end]
-    velocity, yaw_rate = np.asarray(values[3:], dtype=float)[:, :end]
+    position = np.asarray(values[:3], dtype=float)[:, :MODEL_END]
+    velocity, yaw_rate = np.asarray(values[3:], dtype=float)[:, :MODEL_END]
   except (AttributeError, TypeError, ValueError):
     return None
   if not np.all(np.isfinite(position)):
     return None
-  distance = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(position, axis=1), axis=0))]
+  distance = np.empty(MODEL_END)
+  distance[0] = 0.
+  np.cumsum(np.linalg.norm(np.diff(position, axis=1), axis=0), out=distance[1:])
   max_distance = min(MAX_PREVIEW_DISTANCE, max(30.0, v_ego * MAX_MODEL_TIME))
   valid = np.isfinite(velocity) & np.isfinite(yaw_rate) & (velocity >= MIN_MODEL_SPEED)
-  curvature = np.divide(yaw_rate, velocity, out=np.zeros_like(yaw_rate), where=valid)
+  curvature = np.divide(yaw_rate, velocity, out=np.zeros_like(yaw_rate), where=valid).tolist()
+  valid_windows = (valid[:-2] & valid[1:-1] & valid[2:]).tolist()
   response_time = RESPONSE_TIME + (max(0.0, a_ego) + APPROACH_DECEL) / (2.0 * APPROACH_JERK)
   response_distance = v_ego * response_time
   floor_ms = max(5.0, lower_limit_kph) * ratio / 3.6
-  lateral_budget = TARGET_LAT_ACCEL / float(np.clip(sensitivity, 0.5, 3.0))
+  lateral_budget = TARGET_LAT_ACCEL / min(3.0, max(0.5, sensitivity))
   best = CurveSpeed()
   found_valid = False
   for i in range(len(distance)):
     start = min(max(i - 1, 0), len(distance) - 3)
-    neighbourhood = slice(start, start + 3)
-    if distance[i] > max_distance or not np.all(valid[neighbourhood]):
+    if distance[i] > max_distance or not valid_windows[start]:
       continue
     if distance[start + 2] - distance[start] < 0.05:
       continue
     found_valid = True
-    curve = float(np.median(curvature[neighbourhood]))
+    curve = sorted(curvature[start:start + 3])[1]
     if abs(curve) < 1e-6:
       continue
     curve_ms = max(floor_ms, math.sqrt(lateral_budget / abs(curve)))
@@ -340,7 +342,10 @@ class CarrotMan:
         self.sm.update(0)
         if self.sm.updated['navRouteNavd']:
           self.send_routes(self.sm['navRouteNavd'].coordinates, True)
-        self._select_navigation_route(get_carrot_navi_control(self.sm))
+        navi_read_at = time.monotonic()
+        carrot_navi = get_carrot_navi_control(self.sm, now=navi_read_at)
+        navi_sample = (navi_read_at, carrot_navi)
+        self._select_navigation_route(carrot_navi)
         remote_addr = self.remote_addr
         remote_ip = remote_addr[0] if remote_addr is not None else ""
         vturn_speed = self.carrot_curve_speed(self.sm)
@@ -348,7 +353,8 @@ class CarrotMan:
 
         #print("coords=", coords)
         #print("curvatures=", curvatures)
-        self.carrot_serv.update_navi(remote_ip, self.sm, self.pm, vturn_speed, coords, distances, route_speed, self.gps_location_service)
+        self.carrot_serv.update_navi(remote_ip, self.sm, self.pm, vturn_speed, coords, distances, route_speed,
+                                     self.gps_location_service, navi_sample=navi_sample)
 
         if frame % 20 == 0 or remote_addr is not None:
           try:
