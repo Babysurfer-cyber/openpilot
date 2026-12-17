@@ -22,6 +22,17 @@ inline bool requests_torque(int state) {
   return state == kSteerLeft || state == kSteerRight;
 }
 
+// The steer prompt (center icon) for a mode 2 request waiting for the driver's
+// torque: the lane-change direction to draw it for, as cereal
+// LaneChangeDirection (1 left, 2 right), or 0. The lane-change FSM and the turn
+// signal stay off until the approval, so it is drawn as for a pending lane
+// change only while the FSM is off (lane_change_state 0): a lane change the FSM
+// already runs keeps its own icon.
+inline int waiting_steer_direction(int state, int lane_change_state) {
+  if (lane_change_state != 0) return 0;
+  return state == kSteerLeft ? 1 : state == kSteerRight ? 2 : 0;
+}
+
 inline const char *label(int state) {
   switch (state) {
     case kWaiting: return "추월 대기";

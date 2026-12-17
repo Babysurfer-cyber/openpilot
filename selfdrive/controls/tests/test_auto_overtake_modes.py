@@ -1185,3 +1185,96 @@ def test_mode1_still_lights_the_lamp_with_the_request(monkeypatch):
   assert rig.ovt.lamp == BLINKER_LEFT and rig.ovt.request == BLINKER_LEFT and not rig.ovt.approval_pending
   assert rig.helper.atc_blinker == 1 and rig.helper.lane_change_state == LCS.preLaneChange
   assert rig.run_until(S.CHANGING_LEFT, 1.0)
+
+
+# ───────────────────────── mode 2: steer prompt while waiting ─────────────────────────
+
+def selfdrived_event(rig):
+  """The lane-change alert selfdrived adds for this model frame (lane_change_alert.lane_change_event)."""
+  from openpilot.selfdrive.selfdrived.lane_change_alert import lane_change_event
+  h = rig.helper
+  return lane_change_event(h.lane_change_state, h.lane_change_direction, h.lane_change_wait_reason,
+                           h.auto_overtake_state, rig.state.leftBlindspot, rig.state.rightBlindspot)
+
+
+def test_overtake_request_event_table():
+  from openpilot.selfdrive.selfdrived.lane_change_alert import overtake_request_event
+  EventName = log.OnroadEvent.EventName
+  assert overtake_request_event(4, False, False) == EventName.preLaneChangeLeft
+  assert overtake_request_event(5, False, False) == EventName.preLaneChangeRight
+  assert overtake_request_event(4, True, False) == EventName.laneChangeBlocked    # that side's raw blindspot
+  assert overtake_request_event(4, False, True) == EventName.preLaneChangeLeft    # the other side's does not matter
+  assert overtake_request_event(5, False, True) == EventName.laneChangeBlocked
+  for state in (0, 1, 2, 3, 6, None, "x"):
+    assert overtake_request_event(state, False, False) is None
+
+
+def test_lane_change_event_keeps_the_fsm_alerts():
+  from openpilot.selfdrive.selfdrived.lane_change_alert import lane_change_event, pre_lane_change_event
+  EventName, LCD = log.OnroadEvent.EventName, log.LaneChangeDirection
+  for reason in range(5):   # preLaneChange: exactly the existing rule, whatever the overtake state
+    for ovt in (0, 4, 5):
+      assert lane_change_event(LCS.preLaneChange, LCD.right, reason, ovt, False, False) == \
+        pre_lane_change_event(LCD.right, False, False, reason)
+  for state in (LCS.laneChangeStarting, LCS.laneChangeFinishing):
+    assert lane_change_event(state, LCD.left, 0, 4, False, False) == EventName.laneChange
+  assert lane_change_event(LCS.off, LCD.none, 0, 0, False, False) is None
+  assert lane_change_event(LCS.off, LCD.none, 0, 2, False, False) is None          # approved / mode 1: no prompt
+  assert lane_change_event(LCS.off, LCD.none, 0, 4, False, False) == EventName.preLaneChangeLeft
+  assert lane_change_event(LCS.off, LCD.none, 0, 5, False, False) == EventName.preLaneChangeRight
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_mode2_waiting_shows_the_steer_prompt_with_the_lamp_off(monkeypatch, side):
+  EventName = log.OnroadEvent.EventName
+  prompt = EventName.preLaneChangeLeft if side == 'left' else EventName.preLaneChangeRight
+  rig = waiting(monkeypatch, side)
+  for _ in range(frames(2.0)):
+    rig.step()
+    lamp_off_while_waiting(rig, side)
+    assert selfdrived_event(rig) == prompt
+  set_lamp(rig, side, False)
+  press_once(rig, side)
+  approved_lamp_requested(rig, side)
+  assert selfdrived_event(rig) is None          # approved: no longer asks for torque while the lamp comes on
+  set_lamp(rig, side, True)
+  rig.step()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert selfdrived_event(rig) == EventName.laneChange
+
+
+def test_mode2_steer_prompt_ends_with_the_request(monkeypatch):
+  rig = waiting(monkeypatch, 'left')
+  assert selfdrived_event(rig) == log.OnroadEvent.EventName.preLaneChangeLeft
+  torque(rig, 'right')                          # opposite torque cancels: the prompt goes with it
+  rig.step()
+  assert rig.ovt.state == S.IDLE and selfdrived_event(rig) is None
+
+
+def test_mode2_held_request_shows_no_prompt(monkeypatch):
+  rig = waiting(monkeypatch, 'left')
+  rig.state.leftLaneLine = WHITE_SOLID          # held (not shown): no torque request, no prompt
+  rig.step(2)
+  assert rig.ovt.state == S.SIGNAL_LEFT and not rig.ovt.awaiting_approval
+  assert rig.helper.auto_overtake_state == 2 and selfdrived_event(rig) is None
+
+
+def test_selfdrived_uses_the_shared_lane_change_event():
+  src = (ROOT / "selfdrive/selfdrived/selfdrived.py").read_text()
+  call = ("event = lane_change_event(meta.laneChangeState, meta.laneChangeDirection, meta.laneChangeWaitReason,\n" +
+          "                              meta.autoOvertakeState, CS.leftBlindspot, CS.rightBlindspot)")
+  assert call in src
+  assert "pre_lane_change_event(" not in src
+
+
+def test_ui_draws_the_waiting_steer_icon(tmp_path):
+  import shutil
+  import subprocess
+  compiler = shutil.which("g++") or shutil.which("clang++")
+  if compiler is None:
+    pytest.skip("no C++ compiler")
+  binary = tmp_path / "test_auto_overtake_hud"
+  subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I.", "selfdrive/ui/tests/test_auto_overtake_hud.cc",
+                  "-o", str(binary)], cwd=ROOT, check=True)
+  result = subprocess.run([str(binary)], cwd=ROOT, check=True, capture_output=True, text=True)
+  assert "auto overtake HUD tests passed" in result.stdout

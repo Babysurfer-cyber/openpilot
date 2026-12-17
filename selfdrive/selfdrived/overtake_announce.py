@@ -2,8 +2,9 @@
 
 modelV2.meta.autoOvertakeState 4 (left torque request) and 5 (right torque request) are shown only while the request
 waits for the driver's approval with every check passing. The turn signal stays off then (it lights only after the
-approval) and the lane-change FSM stays off, so the HUD label and the cluster's blinking lane show it; this adds the
-existing prompt sound (EventName.audioPrompt) once:
+approval) and the lane-change FSM stays off; the HUD label, the "Steer ... to Start" prompt and center steer icon
+(lane_change_alert.overtake_request_event, auto_overtake_hud::waiting_steer_direction) and the cluster's blinking lane
+show it. This adds the existing prompt sound (EventName.audioPrompt) once:
 - on the model frame the state enters 4 or 5 (from any other value), and
 - at most once per REPEAT_MIN_S per direction, so a request that drops and comes back (a car briefly in the gap,
   a withdrawn approval) does not sound again and again.

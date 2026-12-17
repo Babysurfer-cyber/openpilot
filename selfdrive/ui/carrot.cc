@@ -1956,6 +1956,14 @@ public:
         auto meta = sm["modelV2"].getModelV2().getMeta();
         auto laneChangeDirection = meta.getLaneChangeDirection();
         auto laneChangeState = meta.getLaneChangeState();
+        // AutoOvertake mode 2 waiting for the driver's torque (autoOvertakeState 4/5): the FSM and the turn signal stay
+        // off until the approval, but the steer prompt is drawn as for a pending lane change in that direction.
+        const int overtake_steer = auto_overtake_hud::waiting_steer_direction(meta.getAutoOvertakeState(),
+                                                                              static_cast<int>(laneChangeState));
+        if (overtake_steer != 0) {
+            laneChangeState = cereal::LaneChangeState::PRE_LANE_CHANGE;
+            laneChangeDirection = overtake_steer == 1 ? cereal::LaneChangeDirection::LEFT : cereal::LaneChangeDirection::RIGHT;
+        }
 
         const auto car_state = sm["carState"].getCarState();
         bool left_blindspot = car_state.getLeftBlindspot();
@@ -1981,7 +1989,7 @@ public:
         bool actual_left_blinker = car_state.getLeftBlinker();
         bool actual_right_blinker = car_state.getRightBlinker();
         
-        bool is_blinker_on = false;
+        bool is_blinker_on = overtake_steer != 0;   // the waiting overtake request keeps its turn signal off on purpose
         if (laneChangeDirection == cereal::LaneChangeDirection::LEFT && actual_left_blinker) {
             is_blinker_on = true;
         } else if (laneChangeDirection == cereal::LaneChangeDirection::RIGHT && actual_right_blinker) {
