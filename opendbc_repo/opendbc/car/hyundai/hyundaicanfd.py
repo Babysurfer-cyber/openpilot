@@ -113,6 +113,30 @@ class CanBus(CanBusBase):
 
 
 
+def cluster_lane_white_allowed(CC, CS):
+  """Suppress forced white cluster lines during a maneuver; display only."""
+  if not CC.enabled:
+    return False
+
+  carstate = CS.out
+  # The lever is immediate; debounced lamps keep the suppression after a tap
+  # until the actual indicator sequence ends, without treating hazards as LC.
+  if carstate.blinkerLever or bool(carstate.leftBlinker) != bool(carstate.rightBlinker):
+    return False
+
+  # A stale model cannot confirm that the maneuver has ended.
+  if not getattr(CS, "MD_valid", False):
+    return False
+  meta = CS.MD.meta
+  state = getattr(meta.laneChangeState, "raw", meta.laneChangeState)
+  desire = getattr(meta.desire, "raw", meta.desire)
+  # Include ATC lamp requests (forks, turns, and automatic overtaking),
+  # waiting/starting/finishing FSM states, and explicit overtake approval.
+  # Do not keep the lines grey throughout an ordinary passing/return wait.
+  return not (state != 0 or desire in (3, 4) or meta.atcBlinker in (1, 2)
+              or meta.autoOvertakeState in (1, 4, 5))
+
+
 def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
   # Start command replacement and MDPS feedback forwarding together. Before
   # actual samples are ready, leave the existing Panda stock forwarding in
@@ -196,8 +220,8 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["HAS_LANE_SAFETY"] = 0
     # The stock camera's LKA_ACTIVE follows its lane recognition (1 left only,
     # 2 right only, 3 both) and the cluster draws a recognized line white; with
-    # 0 the lines stay grey. Ask for both lines white while openpilot is engaged.
-    values["LKA_ACTIVE"] = 3 if CC.enabled else 0
+    # 0 the lines stay grey. Suspend the forced white display during maneuvers.
+    values["LKA_ACTIVE"] = 3 if cluster_lane_white_allowed(CC, CS) else 0
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0
