@@ -405,3 +405,54 @@ def test_atc_hud_guide_window_is_published_from_live_road_limit(navi_drive):
   assert result.atcGuideStartDistanceM == 290.
   assert result.xTurnInfo == 2
   assert result.xDistToTurn == 200
+
+
+def test_same_cycle_snapshot_reuse_preserves_item_and_service_expiry():
+  from openpilot.selfdrive.carrot.carrot_navi_control import get_carrot_navi_control, reuse_carrot_navi_control
+
+  sm = NavigationSubMaster()
+  sm.recv_time['carrotNavi'] = 102.9
+  snapshot = get_carrot_navi_control(sm, now=102.95)
+  assert snapshot is not None and snapshot.current.present and snapshot.speed.present
+  sample = (102.95, snapshot)
+  assert reuse_carrot_navi_control(sm, sample, 102.99) is snapshot
+  expired = reuse_carrot_navi_control(sm, sample, 103.01)
+  assert expired is not None and not expired.current.present and not expired.speed.present
+  assert expired == get_carrot_navi_control(sm, now=103.01)
+  assert reuse_carrot_navi_control(sm, sample, 104.) is None
+
+
+@pytest.mark.parametrize("flag", ("seen", "alive", "valid"))
+def test_same_cycle_snapshot_cannot_override_invalid_source(flag):
+  from openpilot.selfdrive.carrot.carrot_navi_control import get_carrot_navi_control, reuse_carrot_navi_control
+
+  sm = NavigationSubMaster()
+  snapshot = get_carrot_navi_control(sm, now=100.)
+  assert snapshot is not None
+  getattr(sm, flag)['carrotNavi'] = False
+  assert reuse_carrot_navi_control(sm, (100., snapshot), 100.01) is None
+
+
+def test_params_cache_detects_changes_and_never_delays_atc_toggle(navi_drive, monkeypatch):
+  serv = navi_drive.serv
+  directory = SimpleNamespace(st_dev=1, st_ino=2, st_mtime_ns=3)
+  monkeypatch.setattr(serv.params, 'get_param_path', lambda: '/params', raising=False)
+  monkeypatch.setattr(carrot_serv.os, 'stat', lambda path: directory)
+  reads = []
+  original_update = serv.update_params
+  monkeypatch.setattr(serv, 'update_params', lambda: (reads.append(navi_drive.clock.now), original_update()))
+  serv._refresh_params()
+  navi_drive.clock.now = 100.05
+  serv._refresh_params()
+  assert reads == [100.]
+  original_bool = serv.params.get_bool
+  monkeypatch.setattr(serv.params, 'get_bool', lambda key: False if key == 'AutoTurnControlEnabled' else original_bool(key))
+  serv._refresh_params()
+  assert not serv.autoTurnControlEnabled and serv.autoTurnControl == 0
+  assert reads == [100., 100.05]
+  directory.st_mtime_ns += 1
+  serv._refresh_params()
+  assert reads == [100., 100.05, 100.05]
+  navi_drive.clock.now = 100.6
+  serv._refresh_params()
+  assert reads == [100., 100.05, 100.05, 100.6]

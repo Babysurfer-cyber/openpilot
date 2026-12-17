@@ -366,3 +366,28 @@ def get_carrot_navi_control(sm, now: float | None = None) -> CarrotNaviControl |
   except (KeyError, AttributeError, TypeError):
     return None
   return navi if navi is not None and navi.session_id else None
+
+
+def reuse_carrot_navi_control(sm, sample, now: float) -> CarrotNaviControl | None:
+  """Reuse a decoded sample only within the same SubMaster.update() cycle.
+
+  This fork checks heartbeat and per-item expiry independently. Re-evaluate
+  if any validity boundary was crossed while route/vision work ran. Never
+  cache across update cycles or bypass the existing parser on a failed check.
+  """
+  read_at, navi = sample
+  service = "carrotNavi"
+  if navi is not None and math.isfinite(read_at) and math.isfinite(now) and read_at <= now:
+    try:
+      if (sm.seen[service] and sm.alive[service] and sm.valid[service]
+          and 0.0 <= read_at - sm.recv_time[service] <= CARROT_NAVI_TIMEOUT
+          and 0.0 <= now - sm.recv_time[service] <= CARROT_NAVI_TIMEOUT):
+        data = sm[service]
+        # All time-sensitive items consulted by parse_carrot_navi_control.
+        items = ("navigationStatus", "vehicle", "speed", "guidanceCurrent",
+                 "guidanceNext", "route", "trafficSignal", "laneCurrent")
+        if all(_meta(_get(data, item), read_at)[0] == _meta(_get(data, item), now)[0] for item in items):
+          return navi
+    except (KeyError, AttributeError, TypeError):
+      pass
+  return get_carrot_navi_control(sm, now=now)

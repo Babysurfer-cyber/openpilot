@@ -12,7 +12,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DISCONNECTED, CARROT_NAVI_MODE_GUIDANCE,
                                                              CARROT_NAVI_MODE_REROUTING, CARROT_NAVI_MODE_SAFE,
-                                                             CarrotNaviControl, get_carrot_navi_control)
+                                                             CarrotNaviControl, get_carrot_navi_control, reuse_carrot_navi_control)
 from openpilot.selfdrive.carrot.route_congestion_cruise import traffic_snapshot_reason
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
                                                      GuidanceOdometer, atc_turn_done_type)
@@ -275,7 +275,28 @@ class CarrotServ:
 
     self.lang = "en"
 
+    self._params_stamp = None
+    self._params_refresh_at = 0.
     self.update_params()
+
+  def _refresh_params(self):
+    # Params normally replaces files atomically. Keep a periodic fallback for
+    # in-place changes; never delay the driver-controlled ATC toggle or mode.
+    try:
+      directory = os.stat(self.params.get_param_path())
+    except (AttributeError, OSError):
+      self._params_stamp = None
+      self.update_params()
+      return
+    stamp = (directory.st_dev, directory.st_ino, directory.st_mtime_ns)
+    now = time.monotonic()
+    enabled = self.params.get_bool("AutoTurnControlEnabled")
+    mode = self.params.get_int("AutoTurnControl") if enabled else 0
+    if (stamp != self._params_stamp or now >= self._params_refresh_at
+        or enabled != self.autoTurnControlEnabled or mode != self.autoTurnControl):
+      self.update_params()
+      self._params_stamp = stamp
+      self._params_refresh_at = now + 0.5
 
   def update_params(self):
     self.autoNaviSpeedBumpSpeed = float(self.params.get_int("AutoNaviSpeedBumpSpeed"))
@@ -1419,9 +1440,10 @@ class CarrotServ:
       # must not restore distance already travelled since the current update.
       self.xDistToTurnNext = self.xDistToTurn + next_guidance.distance_m
 
-  def _update_carrot_navi(self, sm):
+  def _update_carrot_navi(self, sm, navi_sample=None):
     now = time.monotonic()
-    navi = get_carrot_navi_control(sm, now=now)
+    navi = (get_carrot_navi_control(sm, now=now) if navi_sample is None
+            else reuse_carrot_navi_control(sm, navi_sample, now))
     data = sm['carrotNavi'] if navi is not None else None
     was_active = self.carrot_navi_active
     self.carrot_navi_active = navi is not None
@@ -1466,19 +1488,19 @@ class CarrotServ:
       self.active_count = self.active_sdi_count = 0
     return self.carrot_navi_has_control
 
-  def update_navi(self, remote_ip, sm, pm, vturn_speed, coords, distances, route_speed, gps_service):
+  def update_navi(self, remote_ip, sm, pm, vturn_speed, coords, distances, route_speed, gps_service, *, navi_sample=None):
 
     self.debugText = ""
     # The route ahead of the car (carrot_man.carrot_navi_route): forward/right meters and distance along the route.
     self.atc_route_path = (coords, distances)
-    self.update_params()
+    self._refresh_params()
     odometer_available = bool(sm.alive['carState'] and sm.alive['selfdriveState'])
     # Before the navigation update: a distance the source sends in this frame verifies the item again.
     delta_dist, self.atc_distance_known = self.guidance_odometer.update(
       sm['selfdriveState'].distanceTraveled if odometer_available else None, time.monotonic(), odometer_available)
     if odometer_available and not self.atc_distance_known:
       self.atc_distance_verified = False  # reset or jump: the travel since the last sample is unknown
-    self._update_carrot_navi(sm)
+    self._update_carrot_navi(sm, navi_sample)
     if odometer_available:
       CS = sm['carState']
       v_ego = CS.vEgo
