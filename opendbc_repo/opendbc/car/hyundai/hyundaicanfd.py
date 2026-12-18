@@ -4,6 +4,7 @@ import numpy as np
 from opendbc.car import CanBusBase, DT_CTRL
 from opendbc.car.crc import CRC16_XMODEM
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.ldw_test_pulse import lfa_warning_fields
 from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
 from openpilot.common.params import Params
@@ -227,11 +228,9 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["HAS_LANE_SAFETY"] = 0
     # Cluster display: white while engaged, blink the intended side only.
     values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
-    # Probe one hypothesis at a time. Do not change the icon or any steering field.
-    if ldw_test == 1:
-      values["LKA_WARNING_LEFT_CANDIDATE"] = 1
-    elif ldw_test == 2:
-      values["LKA_WARNING"] = 1
+    # Simulation modes must never affect the vehicle, even if passed directly.
+    if ldw_test in (1, 2, 3, 4):
+      values.update(lfa_warning_fields(ldw_test))
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0
