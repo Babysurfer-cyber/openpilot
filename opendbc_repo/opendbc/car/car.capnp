@@ -333,6 +333,10 @@ struct CarState {
   speedLimitDisplay @132 :Float32;  # km/h
   speedLimitDisplayCamera @133 :Bool;  # speedLimitDisplay is a camera/section limit
 
+  # HUD diagnostics only. Never an ATC or control input.
+  vehicleNaviCityForkInfo @134 :Int8;  # 0 none, 3 possible left, 4 possible right
+  vehicleNaviCityForkDistance @135 :Float32;  # metres to first matched segment
+
   struct Tpms {
     fl @0 :Float32;
     fr @1 :Float32;

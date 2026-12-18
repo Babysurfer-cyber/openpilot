@@ -1683,7 +1683,37 @@ public:
 
     int draw(const UIState* s) {
         traffic_event_anchor = traffic_event_hud::STOCK_BOX;
-        return drawNavigation(s);
+        const int nav_result = drawNavigation(s);
+        if (s->fb_w >= 1200 && s->sm->alive("carState") && s->sm->valid("carState")) {
+            const auto city_state = (*s->sm)["carState"].getCarState();
+            const int city_side = city_state.getVehicleNaviCityForkInfo();
+            const float city_m = city_state.getVehicleNaviCityForkDistance();
+            if ((city_side == 3 || city_side == 4) && city_m > 0 && city_m <= 1000 &&
+                city_state.getVehicleNaviRouteActive() && city_state.getNavDataValid() &&
+                city_state.getNavFrwinfo() != 3 && traffic_event_anchor.x == traffic_event_hud::STOCK_BOX.x &&
+                traffic_event_anchor.y == traffic_event_hud::STOCK_BOX.y) {
+                static Params city_params;
+                static double city_next_read = 0.;
+                static bool city_enabled = false;
+                const double city_now = double(nanos_monotonic()) / 1e9;
+                if (city_now >= city_next_read) {
+                    city_enabled = city_params.getInt("VehicleNaviCityForkHud") == 1;
+                    city_next_read = city_now + 0.5;
+                }
+                if (city_enabled) {
+                    constexpr int city_x = vehicle_navi_hud::BOX_X;
+                    constexpr int city_y = vehicle_navi_hud::BOX_Y + vehicle_navi_hud::BOX_H + 8;
+                    char city_label[80];
+                    snprintf(city_label, sizeof(city_label), "%s %.0f %s", city_side == 3 ? "좌분기 후보" : "우분기 후보",
+                             s->scene.is_metric ? city_m : city_m * 3.28084f, s->scene.is_metric ? "m" : "ft");
+                    ui_fill_rect(s->vg, {city_x, city_y, vehicle_navi_hud::BOX_W, 50}, COLOR_BLACK_ALPHA(160), 12);
+                    nvgTextAlign(s->vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                    ui_draw_text(s, city_x + vehicle_navi_hud::BOX_W / 2, city_y + 25, city_label, 28, COLOR_WHITE, BOLD);
+                    nvgTextAlign(s->vg, NVG_ALIGN_LEFT | NVG_ALIGN_BOTTOM);
+                }
+            }
+        }
+        return nav_result;
     }
 
 private:
