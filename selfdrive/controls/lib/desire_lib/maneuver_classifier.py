@@ -1,3 +1,5 @@
+import math
+
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from .constants import BLINKER_LEFT, BLINKER_RIGHT
@@ -7,7 +9,8 @@ def classify_maneuver_type(blinker_state: int,
                            side,                 # SideState
                            turn_desire_state: bool,
                            atc_type: str,
-                           old_type: str):
+                           old_type: str,
+                           atc_dist: float | None = None):
   if blinker_state == 0:
     return "none"
 
@@ -50,7 +53,15 @@ def classify_maneuver_type(blinker_state: int,
   edge_far = side.dist_to_edge_far > 4.0
 
   if score_turn >= 2:
-    if edge_far:
+    # A tight intersection can keep the far edge within 4 m until the turn has already started.
+    imminent_turn = (
+      atc_dist is not None and 0.0 <= atc_dist <= 20.0 and 0.0 <= v_kph < 35.0
+      and nav_link_class not in (1, 2, 3) and side.no_adjacent_lane_for_turn
+      and math.isfinite(side.dist_to_edge_far)
+      and ((atc_type == "turn left" and blinker_state == BLINKER_LEFT)
+           or (atc_type == "turn right" and blinker_state == BLINKER_RIGHT))
+    )
+    if edge_far or imminent_turn:
       return "turn"
     return old_type
   return "none"

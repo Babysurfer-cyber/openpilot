@@ -12,6 +12,7 @@ from .hysteresis import ExistCounter
 
 # A side radar object must stay away this long before the side counts as free again.
 SIDE_OBJECT_RELEASE_S = 0.3
+MIN_LANE_WIDTH_M = 2.5
 
 
 def car_state_receipt_fresh(sm, now: float) -> bool:
@@ -84,6 +85,13 @@ class SideState:
   lane_change_available_released: bool = False
   lane_width_sum: float = 0.0
 
+  @property
+  def no_adjacent_lane_for_turn(self) -> bool:
+    # A false lane_available during startup or while an outer lane is opening is inconclusive.
+    return (not self.lane_available and self.lane_width_count.false_count >= self.lane_width_count.threshold
+            and 0.0 <= self.lane_width <= MIN_LANE_WIDTH_M
+            and bool(self.lane_width_queue) and 0.0 <= self.lane_width_queue[-1] <= MIN_LANE_WIDTH_M)
+
   def update_lane_geometry(self,
                            lane_outer, lane_outer_prob,
                            lane_current,
@@ -107,13 +115,12 @@ class SideState:
     self.dist_to_edge = float(dist_edge)
     self.dist_to_edge_far = float(dist_edge_far)
 
-    min_lane_width = 2.5
-    self.lane_width_count.update(self.lane_width > min_lane_width)
-    self.edge_count.update(self.dist_to_edge > min_lane_width)
+    self.lane_width_count.update(self.lane_width > MIN_LANE_WIDTH_M)
+    self.edge_count.update(self.dist_to_edge > MIN_LANE_WIDTH_M)
 
     available_count = int(0.2 / DT_MDL)
     self.lane_available = self.lane_width_count.counter > available_count
-    self.edge_available = (self.edge_count.counter > available_count) and (self.dist_to_edge_far > min_lane_width)
+    self.edge_available = (self.edge_count.counter > available_count) and (self.dist_to_edge_far > MIN_LANE_WIDTH_M)
 
     self.cur_prob = float(cur_prob)
     self.current_lane_missing = self.cur_prob < 0.3

@@ -33,6 +33,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TY
 from openpilot.selfdrive.controls.lib.desire_lib.blinker_owner import SOURCE_ATC, SOURCE_OVERTAKE, BlinkerOwnership
 
 
+TURN_DESIRE_THRESHOLD = 0.1
+
 # 모델 기준점과 차선 사이에 여유가 있는 초기 구간에서만 BSD 취소를 허용합니다.
 # 아래 수치는 차체의 실제 차선 통과를 측정하는 값이 아닌 보수적 판정 기준입니다.
 BSD_ABORT_MIN_DISTANCE = 0.9
@@ -437,12 +439,27 @@ class DesireHelper:
     else:
       self.model_turn_speed = 200.0
 
+  def _atc_turn_distance(self, carrot_man, modeldata, direction: int) -> float | None:
+    # carrot_serv maps xTurnInfo 1/2 to left/right. Never use a default zero or another item's distance.
+    left = direction == BLINKER_LEFT
+    if self.atc_item_now.anchor is None or self.atc_item_now.turn_info != (1 if left else 2):
+      return None
+    if getattr(carrot_man, "vehicleNaviAtcActive", True):
+      # Stock guidance can count down beside a continuous divider. Require model support for this
+      # direction using the existing turn threshold.
+      prediction = modeldata.meta.desireState
+      toward = prediction[log.Desire.turnLeft if left else log.Desire.turnRight]
+      opposite = prediction[log.Desire.turnRight if left else log.Desire.turnLeft]
+      if not (TURN_DESIRE_THRESHOLD < toward <= 1.0 and 0.0 <= opposite < toward):
+        return None
+    return float(carrot_man.xDistToTurn)
+
   def _check_desire_state(self, modeldata, carstate, maneuver_type):
     desire_state = modeldata.meta.desireState
     orientation_rate = abs(modeldata.orientationRate.z[5])
     orientation_rate_future = abs(modeldata.orientationRate.z[15])
 
-    self.turn_desire_state = (desire_state[1] + desire_state[2]) > 0.1
+    self.turn_desire_state = (desire_state[1] + desire_state[2]) > TURN_DESIRE_THRESHOLD
 
     if maneuver_type == "turn" and abs(carstate.steeringAngleDeg) > 80 and orientation_rate_future < orientation_rate:
       self.turn_disable_count = int(10.0 / DT_MDL)
@@ -1076,6 +1093,11 @@ class DesireHelper:
     else:
       # classify maneuver type using selected side
       if desire_enabled and side is not None:
+        # Do not lend the distance exception to a lever, an overtake or a LANECHANGE command.
+        atc_dist = None
+        if (atc_lamp_gate and atc_turn_type and not atc_executing and not self.atc_guidance_block
+            and bsd_car_state_fresh and carstate.canValid and carstate.blinkerLever == 0):
+          atc_dist = self._atc_turn_distance(carrotMan, modeldata, blinker_state)
         new_type = classify_maneuver_type(
           blinker_state=blinker_state,
           carstate=carstate,
@@ -1083,6 +1105,7 @@ class DesireHelper:
           turn_desire_state=self.turn_desire_state,
           atc_type=self.atc_type,
           old_type=self.maneuver_type,
+          atc_dist=atc_dist,
         )
       else:
         new_type = "none"
