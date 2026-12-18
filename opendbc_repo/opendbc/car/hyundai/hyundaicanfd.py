@@ -144,7 +144,7 @@ def cluster_lane_display_value(CC, CS, frame):
   return (3 & ~direction) if frame % period_frames < period_frames // 2 else 3
 
 
-def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
+def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control, ldw_test=0):
   # Start command replacement and MDPS feedback forwarding together. Before
   # actual samples are ready, leave the existing Panda stock forwarding in
   # place rather than replacing an active LFA with an unpaired idle command.
@@ -227,6 +227,11 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["HAS_LANE_SAFETY"] = 0
     # Cluster display: white while engaged, blink the intended side only.
     values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
+    # Probe one hypothesis at a time. Do not change the icon or any steering field.
+    if ldw_test == 1:
+      values["LKA_WARNING_LEFT_CANDIDATE"] = 1
+    elif ldw_test == 2:
+      values["LKA_WARNING"] = 1
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0

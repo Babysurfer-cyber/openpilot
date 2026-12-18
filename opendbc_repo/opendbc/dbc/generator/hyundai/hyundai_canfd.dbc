@@ -201,6 +201,7 @@ BO_ 298 LFA: 16 ADRV
  SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LKA_MODE : 24|3@1+ (1,0) [0|7] "" XXX
  SG_ LKA_ACTIVE : 27|2@1+ (1,0) [0|3] "" XXX
+ SG_ LKA_WARNING_LEFT_CANDIDATE : 30|1@1+ (1,0) [0|1] "" XXX
  SG_ LKA_WARNING : 32|1@1+ (1,0) [0|1] "" XXX
  SG_ LKA_ICON : 38|2@1+ (1,0) [0|3] "" XXX
  SG_ FCA_SYSWARN : 40|1@0+ (1,0) [0|1] "" XXX
