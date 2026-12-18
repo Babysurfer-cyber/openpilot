@@ -2515,6 +2515,22 @@
     },
     {
       "group": "wip",
+      "name": "VehicleNaviCityForkHud",
+      "title": "순정내비 일반도로 분기 후보 표시(0)",
+      "descr": "순정내비 목적지 경로에서 추정한 분기 방향과 첫 지점까지의 거리를 콤마 화면에 표시합니다. 실제 안내와 다를 수 있습니다. 조향·감속·깜빡이에는 영향을 주지 않습니다.\n0 꺼짐\n1 진단 표시",
+      "egroup": "wip",
+      "etitle": "Stock navi city fork preview (0)",
+      "edescr": "Estimated side and distance to the first point on a selected route. May differ from navigation guidance. No vehicle control.\n0 Off\n1 Diagnostic HUD",
+      "cgroup": "wip",
+      "ctitle": "原车导航普通道路分岔预览(0)",
+      "cdescr": "显示所选路线的预计分岔方向及到首个点的距离。可能与导航不同，不控制车辆。\n0 关闭\n1 诊断显示",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "wip",
       "name": "VehicleNaviHighwayFork",
       "title": "순정내비 고속도로 진출·분기(1)",
       "descr": "테스트 중인 기능. 순정내비 목적지 경로(순정내비 경로 ATC 켜짐)의 고속도로·IC·JC 진출과 분기를 기존 분기 ATC(왼쪽/오른쪽 분기)로 보냅니다.\n0:사용안함\n1:섀도(로그만 기록, 주행 변화 없음)\n2:적용(분기 ATC 입력)\n분기점 약 2 km 앞에서 받은 CAN(ADASIS) 경로로 판단하며, 경로가 본선을 유지하는 분기점은 안내하지 않습니다. 적용 시 순정내비 HUD 상자에 분기 방향의 차선변경 아이콘과 거리가 표시됩니다. 실차 검증 전(로그 분석만)이므로 폐쇄 시험장 확인 전에는 실제 도로에서 2를 사용하지 마세요.",

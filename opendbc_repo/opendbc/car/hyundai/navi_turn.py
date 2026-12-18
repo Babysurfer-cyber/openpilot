@@ -133,6 +133,8 @@ def curve_staircase(curves, limit=MAX_PUBLISHED_CURVES):
 
 @dataclass
 class NaviTurnOutput:
+  city_fork_info: int = 0
+  city_fork_distance: float = 0.0
   turn_info: int = 0  # 0 none, 1 left, 2 right (selected route only)
   turn_distance: float = 0.0
   route_state: int = ROUTE_UNKNOWN  # last non-padding SEGMENT route state
@@ -186,6 +188,7 @@ class NaviTurn:
     self.path = None  # selected-route path index
     self.route_time = self.reset_time = 0
     self.points = []
+    self.city_segments = []  # (odometer target, lane/FOW byte), diagnostic only
     self.branches = []  # highway junctions of the selected route, sorted by target
     self.curves = []  # curvature profile points of the selected route, sorted by target
     self.curve_blocked = False  # a route exit was missed: no curves until the route changes
@@ -198,6 +201,7 @@ class NaviTurn:
     self.output = NaviTurnOutput()
 
   def _reset(self, now, *, keep_path=False):
+    self.city_segments.clear()
     self.points = []
     self.branches = []
     self.curves = []
@@ -242,6 +246,7 @@ class NaviTurn:
     position_live, position = self._position_live(cp, now)
     live = hda_fresh and position_live
     if not live or self.explicit_tbt_seen:
+      self.city_segments.clear()
       self.points = []
       self.branches = []
     if not live:
@@ -266,12 +271,13 @@ class NaviTurn:
     for timestamp, address, payload in packets:
       self.seen[address] = max(self.seen[address], timestamp)
       if address == SEGMENT:
-        self._segment(timestamp, payload)
+        self._segment(timestamp, payload, distance, live and not self.explicit_tbt_seen and not reverse)
       else:
         self._stub(timestamp, payload, distance, live, route_allowed=not self.explicit_tbt_seen)
     self._read_profiles(cp, now, distance, live)
 
     if self.path is None or not 0 <= now - self.route_time <= ROUTE_TIMEOUT_NS:
+      self.city_segments.clear()
       self.path, self.points, self.branches, self.curves, self.curve_blocked = None, [], [], [], False
     self._publish_diagnostics(out, cp, now, distance, live, position)
     if live:
@@ -281,6 +287,11 @@ class NaviTurn:
       return None
     self.points = self._remaining(self.points, distance, now)
     self.branches = self._remaining(self.branches, distance, now)
+    if self.city_segments:
+      if distance >= self.city_segments[0][0]:
+        self.city_segments = [(d, code) for d, code in self.city_segments if d > distance]
+      if link_class in CITY_LINK_CLASSES and not self.curve_blocked:
+        self._city_preview(out, distance, now)
     if link_class in HIGHWAY_LINK_CLASSES:
       self._publish_fork(out, distance, now)
     if link_class not in CITY_LINK_CLASSES or not self.points or self.points[0]["side"] == 0:
@@ -301,6 +312,37 @@ class NaviTurn:
       if offset > -PASSED_HOLD_M and (point["passed"] is None or now - point["passed"] < PASSED_HOLD_NS):
         remaining.append(point)
     return remaining
+
+  def _city_preview(self, out, distance, now):
+    # Observed EV6 signature, not a decoded TBT command. Frwinfo=3 begins at
+    # the first point, too late to qualify an advance preview. Log it separately.
+    for i, (start, code) in enumerate(self.city_segments[:-1]):
+      end, next_code = self.city_segments[i + 1]
+      if code != 0x25 or next_code != 0x13 or not 150 <= end - start <= 350:
+        continue
+      if start - distance > 1000 or any(p["target"] <= end for p in self.points):
+        return
+      angles = []
+      for target, expected in ((start, code), (end, next_code)):
+        matches = [b for b in self.branches if abs(b["target"] - target) < SAME_POINT_M]
+        if len(matches) != 1:
+          return
+        b = matches[0]
+        if b["ambiguous"] or b["others"] or now - b["created"] < PUBLISH_DELAY_NS:
+          return
+        angle, lanes, fow = b["route"]
+        if (lanes << 4 | fow) != expected or not 4 <= abs(angle) < BRANCH_MAX_ANGLE:
+          return
+        angles.append(angle)
+      if angles[0] * angles[1] <= 0:
+        return
+      # Suppress a sustained tight bend spanning the first point.
+      if any(c["target"] <= start - 30 and c["target"] + c["span"] >= start + 30 and
+             abs(c["radius"]) < 150 for c in self.curves):
+        return
+      out.city_fork_info = FORK_LEFT if angles[0] < 0 else FORK_RIGHT
+      out.city_fork_distance = start - distance
+      return
 
   def _publish_fork(self, out, distance, now):
     # The nearest junction the route takes a side at; junctions it passes on the main road are skipped.
@@ -388,7 +430,7 @@ class NaviTurn:
     elif all(abs(other[0] - angle) > BRANCH_SAME_ANGLE for other in branch["others"]):
       branch["others"].append(entry)
 
-  def _segment(self, timestamp, payload):
+  def _segment(self, timestamp, payload, distance, collect_city):
     data = bytes(int(payload[f"BYTE_{i + 1}"]) & 0xFF for i in range(8))
     if data == PADDING:
       return  # Padding neither cancels nor renews the selected route.
@@ -402,6 +444,7 @@ class NaviTurn:
     self.segment_lanes = (lane_count, fow) if usable and LANE_COUNT_RANGE[0] <= lane_count <= LANE_COUNT_RANGE[1] else None
     if route != ROUTE_SELECTED or path in INVALID_PATHS or path != self.path:
       # Cancel, recalculation, MPP or a new path: old candidates are void.
+      self.city_segments.clear()
       self.points = []
       self.branches = []
       self.curves, self.curve_blocked = [], False
@@ -410,6 +453,13 @@ class NaviTurn:
       self.mpp = None
     self.path = path if route == ROUTE_SELECTED and path not in INVALID_PATHS else None
     self.route_time = timestamp
+    offset = raw & INVALID_OFFSET
+    if collect_city and self.path is not None and 0 < offset <= MAX_OFFSET_M:
+      target = distance + offset
+      if not any(abs(d - target) < SAME_POINT_M and code == data[4] for d, code in self.city_segments):
+        self.city_segments.append((target, data[4]))
+        self.city_segments.sort()
+        del self.city_segments[MAX_POINTS:]
 
   def _stub(self, timestamp, payload, distance, live, *, route_allowed):
     if not live or timestamp <= self.reset_time:
