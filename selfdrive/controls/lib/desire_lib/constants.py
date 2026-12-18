@@ -13,6 +13,11 @@ BLINKER_LEFT = 1
 BLINKER_RIGHT = 2
 BLINKER_BOTH = 3
 
+# modelV2.meta.autoOvertakeAccelState: longitudinal permission, independent of the HUD.
+OVERTAKE_ACCEL_IDLE = 0       # ordinary ramp-out (mode 1 behavior)
+OVERTAKE_ACCEL_ACTIVE = 1     # approved/active overtake; ramp in
+OVERTAKE_ACCEL_INHIBIT = 2    # mode 2 without a valid left overtake: no residual boost
+
 # modelV2.meta.laneChangeWaitReason: why a pending (preLaneChange) request is not allowed to start.
 # selfdrived shows the alert from this, so the HUD never invites a start that the start gate refuses.
 LANE_CHANGE_WAIT_NONE = 0

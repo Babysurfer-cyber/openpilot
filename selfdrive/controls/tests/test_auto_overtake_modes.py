@@ -16,7 +16,8 @@ from openpilot.selfdrive.controls.lib.desire_lib import lane_number as ln
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (MODE_APPROVAL, MODE_AUTO, MODE_OFF, AutoOvertake,
                                                                        TorqueApproval, overtake_mode)
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
-from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT
+from openpilot.selfdrive.controls.lib.desire_lib.constants import (BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT,
+                                                                    OVERTAKE_ACCEL_ACTIVE, OVERTAKE_ACCEL_INHIBIT)
 from openpilot.selfdrive.controls.tests.test_auto_overtake import (BLUE_DASHED, LANE1_EDGES, LANE1_LINES, LANE2_EDGES,
                                                                    LANE2_LINES, LCS, WHITE_DASHED, WHITE_SOLID, YELLOW_SOLID,
                                                                    MemoryParams, Rig, frames)
@@ -54,6 +55,7 @@ def lamp_off_while_waiting(rig, side):
   """Mode 2 request shown: no lane-change request, no turn signal; only the cluster lane blinks toward side."""
   intent = BLINKER_LEFT if side == 'left' else BLINKER_RIGHT
   assert rig.ovt.approval_pending and not rig.ovt.approval.approved
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
   assert rig.ovt.request == BLINKER_NONE and rig.ovt.lamp == BLINKER_NONE
   assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state == LCS.off
   assert rig.helper.cluster_lane_intent_direction == intent
@@ -65,6 +67,7 @@ def approved_lamp_requested(rig, side):
   assert rig.ovt.approval.approved and not rig.ovt.approval_pending
   assert rig.helper.atc_blinker == blinker and rig.helper.lane_change_state == LCS.preLaneChange
   assert not rig.ovt.lamp_confirmed and not rig.ovt.start_allowed
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
 
 
 def mode2(monkeypatch, **params):
@@ -377,6 +380,7 @@ def test_mode2_approval_starts_the_overtake_and_returns_from_lane1(monkeypatch):
   assert approve(rig, 'right')
   torque(rig, None)
   assert rig.run_until(S.CHANGING_RIGHT, 0.5)
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
   rig.geometry(LANE2_LINES, LANE2_EDGES)
   rig.state.leftLaneLine = WHITE_DASHED
   assert rig.run_until(S.IDLE, 3.0) and rig.ovt.reason == "returned"
@@ -1052,13 +1056,17 @@ def test_mode2_one_momentary_press_approves_and_the_start_waits_for_the_lit_lamp
     rig.step()
     logs.append(rig.helper.desireLog)
     assert rig.ovt.approval.approved and not rig.ovt.lamp_confirmed and not rig.ovt.start_allowed
+    assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
     assert rig.helper.atc_blinker == blinker and rig.helper.lane_change_state == LCS.preLaneChange
   assert any(x.startswith(f"OVT M2 approved {side}: lamp requested") for x in logs)
   set_lamp(rig, side, True)           # the lamp is seen lit
   rig.step()
   assert rig.ovt.lamp_confirmed and rig.ovt.torque_approved
+  expected_accel = OVERTAKE_ACCEL_ACTIVE if side == "left" else OVERTAKE_ACCEL_INHIBIT
+  assert rig.helper.auto_overtake_accel_state == expected_accel
   assert rig.helper.lane_change_state == LCS.laneChangeStarting
   assert rig.run_until(S.CHANGING_LEFT if side == 'left' else S.CHANGING_RIGHT, 0.2)
+  assert rig.helper.auto_overtake_accel_state == expected_accel
   assert rig.helper.atc_blinker == blinker
 
 
@@ -1114,6 +1122,7 @@ def test_mode2_lamp_that_stops_withdraws_the_approval(monkeypatch):
   press_once(rig, 'left')
   rig.step(3)
   assert rig.ovt.lamp_confirmed and rig.ovt.approval.approved
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_ACTIVE
   set_lamp(rig, 'left', False)
   withdrawn = None
   for i in range(frames(2.0)):
@@ -1124,6 +1133,7 @@ def test_mode2_lamp_that_stops_withdraws_the_approval(monkeypatch):
   assert withdrawn is not None
   assert frames(ovt_module.LAMP_LOST_S) - 2 <= withdrawn <= frames(ovt_module.LAMP_LOST_S) + 1
   assert rig.ovt.reason == "approval withdrawn: lamp stopped" and rig.ovt.state == S.SIGNAL_LEFT
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
   assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state != LCS.laneChangeStarting
 
 
@@ -1220,6 +1230,7 @@ def test_mode2_cancel_after_the_approval_turns_everything_off(monkeypatch, cause
     rig.state.blinkerLever = 1
   rig.step()
   assert rig.ovt.state == S.IDLE and rig.ovt.reason == reason
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
   assert not rig.ovt.approval.approved and rig.helper.atc_blinker == 0
   assert rig.helper.lane_change_state == LCS.off
   assert rig.helper.cluster_lane_intent_direction == BLINKER_NONE
@@ -1243,10 +1254,12 @@ def test_mode2_completion_restores_white_lanes_and_no_lamp(monkeypatch):
   assert rig.run_until(S.CHANGING_LEFT, 0.5)
   finish_left(rig)
   assert rig.run_until(S.RETURN_WAIT, 3.0)
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
   assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state == LCS.off
   awaiting_right(rig)                 # the return asks again: no lamp until the right press
   press_once(rig, 'right')
   assert rig.run_until(S.CHANGING_RIGHT, 0.5)
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
   rig.geometry(LANE2_LINES, LANE2_EDGES)
   rig.state.leftLaneLine = WHITE_DASHED
   assert rig.run_until(S.IDLE, 3.0) and rig.ovt.reason == "returned"
@@ -1280,6 +1293,7 @@ def test_mode1_still_lights_the_lamp_with_the_request(monkeypatch):
   # the entry frame: request and lamp at once, no approval involved
   assert rig.ovt.lamp == BLINKER_LEFT and rig.ovt.request == BLINKER_LEFT and not rig.ovt.approval_pending
   assert rig.helper.atc_blinker == 1 and rig.helper.lane_change_state == LCS.preLaneChange
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_ACTIVE
   assert rig.run_until(S.CHANGING_LEFT, 1.0)
 
 
@@ -1353,6 +1367,7 @@ def test_mode2_held_request_shows_no_prompt(monkeypatch):
   rig.step(2)
   assert rig.ovt.state == S.SIGNAL_LEFT and not rig.ovt.awaiting_approval
   assert rig.helper.auto_overtake_state == 2 and selfdrived_event(rig) is None
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
 
 
 def test_selfdrived_uses_the_shared_lane_change_event():
@@ -1374,3 +1389,20 @@ def test_ui_draws_the_waiting_steer_icon(tmp_path):
                   "-o", str(binary)], cwd=ROOT, check=True)
   result = subprocess.run([str(binary)], cwd=ROOT, check=True, capture_output=True, text=True)
   assert "auto overtake HUD tests passed" in result.stdout
+
+@pytest.mark.parametrize("cause", ["bsd", "opposite torque", "invalid lamp feedback"])
+def test_mode2_confirmed_lamp_then_cancel_or_hold_inhibits_boost(monkeypatch, cause):
+  rig = waiting(monkeypatch, 'left', LaneChangeDelay=30)
+  press_once(rig, 'left')
+  rig.step(3)
+  assert rig.ovt.lamp_confirmed
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_ACTIVE
+  if cause == "bsd":
+    rig.state.leftBlindspot = True
+  elif cause == "opposite torque":
+    torque(rig, 'right')
+  else:
+    rig.state.blinkerLampFeedbackValid = False
+  rig.step()
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
+  assert rig.helper.lane_change_state != LCS.laneChangeStarting

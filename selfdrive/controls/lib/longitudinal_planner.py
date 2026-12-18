@@ -244,7 +244,7 @@ class LongitudinalPlanner:
 
     # Automatic overtake: up to 1.5x the configured speed-band acceleration while overtaking (overtake_accel.py).
     model_ok = bool(sm.alive['modelV2'] and sm.valid['modelV2'])
-    overtake_gain = self.overtake_accel.update(model_ok, sm['modelV2'].meta.autoOvertakeState)
+    overtake_gain = self.overtake_accel.update(model_ok, sm['modelV2'].meta.autoOvertakeAccelState)
 
     if self.mpc.mode == 'acc':
       #accel_limits = [A_CRUISE_MIN, get_max_accel(v_ego)]
