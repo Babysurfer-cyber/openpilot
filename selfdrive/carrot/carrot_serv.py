@@ -309,6 +309,7 @@ class CarrotServ:
     self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
 
     self.autoNaviCountDownMode = self.params.get_int("AutoNaviCountDownMode")
+    self.preview_enabled = self._get_int_param("FarLeadAccelSuppress", 0) == 3
     self.turnSpeedControlMode= self.params.get_int("TurnSpeedControlMode")
     self.mapTurnSpeedFactor= self.params.get_float("MapTurnSpeedFactor") * 0.01
 
@@ -1681,6 +1682,14 @@ class CarrotServ:
       final_xSpdType = -1
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
+    # Save the camera independently: a simultaneous CAN bump replaces the HUD fields below.
+    preview = []
+    if getattr(self, 'preview_enabled', False) and self.autoNaviSpeedCtrlMode > 0 and (hda_active or is_app_active):
+      speed = final_xSpdLimit * (self.autoNaviSpeedSafetyFactor if hda_active else 1.)
+      bump = final_xSpdType == 22
+      seconds = self.autoNaviSpeedBumpTime if bump else self.autoNaviSpeedCtrlEnd
+      preview.append(('bump' if bump else 'camera', final_xSpdDist, speed, seconds))
+
     ### TBT 속도제어
     category, category_valid, category_time = self.signal_road_category
     atc_highway, atc_controlled_access = road_class(
@@ -1689,7 +1698,7 @@ class CarrotServ:
       bool(getattr(CS, 'navDataValid', False)) if CS is not None else False)
     atc_desired, self.atcType, self.atcSpeed, self.atcDist = self.update_auto_turn(
       v_ego*3.6, sm, self.xTurnInfo, self.xDistToTurn, True, highway=atc_highway, controlled_access=atc_controlled_access)
-    atc_desired_next, _, _, _ = self.update_auto_turn(
+    atc_desired_next, _, next_speed, next_offset = self.update_auto_turn(
       v_ego*3.6, sm, self.xTurnInfoNext, self.xDistToTurnNext, False, highway=atc_highway,
       controlled_access=atc_controlled_access)
     # AtcTurnBlinkerOff 1: a turn the car has already made (DesireHelper's turn tracker) ends with its turn signal:
@@ -1992,6 +2001,39 @@ class CarrotServ:
     # New ATC requests need a guidance distance that is counted on a known odometer (atc_guidance.py).
     distance_ok = self.atc_distance_verified and self.atc_distance_known
     msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED
+    if getattr(self, 'preview_enabled', False) and CS is not None and sm.valid['carState']:
+      if distance_ok and self.autoTurnControlEnabled and not self.atc_paused and atc_mode in (2, 3):
+        if not atc_done_type and atc_desired < 250:
+          preview.append(('atc', self.xDistToTurn - self.atcDist, self.atcSpeed, 2.))
+        if atc_desired_next < 250:
+          preview.append(('atc2', self.xDistToTurnNext - next_offset, next_speed, 2.))
+      if vehicle_bump_speed < 250:
+        preview.append(('bump', fake_bump_dist, target_bump_speed, self.autoNaviSpeedBumpTime))
+      curve = self.vehicle_navi_curve
+      if curve is not None and not self.atc_paused and self.vehicleNaviRouteCurve in (ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_ALL):
+        preview.append(('adasis', curve.distance - curve.reserve, curve.target, self.vehicleNaviRouteCurveTime))
+      if not self.atc_paused and (self.turnSpeedControlMode in (3, 4)
+                                  or (self.turnSpeedControlMode == 2 and abs(self.xDistToTurn) < 500)):
+        # A farther, faster point cannot constrain more than a closer, slower point.
+        lowest = 200.
+        for dist, speed in getattr(self, 'preview_route', ()):
+          if dist > 0 and 0 < speed < lowest:
+            preview.append(('route', dist, speed, 0.))
+            lowest = speed
+      vision = getattr(self, 'preview_curve', None)
+      if (vision is not None and vision.distance > 0 and sm.valid['modelV2'] and sm.alive['modelV2']
+          and abs(sm.logMonoTime['carState'] - sm.logMonoTime['modelV2']) <= 250_000_000):
+        if self.turnSpeedControlMode in (1, 2):
+          preview.append(('vision', vision.distance, vision.curve_kph, 0.))
+        # MODEL has no position of its own. Require a bend in this same model trajectory.
+        if my_driving_mode == 5 and 0 < sm['modelV2'].meta.modelTurnSpeed < 200 and model_turn_speed < 200:
+          preview.append(('model', vision.distance, model_turn_speed, 0.))
+      targets = []
+      for name, distance, speed, seconds in preview:
+        if 0 < distance <= 1000 and 0 < speed < 200 and 0 <= seconds <= 60 and 0 < self.autoNaviSpeedDecelRate <= 10:
+          targets.append(dict(source=name, distance=max(.01, float(distance - speed * seconds / 3.6)),
+                              speedKph=float(speed), decel=float(self.autoNaviSpeedDecelRate)))
+      msg.carrotMan.accelPreview = targets
     msg.carrotMan.vTurnSpeed = int(vturn_speed)
     msg.carrotMan.szPosRoadName = self.szPosRoadName + self.debugText
     msg.carrotMan.szTBTMainText = self.szTBTMainText

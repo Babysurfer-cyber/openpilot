@@ -348,6 +348,9 @@ class CarrotMan:
         self._select_navigation_route(carrot_navi)
         remote_addr = self.remote_addr
         remote_ip = remote_addr[0] if remote_addr is not None else ""
+        # Only this cycle's geometry may feed acceleration preview, including after a reroute.
+        self.carrot_serv.preview_curve = None
+        self.carrot_serv.preview_route = ()
         vturn_speed = self.carrot_curve_speed(self.sm)
         coords, distances, route_speed = self.carrot_navi_route()
 
@@ -446,6 +449,8 @@ class CarrotMan:
     # before braking, then divide the factor out because update_navi applies it to the returned raw speed.
     factor = max(.01, self.carrot_serv.mapTurnSpeedFactor)
     targets = np.maximum(speeds * factor, self.carrot_serv.autoCurveSpeedLowerLimit)
+    if getattr(self.carrot_serv, 'preview_enabled', False):
+      self.carrot_serv.preview_route = tuple(zip(distances, targets))
     out_speed = route_turn_speed_preview(targets, 10., v_ego, deceleration) / factor
 
     # Keep the existing (forward, right) display/ATC coordinate convention and the 300 m horizon.
@@ -871,6 +876,7 @@ class CarrotMan:
                          self.carrot_serv.autoCurveSpeedLowerLimit,
                          speed_ratio=getattr(CS, 'vCluRatio', 1.0), a_ego=CS.aEgo)
 
+    self.carrot_serv.preview_curve = result
     return self.vision_curve_speed.update(result, time.monotonic())
 
   def carrot_navi_thread(self):

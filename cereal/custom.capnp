@@ -52,6 +52,14 @@ struct CarrotMan @0x81c2f05a394cf4af {
 	# The current xTurnInfo/xDistToTurn come from the car's stock-navigation selected route
 	# (ADASIS), not from an external navigation app. Distinguishes vNAVI ATC in logs and HUD.
 	vehicleNaviAtcActive @34 : Bool;
+	accelPreview @35 :List(AccelPreview);
+}
+
+struct AccelPreview {
+	source @0 :Text;
+	distance @1 :Float32; # metres to desired speed point
+	speedKph @2 :Float32;
+	decel @3 :Float32; # positive m/s^2
 }
 
 struct CarrotNaviState @0xaedffd8f31e7b55d {
