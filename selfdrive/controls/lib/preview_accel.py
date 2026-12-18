@@ -40,7 +40,7 @@ def preview_cap(v, ceiling, distance, target, decel, *, lead=False, follow=0., s
   return min(ceiling, max(allowed, (target - v) / PULSE_S))
 
 
-ROAD_SOURCES = frozenset(('atc', 'atc2', 'adasis', 'route', 'camera', 'bump'))
+ROAD_SOURCES = frozenset(('atc', 'atc2', 'adasis', 'route'))
 
 
 def road_targets(sm, v):

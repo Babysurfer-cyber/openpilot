@@ -64,9 +64,9 @@ class TestPreview(unittest.TestCase):
 
   def test_road_sources_and_stale_packet(self):
     sm = Messages()
-    sources = ('atc', 'atc2', 'adasis', 'route', 'camera', 'bump')
+    sources = ('atc', 'atc2', 'adasis', 'route')
     sm['carrotMan'].accelPreview = [NS(source=name, distance=100., speedKph=36., decel=1.5)
-                                  for name in (*sources, 'model', 'vision', 'red', 'unknown')]
+                                  for name in (*sources, 'camera', 'bump', 'model', 'vision', 'red', 'unknown')]
     self.assertEqual(list(road_targets(sm, 20.)), [(name, 98., 10., 1.5) for name in sources])
     sm.logMonoTime['carrotMan'] = 1_000_000_000
     self.assertEqual(list(road_targets(sm, 20.)), [])

@@ -1682,14 +1682,6 @@ class CarrotServ:
       final_xSpdType = -1
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-    # Save the camera independently: a simultaneous CAN bump replaces the HUD fields below.
-    preview = []
-    if getattr(self, 'preview_enabled', False) and self.autoNaviSpeedCtrlMode > 0 and (hda_active or is_app_active):
-      speed = final_xSpdLimit * (self.autoNaviSpeedSafetyFactor if hda_active else 1.)
-      bump = final_xSpdType == 22
-      seconds = self.autoNaviSpeedBumpTime if bump else self.autoNaviSpeedCtrlEnd
-      preview.append(('bump' if bump else 'camera', final_xSpdDist, speed, seconds))
-
     ### TBT 속도제어
     category, category_valid, category_time = self.signal_road_category
     atc_highway, atc_controlled_access = road_class(
@@ -2002,13 +1994,12 @@ class CarrotServ:
     distance_ok = self.atc_distance_verified and self.atc_distance_known
     msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED
     if getattr(self, 'preview_enabled', False) and CS is not None and sm.valid['carState']:
+      preview = []
       if distance_ok and self.autoTurnControlEnabled and not self.atc_paused and atc_mode in (2, 3):
         if not atc_done_type and atc_desired < 250:
           preview.append(('atc', self.xDistToTurn - self.atcDist, self.atcSpeed, 2.))
         if atc_desired_next < 250:
           preview.append(('atc2', self.xDistToTurnNext - next_offset, next_speed, 2.))
-      if vehicle_bump_speed < 250:
-        preview.append(('bump', fake_bump_dist, target_bump_speed, self.autoNaviSpeedBumpTime))
       curve = self.vehicle_navi_curve
       if curve is not None and not self.atc_paused and self.vehicleNaviRouteCurve in (ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_ALL):
         preview.append(('adasis', curve.distance - curve.reserve, curve.target, self.vehicleNaviRouteCurveTime))
