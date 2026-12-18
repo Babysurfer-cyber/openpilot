@@ -25,11 +25,7 @@ def front_bsd_warning(cs, lat_active):
   if rear.in_zone or cs.bsd_reference_ns < max(rear.deadline_ns, rear.unresolved_deadline_ns):
     return 0
   # Only an actual front observation qualifies, never a retained blindspot timer.
-  if meta.laneChangeBlocked == 1:
-    return direction if state.front.in_zone else 0
-  if meta.laneChangeBlocked == 0 and not (car.leftBlindspot if left else car.rightBlindspot):
-    return direction
-  return 0
+  return direction if meta.laneChangeBlocked == 1 and state.front.in_zone else 0
 
 
 def lfa_warning_fields(direction):
