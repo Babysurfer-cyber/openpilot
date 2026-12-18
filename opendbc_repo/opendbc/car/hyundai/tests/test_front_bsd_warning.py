@@ -30,12 +30,12 @@ class TestFrontBsdWarning(unittest.TestCase):
     self.front.in_zone = False
     self.assertEqual(front_bsd_warning(self.cs, True), 0)
 
-  def test_side_lead_and_rear_priority(self):
+  def test_side_lead_alone_is_not_front_bsd(self):
     self.front.in_zone = False
     self.meta.laneChangeBlocked = 0
     self.car.leftBlindspot = False
-    self.assertEqual(front_bsd_warning(self.cs, True), 1)
-    self.cs.stock_bsd = (True, False)
+    self.assertEqual(front_bsd_warning(self.cs, True), 0)
+    self.front.in_zone = True
     self.assertEqual(front_bsd_warning(self.cs, True), 0)
 
   def test_suppression(self):
