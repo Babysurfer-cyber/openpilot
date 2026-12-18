@@ -309,6 +309,7 @@ class CarrotServ:
     self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
 
     self.autoNaviCountDownMode = self.params.get_int("AutoNaviCountDownMode")
+    self.preview_enabled = self._get_int_param("FarLeadAccelSuppress", 0) == 3
     self.turnSpeedControlMode= self.params.get_int("TurnSpeedControlMode")
     self.mapTurnSpeedFactor= self.params.get_float("MapTurnSpeedFactor") * 0.01
 
@@ -1689,7 +1690,7 @@ class CarrotServ:
       bool(getattr(CS, 'navDataValid', False)) if CS is not None else False)
     atc_desired, self.atcType, self.atcSpeed, self.atcDist = self.update_auto_turn(
       v_ego*3.6, sm, self.xTurnInfo, self.xDistToTurn, True, highway=atc_highway, controlled_access=atc_controlled_access)
-    atc_desired_next, _, _, _ = self.update_auto_turn(
+    atc_desired_next, _, next_speed, next_offset = self.update_auto_turn(
       v_ego*3.6, sm, self.xTurnInfoNext, self.xDistToTurnNext, False, highway=atc_highway,
       controlled_access=atc_controlled_access)
     # AtcTurnBlinkerOff 1: a turn the car has already made (DesireHelper's turn tracker) ends with its turn signal:
@@ -1992,6 +1993,30 @@ class CarrotServ:
     # New ATC requests need a guidance distance that is counted on a known odometer (atc_guidance.py).
     distance_ok = self.atc_distance_verified and self.atc_distance_known
     msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED
+    if getattr(self, 'preview_enabled', False) and CS is not None and sm.valid['carState']:
+      preview = []
+      if distance_ok and self.autoTurnControlEnabled and not self.atc_paused and atc_mode in (2, 3):
+        if not atc_done_type and atc_desired < 250:
+          preview.append(('atc', self.xDistToTurn - self.atcDist, self.atcSpeed, 2.))
+        if atc_desired_next < 250:
+          preview.append(('atc2', self.xDistToTurnNext - next_offset, next_speed, 2.))
+      curve = self.vehicle_navi_curve
+      if curve is not None and not self.atc_paused and self.vehicleNaviRouteCurve in (ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_ALL):
+        preview.append(('adasis', curve.distance - curve.reserve, curve.target, self.vehicleNaviRouteCurveTime))
+      if not self.atc_paused and (self.turnSpeedControlMode in (3, 4)
+                                  or (self.turnSpeedControlMode == 2 and abs(self.xDistToTurn) < 500)):
+        # A farther, faster point cannot constrain more than a closer, slower point.
+        lowest = 200.
+        for dist, speed in getattr(self, 'preview_route', ()):
+          if dist > 0 and 0 < speed < lowest:
+            preview.append(('route', dist, speed, 0.))
+            lowest = speed
+      targets = []
+      for name, distance, speed, seconds in preview:
+        if 0 < distance <= 1000 and 0 < speed < 200 and 0 <= seconds <= 60 and 0 < self.autoNaviSpeedDecelRate <= 10:
+          targets.append(dict(source=name, distance=max(.01, float(distance - speed * seconds / 3.6)),
+                              speedKph=float(speed), decel=float(self.autoNaviSpeedDecelRate)))
+      msg.carrotMan.accelPreview = targets
     msg.carrotMan.vTurnSpeed = int(vturn_speed)
     msg.carrotMan.szPosRoadName = self.szPosRoadName + self.debugText
     msg.carrotMan.szTBTMainText = self.szTBTMainText

@@ -4,6 +4,7 @@ FarLeadAccelSuppress (live, read about once a second):
   0 off: existing control, the MPC acceleration ceiling is never touched.
   1 soften: from a time-to-approach of 20 s (lead within 100 m), cap the MPC acceleration ceiling at 0.2 m/s^2.
   2 suppress: from 40 s (lead within 120 m), cap it at 0.0 m/s^2 (hold the speed instead of accelerating).
+  3 preview: reuse mode 2 lead eligibility; PreviewLimiter computes the actual ceiling with road targets.
 
 Only the MPC's *upper* acceleration limit is lowered. The lower limit, the lead and stop constraints, the
 cruise speed, the following distance and every braking path are untouched, so the planner can still brake
@@ -37,7 +38,7 @@ from typing import Any
 from openpilot.common.realtime import DT_MDL
 
 PARAM = "FarLeadAccelSuppress"
-MODE_OFF, MODE_SOFTEN, MODE_SUPPRESS = 0, 1, 2
+MODE_OFF, MODE_SOFTEN, MODE_SUPPRESS, MODE_PREVIEW = 0, 1, 2, 3
 PARAM_READ_FRAMES = 20          # read the setting about once a second
 
 
@@ -147,7 +148,8 @@ class FarLeadAccelSuppressor:
     self.param_frame += 1
     if self.param_frame % PARAM_READ_FRAMES == 1:
       try:
-        self.mode = int(min(max(params.get_int(PARAM), MODE_OFF), MODE_SUPPRESS))
+        value = params.get_int(PARAM)
+        self.mode = MODE_PREVIEW if value == MODE_PREVIEW else int(min(max(value, MODE_OFF), MODE_SUPPRESS))
       except Exception:
         self.mode = MODE_OFF
 
@@ -234,7 +236,7 @@ class FarLeadAccelSuppressor:
     self.frame += 1
     self.events = []
     present = self._track_lead(x.lead)
-    tune = TUNING.get(self.mode)
+    tune = TUNING.get(MODE_SUPPRESS if self.mode == MODE_PREVIEW else self.mode)
     reason: str | None
     t_app = gap = closing = math.nan
     if tune is None:
@@ -256,7 +258,7 @@ class FarLeadAccelSuppressor:
     cap_floor = tune.accel_cap if tune is not None else 0.0   # tune is set whenever want is
     if want and not self.active:
       self.active = True
-      if not math.isfinite(self.cap_now):
+      if self.mode != MODE_PREVIEW and not math.isfinite(self.cap_now):
         a_now = max(x.a_desired, x.a_target) if math.isfinite(x.a_target) else x.a_desired
         self.cap_now = max(cap_floor, a_now)
       self.events.append(("start", self._fields(x, "closing", t_app, gap, closing)))
@@ -265,16 +267,18 @@ class FarLeadAccelSuppressor:
       self.since_end = 0.0
       self.events.append(("end", self._fields(x, reason or "off", t_app, gap, closing)))
 
-    if self.active:
+    # In mode 3 this state machine only validates the lead. The planner ramps once
+    # after combining that lead with the independently validated road targets.
+    if self.mode != MODE_PREVIEW and self.active:
       self.cap_now = max(cap_floor, self.cap_now - CAP_ENTRY_STEP)
-      if self.frame % ACTIVE_LOG_FRAMES == 0:
-        self.events.append(("active", self._fields(x, "closing", t_app, gap, closing)))
-    elif math.isfinite(self.cap_now):
+    elif self.mode != MODE_PREVIEW and math.isfinite(self.cap_now):
       if not x.engaged:
         self.cap_now = math.inf      # MPC state is reset anyway
       else:
         self.cap_now += CAP_RELEASE_STEP
 
+    if self.active and self.frame % ACTIVE_LOG_FRAMES == 0:
+      self.events.append(("active", self._fields(x, "closing", t_app, gap, closing)))
     self.decision = FarLeadDecision(active=self.active, cap=self.cap_now, reason="closing" if self.active else (reason or "off"),
                                     t_approach=t_app, gap=gap, closing=closing, lead_age=self.lead_age)
     return self.decision
