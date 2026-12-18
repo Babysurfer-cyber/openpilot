@@ -10,6 +10,7 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBlinker
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
+from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
 from opendbc.car.hyundai.ldw_test_pulse import LdwTestPulse, virtual_ldw_result
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
@@ -423,8 +424,12 @@ class CarController(CarControllerBase):
                    and not lfa.get("FCA_SYSWARN") and not CS.out.stockAeb
                    and not CC.hudControl.leftLaneDepart and not CC.hudControl.rightLaneDepart
                    and CC.hudControl.visualAlert == VisualAlert.none)
-          mode = self.ldw_pulse.update(self.ldw_selection, now_nanos, ready)
-          if mode in (5, 6, 7, 8):
+          warning = front_bsd_warning(CS, CC.latActive) if ready else 0
+          mode = self.ldw_pulse.update(self.ldw_selection, now_nanos, ready and not warning)
+          if warning:
+            # Reuse the verified 1/2 direction bits only, with no test timer or icon.
+            ldw_test = warning
+          elif mode in (5, 6, 7, 8):
             if mode != self.previous_ldw_mode:
               self.ldw_params.put_nonblocking("Ev6LdwTestResult", virtual_ldw_result(self.packer, mode))
           elif mode in (3, 4) and mode != self.previous_ldw_mode:

@@ -1195,6 +1195,7 @@ struct ModelDataV2 {
     clusterLaneBlockedDirectionDEPRECATED @25 :UInt8;
     clusterLaneIntentDirection @26 :UInt8;  # display only: 0 none, 1 left, 2 right
     autoOvertakeAccelState @27 :UInt8; # longitudinal boost: 0 idle/ramp out, 1 active, 2 inhibit (mode 2)
+    oneTouchObstacleDirection @28 :UInt8;  # display only: 0 none, 1 left, 2 right. Car side filters rear BSD.
 
     # deprecated
     brakeDisengageProbDEPRECATED @2 :Float32;
