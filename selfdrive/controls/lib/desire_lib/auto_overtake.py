@@ -81,7 +81,9 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from cereal import log
 
-from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT
+from openpilot.selfdrive.controls.lib.desire_lib.constants import (BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
+                                                                    OVERTAKE_ACCEL_IDLE, OVERTAKE_ACCEL_ACTIVE,
+                                                                    OVERTAKE_ACCEL_INHIBIT)
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneConfidence, LaneLayout, LaneNumber
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import BusLaneMonitor, LanePosition, line_is_dashed
@@ -441,6 +443,22 @@ class AutoOvertake:
       if self.state == OvertakeState.RETURN_WAIT and self._lane1_session:
         return 0
     return DISPLAY[self.state]
+
+  @property
+  def accel_state(self) -> int:
+    """Longitudinal permission, not the HUD state (which also shows held requests as 2)."""
+    if self.mode == MODE_APPROVAL:
+      if self.state == OvertakeState.CHANGING_LEFT:
+        # Entering CHANGING_LEFT already required the approved, confirmed-lamp start.
+        return OVERTAKE_ACCEL_ACTIVE
+      if (self.state == OvertakeState.SIGNAL_LEFT and self.approval.approved
+          and self.lamp_confirmed and self.request == self.lamp == BLINKER_LEFT):
+        return OVERTAKE_ACCEL_ACTIVE
+      # Waiting, held, withdrawing, right-return or cancelled: do not carry a previous boost into an unapproved request.
+      return OVERTAKE_ACCEL_INHIBIT
+    if self.mode == MODE_AUTO and self.state in (OvertakeState.SIGNAL_LEFT, OvertakeState.CHANGING_LEFT, OvertakeState.PASSING):
+      return OVERTAKE_ACCEL_ACTIVE
+    return OVERTAKE_ACCEL_IDLE
 
   @property
   def cluster_intent_direction(self) -> int:

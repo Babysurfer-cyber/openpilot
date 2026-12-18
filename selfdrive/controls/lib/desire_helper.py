@@ -12,12 +12,12 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LANE_CHANGE_SPEED_MIN, LANE_CHANGE_TIME_MAX,
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
   LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA, LANE_CHANGE_WAIT_LAMP, LANE_CHANGE_WAIT_NOT_READY,
-  DESIRES, TURN_DESIRES
+  OVERTAKE_ACCEL_IDLE, OVERTAKE_ACCEL_INHIBIT, DESIRES, TURN_DESIRES
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, overtake_mode
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, MODE_APPROVAL, OvertakeState, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import AtcGateDropoutHold, LaneContext
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
@@ -266,6 +266,7 @@ class DesireHelper:
     self.atc_gate_dropout = AtcGateDropoutHold()
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
+    self.auto_overtake_accel_state = OVERTAKE_ACCEL_IDLE
 
     # 설정은 시작 즉시 읽습니다. 주기 읽기(100프레임)만 있으면 modeld 시작/재시작 후 5초 동안
     # LaneChangeBsd/LaneChangeNeedTorque/LaneChangeDelay/LaneLineCheck가 기본값 0으로 동작합니다.
@@ -1514,6 +1515,17 @@ class DesireHelper:
         and not driver_enabled and (ovt_enabled or not atc_lamp)):
       self.atc_blinker = int(ovt_lamp)
     self.auto_overtake_state = self.auto_overtake.display_state
+    self.auto_overtake_accel_state = self.auto_overtake.accel_state
+    if overtake_mode(self.autoOvertake) == MODE_APPROVAL:
+      # The final FSM/lamp arbitration can refuse a request after AutoOvertake.update ran.
+      # Never grant mode-2 acceleration on that frame, or on a reset of the policy.
+      if (self.auto_overtake.mode != MODE_APPROVAL or not lateral_active or driver_enabled
+          or overtake_aborted or steering_pressed_cancel
+          or (self.auto_overtake.state == OvertakeState.CHANGING_LEFT
+              and self.lane_change_state == LaneChangeState.off)
+          or (self.auto_overtake.state == OvertakeState.SIGNAL_LEFT
+              and (not ovt_enabled or self.atc_blinker != BLINKER_LEFT or not getattr(carstate, "blinkerLampFeedbackValid", False)))):
+        self.auto_overtake_accel_state = OVERTAKE_ACCEL_INHIBIT
     if atc_turn_request != self.atc_blinker:
       atc_turn_request = 0  # the overtake lamp took the output
     # 이번 프레임에 차량에 요청한 램프와 그 주체(다음 점등의 주체 판정용).
