@@ -176,6 +176,7 @@ class DesireHelper:
     self.lane_change_available_left = False
     self.lane_change_available_right = False
     self.lane_change_blocked = 0  # 0: none, 1: BSD, 2: lane line
+    self.one_touch_obstacle_direction = BLINKER_NONE
     self.cluster_lane_intent_direction = BLINKER_NONE  # display only
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
     self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
@@ -606,7 +607,8 @@ class DesireHelper:
   def _get_selected_side(self, blinker_state: int) -> SideState:
     return self.left if blinker_state == BLINKER_LEFT else self.right
 
-  def _update_lane_change_blocked(self, carstate, side, driver_enabled, blinker_state):
+  def _update_lane_change_blocked(self, carstate, side, driver_enabled, blinker_state, *, display_fresh=False, radar_fresh=False):
+    self.one_touch_obstacle_direction = BLINKER_NONE
     # Export a wait reason only for a released physical one-touch request.
     # This observes the final FSM state and does not change its start gates.
     if (self.lane_change_state != LaneChangeState.preLaneChange or side is None
@@ -625,6 +627,13 @@ class DesireHelper:
       return
     bsd_blocked = (self.laneChangeBsd >= 0 and side.bsd_hold_counter > 0
                    and (self.laneChangeBsd == 1 or not torque_applied))
+    # Display only. Never make a side lead look like BSD to the physical lamp hold.
+    # The car controller can separate OEM/rear warnings from front corner returns.
+    if (display_fresh and side.lane_change_available_geom
+        and ((bsd_blocked and side.bsd_detected_now)
+             or (not bsd_blocked and radar_fresh and side.side_object_detected and side.object_detected_count > 0))):
+      self.one_touch_obstacle_direction = blinker_state
+
     if bsd_blocked:
       self.lane_change_blocked = 1
     elif not side.side_object_detected:
@@ -1476,7 +1485,12 @@ class DesireHelper:
       elif self.desire in (log.Desire.keepLeft, log.Desire.keepRight):
         self.desire = log.Desire.none
 
-    self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
+    self._update_lane_change_blocked(
+      carstate, side, driver_enabled, blinker_state,
+      display_fresh=(lateral_active and desire_enabled and not steering_pressed_cancel and bsd_car_state_fresh
+                     and self.maneuver_type == "lane_change" and self.one_touch_lamp_guard.start_allowed),
+      radar_fresh=radar_state_fresh,
+    )
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
 
     # Display only. Observe the final FSM/request; never influence its gates.
