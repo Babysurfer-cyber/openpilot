@@ -2020,14 +2020,6 @@ class CarrotServ:
           if dist > 0 and 0 < speed < lowest:
             preview.append(('route', dist, speed, 0.))
             lowest = speed
-      vision = getattr(self, 'preview_curve', None)
-      if (vision is not None and vision.distance > 0 and sm.valid['modelV2'] and sm.alive['modelV2']
-          and abs(sm.logMonoTime['carState'] - sm.logMonoTime['modelV2']) <= 250_000_000):
-        if self.turnSpeedControlMode in (1, 2):
-          preview.append(('vision', vision.distance, vision.curve_kph, 0.))
-        # MODEL has no position of its own. Require a bend in this same model trajectory.
-        if my_driving_mode == 5 and 0 < sm['modelV2'].meta.modelTurnSpeed < 200 and model_turn_speed < 200:
-          preview.append(('model', vision.distance, model_turn_speed, 0.))
       targets = []
       for name, distance, speed, seconds in preview:
         if 0 < distance <= 1000 and 0 < speed < 200 and 0 <= seconds <= 60 and 0 < self.autoNaviSpeedDecelRate <= 10:

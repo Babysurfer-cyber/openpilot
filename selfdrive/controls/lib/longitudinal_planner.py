@@ -156,7 +156,7 @@ class LongitudinalPlanner:
                             and sm.valid['modelV2'] and sm.alive['modelV2'] and self.mpc.mode == 'acc')
       self.preview.cap = self.far_lead.cap_now
       previous = self.preview.source
-      limited = self.preview.update(inputs, max_accel, self.far_lead.active, road_targets(sm, carrot, v_ego), self.dt)
+      limited = self.preview.update(inputs, max_accel, self.far_lead.active, road_targets(sm, v_ego), self.dt)
       if previous != self.preview.source:
         cloudlog.event("accel_preview", source=self.preview.source, previous=previous,
                        maxAccelBefore=float(max_accel), maxAccelAfter=float(limited))

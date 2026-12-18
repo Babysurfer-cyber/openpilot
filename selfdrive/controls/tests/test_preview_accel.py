@@ -14,7 +14,7 @@ def scenario(speed=20 / 3.6):
 
 class Messages(dict):
   def __init__(self):
-    super().__init__(carrotMan=NS(accelPreview=[NS(source='model', distance=100., speedKph=36., decel=1.5)]))
+    super().__init__(carrotMan=NS(accelPreview=[NS(source='route', distance=100., speedKph=36., decel=1.5)]))
     self.alive = {'carrotMan': True}
     self.valid = {'carrotMan': True}
     self.logMonoTime = {'modelV2': 2_000_000_000, 'carrotMan': 1_900_000_000}
@@ -51,26 +51,25 @@ class TestPreview(unittest.TestCase):
   def test_order_and_blinker(self):
     x = scenario(18.)
     x.blinker = True
-    targets = [('atc', 210., 12., 2.), ('model', 100., 9., 2.), ('adasis', 300., 16., 2.)]
+    targets = [('atc', 210., 12., 2.), ('route', 100., 9., 2.), ('adasis', 300., 16., 2.)]
     for roads in (targets, targets[::-1]):
       limiter = PreviewLimiter()
       cap = limiter.update(x, 1., False, roads, .05)
-      self.assertEqual(limiter.source, 'model')
+      self.assertEqual(limiter.source, 'route')
       self.assertEqual(cap, min(preview_cap(18., 1., d, v, a) for _, d, v, a in targets))
       self.assertEqual(limiter.update(x, 1., False, [], .05), cap + .05)
       x.engaged = False
       self.assertEqual(limiter.update(x, 1., False, roads, .05), 1.)
       x.engaged = True
 
-  def test_stale_packet_and_signal(self):
-    sm, carrot = Messages(), NS()
-    self.assertEqual(list(road_targets(sm, carrot, 20.)), [('model', 98., 10., 1.5)])
+  def test_road_sources_and_stale_packet(self):
+    sm = Messages()
+    sources = ('atc', 'atc2', 'adasis', 'route', 'camera', 'bump')
+    sm['carrotMan'].accelPreview = [NS(source=name, distance=100., speedKph=36., decel=1.5)
+                                  for name in (*sources, 'model', 'vision', 'red', 'unknown')]
+    self.assertEqual(list(road_targets(sm, 20.)), [(name, 98., 10., 1.5) for name in sources])
     sm.logMonoTime['carrotMan'] = 1_000_000_000
-    self.assertEqual(list(road_targets(sm, carrot, 20.)), [])
-    carrot = NS(trafficState=NS(name='red'), xState=NS(name='e2eStop'), stop_dist=60., comfort_brake=2.)
-    self.assertEqual(list(road_targets(sm, carrot, 20.)), [('red', 60., 0., 2.)])
-    carrot.trafficState.name = 'green'
-    self.assertEqual(list(road_targets(sm, carrot, 20.)), [])
+    self.assertEqual(list(road_targets(sm, 20.)), [])
 
   def test_ceiling_invariants(self):
     for v in (1., 6., 12., 20., 35.):

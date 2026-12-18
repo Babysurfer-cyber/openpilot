@@ -349,7 +349,6 @@ class CarrotMan:
         remote_addr = self.remote_addr
         remote_ip = remote_addr[0] if remote_addr is not None else ""
         # Only this cycle's geometry may feed acceleration preview, including after a reroute.
-        self.carrot_serv.preview_curve = None
         self.carrot_serv.preview_route = ()
         vturn_speed = self.carrot_curve_speed(self.sm)
         coords, distances, route_speed = self.carrot_navi_route()
@@ -876,7 +875,6 @@ class CarrotMan:
                          self.carrot_serv.autoCurveSpeedLowerLimit,
                          speed_ratio=getattr(CS, 'vCluRatio', 1.0), a_ego=CS.aEgo)
 
-    self.carrot_serv.preview_curve = result
     return self.vision_curve_speed.update(result, time.monotonic())
 
   def carrot_navi_thread(self):

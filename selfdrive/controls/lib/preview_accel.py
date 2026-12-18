@@ -40,19 +40,19 @@ def preview_cap(v, ceiling, distance, target, decel, *, lead=False, follow=0., s
   return min(ceiling, max(allowed, (target - v) / PULSE_S))
 
 
-def road_targets(sm, carrot, v):
+ROAD_SOURCES = frozenset(('atc', 'atc2', 'adasis', 'route', 'camera', 'bump'))
+
+
+def road_targets(sm, v):
   """Ignore stale packets and old schemas. A new empty list clears previous guidance."""
   if sm.alive['carrotMan'] and sm.valid['carrotMan']:
     age = (sm.logMonoTime['modelV2'] - sm.logMonoTime['carrotMan']) * 1e-9
     if -.2 <= age <= .5:
       for item in getattr(sm['carrotMan'], 'accelPreview', ()):
+        if item.source not in ROAD_SOURCES:
+          continue
         if 0 < item.speedKph < 200 and 0 < item.distance <= 1000 and 0 < item.decel <= 10:
           yield item.source, max(.01, item.distance - max(age, 0.) * v), item.speedKph / 3.6, item.decel
-  # Reuse a confirmed red stop owned by the planner. No inference from a light housing.
-  if (getattr(getattr(carrot, 'trafficState', None), 'name', '') == 'red'
-      and getattr(getattr(carrot, 'xState', None), 'name', '') == 'e2eStop'
-      and getattr(carrot, 'user_stop_distance', -1) < 0 and 0 < carrot.stop_dist < 300):
-    yield 'red', carrot.stop_dist, 0., carrot.comfort_brake
 
 
 class PreviewLimiter:
