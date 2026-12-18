@@ -1090,8 +1090,6 @@ class CarState(CarStateBase):
     ret.vehicleNaviSegmentLaneCount = out.segment_lane_count
     ret.vehicleNaviSegmentFow = out.segment_fow
     ret.vehicleNaviSegmentLaneValid = out.segment_lane_valid
-    ret.vehicleNaviCityForkInfo = out.city_fork_info
-    ret.vehicleNaviCityForkDistance = out.city_fork_distance
     ret.vehicleNaviForkInfo = out.fork_info
     ret.vehicleNaviForkDistance = out.fork_distance
     ret.vehicleNaviForkKind = out.fork_kind
