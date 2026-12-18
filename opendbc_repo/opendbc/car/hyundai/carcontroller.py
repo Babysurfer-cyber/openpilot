@@ -728,8 +728,9 @@ class HyundaiJerk:
               self.carrot_cruise_accel = 0.0
           else:
             self.carrot_cruise = 2
-            carrot_cruise = min(accel, -carrot_cruise_decel * 0.01)
-            self.carrot_cruise_accel = max(carrot_cruise, self.carrot_cruise_accel - 1.0 * DT_CTRL) #  점진적으로 줄임.
+            # Ramp only the extra Carrot Cruise deceleration. Never weaken the clipped controller request.
+            ramped_accel = max(-carrot_cruise_decel * 0.01, self.carrot_cruise_accel - 1.0 * DT_CTRL)
+            self.carrot_cruise_accel = min(accel, ramped_accel)
     if self.carrot_cruise == 0:
       self.carrot_cruise_accel = CS.out.aEgo
 
