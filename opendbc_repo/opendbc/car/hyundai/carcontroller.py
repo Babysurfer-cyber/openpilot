@@ -11,7 +11,6 @@ from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBli
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
 from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
-from opendbc.car.hyundai.ldw_test_pulse import LdwTestPulse, virtual_ldw_result
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.vehicle_model import VehicleModel
@@ -150,10 +149,6 @@ class CarController(CarControllerBase):
     self.accel_last = 0
     self.apply_torque_last = 0
     self.car_fingerprint = CP.carFingerprint
-    self.ldw_pulse = LdwTestPulse() if self.car_fingerprint == CAR.KIA_EV6 and CP.flags & HyundaiFlags.CANFD_HDA2 else None
-    self.ldw_params = Params() if self.ldw_pulse else None
-    self.ldw_selection = 0
-    self.previous_ldw_mode = 0
     self.last_button_frame = 0
 
     self.hyundai_jerk = HyundaiJerk()
@@ -414,10 +409,8 @@ class CarController(CarControllerBase):
       hda2_long = hda2 and self.CP.openpilotLongitudinalControl
       # steering control
       if camera_scc:
-        ldw_test = 0
-        if self.ldw_pulse is not None and not angle_control:
-          if self.frame % 10 == 0:
-            self.ldw_selection = self.ldw_params.get_int("Ev6LdwTest")
+        warning = 0
+        if self.car_fingerprint == CAR.KIA_EV6 and hda2 and not angle_control:
           lfa = CS.lfa or {}
           ready = (CS.camera_scc_steering_ready and CS.lfa is not None and CS.out.canValid
                    and not lfa.get("LKA_WARNING_LEFT_CANDIDATE") and not lfa.get("LKA_WARNING")
@@ -425,22 +418,9 @@ class CarController(CarControllerBase):
                    and not CC.hudControl.leftLaneDepart and not CC.hudControl.rightLaneDepart
                    and CC.hudControl.visualAlert == VisualAlert.none)
           warning = front_bsd_warning(CS, CC.latActive) if ready else 0
-          mode = self.ldw_pulse.update(self.ldw_selection, now_nanos, ready and not warning)
-          if warning:
-            # Reuse the verified 1/2 direction bits only, with no test timer or icon.
-            ldw_test = warning
-          elif mode in (5, 6, 7, 8):
-            if mode != self.previous_ldw_mode:
-              self.ldw_params.put_nonblocking("Ev6LdwTestResult", virtual_ldw_result(self.packer, mode))
-          elif mode in (3, 4) and mode != self.previous_ldw_mode:
-            # Stock LFA raises the directional warning one frame before the icon.
-            ldw_test = mode - 2
-          else:
-            ldw_test = mode
-          self.previous_ldw_mode = mode
         can_sends.extend(hyundaicanfd.create_steering_messages_camera_scc(
           self.frame, self.packer, self.CP, self.CAN, CC, apply_steer_req, apply_torque,
-          CS, apply_angle, self.lkas_max_torque, angle_control, ldw_test=ldw_test,
+          CS, apply_angle, self.lkas_max_torque, angle_control, front_bsd_direction=warning,
         ))
       else:
         can_sends.extend(hyundaicanfd.create_steering_messages(

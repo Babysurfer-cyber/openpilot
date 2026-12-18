@@ -1,8 +1,7 @@
 from types import SimpleNamespace as NS
 import unittest
 
-from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
-from opendbc.car.hyundai.ldw_test_pulse import lfa_warning_fields
+from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning, lfa_warning_fields
 
 
 class TestFrontBsdWarning(unittest.TestCase):
@@ -16,6 +15,10 @@ class TestFrontBsdWarning(unittest.TestCase):
     side = NS(front=self.front, rear=self.rear)
     self.cs = NS(out=self.car, MD_valid=True, MD=NS(meta=self.meta), bsd_reference_ns=100,
                  stock_bsd=(False, False), corner_bsd=NS(sides={"L": side, "R": side}))
+
+  def test_non_direction_values_do_not_request_an_icon_or_warning(self):
+    for value in (0, *range(3, 9)):
+      self.assertEqual(lfa_warning_fields(value), {})
 
   def test_direction_only_and_release(self):
     self.assertEqual(lfa_warning_fields(front_bsd_warning(self.cs, True)), {"LKA_WARNING_LEFT_CANDIDATE": 1})

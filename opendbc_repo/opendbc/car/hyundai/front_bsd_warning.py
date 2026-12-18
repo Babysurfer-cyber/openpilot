@@ -30,3 +30,11 @@ def front_bsd_warning(cs, lat_active):
   if meta.laneChangeBlocked == 0 and not (car.leftBlindspot if left else car.rightBlindspot):
     return direction
   return 0
+
+
+def lfa_warning_fields(direction):
+  if direction == 1:
+    return {"LKA_WARNING_LEFT_CANDIDATE": 1}
+  if direction == 2:
+    return {"LKA_WARNING": 1}
+  return {}
