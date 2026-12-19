@@ -1856,15 +1856,12 @@ private:
                 xTurnInfo = -1;
                 xDistToTurn = 0;
             }
-            const QString desired_src = QString::fromStdString(carrot_man.getDesiredSource()).trimmed();
             const bool car_state_live = sm.alive("carState") && sm.valid("carState");
             atc_icon_display_distance_m = car_state_live ?
                 atc_icon_display_distance(sm["carState"].getCarState().getVEgo()) : 0.0f;
-            const bool decel_active = car_state_live &&
-                desired_src.compare("atc", Qt::CaseInsensitive) == 0 &&
-                carrot_man.getDesiredSpeed() < sm["carState"].getCarState().getVCruiseCluster();
+            // Match stock navigation. Speed control alone never requests a blink.
             atc_blink_request = car_state_live &&
-                atc_blink_requested(xTurnInfo, decel_active, atc_type.toStdString());
+                vehicle_navi_hud::atc_intent_active(xTurnInfo, atc_type.toStdString());
 
             nGoPosDist = live_distance_m;
             nGoPosTime = live_time_s;
