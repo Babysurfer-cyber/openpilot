@@ -115,8 +115,21 @@ class CanBus(CanBusBase):
 
 
 
+def read_atc_lane_blink(sm, now_s):
+  # uiDebug is on-demand. Its alive flag alone cannot detect a frozen UI.
+  if not sm.seen["uiDebug"] or not sm.valid["uiDebug"]:
+    return None
+  if not 0 <= now_s - sm.recv_time["uiDebug"] <= 0.2:
+    return None
+  hud = sm["uiDebug"]
+  direction = getattr(hud, "atcLaneDirection", 0)
+  if direction not in (1, 2):
+    return None
+  return direction, hud.atcIconVisible
+
+
 def cluster_lane_display_value(CC, CS, frame):
-  """Display only: white while engaged; blink one intended lane at a fixed rate."""
+  """Follow the ATC icon phase unless a different lane is already requested."""
   if not CC.enabled:
     return 0
 
@@ -135,6 +148,9 @@ def cluster_lane_display_value(CC, CS, frame):
 
   if not direction and getattr(CS, "MD_valid", False):
     direction = int(getattr(CS.MD.meta, "clusterLaneIntentDirection", 0))
+  hud = getattr(CS, "atc_lane_blink", None)
+  if hud is not None and direction in (0, hud[0]):
+    return 3 if hud[1] else (3 & ~hud[0])
   if direction not in (1, 2):
     return 3
 

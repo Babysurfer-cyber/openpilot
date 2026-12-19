@@ -183,7 +183,8 @@ class CarController(CarControllerBase):
     self.enable_corner_radar = 0
 
     # 💡 [수정] radarState와 modelV2를 모두 수신하도록 변경
-    self.sm = messaging.SubMaster(['radarState', 'modelV2'])
+    self.sync_atc_hud = self.car_fingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_HDA2)
+    self.sm = messaging.SubMaster(['radarState', 'modelV2'] + (['uiDebug'] if self.sync_atc_hud else []))
     self.corner_radar_cutin = False
     self.blocked_lane_change_blinker = BlockedLaneChangeBlinker()
     self.blocked_blinker_source = None
@@ -240,6 +241,8 @@ class CarController(CarControllerBase):
       received_s=self.sm.recv_time['radarState'], now_s=time.monotonic(),
     )
     CS.MD = self.sm['modelV2']
+    if self.sync_atc_hud:
+      CS.atc_lane_blink = hyundaicanfd.read_atc_lane_blink(self.sm, time.monotonic())
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     if self.frame % 50 == 0:
