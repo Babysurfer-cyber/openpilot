@@ -1,6 +1,18 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
+
+// Snapshot of the directional icon actually drawn on this UI frame.
+struct AtcLaneBlink {
+  uint8_t direction = 0;
+  bool visible = false;
+};
+
+inline AtcLaneBlink atc_lane_blink(int turn, bool blinking, bool visible) {
+  if (!blinking || turn < 1 || turn > 4) return {};
+  return {static_cast<uint8_t>((turn == 1 || turn == 3) ? 1 : 2), visible};
+}
 
 // The former display window still caps blinking based on actual ego speed (m/s).
 inline float atc_icon_display_distance(float ego_speed_mps) {

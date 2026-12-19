@@ -5,6 +5,16 @@
 #include <limits>
 
 int main() {
+  for (int turn : {1, 2, 3, 4}) {
+    for (bool phase : {false, true}) {
+      const auto blink = atc_lane_blink(turn, true, phase);
+      assert(blink.direction == ((turn == 1 || turn == 3) ? 1 : 2));
+      assert(blink.visible == phase);
+      assert(atc_lane_blink(turn, false, phase).direction == 0);
+    }
+  }
+  for (int turn : {-1, 0, 5, 6, 7, 8}) assert(atc_lane_blink(turn, true, true).direction == 0);
+
   const float speed_kph[] = {0, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120};
   const float distance_m[] = {50, 50, 50, 114.285714f, 178.571429f, 242.857143f,
                               307.142857f, 371.428571f, 435.714286f, 500, 500};

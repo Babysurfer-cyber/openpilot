@@ -2436,6 +2436,8 @@ struct Sentinel {
 
 struct UIDebug {
   drawTimeMillis @0 :Float32;
+  atcLaneDirection @1 :UInt8;  # blinking HUD only: 0 inactive, 1 left, 2 right
+  atcIconVisible @2 :Bool;     # current on/off phase
 }
 
 struct ManagerState {

@@ -1496,7 +1496,9 @@ protected:
         const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
 
         // Blink for an active ATC intent, independently of speed control or actual lamps.
-        const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;
+        const bool vnavi_blink = vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type);
+        const bool vnavi_show_icon = !vnavi_blink || _blinker_pulse;
+        lane_blink = atc_lane_blink(turn, vnavi_blink, vnavi_show_icon);
 
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
@@ -1575,6 +1577,7 @@ protected:
                 atc_decel_active, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
             const bool show_maneuver_icon =
                 atc_maneuver_icon_visible(xDistToTurn, icon_blink_active, _blinker_pulse);
+            lane_blink = atc_lane_blink(xTurnInfo, icon_blink_active, show_maneuver_icon);
             {
               int off_x = 0;
               int off_y = 0;
@@ -1679,10 +1682,12 @@ protected:
 public:
     // The HUD at the left that the traffic event box sits right of: the stock-navigation box place
     // unless the CarrotNavi TBT panel was drawn this frame.
+    AtcLaneBlink lane_blink;
     traffic_event_hud::Rect traffic_event_anchor = traffic_event_hud::STOCK_BOX;
 
     int draw(const UIState* s) {
         traffic_event_anchor = traffic_event_hud::STOCK_BOX;
+        lane_blink = {};
         return drawNavigation(s);
     }
 
@@ -3830,7 +3835,7 @@ NVGcolor alert_color;
 
 //MapRenderer mapRenderer;
 
-void ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
+AtcLaneBlink ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
   _model = model_renderer;
   if (s->fb_w != w || s->fb_h != h) {
     ui_resize(s, w, h);
@@ -3918,6 +3923,7 @@ void ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
   nvgResetScissor(s->vg);
   nvgEndFrame(s->vg);
   glDisable(GL_BLEND);
+  return drawTurnInfo.lane_blink;
 }
 
 class BorderDrawer {

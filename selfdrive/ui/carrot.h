@@ -1,6 +1,7 @@
 #pragma once
 
 #include "selfdrive/ui/ui.h"
+#include "selfdrive/ui/atc_icon_visibility.h"
 #include "selfdrive/ui/qt/onroad/alerts.h"
 #include "selfdrive/ui/qt/onroad/model.h"
 #include "selfdrive/ui/signal_display.h"
@@ -19,7 +20,7 @@ typedef struct Rect1 {
 	}
 } Rect1;
 
-void ui_draw(UIState *s, ModelRenderer *model, int w, int h);
+AtcLaneBlink ui_draw(UIState *s, ModelRenderer *model, int w, int h);
 void ui_update_alert(const OnroadAlerts::Alert& a);
 void ui_draw_alert(UIState* s);
 void ui_draw_image(const UIState *s, const Rect1 &r, const char *name, float alpha);
