@@ -1263,7 +1263,7 @@ private:
 
     QString szSdiDescr = "";
     QString atc_type;
-    bool atc_decel_active = false;
+    bool atc_blink_request = false;
     float atc_guide_start_distance_m = 0.0f;
     float atc_icon_display_distance_m = 0.0f;
     QString szPosRoadName = "";
@@ -1574,7 +1574,7 @@ protected:
             // Show the next maneuver steadily until it reaches the original blink window.
             const bool icon_blink_active = atc_display_icon_blink_active(
                 xTurnInfo, xDistToTurn, atc_icon_display_distance_m, atc_guide_start_distance_m,
-                atc_decel_active, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
+                atc_blink_request, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
             const bool show_maneuver_icon =
                 atc_maneuver_icon_visible(xDistToTurn, icon_blink_active, _blinker_pulse);
             lane_blink = atc_lane_blink(xTurnInfo, icon_blink_active, show_maneuver_icon);
@@ -1707,7 +1707,7 @@ private:
                 nGoPosDist = nGoPosTime = 0;
                 xTurnInfo = -1;
                 xDistToTurn = 0;
-                atc_decel_active = false;
+                atc_blink_request = false;
                 atc_turn_ended = false;
                 const auto status = nav.getNavigationStatus();
                 const auto vehicle = nav.getVehicle();
@@ -1815,7 +1815,7 @@ private:
             xDistToTurn = 0;
             atc_icon_display_distance_m = 0.0f;
             atc_type = "";
-            atc_decel_active = false;
+            atc_blink_request = false;
             atc_turn_ended = false;
             route_state = {};
             route_traffic_valid = false;
@@ -1860,9 +1860,11 @@ private:
             const bool car_state_live = sm.alive("carState") && sm.valid("carState");
             atc_icon_display_distance_m = car_state_live ?
                 atc_icon_display_distance(sm["carState"].getCarState().getVEgo()) : 0.0f;
-            atc_decel_active = car_state_live &&
+            const bool decel_active = car_state_live &&
                 desired_src.compare("atc", Qt::CaseInsensitive) == 0 &&
                 carrot_man.getDesiredSpeed() < sm["carState"].getCarState().getVCruiseCluster();
+            atc_blink_request = car_state_live &&
+                atc_blink_requested(xTurnInfo, decel_active, atc_type.toStdString());
 
             nGoPosDist = live_distance_m;
             nGoPosTime = live_time_s;
@@ -1871,8 +1873,8 @@ private:
             szTBTMainText = QString::fromStdString(carrot_man.getSzTBTMainText());
         } else {
             // Hold only the *picture* for <=2 seconds. Do not repeat a stale
-            // ATC deceleration indication while the navigation source is lost.
-            atc_decel_active = false;
+            // ATC blink request while the navigation source is lost.
+            atc_blink_request = false;
         }
 
         // modelV2 is needed for AR/model rendering, not this navigation HUD.

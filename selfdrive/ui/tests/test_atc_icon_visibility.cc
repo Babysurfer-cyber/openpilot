@@ -57,7 +57,7 @@ int main() {
   assert(at_original_blink_start);
   assert(!atc_maneuver_icon_visible(50, at_original_blink_start, false));
   assert(atc_maneuver_icon_visible(50, at_original_blink_start, true));
-  assert(atc_maneuver_icon_visible(50, false, false));  // no active deceleration or canceled
+  assert(atc_maneuver_icon_visible(50, false, false));  // no request or canceled
   assert(!atc_maneuver_icon_visible(0, false, true));
   assert(!atc_maneuver_icon_visible(-1, false, true));
 
@@ -75,7 +75,33 @@ int main() {
   assert(!atc_guide_icon_in_range(30, std::numeric_limits<float>::quiet_NaN()));
   assert(!atc_guide_icon_in_range(30, std::numeric_limits<float>::infinity()));
 
-  // The icon and AUTO badge consume exactly this same blinking predicate.
+  // A matching intent alone drives both the CarrotNavi icon and the cluster.
+  const char *intents[] = {"turn left", "turn right", "fork left", "fork right"};
+  for (int turn : {1, 2, 3, 4}) {
+    const bool request = atc_blink_requested(turn, false, intents[turn - 1]);
+    assert(request);
+    assert(!atc_blink_requested(turn, false, intents[turn % 4]));
+    assert(!atc_blink_requested(turn, false, ""));
+    assert(atc_blink_requested(turn, true, ""));
+    const bool active = atc_display_icon_blink_active(turn, 100, 150, 100, request, false);
+    assert(active);
+    for (bool phase : {false, true}) {
+      const auto lane = atc_lane_blink(turn, active, atc_maneuver_icon_visible(100, active, phase));
+      assert(lane.direction == (turn % 2 ? 1 : 2) && lane.visible == phase);
+    }
+    assert(!atc_display_icon_blink_active(turn, 100, 99, 150, request, false));
+    assert(!atc_display_icon_blink_active(turn, 100, 150, 99, request, false));
+    assert(!atc_display_icon_blink_active(turn, 100, 150, 150, request, true));
+  }
+  assert(atc_blink_requested(1, false, "atc left"));
+  assert(atc_blink_requested(2, false, "atc right"));
+  assert(!atc_blink_requested(1, false, "turn left done"));
+  assert(!atc_blink_requested(2, false, "atc right canceled"));
+  for (int turn : {7, 8}) {
+    assert(!atc_blink_requested(turn, false, "turn left"));
+    assert(atc_blink_requested(turn, true, ""));
+  }
+
   for (int maneuver : {1, 2, 3, 4, 7, 8}) {
     assert(atc_guide_icon_blink_active(maneuver, 100, 200.0f, true, false));
     assert(!atc_guide_icon_blink_active(maneuver, 100, 200.0f, true, true));

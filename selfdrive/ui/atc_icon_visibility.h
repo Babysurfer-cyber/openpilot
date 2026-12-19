@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "selfdrive/ui/vehicle_navi_hud.h"
+
 // Snapshot of the directional icon actually drawn on this UI frame.
 struct AtcLaneBlink {
   uint8_t direction = 0;
@@ -31,26 +33,28 @@ inline bool atc_guide_icon_in_range(int maneuver_distance_m, float prepare_dista
          static_cast<float>(maneuver_distance_m) <= prepare_distance_m;
 }
 
-// Single source of truth for whether the existing TBT icon is blinking.
-// The icon is hidden on the pulse's off phase only when current ATC
-// actually limits speed. AUTO/NORM backgrounds are independent of this gate.
+// CarrotNavi can signal a directional maneuver even when another speed limit wins.
+inline bool atc_blink_requested(int maneuver, bool decel_active, const std::string &atc_type) {
+  return decel_active || vehicle_navi_hud::atc_intent_active(maneuver, atc_type);
+}
+
 inline bool atc_guide_icon_blink_active(int maneuver, int distance_m, float guide_start_m,
-                                        bool current_atc_decel_active, bool canceled) {
+                                        bool blink_requested, bool canceled) {
   // The TBT HUD draws images for 1-4 (turn/fork), 7 (U-turn) and
   // 8 (destination). Other values have no flashing image to follow.
   const bool has_blinkable_image = (maneuver >= 1 && maneuver <= 4) ||
                                    maneuver == 7 || maneuver == 8;
   return has_blinkable_image && atc_guide_icon_in_range(distance_m, guide_start_m) &&
-         current_atc_decel_active && !canceled;
+         blink_requested && !canceled;
 }
 
 // Keep the original blink limits even when the steady icon is visible farther away.
 inline bool atc_display_icon_blink_active(int maneuver, int distance_m, float display_start_m,
-                                         float guide_start_m, bool current_atc_decel_active,
+                                         float guide_start_m, bool blink_requested,
                                          bool canceled) {
   return atc_guide_icon_in_range(distance_m, display_start_m) &&
          atc_guide_icon_blink_active(maneuver, distance_m, guide_start_m,
-                                   current_atc_decel_active, canceled);
+                                   blink_requested, canceled);
 }
 
 inline bool atc_maneuver_icon_visible(int distance_m, bool blink_active, bool pulse) {
