@@ -129,36 +129,35 @@ def read_atc_lane_blink(sm, now_s):
 
 
 def cluster_lane_display_value(CC, CS, frame):
-  """Follow the ATC icon phase unless a different lane is already requested."""
+  """Grey by default. Only the requested lane can turn white."""
   if not CC.enabled:
     return 0
 
   carstate = CS.out
   direction = 0
-  # A physical one-touch input is available before the next model frame.
-  # A latched lever alone is not a lane-change request.
-  if carstate.blinkerLever == 1:
+  # A tap or latched stalk takes priority over a conflicting model/HUD request.
+  if carstate.blinkerLever in (1, 2):
     stalk = getattr(CS, "blinker_stalks", None) or {}
-    tap_left = bool(stalk.get("LEFT_BLINKER_TAP") or stalk.get("LEFT_BLINKER"))
-    tap_right = bool(stalk.get("RIGHT_BLINKER_TAP") or stalk.get("RIGHT_BLINKER"))
-    if tap_left and tap_right:
-      return 3
-    if tap_left != tap_right:
-      direction = 1 if tap_left else 2
+    stalk_left = bool(stalk.get("LEFT_BLINKER_TAP") or stalk.get("LEFT_BLINKER"))
+    stalk_right = bool(stalk.get("RIGHT_BLINKER_TAP") or stalk.get("RIGHT_BLINKER"))
+    if stalk_left and stalk_right:
+      return 0
+    if stalk_left != stalk_right:
+      direction = 1 if stalk_left else 2
 
   if not direction and getattr(CS, "MD_valid", False):
     direction = int(getattr(CS.MD.meta, "clusterLaneIntentDirection", 0))
   hud = getattr(CS, "atc_lane_blink", None)
   if hud is not None and direction in (0, hud[0]):
-    return 3 if hud[1] else (3 & ~hud[0])
+    return hud[0] if hud[1] else 0
   if direction not in (1, 2):
-    return 3
+    return 0
 
   # Fixed nominal indicator cadence, independent of physical lamp feedback:
   # Reuse the stock EV6 flasher period measured in the blinker-kick logs.
   # At 100 Hz: 35 frames grey, 35 frames white (0.70 s total).
   period_frames = round(LAMP_PERIOD / DT_CTRL)
-  return (3 & ~direction) if frame % period_frames < period_frames // 2 else 3
+  return 0 if frame % period_frames < period_frames // 2 else direction
 
 
 def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control, front_bsd_direction=0):
@@ -242,7 +241,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["STEER_REQ"] = 1 if lat_active else 0
     values["VALUE64"] = 0  # STEER_MODE, NEW_SIGNAL_2
     values["HAS_LANE_SAFETY"] = 0
-    # Cluster display: white while engaged, blink the intended side only.
+    # Cluster display: keep both lanes grey except for the intended side during a blink.
     values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
     if front_bsd_direction:
       values.update(lfa_warning_fields(front_bsd_direction))
