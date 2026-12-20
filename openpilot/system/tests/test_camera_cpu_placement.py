@@ -76,8 +76,7 @@ def test_camera_isolated_from_card_and_planner_without_priority_changes():
     "openpilot/selfdrive/controls/controlsd.py": (6, "Priority.CTRL_HIGH"),
     "openpilot/selfdrive/selfdrived/selfdrived.py": (6, "Priority.CTRL_HIGH"),
     "openpilot/selfdrive/controls/plannerd.py": (4, "Priority.CTRL_LOW"),
-    "openpilot/selfdrive/carrot/radar/radarcan.py": (4, "Priority.CTRL_LOW"),
-    "openpilot/selfdrive/carrot/radar/radard_dpath.py": (4, "Priority.CTRL_LOW"),
+    "openpilot/selfdrive/controls/radard.py": (4, "Priority.CTRL_LOW"),
     "openpilot/selfdrive/modeld/modeld.py": (7, "54"),
   }
   for path, (core, priority) in placements.items():

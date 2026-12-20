@@ -8,7 +8,7 @@ estimates and turns them into two independent decisions:
 * LIMIT: the object is likely enough to enter that acceleration should stop.
 * LEAD: the object is committed enough to become a control lead.
 
-Keeping these decisions separate lets early evidence produce a bounded response
+Keeping these decisions separate allows early evidence to produce a bounded response
 without making every adjacent-lane drift a braking target.
 """
 
@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 
-EGO_HALF_WIDTH_M = 0.90
-TARGET_HALF_WIDTH_M = 0.90
+EGO_HALF_WIDTH_M = 0.95
+TARGET_HALF_WIDTH_M = 0.95
 BASE_REFLECTION_MARGIN_M = 0.18
 CROSS_SENSOR_REFLECTION_MARGIN_M = 0.22
 VISION_REFLECTION_MARGIN_M = 0.12

@@ -18,9 +18,10 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
+from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.selfdrive.controls.lib.desire_lib.boundary_observer import BoundaryObserver
-from openpilot.selfdrive.controls.lib.desire_lib.tesla_turn import turn_signal_context
+from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import GPS_MAX_AGE_S
+from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.compile_modeld import make_input_queues, WARP_INPUTS, POLICY_INPUTS
@@ -196,6 +197,20 @@ class ModelState:
     return outputs_dict
 
 
+
+def _receipt_fresh(sm, now: float, service: str, max_age: float) -> bool:
+  return sm.all_valid([service]) and 0.0 < sm.recv_time[service] <= now < sm.recv_time[service] + max_age
+
+
+def _auto_overtake_inputs_valid(sm, now: float, car_state_fresh: bool) -> bool:
+  # Check receipt times after inference as well. CarrotMan publishes at 20 Hz,
+  # but is declared on-demand, so SubMaster does not age out its last route.
+  max_ages = {"carControl": 0.1, "radarState": 10 * DT_MDL, "carrotMan": 10 * DT_MDL}
+  return car_state_fresh and sm.all_valid(list(max_ages)) and all(
+    0.0 < sm.recv_time[service] <= now < sm.recv_time[service] + max_age
+    for service, max_age in max_ages.items()
+  )
+
 def main(demo=False):
   cloudlog.warning("modeld init")
 
@@ -240,8 +255,11 @@ def main(demo=False):
 
   # messaging
   pm = PubMaster(["modelV2", "drivingModelData", "cameraOdometry"])
+  # comma GNSS for the Gyeongbu bus-lane section and the clock cross-check (bus_lane_schedule.py)
+  gps_service = get_gps_location_service(Params())
   sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "carControl",
-                  "selfdriveState", "livePose", "liveDelay", "carrotMan", "radarState", "navInstructionCarrot", "navRoute"])
+                  "selfdriveState", "livePose", "liveDelay", "carrotMan", "radarState", "navInstructionCarrot", "navRoute",
+                  gps_service])
 
   publish_state = PublishState()
   params = Params()
@@ -272,16 +290,7 @@ def main(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
 
-  from opendbc.car.tesla.values import TeslaFlags
-  from opendbc.car.hyundai.values import HyundaiSafetyFlags
-  from openpilot.selfdrive.car.voice_indicator import native_indicator
-  DH = DesireHelper(fingerprint=CP.carFingerprint, native_voice_signal=native_indicator(CP) is not None,
-                    tesla_auto_signals=CP.brand == "tesla" and bool(CP.flags & TeslaFlags.AUTO_TURN_SIGNALS),
-                    boundary_indicator_supported=not CP.passive,
-                    # the same gate as carcontroller.blinker_control: the flag interface.py sets for a Kick-capable car
-                    kick_supported=CP.brand == 'hyundai' and not CP.passive and
-                                   any(cfg.safetyParam & HyundaiSafetyFlags.CANFD_BLINKER_KICK for cfg in CP.safetyConfigs))
-  boundary_observer = BoundaryObserver(cloudlog.event) if DH.boundary_indicator_supported else None
+  DH = DesireHelper()
   nav_input = MapInput()
 
 
@@ -405,67 +414,26 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      indicator_now = time.monotonic()
-      indicator_valid = modelv2_send.valid and all(
-        sm.valid[k] and sm.alive[k] and 0 <= indicator_now-sm.recv_time[k] < .35
-        for k in ('carState', 'carControl'))
-      turn_hold_allowed, turn_pose = False, None
-      pose = sm['livePose']
-      indicator_yaw_rate = (pose.angularVelocityDevice.z if sm.valid['livePose'] and sm.alive['livePose'] and
-                            0 <= indicator_now-sm.recv_time['livePose'] < .2 and pose.inputsOK and pose.sensorsOK and
-                            0 <= time.clock_gettime_ns(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)) -
-                            sm.logMonoTime['livePose'] < 200_000_000 and
-                            pose.posenetOK and pose.angularVelocityDevice.valid else None)
-      if DH.tesla_auto_signals:
-        turn_hold_allowed, turn_pose = turn_signal_context(sm, sm['carState'], indicator_now,
-          time.clock_gettime_ns(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)),
-          not sm['carControl'].latActive and params.get_bool("AlwaysLateral"))
-        turn_hold_allowed &= indicator_valid
+      now = time.monotonic()
+      car_state_fresh = car_state_receipt_fresh(sm, now)
       DH.update(sm['carState'], modelv2_send.modelV2, sm['carControl'].latActive, lane_change_prob, sm['carrotMan'], sm['radarState'],
-                indicator_valid=indicator_valid, indicator_curvature=sm['carControl'].actuators.curvature,
-                indicator_yaw_rate=indicator_yaw_rate,
-                assistant_valid=indicator_valid and sm.valid['radarState'] and sm.alive['radarState'] and
-                0 <= indicator_now-sm.recv_time['radarState'] < .35,
-                atc_valid=indicator_valid and all(sm.valid[k] and sm.alive[k] and
-                  0 <= indicator_now-sm.recv_time[k] < .35 for k in ('carrotMan', 'radarState')),
-                turn_hold_allowed=turn_hold_allowed, turn_pose=turn_pose)
+                overtake_inputs_valid=_auto_overtake_inputs_valid(sm, now, car_state_fresh),
+                bsd_car_state_fresh=car_state_fresh,
+                radar_state_fresh=_receipt_fresh(sm, now, "radarState", 10 * DT_MDL),
+                # carrotMan is on-demand: SubMaster keeps the last guidance after carrot_serv stops publishing.
+                carrot_man_fresh=_receipt_fresh(sm, now, "carrotMan", 10 * DT_MDL),
+                gps_location=sm[gps_service], gps_fresh=_receipt_fresh(sm, now, gps_service, GPS_MAX_AGE_S))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
-      modelv2_send.modelV2.meta.atcLaneChange = DH.atc_lane_change
+      modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked
+      modelv2_send.modelV2.meta.oneTouchObstacleDirection = DH.one_touch_obstacle_direction
+      modelv2_send.modelV2.meta.clusterLaneIntentDirection = DH.cluster_lane_intent_direction
+      modelv2_send.modelV2.meta.atcBlinker = DH.atc_blinker
+      modelv2_send.modelV2.meta.autoOvertakeState = DH.auto_overtake_state
+      modelv2_send.modelV2.meta.autoOvertakeAccelState = DH.auto_overtake_accel_state
+      modelv2_send.modelV2.meta.laneChangeWaitReason = DH.lane_change_wait_reason
+      modelv2_send.modelV2.meta.atcTurnDone = DH.atc_turn_done_side
       modelv2_send.modelV2.meta.desireLog = DH.desireLog #carrot
-      modelv2_send.modelV2.meta.laneChangeBlinkerHold = DH.blinker_hold_direction
-      modelv2_send.modelV2.meta.leverTurn = DH.lever_turn
-      modelv2_send.modelV2.meta.autoTurnSignal = DH.auto_turn_signal
-      modelv2_send.modelV2.meta.autoTurnSignalLaneChange = DH.auto_turn_signal_lane_change
-      modelv2_send.modelV2.meta.assistantLaneSignalId = DH.assistant_lane.signal_id
-      modelv2_send.modelV2.meta.assistantLaneSignalRoute = DH.assistant_lane.signal_route
-      modelv2_send.modelV2.meta.autoTurnSignalDirection = DH.auto_signal_direction
-      modelv2_send.modelV2.meta.autoTurnSignalRequestId = DH.auto_signal_request_id
-      modelv2_send.modelV2.meta.manualLaneIndicator = DH.boundary_indicator.request_direction
-      modelv2_send.modelV2.meta.manualLaneIndicatorMonoTime = int(DH.boundary_indicator.request_time * 1e9)
-      observation = DH.model_indicator.active
-      modelv2_send.modelV2.meta.observedIndicator = observation.direction if observation else 0
-      modelv2_send.modelV2.meta.observedIndicatorMonoTime = int(DH.model_indicator.request_time * 1e9)
-      modelv2_send.modelV2.meta.observedIndicatorSource = DH.model_indicator.reason
-      modelv2_send.modelV2.meta.indicatorIsolationMask = DH.boundary_indicator.blocked
-      modelv2_send.modelV2.meta.indicatorJournalMonoTime = int(DH.indicator_journal_time * 1e9)
-      preparation = DH.model_indicator.candidate
-      if preparation and not (DH.model_path_indicator_enabled if preparation[1] == 'model_path' else DH.model_desire_indicator_enabled):
-        preparation = None
-      if DH.boundary_indicator_enabled and DH.boundary_indicator.episode:
-        preparation = (DH.boundary_indicator.episode['direction'], 'manual')
-      if DH.manual_turn_indicator_enabled and DH.model_indicator.manual_turn.candidate:
-        preparation = DH.model_indicator.manual_turn.candidate
-      modelv2_send.modelV2.meta.indicatorPrepareDirection = preparation[0] if preparation and not observation else 0
-      modelv2_send.modelV2.meta.indicatorPrepareSource = preparation[1] if preparation and not observation else ''
-      if boundary_observer is not None:
-        # Read-only experiment: independent of navigation freshness, no request/desire assignment.
-        boundary_observer.observe(indicator_now, sm['carState'], modelv2_send.modelV2,
-          enabled=DH.boundary_indicator_enabled,
-          valid=modelv2_send.valid and sm.valid['carState'] and sm.alive['carState'] and
-                0 <= indicator_now-sm.recv_time['carState'] < .35,
-          busy=DH.lane_change_state in (log.LaneChangeState.laneChangeStarting, log.LaneChangeState.laneChangeFinishing),
-          legacy_direction=DH.boundary_indicator.request_direction)
 
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
@@ -476,8 +444,7 @@ def main(demo=False):
       modelv2_send.modelV2.meta.distanceToRoadEdgeRight = float(DH.right.dist_to_edge)
       modelv2_send.modelV2.meta.desire = DH.desire
       modelv2_send.modelV2.meta.laneChangeProb = DH.lane_change_ll_prob
-      # Retain the wire field for older log/replay readers; this limiter is retired.
-      modelv2_send.modelV2.meta.modelTurnSpeed = 200.0
+      modelv2_send.modelV2.meta.modelTurnSpeed = float(DH.model_turn_speed)
       modelv2_send.modelV2.meta.laneChangeAvailableLeft = DH.lane_change_available_left
       modelv2_send.modelV2.meta.laneChangeAvailableRight = DH.lane_change_available_right
       mt3 = time.perf_counter()

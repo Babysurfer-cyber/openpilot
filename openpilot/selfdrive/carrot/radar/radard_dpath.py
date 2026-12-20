@@ -3,30 +3,39 @@
 
 from __future__ import annotations
 
-import time
+import math
+from collections.abc import Iterable
 from typing import Any
 
 from openpilot.cereal import car, log, messaging
 from openpilot.common.params import Params
-from openpilot.common.realtime import Priority, config_realtime_process
-from openpilot.common.runtime_diagnostics import RuntimeDiagnostics
-from openpilot.selfdrive.carrot.radar_motion.native import BACKEND as MOTION_BACKEND
-from openpilot.common.swaglog import cloudlog
-from opendbc.car.hyundai.values import HyundaiExtFlags
+from opendbc.car.hyundai.values import HyundaiExtFlags, HyundaiFlags
 from openpilot.selfdrive.carrot.radar import effective_radar_track_mode
 from openpilot.selfdrive.carrot.radar_motion.coordinates import device_yaw_to_radar
 from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
+from openpilot.selfdrive.carrot.radar_motion.nose_in import (
+  LowSpeedNoseInDetector,
+  NoseInHoldChange,
+  lead_positions,
+  merge_lead_two,
+  points_from_live_tracks,
+)
+from openpilot.selfdrive.carrot.radar_motion.primary import vision_lead_from_model
 from openpilot.selfdrive.carrot.radar_motion import (
   DPathRadarController,
+  RADAR_MOTION_MAX_TIME_SKEW_S,
 )
 
 
 CORNER_RADAR_FLAGS = int(
   HyundaiExtFlags.CORNER_RADAR_OBJECTS_235
   | HyundaiExtFlags.CORNER_RADAR_OBJECTS_180
-  | HyundaiExtFlags.CORNER_RADAR_OBJECTS_430
 )
 PRODUCTION_CUT_IN_SENSITIVITY = 3
+NOSE_IN_PARAM = "LowSpeedNoseIn"  # 0 off, 1 shadow (log only), 2 apply (leadTwo)
+NOSE_IN_APPLY = 2
+MAX_POSE_AGE_S = 0.20
+MAX_POSE_FUTURE_S = 0.05
 EMPTY_LEAD = {
   "dRel": 0.0,
   "yRel": 0.0,
@@ -58,27 +67,13 @@ def empty_lead() -> dict[str, Any]:
 def corner_radar_enabled(CP: car.CarParams, enable_corner_radar: int) -> bool:
   return (
     CP.brand == "hyundai"
+    and bool(int(CP.flags) & int(HyundaiFlags.CANFD))
     and enable_corner_radar > 0
     and bool(int(CP.extFlags) & CORNER_RADAR_FLAGS)
   )
 
 
-def bosch_radar_tracks_active(CP: car.CarParams, enable_radar_tracks: int) -> bool:
-  """Cars whose liveTracks cadence comes from RadarInterface's frame counter.
-
-  This is the same condition that builds the Hyundai Bosch provider in
-  opendbc hyundai/radar_interface.py, so it selects exactly the configurations
-  whose liveTracks publication is gated on `self.frame % 5 == 0` inside
-  radarcan's exact 100 Hz card-batch stream instead of a radar CAN trigger.
-  """
-  return (
-    CP.brand == "hyundai"
-    and bool(int(CP.extFlags) & int(HyundaiExtFlags.BOSCH_RADAR))
-    and enable_radar_tracks > 0
-  )
-
-
-def _yaw_rate(live_pose: Any) -> float:
+def _yaw_rate(live_pose: Any) -> float | None:
   angular_velocity = getattr(live_pose, "angularVelocityDevice", None)
   if (
     angular_velocity is not None
@@ -87,8 +82,9 @@ def _yaw_rate(live_pose: Any) -> float:
     and bool(getattr(live_pose, "sensorsOK", False))
   ):
     value = float(getattr(angular_velocity, "z", 0.0))
-    return device_yaw_to_radar(value)
-  return 0.0
+    if math.isfinite(value):
+      return device_yaw_to_radar(value)
+  return None
 
 
 def _model_measurement_time_s(sm: messaging.SubMaster) -> float:
@@ -96,6 +92,23 @@ def _model_measurement_time_s(sm: messaging.SubMaster) -> float:
   timestamp_eof_ns = int(getattr(sm["modelV2"], "timestampEof", 0))
   model_log_ns = int(sm.logMonoTime["modelV2"])
   return float(timestamp_eof_ns if timestamp_eof_ns > 0 else model_log_ns) * 1e-9
+
+
+def _param_int(params: Params, key: str, default: int = 0) -> int:
+  try:
+    return int(params.get_int(key))
+  except Exception:
+    return default
+
+
+def _log_nose_in(fields: dict[str, Any]) -> None:
+  from openpilot.common.swaglog import cloudlog
+  cloudlog.event("nose_in_shadow", **fields)
+
+
+def _log_nose_in_apply(fields: dict[str, Any]) -> None:
+  from openpilot.common.swaglog import cloudlog
+  cloudlog.event("nose_in_apply", **fields)
 
 
 class DPathRadarD:
@@ -108,7 +121,7 @@ class DPathRadarD:
       CP.radarUnavailable,
       params.get_int("EnableRadarTracks"),
     )
-    self.controller = DPathRadarController(
+    self._controller_config = dict(
       prefer_corner_radar=corner_radar_enabled(
         CP,
         params.get_int("EnableCornerRadar"),
@@ -118,8 +131,14 @@ class DPathRadarD:
       front_radar_measurement_delay_s=front_radar_distance_delay_s(CP),
       production_live_tracks=True,
     )
+    self.controller = DPathRadarController(**self._controller_config)
+    self._inputs_ready = True
     self.radar_state = log.RadarState.new_message()
     self.radar_state_valid = False
+    nose_in_mode = _param_int(params, NOSE_IN_PARAM)
+    self.nose_in = LowSpeedNoseInDetector(apply=nose_in_mode >= NOSE_IN_APPLY) if nose_in_mode >= 1 else None
+    self.nose_in_log = _log_nose_in
+    self.nose_in_apply_log = _log_nose_in_apply
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData) -> None:
     self.radar_state_valid = sm.all_checks()
@@ -133,6 +152,30 @@ class DPathRadarD:
 
     model_time_s = _model_measurement_time_s(sm)
     radar_time_s = float(sm.logMonoTime["liveTracks"]) * 1e-9
+    model_publication_s = float(sm.logMonoTime["modelV2"]) * 1e-9
+    pose_time_s = float(sm.logMonoTime["livePose"]) * 1e-9
+    yaw_rate = _yaw_rate(sm["livePose"])
+    v_ego = float(sm["carState"].vEgo)
+    # Unknown yaw must not look like a straight road. Discard the old motion
+    # history on feed loss, so a reconnect cannot complete a stale maneuver.
+    self.radar_state_valid = bool(
+      self.radar_state_valid
+      and yaw_rate is not None
+      and math.isfinite(v_ego)
+      and model_time_s > 0.0
+      and radar_time_s > 0.0
+      and pose_time_s > 0.0
+      and -MAX_POSE_FUTURE_S <= model_publication_s - pose_time_s <= MAX_POSE_AGE_S
+      and abs(model_time_s - radar_time_s) <= RADAR_MOTION_MAX_TIME_SKEW_S
+    )
+    if not self.radar_state_valid:
+      if self._inputs_ready:
+        self.controller = DPathRadarController(**self._controller_config)
+        if self.nose_in is not None:
+          self._log_nose_in_changes([self.nose_in.reset()])
+      self._inputs_ready = False
+      return
+    self._inputs_ready = True
     time_s = (
       model_time_s
       if model_time_s > 0.0
@@ -140,76 +183,70 @@ class DPathRadarD:
     )
     output = self.controller.update(
       time_s=time_s,
-      v_ego=float(sm["carState"].vEgo),
+      v_ego=v_ego,
       radar_points=rr.points,
       model=sm["modelV2"],
-      yaw_rate_rad_s=_yaw_rate(sm["livePose"]),
+      yaw_rate_rad_s=yaw_rate,
       radar_to_model_time_s=model_time_s - radar_time_s,
     )
-    self.radar_state.leadOne = output.lead_one or empty_lead()
-    self.radar_state.leadTwo = output.lead_two or empty_lead()
-    self.radar_state.leadLeft = output.lead_left or empty_lead()
-    self.radar_state.leadRight = output.lead_right or empty_lead()
-    self.radar_state.leadsLeft = output.leads_left
-    self.radar_state.leadsCenter = output.leads_center
-    self.radar_state.leadsRight = output.leads_right
-    self.radar_state.leadsCutIn = output.leads_cutin
-    self.radar_state.leadCutInRisk = output.lead_cutin_risk or empty_lead()
-    self.radar_state.leadsLeft2 = output.leads_left2
-    self.radar_state.leadsRight2 = output.leads_right2
+    sources = {int(point.trackId): str(point.radarSource) for point in rr.points}
+
+    def with_source(lead):
+      value = dict(lead) if lead else empty_lead()
+      if value.get("radar"):
+        value.setdefault("radarSource", sources.get(int(value.get("radarTrackId", -1)), "frontRadar"))
+      return value
+
+    self.radar_state.leadOne = with_source(output.lead_one)
+    self.radar_state.leadTwo = with_source(output.lead_two)
+    self.radar_state.leadLeft = with_source(output.lead_left)
+    self.radar_state.leadRight = with_source(output.lead_right)
+    self.radar_state.leadsLeft = [with_source(lead) for lead in output.leads_left]
+    self.radar_state.leadsCenter = [with_source(lead) for lead in output.leads_center]
+    self.radar_state.leadsRight = [with_source(lead) for lead in output.leads_right]
+    self.radar_state.leadsCutIn = [with_source(lead) for lead in output.leads_cutin]
+    self.radar_state.leadCutInRisk = with_source(output.lead_cutin_risk)
+    self.radar_state.leadsLeft2 = [with_source(lead) for lead in output.leads_left2]
+    self.radar_state.leadsRight2 = [with_source(lead) for lead in output.leads_right2]
+    self._update_nose_in(time_s, v_ego, sm, rr, output)
+
+  def _update_nose_in(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData, output: Any) -> None:
+    """Log low-speed nose-ins; in apply mode publish a held nose as leadTwo."""
+    if self.nose_in is None:
+      return
+    try:
+      lead_one = output.lead_one if output.lead_one and output.lead_one.get("status", True) else None
+      events = self.nose_in.update(
+        time_s=time_s,
+        v_ego=v_ego,
+        steering_deg=float(sm["carState"].steeringAngleDeg),
+        points=points_from_live_tracks(rr.points),
+        lead_one_d=float(lead_one["dRel"]) if lead_one is not None else None,
+        recognised_positions=lead_positions((output.lead_one, output.lead_two, *output.leads_cutin)),
+        vision=vision_lead_from_model(sm["modelV2"]),
+      )
+      for event in events:
+        self.nose_in_log(event.log_fields())
+      self._log_nose_in_changes(self.nose_in.hold_changes)
+      lead_two = merge_lead_two(self.nose_in.lead, output.lead_one, output.lead_two)
+      if self.nose_in.apply and lead_two is not None and lead_two is self.nose_in.lead:
+        self.radar_state.leadTwo = {**empty_lead(), **lead_two}
+    except Exception:
+      # The detector must never interrupt the radar: drop it and keep the controller's leads.
+      self.nose_in = None
+      try:
+        from openpilot.common.swaglog import cloudlog
+        cloudlog.exception("nose_in_shadow disabled")
+      except Exception:
+        pass
+
+  def _log_nose_in_changes(self, changes: Iterable[NoseInHoldChange | None]) -> None:
+    for change in changes:
+      if change is not None:
+        self.nose_in_apply_log(change.log_fields())
 
   def publish(self, pm: messaging.PubMaster) -> None:
     radar_msg = messaging.new_message("radarState")
     radar_msg.valid = self.radar_state_valid
     radar_msg.radarState = self.radar_state
     pm.send("radarState", radar_msg)
-
-
-def main() -> None:
-  # Group the 20 Hz radarcan -> radard_dpath -> plannerd pipeline on CPU 4
-  # to reduce contention with the 100 Hz card loop on CPU 5.
-  config_realtime_process(4, Priority.CTRL_LOW)
-
-  cloudlog.info("dPath radard is waiting for CarParams")
-  CP = messaging.log_from_bytes(
-    Params().get("CarParams", block=True),
-    car.CarParams,
-  )
-  cloudlog.info("dPath radard got CarParams")
-
-  # Hyundai Bosch publishes liveTracks on RadarInterface's 20 Hz frame counter,
-  # driven by card's exact batches and independent of modelV2. A conflated read
-  # once per modelV2 wake therefore aliases 2:1 whenever the two 20 Hz clocks
-  # drift onto the same boundary, and the conflated queue discards the second
-  # record. Waking on liveTracks as well keeps the observed cadence equal to the
-  # publication cadence.
-  # Its 11.2 Hz lower bound is unchanged, and every other car keeps the single poll.
-  poll: str | list[str] = "modelV2"
-  if bosch_radar_tracks_active(CP, effective_radar_track_mode(
-      CP.brand, CP.radarUnavailable, Params().get_int("EnableRadarTracks"))):
-    poll = ["modelV2", "liveTracks"]
-
-  sm = messaging.SubMaster(
-    ["modelV2", "carState", "liveTracks", "livePose"],
-    poll=poll,
-    ignore_alive=["livePose"],
-    ignore_valid=["livePose"],
-  )
-  pm = messaging.PubMaster(["radarState"])
-  radar = DPathRadarD(CP)
-  diagnostics = RuntimeDiagnostics('radard', cloudlog.event)
-
-  while True:
-    sm.update()
-    if sm.updated["modelV2"]:
-      start, cpu_start = time.monotonic(), time.thread_time()
-      radar.update(sm, sm["liveTracks"])
-      radar.publish(pm)
-      diagnostics.record(context={'motion_backend': MOTION_BACKEND}, work_ms=(time.monotonic() - start) * 1000,
-                         thread_cpu_ms=(time.thread_time() - cpu_start) * 1000,
-                         model_age_ms=(start - sm.logMonoTime['modelV2'] * 1e-9) * 1000,
-                         tracks_age_ms=(start - sm.logMonoTime['liveTracks'] * 1e-9) * 1000)
-
-
-if __name__ == "__main__":
-  main()

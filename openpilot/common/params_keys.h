@@ -465,4 +465,28 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OnnxBsdThreshold", {PERSISTENT, INT, "94"}},
     {"OnnxBsdSmoothingMs", {PERSISTENT, INT, "200"}},
     {"OnnxBsdIntervalMs", {PERSISTENT, INT, "250"}},
+    // ms-xy control stack (P3)
+    {"AtcLaneCountGate", {PERSISTENT, INT, "0"}},
+    {"AtcTurnBlinkerOff", {PERSISTENT, INT, "0"}},
+    {"AutoModeOption", {PERSISTENT, INT, "1"}},
+    {"AutoOvertake", {PERSISTENT, INT, "0"}},
+    {"AutoTurnControlEnabled", {PERSISTENT, BOOL, "1"}},
+    {"BusLaneSchedule", {PERSISTENT, INT, "0"}},
+    {"CanErrorCruiseResume", {PERSISTENT, INT, "1"}},
+    {"CustomSRLocalHigh", {PERSISTENT, INT, "0"}},
+    {"DynamicTFollow", {PERSISTENT, INT, "0"}},
+    {"EnableSpeedTF", {PERSISTENT, INT, "0"}},
+    {"HumanLikeLaneChanges", {PERSISTENT, BOOL, "0"}},
+    {"JLeadFactor3", {PERSISTENT, INT, "0"}},
+    {"ModelTurnSpeedFactor", {PERSISTENT, INT, "0"}},
+    {"RadarReactionFactor", {PERSISTENT, INT, "100"}},
+    // ms-xy blinker kick (P2) and control stack keys read through constants (P3)
+    {"CanfdBlinkerKickHoldMode", {PERSISTENT | CLEAR_ON_MANAGER_START, INT, "0"}},
+    {"CanfdBlinkerKickSpas2Only", {PERSISTENT | CLEAR_ON_MANAGER_START, INT, "1"}},
+    {"CanfdBlinkerKickTest", {CLEAR_ON_MANAGER_START, INT, "0"}},
+    {"CanfdBlinkerKickStatus", {CLEAR_ON_MANAGER_START, STRING}},
+    {"AtcPreLaneChange", {PERSISTENT, BOOL, "0"}},
+    {"LowSpeedNoseIn", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow: log low-speed nose-in cut-ins (cloudlog nose_in_shadow), 2 apply: also publish a held nose as leadTwo
+    {"FarLeadAccelSuppress", {PERSISTENT, INT, "0"}},  // 0 off, 1 soften (accel ceiling 0.2 m/s^2 from 20 s to approach), 2 suppress (0.0 from 40 s), 3 predictive lead and road acceleration ceiling
+    {"AutoTurnControlHighwaySpeed", {PERSISTENT, INT, "0"}},
 };

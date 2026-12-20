@@ -31,7 +31,7 @@ def _line(line: Any) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
   ys = tuple(float(y) for y in getattr(line, "y", ()))
   if (len(xs) < 3 or len(xs) != len(ys)
       or not all(math.isfinite(v) for v in (*xs, *ys))
-      or any(b <= a for a, b in zip(xs, xs[1:]))):
+      or any(b <= a for a, b in zip(xs, xs[1:], strict=False))):
     return None
   return xs, ys
 

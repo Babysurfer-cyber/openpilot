@@ -49,13 +49,14 @@ class TestManager:
     manager.clear_ignition_on_params(FakeParams())
     assert events == [("clear", manager.ParamKeyFlag.CLEAR_ON_IGNITION_ON)]
 
-  def test_radard_is_always_carrot_radar(self):
+  def test_radard_is_ms_xy_radard(self):
     CP = car.CarParams.new_message()
     params = Params()
     process = managed_processes["radard"]
 
-    assert "radard_dpath" not in managed_processes
-    assert process.module == "openpilot.selfdrive.carrot.radar.radard_dpath"
+    # ms-xy: card publishes liveTracks and radard picks the dPath pipeline itself, so radarcan is gone.
+    assert "radard_dpath" not in managed_processes and "radarcan" not in managed_processes
+    assert process.module == "openpilot.selfdrive.controls.radard"
     assert not process.should_run(False, params, CP)
     assert process.should_run(True, params, CP)
 

@@ -18,11 +18,13 @@ NORMAL_MAX_ACCEL_STEP = 0.05
 def get_cutin_predecel_accel_limit(radar_state: Any) -> float | None:
   """Return a bounded negative acceleration ceiling for strong early risk."""
   lead = getattr(radar_state, "leadCutInRisk", None)
+  score = float(getattr(lead, "score", 0.0))
   if (
     lead is None
     or not bool(getattr(lead, "status", False))
     or not bool(getattr(lead, "radar", False))
-    or float(getattr(lead, "score", 0.0)) < CUTIN_PREDECEL_MIN_SCORE
+    or not math.isfinite(score)
+    or score < CUTIN_PREDECEL_MIN_SCORE
   ):
     return None
   d_rel = float(getattr(lead, "dRel", 0.0))

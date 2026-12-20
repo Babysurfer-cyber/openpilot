@@ -157,8 +157,8 @@ procs = [
   PythonProcess("plannerd", "openpilot.selfdrive.controls.plannerd", not_long_maneuver),
   PythonProcess("maneuversd", "openpilot.tools.longitudinal_maneuvers.maneuversd", long_maneuver),
   PythonProcess("lateral_maneuversd", "openpilot.tools.lateral_maneuvers.lateral_maneuversd", lat_maneuver),
-  PythonProcess("radard", "openpilot.selfdrive.carrot.radar.radard_dpath", only_onroad),
-  PythonProcess("radarcan", "openpilot.selfdrive.carrot.radar.radarcan", only_onroad),
+  # ms-xy: card publishes liveTracks; radard selects the corner-radar dPath pipeline itself (EnableCornerRadar).
+  PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
   # One PPP owner. AGNOS 20.8 runs the modem daemon as a system service.
   PythonProcess("modem", "openpilot.system.hardware.tici.modem", always_run,

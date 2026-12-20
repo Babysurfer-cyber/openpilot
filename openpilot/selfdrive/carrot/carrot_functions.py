@@ -1,5 +1,6 @@
 import time
 from enum import Enum
+import os
 
 from openpilot.cereal import log
 from openpilot.common.params import Params
@@ -7,16 +8,8 @@ import numpy as np
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import MyMovingAverage
-from openpilot.selfdrive.carrot.carrot_man_input import get_carrot_man
-from openpilot.selfdrive.carrot.t_follow import (
-  get_t_follow_mode_factor, get_t_follow_mode_max, get_speed_t_follow_factor, get_lead_response_for_gap, ramp_t_follow,
-  ramp_mode_t_follow_factor,
-)
-from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import LaneChangeGapPlan, LaneChangeGapTracker
-from openpilot.selfdrive.carrot.driving_mode import DrivingMode, DrivingModeDetector, get_mode_lead_response
-from openpilot.selfdrive.carrot.traffic_stop import TrafficStopModelLeadMatcher, is_traffic_stop_entry_allowed
-from openpilot.selfdrive.controls.radar_constants import RADAR_TO_CAMERA
 from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.selfdrive.controls.lib.overtake_accel import overtake_accel_limit
 
 EventName = log.OnroadEvent.EventName
 LaneChangeState = log.LaneChangeState
@@ -33,19 +26,15 @@ class XState(Enum):
   def __str__(self):
     return self.name
 
-def get_driving_mode_factors(driving_mode: DrivingMode, eco_factor: float = 0.9,
-                             safe_factor: float = 0.8) -> tuple[float, float]:
-  """Return the accel/comfort and following-time factors for a drive mode."""
-  if driving_mode == DrivingMode.Eco:
-    return eco_factor, get_t_follow_mode_factor(eco_factor)
-  if driving_mode == DrivingMode.Safe:
-    return safe_factor, get_t_follow_mode_factor(safe_factor)
-  return 1.0, 1.0
+class DrivingMode(Enum):
+  Eco = 1
+  Safe = 2
+  Normal = 3
+  High = 4
+  Auto = 5  # ▼ [추가] 5번 자동 모드 정의
 
-
-def get_driving_mode_comfort_brake_factor(driving_mode: DrivingMode) -> float:
-  """Keep Eco efficient while giving Safe a modestly earlier braking profile."""
-  return 0.9 if driving_mode == DrivingMode.Safe else 1.0
+  def __str__(self):
+    return self.name
 
 class TrafficState(Enum):
   off = 0
@@ -60,6 +49,8 @@ A_CRUISE_MAX_BP_CARROT = [0., 10 * CV.KPH_TO_MS, 40 * CV.KPH_TO_MS, 60 * CV.KPH_
 class CarrotPlanner:
   def __init__(self, signal_assist=None, start_guard=None, stop_prepare=None):
     # SignalAssistMode defaults OFF; injected helpers support offline comparison.
+    self._signal_injected = any(helper is not None for helper in (signal_assist, start_guard, stop_prepare))
+    self._signal_feature_active = self._signal_injected
     self.signal_assist = signal_assist
     self._signal_runtime = None
     if signal_assist is None:
@@ -83,9 +74,24 @@ class CarrotPlanner:
     self.signal_green_active = False
     self.signal_lead_present = False
     self._signal_stop_owned = False
+    self._navi_signal_assist = None
+    self._navi_signal_runtime = None
+    self.navi_signal_decision = None
+    self._navi_stop_owned = False
+    self._navi_prepare_active = False
+    self._navi_prepare_alert_time = -float('inf')
+    self._navi_prepare_context = None
+    self._navi_notice_red = None
     self.params = Params()
     self.params_count = 0
     self.frame = 0
+
+    # [추가] 새로운 앞차 1회성 알림 및 끼어들기 감지를 위한 상태 변수
+    self.lead_alerted = False
+    self.lead_lost_count = 0
+    self.lead_detect_count = 0  # 앞차를 인식한 시간을 재는 타이머
+    self.prev_lead_dist = 250.0   # 이전 앞차와의 거리 (끼어들기 감지용)
+    self.prev_lead_status = False # 이전 앞차 인식 여부 (끼어들기 감지용)
 
     #self.log = ""
 
@@ -114,11 +120,6 @@ class CarrotPlanner:
     self.user_stop_distance = -1
 
     self.t_follow_last = 1.5
-    self._tf_base_last = 1.5
-    self.lane_change_active = False
-    self.lane_change_gap = LaneChangeGapPlan()
-    self._lane_change_tracker = LaneChangeGapTracker()
-    self._lane_change_model_ns = 0
 
     self.startSignCount = 0
     self.stopSignCount = 0
@@ -132,29 +133,23 @@ class CarrotPlanner:
     self.events = Events()
     self.myDrivingMode = DrivingMode(self.params.get_int("MyDrivingMode"))
     self.myDrivingMode_last = self.myDrivingMode
-    self.myDrivingModeAuto = self.params.get_int("MyDrivingModeAuto")
     self.myDrivingMode_disable_auto = False
     self.myEcoModeFactor = 0.9
     self.mySafeModeFactor = 0.8
     self.myHighModeFactor = 1.2
     self.drivingModeDetector = DrivingModeDetector()
     self.mySafeFactor = 1.0
-    self.myTFollowFactor = 1.0
 
     self.tFollowGap1 = 1.1
     self.tFollowGap2 = 1.3
     self.tFollowGap3 = 1.45
     self.tFollowGap4 = 1.6
 
-    self.leadAccelResponse = 0
-    self.leadAccelResponseBase = 0
-    self.leadAccelResponseTF = [-1] * 4
-    self.dynamicTFollowLC = 1.0
-    self.speedTFFactor = 10
+    self.dynamicTFollow = 0.0
+    self.dynamicTFollowLC = 0.0
+    # EnableSpeedTF (ajouatom 방식)
+    self.enableSpeedTF = 0
     self.tFollowDecelBoost = 0.0
-    self._tf_decel_extra = 0.0
-    self._tf_decel_base = None
-    self._tf_mode_factor = None
     self.personality = 1
 
     self.cruiseMaxVals0 = 1.6
@@ -173,12 +168,15 @@ class CarrotPlanner:
 
     self.eco_over_speed = 2
     self.eco_target_speed = 0
-    
+
     self.autoNaviSpeedDecelRate = 1.5
 
     self.desireState = 0.0
     self.desireStateCount = 0
     self.jerk_factor = 1.0
+    self.jerk_factor_apply = 1.0
+
+    self.j_lead_factor = 0.0
 
     self.activeCarrot = 0
     self.xDistToTurn = 0
@@ -186,11 +184,7 @@ class CarrotPlanner:
     self.atc_active = False
 
     self._stop_x_rl = None
-    self._traffic_stop_model_lead_matcher = TrafficStopModelLeadMatcher()
-    self.trafficStopModelLeadOffset = 0.0
     self.last_event_time = 0.0
-    self.vehicle_navi_junction_assist = False
-    self.vehicle_navi_junction_accel_limited = False
 
   def _params_update(self):
     self.frame += 1
@@ -200,25 +194,37 @@ class CarrotPlanner:
       if myDrivingMode != self.myDrivingMode_last:
         self.myDrivingMode_disable_auto = True
       self.myDrivingMode_last = myDrivingMode
-      
+
       self.myDrivingModeAuto = self.params.get_int("MyDrivingModeAuto")
       if self.myDrivingModeAuto > 0 and not self.myDrivingMode_disable_auto:
-        self.myDrivingMode = self.drivingModeDetector.get_mode(self.myDrivingModeAuto)
+        self.myDrivingMode = self.drivingModeDetector.get_mode()
       else:
         self.myDrivingMode = myDrivingMode
 
     if self.params_count == 10:
       self.myHighModeFactor = 1.2 #float(self.params.get_int("MyHighModeFactor")) / 100.
-      self.trafficLightDetectMode = self.params.get_int("TrafficLightDetectMode") # 0: None, 1:Stop, 2:Stop&Go
+
+      # 당근맨 앱에 설정된 TrafficLightDetectMode 값을 먼저 읽어옵니다.
+      app_traffic_mode = self.params.get_int("TrafficLightDetectMode")
+
+      # 현재 주행 모드에 따라 신호등 감지 모드를 결정합니다.
+      if self.myDrivingMode == DrivingMode.Normal:
+        # 3번 일반모드일 경우 신호등 감지 모드를 0으로 강제합니다.
+        self.trafficLightDetectMode = 0
+      elif self.myDrivingMode == DrivingMode.Auto:
+        # 5번 오토모드일 경우 당근맨 앱의 설정을 그대로 따릅니다.
+        self.trafficLightDetectMode = app_traffic_mode
+      else:
+        # 그 외 모드(Eco, Safe, High)의 경우에도 기본적으로 앱 설정을 따르도록 합니다.
+        self.trafficLightDetectMode = app_traffic_mode
     elif self.params_count == 20:
       self.tFollowGap1 = self.params.get_float("TFollowGap1") / 100.
       self.tFollowGap2 = self.params.get_float("TFollowGap2") / 100.
       self.tFollowGap3 = self.params.get_float("TFollowGap3") / 100.
       self.tFollowGap4 = self.params.get_float("TFollowGap4") / 100.
-      self.leadAccelResponseBase = int(np.clip(self.params.get_int("LeadAccelResponse"), 0, 5))
-      self.leadAccelResponseTF = [int(np.clip(self.params.get_int(f"LeadAccelResponseTF{i}"), -1, 5)) for i in range(1, 5)]
+      self.dynamicTFollow = self.params.get_float("DynamicTFollow") / 100.
       self.dynamicTFollowLC = self.params.get_float("DynamicTFollowLC") / 100.
-      self.speedTFFactor = int(np.clip(self.params.get_int("SpeedTFFactor"), 10, 30))
+      self.enableSpeedTF = self.params.get_int("EnableSpeedTF")
       self.tFollowDecelBoost = self.params.get_float("TFollowDecelBoost") / 100.
     elif self.params_count == 30:
       self.cruiseMaxVals0 = self.params.get_float("CruiseMaxVals0") / 100.
@@ -230,98 +236,131 @@ class CarrotPlanner:
       self.cruiseMaxVals6 = self.params.get_float("CruiseMaxVals6") / 100.
     elif self.params_count == 40:
       self.stop_distance = self.params.get_float("StopDistanceCarrot") / 100.
+      self.j_lead_factor = self.params.get_float("JLeadFactor3") / 100.
       self.eco_over_speed = self.params.get_int("CruiseEcoControl")
       self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
       self.aChangeCostStarting = self.params.get_float("AChangeCostStarting")
       self.trafficStopDistanceAdjust = self.params.get_float("TrafficStopDistanceAdjust") / 100.
-      try:
-        self.vehicle_navi_junction_assist = bool(self.params.get_bool("VehicleNaviJunctionAssist"))
-      except (KeyError, AssertionError, TypeError, ValueError):
-        self.vehicle_navi_junction_assist = False
     elif self.params_count >= 100:
 
       self.params_count = 0
 
-  def get_carrot_accel(self, v_ego):
-    cruiseMaxVals = [self.cruiseMaxVals0, self.cruiseMaxVals1, self.cruiseMaxVals2, self.cruiseMaxVals3, self.cruiseMaxVals4, self.cruiseMaxVals5, self.cruiseMaxVals6]
+  def get_carrot_accel(self, v_ego, overtake_gain=1.0):
+    """Cruise acceleration limit from CruiseMaxVals0..6; overtake_gain > 1 while the automatic overtake is overtaking
+    (overtake_accel.py: up to 1.5x the configured value, never above ACCEL_MAX)."""
+    cruiseMaxVals = [
+      self.cruiseMaxVals0,
+      self.cruiseMaxVals1,
+      self.cruiseMaxVals2,
+      self.cruiseMaxVals3,
+      self.cruiseMaxVals4,
+      self.cruiseMaxVals5,
+      self.cruiseMaxVals6,
+    ]
     factor = self.myHighModeFactor if self.myDrivingMode == DrivingMode.High else self.mySafeFactor
-    accel = np.interp(v_ego, A_CRUISE_MAX_BP_CARROT, cruiseMaxVals) * factor
-    if self.vehicle_navi_junction_accel_limited:
-      accel = min(accel, 0.8)
-    return accel
-
-  def _update_vehicle_navi_junction_assist(self, sm, carstate):
-    # CarrotServ owns external-navigation priority. Raw carState intentionally
-    # retains stock observations even while external navigation is connected.
-    junction = get_carrot_man(sm)
-    jtype = int(getattr(junction, "vehicleNaviJunctionType", 0))
-    jdist = float(getattr(junction, "vehicleNaviJunctionDistance", -1.0))
-    self.vehicle_navi_junction_accel_limited = bool(
-      self.vehicle_navi_junction_assist and jtype in (1, 2) and 0.0 <= jdist <= 300.0 and
-      carstate.vEgo > 10.0 and not carstate.gasPressed
-    )
+    return overtake_accel_limit(float(np.interp(v_ego, A_CRUISE_MAX_BP_CARROT, cruiseMaxVals)), factor, overtake_gain)
 
   def _get_base_t_follow(self, personality, v_ego):
-    if personality == log.LongitudinalPersonality.moreRelaxed:
-      self.jerk_factor = 1.0
-      tf_base = self.tFollowGap4
-    elif personality == log.LongitudinalPersonality.relaxed:
-      self.jerk_factor = 1.0
-      tf_base = self.tFollowGap3
-    elif personality == log.LongitudinalPersonality.standard:
-      self.jerk_factor = 0.7
-      tf_base = self.tFollowGap2
-    elif personality == log.LongitudinalPersonality.aggressive:
-      self.jerk_factor = 0.5
-      tf_base = self.tFollowGap1
+    if self.enableSpeedTF < 0:
+      TF_SPEED_BPS = {
+        -1: [0, 30, 60, 90],
+        -2: [0, 40, 80, 120],
+        -3: [0, 50, 100, 150],
+      }
+
+      v_kph = v_ego * CV.MS_TO_KPH
+      bp = TF_SPEED_BPS.get(self.enableSpeedTF, [0, 30, 60, 90])
+
+      tf_base = float(np.interp(
+        v_kph,
+        bp,
+        [self.tFollowGap1, self.tFollowGap2, self.tFollowGap3, self.tFollowGap4]
+      ))
+
+      self.jerk_factor = float(np.interp(v_kph, bp, [1.0, 0.7, 0.5, 0.5]))
+
+      if personality == log.LongitudinalPersonality.moreRelaxed:
+        tf_base *= 2.0
+      elif personality == log.LongitudinalPersonality.relaxed:
+        tf_base *= 1.6
+      elif personality == log.LongitudinalPersonality.standard:
+        tf_base *= 1.3
+      elif personality == log.LongitudinalPersonality.aggressive:
+        tf_base *= 1.0
+      else:
+        raise NotImplementedError("Longitudinal personality not supported")
+
     else:
-      raise NotImplementedError("Longitudinal personality not supported")
+      if personality == log.LongitudinalPersonality.moreRelaxed:
+        self.jerk_factor = 1.0
+        tf_base = self.tFollowGap4
+      elif personality == log.LongitudinalPersonality.relaxed:
+        self.jerk_factor = 1.0
+        tf_base = self.tFollowGap3
+      elif personality == log.LongitudinalPersonality.standard:
+        self.jerk_factor = 1.0 if self.myDrivingMode == DrivingMode.Safe else 0.7
+        tf_base = self.tFollowGap2
+      elif personality == log.LongitudinalPersonality.aggressive:
+        self.jerk_factor = 1.0 if self.myDrivingMode == DrivingMode.Safe else 0.5
+        tf_base = self.tFollowGap1
+      else:
+        raise NotImplementedError("Longitudinal personality not supported")
+
     return float(tf_base)
 
+
   def _apply_speed_t_follow_scale(self, tf_base, v_ego):
-    return float(tf_base * get_speed_t_follow_factor(self.speedTFFactor, v_ego * CV.MS_TO_KPH))
+    tf_target = float(tf_base)
+
+    # enableSpeedTF > 0:
+    # 저속에서는 차간거리 축소, 고속으로 갈수록 원래값으로 복귀
+    if self.enableSpeedTF > 0:
+      reduce = self.enableSpeedTF * 0.01
+      s = float(np.clip(v_ego * CV.MS_TO_KPH / 100.0, 0.0, 1.0))
+      scale = (1.0 - reduce) + reduce * s
+      tf_target *= scale
+
+    return float(tf_target)
+
 
   def _apply_decel_hold_and_boost_t_follow(self, tf_target, a_ego):
-    # Hold only the unboosted baseline. Feeding the previous boosted target
-    # back here would add the same margin on every planner cycle.
-    previous_extra = self._tf_decel_extra
-    previous_base = tf_target - previous_extra if self._tf_decel_base is None else self._tf_decel_base
-    self._tf_decel_base = max(tf_target, previous_base) if a_ego <= -0.2 else tf_target
-    requested_extra = float(np.interp(a_ego, [-2.5, -1.0, -0.3, 0.0], [0.50, 0.25, 0.06, 0.0])) * self.tFollowDecelBoost
-    # Add braking margin promptly; release only the extra margin progressively
-    # so its removal does not suddenly invite acceleration to a shorter gap.
-    self._tf_decel_extra = max(requested_extra, previous_extra - 0.10 * DT_MDL)
-    return float(self._tf_decel_base + self._tf_decel_extra)
+    if not hasattr(self, "_tf_applied") or self._tf_applied <= 0.0:
+      self._tf_applied = float(tf_target)
+
+    DECEL_HOLD_A = -0.2  # m/s^2
+
+    # 감속 중에는 t_follow 축소를 막음
+    if a_ego <= DECEL_HOLD_A and tf_target < self._tf_applied:
+      tf_held = float(self._tf_applied)
+    else:
+      tf_held = float(tf_target)
+
+    # 감속 중에는 속도 감소로 실제 거리 여유가 줄 수 있으므로 약간 추가 확보
+    # a_ego = -0.2 부근에서는 거의 0, 더 강한 감속일수록 boost 증가
+    decel_boost = float(np.interp(a_ego, [-2.5, -1.0, -0.2, 0.0],
+                                  [0.25, 0.12, 0.02, 0.0]))
+
+    return float(tf_held + decel_boost * self.tFollowDecelBoost)
 
 
   def _clip_t_follow(self, t_follow):
-    # The selected, speed-scaled baseline can exceed every configured static gap.
-    # Preserve the deceleration hold when speed (and its multiplier) falls.
-    tf_max = max(self._tf_mode_target, self._tf_decel_base)
-    tf_max = get_t_follow_mode_max(tf_max, 1.0, self._tf_decel_extra)
-    return float(np.clip(t_follow, 0.3, max(0.3, tf_max)))
+    tf_min = float(min(self.tFollowGap1, self.tFollowGap2, self.tFollowGap3, self.tFollowGap4))
+    tf_max = float(max(self.tFollowGap1, self.tFollowGap2, self.tFollowGap3, self.tFollowGap4))
+    return float(np.clip(t_follow, max(0.3, tf_min), tf_max))
 
   def get_T_FOLLOW(self, personality=log.LongitudinalPersonality.standard, v_ego=0.0, a_ego=0.0):
     tf_base = self._get_base_t_follow(personality, v_ego)
     tf_target = self._apply_speed_t_follow_scale(tf_base, v_ego)
-    self._tf_mode_factor = ramp_mode_t_follow_factor(
-      self.myTFollowFactor, self.myTFollowFactor if self._tf_mode_factor is None else self._tf_mode_factor, DT_MDL,
-    )
-    tf_mode_target = float(tf_target * self._tf_mode_factor)
-    self._tf_mode_target = tf_mode_target
-    tf_adjusted = self._apply_decel_hold_and_boost_t_follow(tf_mode_target, a_ego)
-    tf_final = self._clip_t_follow(tf_adjusted)
+    tf_adjusted = self._apply_decel_hold_and_boost_t_follow(tf_target, a_ego)
+    tf_safe = float(tf_adjusted * self.mySafeFactor)
+    tf_final = self._clip_t_follow(tf_safe)
     self._tf_applied = float(tf_final)
-    # Apply the baseline increase ramp once per planner cycle.
-    self._tf_base_last = ramp_t_follow(tf_final, self._tf_base_last, self._tf_decel_extra, DT_MDL)
-    self.t_follow_last = float(self._tf_base_last)
-    return self.t_follow_last
+    return self.apply_t_follow(tf_final)
 
 
   def _update_model_desire(self, sm):
     meta = sm['modelV2'].meta
     carState = sm['carState']
-    self.lane_change_active = meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
 
     if meta.laneChangeState == LaneChangeState.laneChangeStarting:
       self.desireState = meta.desireState[3] if carState.leftBlinker else meta.desireState[4]
@@ -330,35 +369,39 @@ class CarrotPlanner:
       self.desireState = 0.0
       self.desireStateCount = 0
 
-    self._update_lane_change_gap(sm)
 
-  def _update_lane_change_gap(self, sm):
-    state, model, radar = sm['carState'], sm['modelV2'], sm['radarState']
-    signal = state.leftBlinker != state.rightBlinker
-    direction = ((-1 if state.leftBlinker else 1) if signal else self._lane_change_tracker.direction) if self.lane_change_active else 0
-    now_ns = int(sm.logMonoTime['modelV2'])
-    valid = all(sm.valid[key] and sm.alive[key] for key in ('carState', 'modelV2', 'radarState'))
-    valid = valid and abs(now_ns - int(sm.logMonoTime['radarState'])) <= 200_000_000
-    if not valid or direction == 0:
-      self._lane_change_tracker.reset()
-      self.lane_change_gap = LaneChangeGapPlan(active=self.lane_change_active, reason='invalid-input' if self.lane_change_active else 'inactive')
-      self._lane_change_model_ns = 0
-      return
-    if now_ns == self._lane_change_model_ns:
-      return  # fast radar must not count the same model/pose twice
-    self._lane_change_model_ns = now_ns
-    pose = sm['livePose']
-    angular = pose.angularVelocityDevice
-    pose_valid = (sm.valid['livePose'] and sm.alive['livePose'] and pose.inputsOK and pose.sensorsOK and angular.valid
-                  and abs(now_ns - int(sm.logMonoTime['livePose'])) <= 150_000_000)
-    self.lane_change_gap = self._lane_change_tracker.update(
-      now=now_ns * 1e-9, direction=direction, v_ego=float(state.vEgo),
-      yaw_rate=float(angular.z) if pose_valid else float('nan'),
-      path_t=tuple(model.position.t), path_x=tuple(model.position.x), path_y=tuple(model.position.y),
-      primary=radar.leadOne, secondary=radar.leadTwo,
-      blindspot=not signal or bool(state.leftBlindspot if direction == -1 else state.rightBlindspot), valid=valid,
-    )
+  def dynamic_t_follow(self, t_follow, lead, desired_follow_distance, prev_a):
+    self.jerk_factor_apply = self.jerk_factor
 
+    # 차선변경 시작 후 1.5초 동안은 공격적으로
+    if self.desireState > 0.9 and self.desireStateCount < int(1.5 / DT_MDL):
+      dynamicTFollowLC = max(0.2, self.dynamicTFollowLC)
+      t_follow *= dynamicTFollowLC
+      self.jerk_factor_apply = self.jerk_factor * dynamicTFollowLC
+
+    # 일반 lead follow: lead.jLead 기반 동적 조절
+    elif lead.status and self.dynamicTFollow > 0.0:
+      # lead.jLead < 0 : 앞차가 감속 방향으로 변함 -> 차간거리 증가
+      # lead.jLead > 0 : 앞차가 가속 방향으로 변함 -> 차간거리 감소
+      t_follow += np.interp(lead.jLead, [-3.0, -0.5, 0.5, 2.0], [1.0, 0.0, 0.0, -1.0]) * self.dynamicTFollow
+
+      # 앞차가 풀어주는 상황에서는 jerk factor 약간 낮춰서 더 민첩하게
+      if lead.jLead > 0.2:
+        self.jerk_factor_apply = self.jerk_factor * 0.5
+
+      t_follow = np.clip(t_follow, 0.3, 2.0)
+
+    return self.apply_t_follow(t_follow, 0.0)
+
+
+  def apply_t_follow(self, t_follow, adjust_t_follow=0.0):
+    # t_follow가 급격히 증가하면 목표거리도 급격히 증가하여 강한 감속을 유도할 수 있으므로
+    # 증가 방향만 천천히 반영
+    if t_follow > self.t_follow_last:
+      t_follow = min(t_follow, self.t_follow_last + 0.1 * DT_MDL)
+
+    self.t_follow_last = float(t_follow)
+    return float(t_follow + adjust_t_follow)
 
   def update_stop_dist(self, stop_x):
     stop_x = self.xStopFilter.process(stop_x, median = True)
@@ -377,8 +420,8 @@ class CarrotPlanner:
                   model_x < np.interp(v[0] * 3.6, [60, 80], [120.0, 150]) and
                   ((model_v < 3.0) or (model_v < v[0] * 0.7)) and
                   abs(y[-1]) < 5.0)
-      # 정상 주행 중 감속하는 경우(카메라 감속 등)에는 오감지가 많음.
-      # 회생 감속으로 v_cruise가 0인 경우에는 신호를 감지하도록 함.
+      # 정상주행중 감속하는 경우(카메라 감속등), 오감지가 많음.
+      # 회생감속시:v_cruise=0에는 신호호감지하도록함.
       if v_cruise != 0 and (self.xState == XState.e2eCruise and a_ego < -1.0):
         stopSign = False
     else:
@@ -411,8 +454,8 @@ class CarrotPlanner:
 
   def _update_carrot_man(self, sm, v_ego_kph, v_cruise_kph):
     atc_active = False
-    carrot_man = get_carrot_man(sm)
-    if carrot_man is not None:
+    if sm.alive['carrotMan']:
+      carrot_man = sm['carrotMan']
       traffic_state = 0 if self.signal_detection_suspended else carrot_man.trafficState
       atc_turn_left = carrot_man.atcType in ["turn left", "atc left"]
       trigger_start = self.carrot_stay_stop = False
@@ -436,16 +479,10 @@ class CarrotPlanner:
 
       self.activeCarrot = carrot_man.activeCarrot
       self.xDistToTurn = carrot_man.xDistToTurn
-      atc_active = (self.activeCarrot > 1 or bool(getattr(carrot_man, "vehicleNaviAtcActive", False)) or int(getattr(carrot_man, "xTurnInfo", -1)) > 0) and 0 < self.xDistToTurn < 100
+      atc_active = self.activeCarrot > 1 and 0 < self.xDistToTurn < 100
       self.atcType = carrot_man.atcType
 
       v_cruise_kph = min(v_cruise_kph, carrot_man.desiredSpeed)
-    else:
-      self.trafficState_carrot = 0
-      self.carrot_stay_stop = False
-      self.activeCarrot = 0
-      self.xDistToTurn = 0
-      self.atcType = ""
 
     return v_cruise_kph, atc_active
 
@@ -478,25 +515,116 @@ class CarrotPlanner:
 
   def add_signal_event(self, event_name, *, immediate=False):
     # A lead at any distance mutes signal notices, independently of control.
-    if self.signal_lead_present:
+    if self._signal_feature_active and self.signal_lead_present:
       return
     if immediate:
       self.events.add(event_name)
     else:
       self.add_event(event_name)
 
-  def _update_driving_mode(self, sm):
-    self.drivingModeDetector.update_data(
-      sm['carState'], sm['radarState'].leadOne, valid=sm.all_checks(['carState', 'radarState']),
-    )
-    if self.myDrivingModeAuto > 0 and not self.myDrivingMode_disable_auto:
-      self.myDrivingMode = self.drivingModeDetector.get_mode(self.myDrivingModeAuto)
+  def _notify_stopped_navi_green(self, cs, navi, assist_mode, allowed, suspended):
+    # Alert-only: never feed a navigation-only standstill release into trafficState.
+    # Require a continuous stopped, same-movement red -> confirmed green observation.
+    key = getattr(self._navi_signal_assist, 'key', None)
+    eligible = (assist_mode in (3, 4) and allowed and not suspended
+                and cs.standstill and abs(cs.vEgo) <= .3 and str(cs.gearShifter) == 'drive'
+                and not cs.gasPressed and not self.signal_lead_present
+                and navi is not None and navi.available and navi.direction_verified
+                and navi.distance_valid and 0 <= navi.distance_m <= 70
+                and key is not None)
+    if not eligible:
+      self._navi_notice_red = None
+      return
+    anchor = self._navi_notice_red
+    if anchor is not None and (anchor[0] != key or abs(anchor[1] - navi.distance_m) > 5):
+      self._navi_notice_red = anchor = None
+    if not navi.confirmed:
+      return
+    if navi.color in ('red', 'yellow'):
+      if anchor is None:
+        self._navi_notice_red = (key, navi.distance_m)
+    elif navi.color == 'green':
+      self._navi_notice_red = None
+      if anchor is not None and EventName.trafficSignChanged not in self.events.names:
+        self.add_signal_event(EventName.trafficSignChanged, immediate=True)
+    else:
+      self._navi_notice_red = None
+
+  @staticmethod
+  def _navi_motion_turning(sm, now):
+    """Independent motion gate; a missing camera color observation is harmless."""
+    try:
+      if not (sm.seen['livePose'] and sm.valid['livePose'] and sm.alive['livePose']
+              and 0 <= now-sm.recv_time['livePose'] <= .2):
+        return True
+      pose = sm['livePose']
+      angular = pose.angularVelocityDevice
+      values = np.asarray([angular.x, angular.y, angular.z])
+      std = np.asarray([angular.xStd, angular.yStd, angular.zStd])
+      healthy = (pose.inputsOK and pose.posenetOK and pose.sensorsOK and angular.valid
+                 and np.isfinite(values).all() and np.isfinite(std).all() and (std >= 0).all())
+      # Norm is independent of mounting/calibration axes. It keeps the turn
+      # exclusion without requiring the color detector's camera geometry.
+      return not (healthy and np.linalg.norm(values) <= np.deg2rad(1.5)
+                  and np.linalg.norm(std) <= np.deg2rad(2.0))
+    except (AttributeError, KeyError, TypeError, ValueError):
+      return True
+
+  def _update_navi_signal(self, sm, assist_mode, allowed, suspended, lead_in_stop_range,
+                          navi_observation, navi_context):
+    if self._navi_signal_assist is None:
+      if assist_mode not in (3, 4):
+        self.navi_signal_decision = None
+        self._navi_prepare_context = None
+        return None
+      from openpilot.selfdrive.carrot.navi_signal_assist import NaviSignalAssist, NaviSignalRuntime
+      self._navi_signal_assist = NaviSignalAssist()
+      self._navi_signal_runtime = NaviSignalRuntime()
+    cs = sm['carState']
+    if navi_context is None:
+      navi_observation, source_valid, received_s, now = self._navi_signal_runtime.read(assist_mode)
+      try:
+        services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
+        vehicle_valid = all(sm.seen[s] and sm.valid[s] and sm.alive[s]
+                            and 0 <= now-sm.recv_time[s] <= .25 for s in services)
+        vehicle_valid = vehicle_valid and cs.canValid
+        enabled = sm['selfdriveState'].enabled and sm['carControl'].longActive
+      except (AttributeError, KeyError, TypeError, ValueError):
+        vehicle_valid = enabled = False
+      navi_context = dict(now=now, valid=source_valid and vehicle_valid, received_s=received_s,
+                          enabled=enabled, drive=str(cs.gearShifter) == 'drive',
+                          turning=self._navi_motion_turning(sm, now))
+    context = navi_context
+    self._navi_prepare_context = context
+    full_left = getattr(cs, 'blinkerLever', 0) == 2 and cs.leftBlinker and not cs.rightBlinker
+    direction = 'LEFT' if full_left else 'STRAIGHT'
+    # A one-touch lane-change input does not select the protected-left signal.
+    turning = bool((cs.leftBlinker and cs.rightBlinker)
+                   or (getattr(cs, 'blinkerLever', 0) == 2 and cs.rightBlinker)
+                   or (self.atcType in ('turn left', 'turn right') and not full_left))
+    self.navi_signal_decision = self._navi_signal_assist.update(
+      context['now'], navi_observation, mode=assist_mode,
+      valid=context['valid'], received_s=context['received_s'],
+      # Mode 4 reads navigation reference even with cruise disengaged. The helper
+      # has no auxiliary veto/preparation path; guarded model correction is below.
+      enabled=(context['enabled'] and allowed and not suspended) if assist_mode == 3 else True,
+      drive=context['drive'],
+      speed=cs.vEgo, gas=cs.gasPressed, brake=cs.brakePressed, turning=turning,
+      direction=direction,
+      departure=not lead_in_stop_range and (self.trafficState == TrafficState.green
+        or sm['radarState'].leadOne.status or self.xState not in (XState.e2eStop, XState.e2eStopped)))
+    return self.navi_signal_decision
 
   def update(self, sm, v_cruise_kph, mode, *, signal_observation=None, signal_context=None,
-             start_observation=None, start_context=None, prepare_observation=None, prepare_context=None):
+             start_observation=None, start_context=None, prepare_observation=None, prepare_context=None,
+             navi_observation=None, navi_context=None):
+    from openpilot.selfdrive.carrot.signal_mode import signal_mode
     from openpilot.selfdrive.carrot.signal_road_policy import signal_detection_suspended
     from openpilot.selfdrive.carrot.signal_assist import departed_signal_stop
-    suspended = signal_detection_suspended(sm)
+    assist_mode = signal_mode()
+    # Mode 4 keeps navigation reference/model correction without auxiliary camera/stop logic.
+    self._signal_feature_active = self._signal_injected or assist_mode in (1, 2, 3)
+    suspended = self._signal_feature_active and signal_detection_suspended(sm)
     if suspended != self.signal_detection_suspended:
       self.vFilter = MyMovingAverage(10)
       self.stopSignCount = self.startSignCount = 0
@@ -507,13 +635,33 @@ class CarrotPlanner:
         self.actual_stop_distance = 0.0
         self.stopping_count = 0
     self._params_update()
-    self._update_driving_mode(sm)
-    self.leadAccelResponse = get_mode_lead_response(get_lead_response_for_gap(
-      self.leadAccelResponseBase, self.leadAccelResponseTF, sm['selfdriveState'].personality,
-    ), self.myDrivingMode)
     self._update_model_desire(sm)
 
     self.events = Events()
+
+    # AUTO(5) -> NORM(3) by gap-button long press: play the existing
+    # tici_disengaged.wav through EventName.audio0 -> longDisengaged.
+    # Give this transition priority over a pending auto speed-change chime.
+    auto_mode_off_file = "/dev/shm/carrot_auto_mode_off"
+    speed_change_file = "/dev/shm/carrot_prompt"
+    if os.path.isfile(auto_mode_off_file):
+      self.events.add(EventName.audio0)
+      try:
+        os.remove(auto_mode_off_file)
+      except OSError:
+        pass
+      # Do not immediately play a stale mode-5 speed-change bell after exit.
+      try:
+        os.remove(speed_change_file)
+      except FileNotFoundError:
+        pass
+    elif os.path.isfile(speed_change_file):
+      self.events.add(EventName.audio10)
+      try:
+        os.remove(speed_change_file)
+      except OSError:
+        pass
+
     carstate = sm['carState']
     vCluRatio = carstate.vCluRatio
     #controlsState = sm['controlsState']
@@ -524,13 +672,11 @@ class CarrotPlanner:
     #self.soft_hold_active = sm['carControl'].hudControl.softHoldActive # carrot 1
     self.soft_hold_active = sm['carState'].softHoldActive # carrot 2
 
-    mode_comfort_brake = self.comfortBrake * get_driving_mode_comfort_brake_factor(self.myDrivingMode)
-    self.comfort_brake = mode_comfort_brake
+    self.comfort_brake = self.comfortBrake
 
     v_ego = carstate.vEgo
     a_ego = carstate.aEgo
     v_ego_kph = v_ego * CV.MS_TO_KPH
-    self._update_vehicle_navi_junction_assist(sm, carstate)
     v_ego_cluster = carstate.vEgoCluster
     v_ego_cluster_kph = v_ego_cluster * CV.MS_TO_KPH
 
@@ -550,19 +696,19 @@ class CarrotPlanner:
       self.stopping_count = 0
       self._signal_stop_owned = False
 
-    self.mySafeFactor, self.myTFollowFactor = get_driving_mode_factors(
-      self.myDrivingMode, self.myEcoModeFactor, self.mySafeModeFactor,
-    )
+    leadOne = radarstate.leadOne
+    self.mySafeFactor = 1.0
+    if self.myDrivingMode == DrivingMode.Eco: # eco
+      self.mySafeFactor = self.myEcoModeFactor
+    elif self.myDrivingMode == DrivingMode.Safe: #safe
+      self.mySafeFactor = self.mySafeModeFactor
 
 
-    # Red-light slow-roll hold: while a red stop rolls to the line below 3 m/s, a green/off frame does not end it.
-    # In a night drive log the model planned "go" 2 m before a red stop line and the car accelerated 1.4 -> 10 km/h.
-    # Once stopped (e2eStopped) a green starts the car as before.
-    stop_hold = self.xState == XState.e2eStop and v_ego < 3.0
+    self.drivingModeDetector.update_data(carstate, leadOne)
 
     v_cruise_kph = self.cruise_eco_control(v_ego_cluster_kph, v_cruise_kph)
     v_cruise_kph, atc_active = self._update_carrot_man(sm, v_ego_kph, v_cruise_kph)
-    
+
     #if atc_active and not self.atc_active and self.xState not in [XState.e2eStop, XState.e2eStopped, XState.lead]:
     #  if self.atcType in ["turn left", "turn right", "atc left", "atc right"]:
     #    self.xState = XState.e2ePrepare
@@ -578,9 +724,65 @@ class CarrotPlanner:
 
     self.fakeCruiseDistance = 0.0
     lead_detected = radarstate.leadOne.status # & radarstate.leadOne.radar
+    is_cruising = carstate.cruiseState.enabled # 크루즈 작동 여부 확인
+
+    # ▼ [추가] 이전 프레임의 가속도를 불러와서 순간 감속률(Jerk) 계산 ▼
+    prev_a = getattr(self, 'a_ego_prev', a_ego)
+    jerk = a_ego - prev_a  # 음수면 감속이 갑자기 깊어짐을 의미
+
+    # [수정] 앞차 최초 인식 + 끼어들기 감지 알림 로직 통합 (심플하고 완벽하게!)
+    if lead_detected:
+      current_lead_dist = radarstate.leadOne.dRel
+
+      # =========================================================
+      # 1. 상태 리셋: 새로운 차 인식 OR 거리가 5m 이상 훅 줄어들 때(끼어들기)
+      # =========================================================
+      is_new_lead = not self.prev_lead_status
+      is_cut_in = self.prev_lead_status and (self.prev_lead_dist - current_lead_dist) > 5.0
+
+      if is_new_lead or is_cut_in:
+        # 잡다한 예외(브레이크 등) 다 지우고, 무조건 타이머와 도장을 초기화!
+        self.lead_alerted = False
+        self.lead_detect_count = 0
+      # =========================================================
+
+      # 다음 프레임 비교를 위해 저장
+      self.prev_lead_dist = current_lead_dist
+      self.prev_lead_status = True
+
+      self.lead_lost_count = 0
+      self.lead_detect_count += 1  # 앞차를 인식한 시간 카운트 시작
+
+      # 2. 최초 인식/끼어들기 후 0.2초 이내 "감속률 급증" 알림
+      if not self.lead_alerted:
+
+        # 조건: 크루즈 중 + 🚫내가 브레이크 안 밟음 + 감속(a_ego < -0.5) + 제동이 훅 들어갈 때(jerk < -0.05)
+        if is_cruising and not carstate.brakePressed and a_ego < -0.5 and jerk < -0.05 and self.lead_detect_count <= 20:
+
+         # self.events.add(EventName.audio9)
+          self.lead_alerted = True # 알림 도장 쾅!
+
+        # 감속률 증가 없이 0.2초가 평화롭게 지나갔다면 기회 박탈
+        elif self.lead_detect_count > 20:
+          self.lead_alerted = True
+
+    else:
+      self.prev_lead_dist = 250.0
+      self.prev_lead_status = False
+
+      # 앞차를 완전히 놓쳤을 때 (깜빡임 방지를 위해 1초 대기 후 초기화)
+      self.lead_lost_count += 1
+      if self.lead_lost_count > 100:
+        self.lead_alerted = False
+        self.lead_detect_count = 0  # 새로운 차를 위해 타이머 초기화
+
+    # ▼ [추가] 다음 프레임의 Jerk 계산을 위해 현재 가속도 업데이트 ▼
+    self.a_ego_prev = a_ego
 
     self.xStop = self.update_stop_dist(x[31])
+
     stop_model_x_raw = self.xStop
+
     if self._stop_x_rl is None:
       self._stop_x_rl = stop_model_x_raw
     else:
@@ -592,8 +794,7 @@ class CarrotPlanner:
 
     stop_model_x = self._stop_x_rl
     stop_model_x_rl = self._stop_x_rl
-    # Share the existing stop-to-lead boundary with auxiliary departure vetoes.
-    # This is lead following, not evidence that the traffic light turned green.
+
     lead_in_stop_range = (lead_detected and np.isfinite(radarstate.leadOne.dRel)
                           and radarstate.leadOne.dRel > 0 and np.isfinite(stop_model_x_raw)
                           and (radarstate.leadOne.dRel - stop_model_x_raw) < 2.0)
@@ -608,8 +809,71 @@ class CarrotPlanner:
 
     if self.myDrivingMode == DrivingMode.High or self.trafficLightDetectMode == 0:
       self.trafficState = TrafficState.off
+    if abs(carstate.steeringAngleDeg) > 20:
+      self.trafficState = TrafficState.off
 
+    # Keep the branch's existing driving-mode and steering restrictions.
+    traffic_control_allowed = (self.myDrivingMode != DrivingMode.High and self.trafficLightDetectMode != 0
+                               and abs(carstate.steeringAngleDeg) <= 20)
+    navi = self._update_navi_signal(sm, assist_mode, traffic_control_allowed, suspended,
+                                    lead_in_stop_range, navi_observation, navi_context)
+    # Without active route guidance, mode 3 accepts NAV recognition like mode 4
+    # but never creates navigation-owned auxiliary stop/prepare actions.
+    nav_reference_only = bool(self._navi_signal_assist is not None
+                              and self._navi_signal_assist.reference_only)
+    # Modes 3 & 4: 70:30 is categorical navigation/Comma priority, NOT a
+    # calibrated probability. Fresh confirmed navigation plus locally matched
+    # STRAIGHT/LEFT movement is eligible irrespective of distance or a missing
+    # distance_m. This only changes classification: nav RED/YELLOW vetoes Comma
+    # GREEN to UNKNOWN, without creating a navigation-only braking target.
+    # A nav GREEN may release a rolling MODEL-owned red/unknown stop only with
+    # model/nav stop-line agreement and independent motion safety checks.
+    # A latched LEFT lever with a confirmed protected-LEFT green is eligible
+    # for that same rolling release; never a standstill, obstacle, driver/camera
+    # hold, active physical turn, or unverified movement.
+    self.mode4_signal_vote = None  # Shared 3/4 vote; keep name for existing telemetry/tests.
+    if assist_mode in (3, 4):
+      from openpilot.selfdrive.carrot.navi_signal_assist import mode4_weighted_signal
+      nav_distance = navi.distance_m if navi is not None and navi.distance_valid else -1
+      model_distance_agrees = (
+        np.isfinite(stop_model_x_rl) and 0. <= stop_model_x_rl <= 70.
+        and nav_distance >= 0 and abs(float(nav_distance) - stop_model_x_rl) <= 20.)
+      # Permit the matched protected-LEFT green signal to take the same
+      # verified *rolling* green path as STRAIGHT. A fully latched LEFT stalk
+      # is required; one-touch lane changes and right turns must not qualify.
+      # This signal selection alone does not verify the physical intersection.
+      protected_left_green = (
+        navi is not None and navi.available and navi.confirmed
+        and navi.color == 'green' and navi.direction_verified
+        and getattr(carstate, 'blinkerLever', 0) == 2
+        and carstate.leftBlinker and not carstate.rightBlinker)
+      movement_allows_green_release = (
+        not (carstate.leftBlinker or carstate.rightBlinker)
+        or protected_left_green)
+      rolling_green_release = (
+        # Recognition remains available even if vehicle control is disabled;
+        # only the safety-gated physical stop release needs control permission.
+        traffic_control_allowed and not suspended and
+        # No fixed driving-speed window. Keep explicit standstill and all
+        # physical stop-line, motion, pedal, lead and red-hold interlocks.
+        not carstate.standstill
+        # Missing or unhealthy pose is not evidence that the vehicle is going straight.
+        and self._navi_prepare_context is not None and self._navi_prepare_context.get('turning') is False
+        and self.xState in (XState.e2eStop, XState.e2eCruise)
+        and model_distance_agrees and not (lead_detected or radarstate.leadTwo.status)
+        and not (carstate.brakePressed or carstate.gasPressed)
+        and movement_allows_green_release
+        and self.soft_hold_active == 0 and self.user_stop_distance < 0
+        and not self.carrot_stay_stop and not self._signal_stop_owned
+        and not self._navi_stop_owned
+        and not (self.start_guard is not None and self.start_guard.hold)
+        and not (self.signal_assist is not None and self.signal_assist.hold))
+      self.mode4_signal_vote = mode4_weighted_signal(
+        self.trafficState.name, navi, allow_green_release=rolling_green_release)
+      if self.mode4_signal_vote.eligible and traffic_control_allowed and not suspended:
+        self.trafficState = TrafficState[self.mode4_signal_vote.safe_state]
     start_hold = False
+    camera_start_hold = False
     self.signal_observation_color = 0
     self.signal_green_active = False
     if self.start_guard is not None:
@@ -618,14 +882,26 @@ class CarrotPlanner:
       context = start_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       from openpilot.selfdrive.carrot.signal_start_guard import observation_color
       self.signal_observation_color = observation_color(
-        start_observation, context['now'], enabled=context['enabled'] and not suspended,
+        start_observation, context['now'], enabled=context['enabled'] and not suspended and assist_mode != 4,
         valid=context['valid'], drive=context['drive'])
       self.start_decision = self.start_guard.update(
         context['now'], start_observation,
-        enabled=context['enabled'] and not suspended, valid=context['valid'],
+        enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4,
+        valid=context['valid'],
         drive=context['drive'], gas=carstate.gasPressed, speed=v_ego,
         departure=self.trafficState == TrafficState.green or lead_detected or
                   self.xState not in (XState.e2eStop, XState.e2eStopped))
+      camera_start_hold = self.start_decision.hold
+      if navi is not None:
+        from dataclasses import replace
+        if navi.available:
+          self.signal_observation_color = {'red': 1, 'yellow': 3, 'green': 2}.get(navi.color, 0)
+          if navi.color != 'green' and not nav_reference_only:
+            self.start_decision = replace(self.start_decision, green_confirmed=False, released=False)
+        if navi.hold:
+          self.start_decision = replace(self.start_decision, hold=True,
+                                        warn=self.start_decision.warn or navi.warn,
+                                        green_confirmed=False, released=False, reason='navigation_stop')
       if lead_in_stop_range and self.start_decision.hold:
         from dataclasses import replace
         self.start_guard.warned = False  # no refusal was emitted while following
@@ -654,6 +930,11 @@ class CarrotPlanner:
       if self._start_runtime is not None:
         self._start_runtime.record(self.start_decision, v_ego, stop_model_x_rl)
 
+    # Mode 4 publishes the fresh navigation color for the display ring, separately
+    # from the guarded model correction above and without auxiliary stop control.
+    if assist_mode == 4 and navi is not None and navi.available:
+      self.signal_observation_color = {'red': 1, 'yellow': 3, 'green': 2}.get(navi.color, 0)
+
     signal_hold = False
     if self.signal_assist is not None:
       if signal_context is None and self._signal_runtime is not None:
@@ -661,11 +942,11 @@ class CarrotPlanner:
       context = signal_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       self.signal_decision = self.signal_assist.update(
         context['now'], signal_observation,
-        enabled=context['enabled'] and not suspended and self.myDrivingMode != DrivingMode.High and self.trafficLightDetectMode != 0,
+        enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4,
         valid=context['valid'], drive=context['drive'],
         gas=carstate.gasPressed, speed=v_ego, model_distance=stop_model_x_rl,
-        model_y=y[-1], comfort_brake=mode_comfort_brake, lead=lead_detected,
-        entry_allowed=is_traffic_stop_entry_allowed(carstate.steeringAngleDeg) and self.traffic_starting_count == 0,
+        model_y=y[-1], comfort_brake=self.comfortBrake, lead=lead_detected,
+        entry_allowed=abs(carstate.steeringAngleDeg) <= 20 and self.traffic_starting_count == 0,
         turning=carstate.leftBlinker or carstate.rightBlinker)
       if lead_in_stop_range:
         from dataclasses import replace
@@ -676,6 +957,32 @@ class CarrotPlanner:
         self.trafficState = TrafficState.red
       if self._signal_runtime is not None:
         self._signal_runtime.record(self.signal_decision, v_ego, stop_model_x_rl)
+
+    navi_hold = navi is not None and navi.hold and not lead_in_stop_range
+    if (navi_hold and not camera_start_hold and not signal_hold
+        and self.xState not in (XState.e2eStop, XState.e2eStopped)):
+      self._navi_stop_owned = True
+    if self._navi_stop_owned and not navi_hold:
+      self._navi_stop_owned = False
+      # Only retire the stop injected by this source. Navigation green never
+      # overrides an existing model/camera red, soft hold, or driver's stop.
+      if (not (start_hold or signal_hold) and self.trafficState != TrafficState.red
+          and self.xState == XState.e2eStopped and self.soft_hold_active == 0
+          and self.user_stop_distance < 0 and not self.carrot_stay_stop):
+        self.xState = XState.e2eCruise
+        self.actual_stop_distance = 0.0
+        self.stopping_count = 0
+        self._signal_stop_owned = False
+
+    guards_disabled = (self.start_decision is None or self.start_decision.reason == 'disabled') and (
+      self.signal_decision is None or self.signal_decision.reason == 'disabled')
+    if (self._signal_stop_owned and not (signal_hold or start_hold) and guards_disabled
+        and self.xState == XState.e2eStopped and self.soft_hold_active == 0
+        and self.user_stop_distance < 0 and not self.carrot_stay_stop):
+      self.xState = XState.e2eCruise
+      self.actual_stop_distance = 0.0
+      self.stopping_count = 0
+      self._signal_stop_owned = False
 
     #self.update_user_control()
     if carstate.gasPressed or carstate.brakePressed:
@@ -695,18 +1002,26 @@ class CarrotPlanner:
     elif self.soft_hold_active > 0:
       self._signal_stop_owned = False
       self.xState = XState.e2eStopped
-      if trafficState_last in [TrafficState.off, TrafficState.red] and self.trafficState == TrafficState.green:
+      # ▼ 수정 1: 소프트 홀드 중일 때, 기어가 D일 때만 알림
+      if trafficState_last in [TrafficState.off, TrafficState.red] and self.trafficState == TrafficState.green and carstate.gearShifter == "drive":
         self.add_signal_event(EventName.trafficSignChanged)
     elif self.xState == XState.e2eStopped:
       if carstate.gasPressed:
         self.xState = XState.e2eCruise #XState.e2ePrepare
-      elif lead_in_stop_range:
+      elif lead_detected and (radarstate.leadOne.dRel - stop_model_x_raw) < 2.0:
         self.xState = XState.lead
       elif self.stopping_count == 0:
-        if self.trafficState == TrafficState.green and not self.carrot_stay_stop and not carstate.leftBlinker and self.trafficLightDetectMode != 1:
-          #self.xState = XState.e2ePrepare
-          self.xState = XState.e2eCruise  # 실험모드를 거치지 않고 바로 출발.
-          self.add_signal_event(EventName.trafficSignGreen)
+        # 1. 일단 파란불이고 좌회전 대기가 아니면 무조건 진입! (모드 1 조건 뺌)
+        if self.trafficState == TrafficState.green and not self.carrot_stay_stop and not carstate.leftBlinker:
+
+          # 2. ▼ 수정 2: e2e 정지 상태일 때, 방금 전까지 빨간불이었고 기어가 D일 때만 알림!
+          if trafficState_last in [TrafficState.off, TrafficState.red] and carstate.gearShifter == "drive":
+            self.add_signal_event(EventName.trafficSignChanged, immediate=True)  # 기어가 D일 때만 띵동!
+
+          # 3. 차가 스스로 출발하는 건 '모드 1'이 아닐 때만!
+          if self.trafficLightDetectMode != 1:
+            self.xState = XState.e2eCruise  # 차 출발
+
       self.stopping_count = max(0, self.stopping_count - 1)
       v_cruise = 0
     elif self.xState == XState.e2eStop:
@@ -715,25 +1030,18 @@ class CarrotPlanner:
         #self.xState = XState.e2ePrepare
         self.xState = XState.e2eCruise
         self.traffic_starting_count = 10.0 / DT_MDL
-      elif lead_in_stop_range:
+      elif lead_detected and (radarstate.leadOne.dRel - stop_model_x_raw) < 2.0:
         self.xState = XState.lead
       else:
-        if self.trafficState == TrafficState.green and not stop_hold:
+        if self.trafficState == TrafficState.green:
           self.add_signal_event(EventName.trafficSignGreen)
           self.xState = XState.e2eCruise
         else:
-          self.comfort_brake = min(mode_comfort_brake, self.comfortBrake * 0.9)
+          self.comfort_brake = self.comfortBrake * 0.9
           #self.comfort_brake = COMFORT_BRAKE
           self.trafficStopAdjustRatio = np.interp(v_ego_kph, [0, 100], [1.0, 0.7])
-          # 속도가 높을수록 먼 정지거리 추정값을 줄여 보정함.
-          stop_dist = stop_model_x_rl * np.interp(stop_model_x_rl, [0, 50], [1.0, self.trafficStopAdjustRatio])
-          if stop_hold:
-            # A green/off frame carries the model's go plan (~140 m) into xStopFilter and _stop_x_rl for ~1 s. Track
-            # only frames that plan a stop, so the target dead-reckons through them and still converges on the line.
-            if self.actual_stop_distance > 10.0 and v[-1] < max(3.0, v[0] * 0.7):
-              hold_x = x[31] * np.interp(x[31], [0, 50], [1.0, self.trafficStopAdjustRatio])
-              self.actual_stop_distance += 0.1 * (hold_x - self.actual_stop_distance)
-          elif stop_dist > 10.0:  # 10m 이상일 때만 실제 정지거리를 갱신함.
+          stop_dist = stop_model_x_rl * np.interp(stop_model_x_rl, [0, 50], [1.0, self.trafficStopAdjustRatio])  ##Ÿ  Ÿ
+          if stop_dist > 10.0: ### 10M̻϶, self.actual_stop_distance Ʈ.
             self.actual_stop_distance = stop_dist
           stop_model_x = 0
           self.fakeCruiseDistance = 0 if self.actual_stop_distance > 10.0 else 10.0
@@ -755,40 +1063,35 @@ class CarrotPlanner:
       self.traffic_starting_count = max(0, self.traffic_starting_count - 1)
       if lead_detected:
         self.xState = XState.lead
-      elif self.trafficState == TrafficState.red and is_traffic_stop_entry_allowed(carstate.steeringAngleDeg) and self.traffic_starting_count == 0:
+      elif self.trafficState == TrafficState.red and abs(carstate.steeringAngleDeg) < 30 and self.traffic_starting_count == 0:
         self.add_signal_event(EventName.trafficStopping)
         self.xState = XState.e2eStop
         self.actual_stop_distance = stop_model_x_rl
       else:
         self.xState = XState.e2eCruise
 
-    # The slow-roll hold keeps its stop target through off/green frames.
-    if ((self.trafficState in [TrafficState.off, TrafficState.green] and not stop_hold)
-        or self.xState not in [XState.e2eStop, XState.e2eStopped]):
+    if self.trafficState in [TrafficState.off, TrafficState.green] or self.xState not in [XState.e2eStop, XState.e2eStopped]:
       stop_model_x = 1000.0
 
     if self.user_stop_distance >= 0 and not start_hold:
       self._signal_stop_owned = False
       if suspended:
-        stop_model_x = 0.0  # highway policy must not cancel an explicit user stop
+        stop_model_x = 0.0
       self.user_stop_distance = max(0, self.user_stop_distance - v_ego * DT_MDL)
       self.actual_stop_distance = self.user_stop_distance
       self.xState = XState.e2eStop if self.user_stop_distance > 0 else XState.e2eStopped
 
     if start_hold:
-      mode = 'acc'  # The blended path otherwise ignores the traffic-stop obstacle.
+      mode = 'acc'
     elif mode == 'acc':
       mode = 'blended' if self.xState in [XState.e2ePrepare] else 'acc'
 
-    # Drive modes shape transient response through lead preview and preserve
-    # steady-state spacing through tFollow.  Keep the MPC braking-distance model
-    # independent of mode so its v^2 term does not create a large high-speed gap
-    # jump (Safe/Eco max acceleration still uses mySafeFactor).
+    self.comfort_brake *= self.mySafeFactor
     self.actual_stop_distance = max(0, self.actual_stop_distance - (v_ego * DT_MDL))
 
-    if stop_model_x == 1000.0:  # e2eCruise 또는 lead 상태
+    if stop_model_x == 1000.0: ##  e2eCruise, leadΰ
       self.actual_stop_distance = 0.0
-    elif self.actual_stop_distance > 0:  # e2eStop 또는 e2eStopped 상태
+    elif self.actual_stop_distance > 0: ## e2eStop, e2eStoppedΰ..
       stop_model_x = 0.0
 
     stopping_active = self.xState not in [XState.e2eStop, XState.e2eStopped]
@@ -801,29 +1104,12 @@ class CarrotPlanner:
     #   f"stopDist={self.actual_stop_distance:.1f}," +
     #   f"Traffic={str(self.trafficState)}"
     # )
+    #ȣ  self.xState.value
+
     stop_dist =  stop_model_x + self.actual_stop_distance
     stop_dist = max(stop_dist, 0.0)
 
-    stopping_active = self.xState in [XState.e2eStop, XState.e2eStopped]
-    model_lead = model.leadsV3[0] if stopping_active and not lead_detected and len(model.leadsV3) > 0 else None
-    model_lead_x = float(model_lead.x[0]) - RADAR_TO_CAMERA if model_lead is not None and len(model_lead.x) > 0 else np.nan
-    model_lead_v = float(model_lead.v[0]) if model_lead is not None and len(model_lead.v) > 0 else np.nan
-    model_lead_x_std = float(model_lead.xStd[0]) if model_lead is not None and len(model_lead.xStd) > 0 else np.nan
-    model_lead_y_std = float(model_lead.yStd[0]) if model_lead is not None and len(model_lead.yStd) > 0 else np.nan
-    model_lead_v_std = float(model_lead.vStd[0]) if model_lead is not None and len(model_lead.vStd) > 0 else np.nan
-    self.trafficStopModelLeadOffset = self._traffic_stop_model_lead_matcher.update(
-      stop_active=stopping_active and stop_dist < 300.0,
-      allow_confirmation=self.trafficState == TrafficState.red and v_ego > 0.3,
-      active_lead=lead_detected,
-      stop_distance=stop_dist,
-      lead_probability=float(model_lead.prob) if model_lead is not None else np.nan,
-      lead_distance=model_lead_x,
-      lead_velocity=model_lead_v,
-      lead_x_std=model_lead_x_std,
-      lead_y_std=model_lead_y_std,
-      lead_v_std=model_lead_v_std,
-    )
-
+    stopping_active = (self.xState in [XState.e2eStop, XState.e2eStopped])
     if stopping_active and stop_dist < 300.0:
       stop_dist_soft = max(stop_dist - 1.0, 0.0)
       v_soft = float(np.sqrt(max(0.0, 2.0 * self.comfort_brake * stop_dist_soft)))
@@ -839,7 +1125,8 @@ class CarrotPlanner:
       context = prepare_context or {'now': time.monotonic(), 'enabled': False, 'valid': False, 'drive': False}
       self.prepare_decision = self.stop_prepare.update(
         context['now'], prepare_observation,
-        enabled=context['enabled'] and not suspended and self.myDrivingMode != DrivingMode.High and self.trafficLightDetectMode != 0,
+        enabled=context['enabled'] and not suspended and traffic_control_allowed and assist_mode != 4
+                and not (navi is not None and navi.available and not nav_reference_only),
         valid=context['valid'], drive=context['drive'],
         speed=v_ego, gas=carstate.gasPressed, brake=carstate.brakePressed,
         lead=prepare_lead_blocked(radarstate),
@@ -849,12 +1136,94 @@ class CarrotPlanner:
         geometry=context.get('geometry', lambda box: None), alignment=context.get('alignment'),
         night_geometry=context.get('night_geometry'))
       self.prepare_control_active = self.prepare_decision.active and context.get('actuate', True)
+      if navi is not None and navi.available and assist_mode == 3 and not nav_reference_only:
+        from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareDecision
+        nav_context = self._navi_prepare_context
+        # This adds only mode 2's bounded preparation cap. A navigation color
+        # is not a measured stop line and must not create a full-stop target.
+        active = (navi.confirmed and navi.color in ('red', 'yellow')
+                  and nav_context['enabled'] and nav_context['valid'] and nav_context['drive']
+                  and not suspended and traffic_control_allowed
+                  and not (carstate.gasPressed or carstate.brakePressed)
+                  and 5/3.6 < v_ego < 82/3.6
+                  and not prepare_lead_blocked(radarstate)
+                  and not (nav_context.get('turning', True) or carstate.leftBlinker or carstate.rightBlinker)
+                  and self.xState not in (XState.e2eStop, XState.e2eStopped, XState.e2ePrepare)
+                  and self.traffic_starting_count == 0 and self.user_stop_distance < 0
+                  and nav_context['now'] >= self.stop_prepare.cooldown
+                  and mode == 'acc' and self.soft_hold_active == 0)
+        entered = active and not self._navi_prepare_active and nav_context['now']-self._navi_prepare_alert_time >= 10.
+        if entered:
+          self._navi_prepare_alert_time = nav_context['now']
+        self.prepare_decision = PrepareDecision(active=active, entered=entered,
+          reason='navigation_prepare' if active else 'navigation_reference',
+          priority='navigation_left' if (getattr(carstate, 'blinkerLever', 0) == 2
+            and carstate.leftBlinker and not carstate.rightBlinker) else 'navigation_straight',
+          evidence_kind='navigation')
+        self.prepare_control_active = active and assist_mode == 3
+        self._navi_prepare_active = active
+      else:
+        self._navi_prepare_active = False
       if self.prepare_control_active:
         self.xState = XState.e2eStopPrepare
       if self.prepare_decision.entered:
         self.add_signal_event(EventName.trafficSignChanged, immediate=True)
       if self._prepare_runtime is not None:
         self._prepare_runtime.record_prepare(self.prepare_decision)
+    self._notify_stopped_navi_green(carstate, navi, assist_mode, traffic_control_allowed, suspended)
     #return v_cruise, stop_dist, mode
 
     return v_cruise_kph
+
+class DrivingModeDetector:
+    def __init__(self):
+        self.congested = False
+
+        self.counter = 0
+        self.enter_needed = 5
+        self.exit_needed = 5
+
+        self.distance_threshold = 12
+        self.speed_threshold = 2
+        self.accel_threshold = 1.5
+        self.lead_speed_exit_threshold = 35
+
+    def update_data(self, carstate, leadOne):
+      my_speed = carstate.vEgo * CV.MS_TO_KPH
+      my_accel = carstate.aEgo
+      lead_speed = 0
+      lead_accel = 0
+      distance = 200
+      if leadOne.status:
+        lead_speed = leadOne.vLead * CV.MS_TO_KPH
+        lead_accel = leadOne.aLead
+        distance = leadOne.dRel
+
+      # ---- 진입 조건(OR로 묶기) ----
+      enter = (
+          (distance <= self.distance_threshold and lead_speed <= self.speed_threshold) or
+          (lead_speed < 5 and lead_accel < 0.2 and my_speed > 1.0 and distance < 200)
+      )
+
+      # ---- 탈출 조건(더 보수적으로) ----
+      exit_ = (
+          (lead_accel > self.accel_threshold) or
+          (my_speed > self.lead_speed_exit_threshold) or
+          (distance >= 200)
+      )
+
+      # ---- 디바운스 로직 ----
+      if enter:
+        self.counter += 1
+      elif exit_:
+        self.counter -= 1
+
+      if self.counter >= self.enter_needed:
+        self.congested = True
+        self.counter = self.enter_needed
+      elif self.counter <= - self.exit_needed:
+        self.congested = False
+        self.counter = - self.exit_needed
+
+    def get_mode(self):
+        return DrivingMode.Safe if self.congested else DrivingMode.Normal
