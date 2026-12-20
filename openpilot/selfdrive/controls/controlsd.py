@@ -27,6 +27,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.selfdrive.carrot.carrot_controls import CarrotControls
+from openpilot.selfdrive.selfdrived.vehicle_faults import inhibit_faulted_controls
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -146,6 +147,13 @@ class Controls:
                     not CS.steerFaultTemporary and not CS.steerFaultPermanent and not standstill)
     CC.latActive = self.carrot_controls.lat_suspend_control(CS, CC.latActive)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
+
+    # ms-xy1.0: carrot-wip vehicle faults. Lateral in a driving gear must not bypass a confirmed controller failure.
+    inhibit_faulted_controls(CC, self.sm['onroadEvents'])
+
+    # ms-xy1.0: carrot-wip impact dashcam. Lateral must also stop while manager drains workers for this reboot.
+    if self.params.get_bool("ImpactDashcamReboot"):
+      CC.enabled = CC.latActive = CC.longActive = False
 
     actuators = CC.actuators
     actuators.longControlState = self.LoC.long_control_state

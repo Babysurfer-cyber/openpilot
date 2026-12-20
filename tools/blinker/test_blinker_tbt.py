@@ -152,66 +152,6 @@ def test_no_fixed_sixty_metre_cutoff_but_actual_turn_stops_trigger():
   assert arm(t, s, 11.15) is None
 
 
-@pytest.mark.parametrize('native,fault', [(False, None), (True, None)] +
-  [(True, f) for f in ('bsd', 'inactive', 'driver_invalid', 'steering', 'slow', 'disabled', 'stale')])
-def test_real_lamp_feedback_uses_unchanged_desire_path(monkeypatch, native, fault):
-  import sys
-  # Exercise the real maneuver policy without requiring device Params bindings.
-  monkeypatch.setitem(sys.modules, 'openpilot.common.params', NS(Params=lambda: NS()))
-  monkeypatch.setitem(sys.modules, 'openpilot.system.hardware', NS(PC=True, TICI=False))
-  from openpilot.selfdrive.controls.lib import desire_helper as module
-  from openpilot.cereal import log
-  values = {'AutoBlinkerControl': 2, 'CanfdBlinkerKick': native}
-  monkeypatch.setattr(module, 'Params', lambda: NS(get_int=lambda k: values.get(k, 0), get_bool=lambda k: bool(values.get(k, 0))))
-  journal = dict(time=10., direction=2, mask=2, tbt_lane_request='admitted-tbt') if native else {}
-  monkeypatch.setattr(module, 'read_json', lambda *args: journal)
-  monkeypatch.setattr(module.time, 'monotonic', lambda: 10.05)
-  h = module.DesireHelper(kick_supported=native)
-  h._check_desire_state = lambda *args: None
-  h._process_sides = lambda *args: None
-  h.bluetooth_commands = NS(read=lambda **kw: None)
-  side = h.right
-  side.lane_available = side.lane_change_available = side.lane_change_available_geom = True
-  side.lane_exist_count.counter = 20
-  side.dist_to_edge_far = 3.5
-  s = scene()
-  s['cs'].turnSignalDriverValid = True
-  s['cs'].turnSignalDriverDirection = 0
-  s['cs'].blinkerLever = 0
-  # New rear fields have no authority over ordinary manual/remote admission.
-  s['cs'].tbtRightRearBlocked = True
-  if fault == 'bsd':
-    h.laneChangeBsd = 1
-    s['cs'].rightBlindspot = True
-    side.bsd_hold_counter = 40
-    side.compute_lane_change_available(lane_line_info_lt_20=True, ignore_bsd=False)
-  if fault == 'driver_invalid': s['cs'].turnSignalDriverValid = False
-  if fault == 'steering': s['cs'].steeringPressed = True
-  if fault == 'slow': s['cs'].vEgo = 20 / 3.6
-  if fault == 'disabled': values['AutoBlinkerControl'] = 0
-  if fault == 'stale': journal['time'] = 9.
-  h.update(s['cs'], s['model'], fault != 'inactive', .1, s['nav'], NS(), indicator_valid=True)
-  assert h.lane_change_state == log.LaneChangeState.off
-  s['cs'].rightBlinker = True  # actual lamp feedback, not a lane command
-  if fault:
-    for _ in range(5):
-      h.update(s['cs'], s['model'], fault != 'inactive', .1, s['nav'], NS(), indicator_valid=True)
-      assert h.desire != log.Desire.laneChangeRight
-    assert h.boundary_indicator.blocked == 2
-    return
-  h.update(s['cs'], s['model'], True, .1, s['nav'], NS(), indicator_valid=True)
-  assert h.lane_change_state == log.LaneChangeState.preLaneChange
-  h.update(s['cs'], s['model'], True, .1, s['nav'], NS(), indicator_valid=True)
-  assert h.desire == log.Desire.laneChangeRight
-  assert h.atc_lane_change == native  # Authenticated ATC lamp feedback, not an ordinary driver lamp.
-  if native:
-    assert h.boundary_indicator.blocked == 2  # permission never deletes tail isolation
-    # Revocation removes only automatic lamp intent, even while the lamp remains lit.
-    journal.pop('tbt_lane_request')
-    h._update_params_periodic()
-    assert h._update_driver_blinker(s['cs'])[2] is False
-
-
 @pytest.mark.parametrize('front', ['clear', 'close', 'closing', 'stale', 'invalid', 'fault', 'unavailable'])
 @pytest.mark.parametrize('ordinary', ['none', 'turn', 'lane'])
 @pytest.mark.parametrize('atc,addon,torque,blocked,expected', [

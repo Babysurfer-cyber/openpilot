@@ -461,7 +461,8 @@ CONFIGS = [
   ProcessConfig(
     proc_name="card",
     pubs=["pandaStates", "carControl", "onroadEvents", "can"],
-    subs=["sendcan", "carState", "carParams", "carOutput"],
+    # ms-xy: card publishes liveTracks itself (no separate radarcan process)
+    subs=["sendcan", "carState", "carParams", "carOutput", "liveTracks"],
     ignore=["logMonoTime", "carState.cumLagMs", "carState.radarInput"],
     init_callback=card_fingerprint_callback,
     should_recv_callback=card_rcv_callback,
@@ -469,21 +470,6 @@ CONFIGS = [
     processing_time=0.004,
     main_pub="can",
     main_pub_drained=True,
-  ),
-  ProcessConfig(
-    # carState must carry batch metadata from a replay of the matching card.
-    # Old recorded carState alone cannot reconstruct card's exact CAN drains.
-    proc_name="radarcan",
-    pubs=["can", "carState", "livePose", "modelV2"],
-    subs=["liveTracks"],
-    ignore=["logMonoTime"],
-    init_callback=get_car_params_callback,
-    # The ego message closes its CAN batch, including the final input batch.
-    # Lock CAN because that is the worker's first receive on each iteration.
-    should_recv_callback=MessageBasedRcvCallback("carState"),
-    main_pub="can",
-    main_pub_drained=True,
-    tolerance=NUMPY_TOLERANCE,
   ),
   ProcessConfig(
     proc_name="radard",
@@ -495,7 +481,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="plannerd",
-    pubs=["modelV2", "liveTracks", "carControl", "carState", "controlsState", "liveParameters", "radarState", "selfdriveState"],
+    pubs=["modelV2", "carControl", "carState", "controlsState", "liveParameters", "radarState", "selfdriveState"],
     subs=["longitudinalPlan", "driverAssistance"],
     ignore=["logMonoTime", "longitudinalPlan.processingDelay", "longitudinalPlan.deprecated.radarStateMonoTime",
             "longitudinalPlan.solverExecutionTime",

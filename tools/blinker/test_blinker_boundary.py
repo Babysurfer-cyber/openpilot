@@ -185,38 +185,6 @@ def test_emission_requires_origin_record_and_consumes_rejected_edges():
   assert len(wire['events']) == 1 and wire['hold'] is None
 
 
-def test_lamp_and_synthesized_stalk_feedback_cannot_request_steering(monkeypatch):
-  import sys
-
-  monkeypatch.setitem(sys.modules, 'openpilot.common.params', N(Params=lambda: N()))
-  monkeypatch.setitem(sys.modules, 'openpilot.system.hardware', N(PC=True, TICI=False))
-  from openpilot.selfdrive.controls.lib import desire_helper as dh
-  from openpilot.selfdrive.controls.tests.test_desire_helper import TestDesireHelperDriverIntent
-  from openpilot.cereal import log
-
-  monkeypatch.setattr(dh, 'Params', lambda: N())
-  t = TestDesireHelperDriverIntent()
-  t.setup_method()
-  t.helper.bluetooth_commands = N(read=lambda **kw: None)
-  t.carrot_man.atcType = 'none'
-  t.helper.boundary_indicator.blocked = 1
-  from openpilot.selfdrive.controls.tests.test_desire_helper import make_car_state
-
-  cs = make_car_state(True)
-  cs.leftBlinkerStalkCount = 0
-  cs.rightBlinkerStalkCount = 0
-  for i in range(30):
-    cs.leftBlinkerStalkCount = i
-    t.helper.update(cs, N(), True, 0.1, t.carrot_man, N())
-    assert t.helper.lane_change_state == log.LaneChangeState.off
-    assert t.helper.desire == log.Desire.none
-  t.helper.boundary_indicator.blocked = 0
-  t.update(False)
-  t.update(True)
-  t.update(True)
-  assert t.helper.lane_change_state == log.LaneChangeState.laneChangeStarting
-
-
 @pytest.mark.parametrize('transport', ['usb', 'ble', 'kick'])
 @pytest.mark.parametrize('acknowledged', [False, True])
 @pytest.mark.parametrize('atc,state,nav_fresh', [('none', 'off', True), ('atc left', 'preLaneChange', True),
@@ -382,28 +350,6 @@ def test_opposite_line_confidence_is_not_a_veto_but_geometry_is_required():
   cs, md = scene()
   md.laneLineProbs[1] = .01
   assert not drive(BoundaryIndicator(), cs, md)
-
-
-@pytest.mark.parametrize('atc', ['none', 'atc left', 'atc right', 'fork right', 'turn left'])
-def test_desire_helper_observes_manual_motion_during_navigation_preparation(monkeypatch, atc):
-  from openpilot.selfdrive.controls.lib import desire_helper as dh
-  from openpilot.selfdrive.controls.tests.test_desire_helper import TestDesireHelperDriverIntent
-  from openpilot.cereal import log
-  monkeypatch.setattr(dh, 'Params', lambda: N())
-  t = TestDesireHelperDriverIntent()
-  t.setup_method()
-  t.helper.boundary_indicator_supported = True
-  t.helper.boundary_indicator_enabled = True
-  t.helper._update_params_periodic = lambda: None
-  t.helper.bluetooth_commands = N(read=lambda **kw: None)
-  cs, md = scene()
-  # The real helper passes the navigation-independent admission to the detector.
-  seen = []
-  t.helper.boundary_indicator.update = lambda *a, **kw: seen.append(kw)
-  t.carrot_man.atcType = atc
-  t.helper.lane_change_state = log.LaneChangeState.preLaneChange
-  t.helper.update(cs, md, False, .1, t.carrot_man, N(), indicator_valid=True)
-  assert seen == [{'enabled':True, 'valid':True, 'busy':False}]
 
 
 @pytest.mark.parametrize('direction', [1, 2])

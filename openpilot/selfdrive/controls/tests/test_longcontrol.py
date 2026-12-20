@@ -1,11 +1,14 @@
-from functools import partial
-
 from openpilot.cereal import car, log
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState, long_control_state_trans
 
 
-# Supply the current controller inputs for these no-lead state transitions.
-transition = partial(long_control_state_trans, a_ego=0.0, stopping_accel=-0.5, radarState=log.RadarState.new_message())
+def transition(CP, active, current_state, **kwargs):
+  """Provide the measured acceleration/radar inputs required by this branch."""
+  return long_control_state_trans(CP, active, current_state, a_ego=0.0,
+                                  stopping_accel=-0.5, radarState=log.RadarState.new_message(), **kwargs)
+
+
+
 class TestLongControlStateTransition:
 
   def test_stay_stopped(self):
