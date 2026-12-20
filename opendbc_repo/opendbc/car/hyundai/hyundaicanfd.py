@@ -129,9 +129,7 @@ def read_atc_lane_blink(sm, now_s):
 
 
 def cluster_lane_display_value(CC, CS, frame):
-  """Grey by default. Only the requested lane can turn white."""
-  if not CC.enabled:
-    return 0
+  """Only the requested lane can turn white, independent of cruise engagement."""
 
   carstate = CS.out
   direction = 0
