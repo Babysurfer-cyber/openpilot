@@ -105,7 +105,9 @@ def test_publication_replaces_lists_leads_errors_and_validity():
         assert len(getattr(event.radarState, field)) == count
         assert all(item.dRel == lead['dRel'] for item in getattr(event.radarState, field))
       for field in LEAD_FIELDS:
-        assert getattr(event.radarState, field).to_dict() == (lead if count else empty_lead())
+        published_lead = getattr(event.radarState, field).to_dict()
+        published_lead.pop('radarSource', None)  # ms-xy LeadData field; this publisher leaves it at its default
+        assert published_lead == (lead if count else empty_lead())
   with log.Event.from_bytes(published[0]) as first:
     assert first.radarState.leadOne.dRel == 10.0
     assert len(first.radarState.leadsLeft) == 3

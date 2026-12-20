@@ -316,7 +316,7 @@ def test_vehicle_brand_does_not_hide_settings_for_other_car_name():
 
 
 @pytest.mark.parametrize("fingerprint,pedal,longitudinal,expected", [
-  ("KIA_RAY_EV", True, True, True),
+  ("KIA_RAY_EV", True, True, False),  # the Ray EV pedal interceptor is not part of the EV6 HDA2 build
   ("KIA_RAY_EV", False, True, False),
   ("KIA_RAY_EV", True, False, False),
   ("HYUNDAI_CASPER_EV", True, True, False),

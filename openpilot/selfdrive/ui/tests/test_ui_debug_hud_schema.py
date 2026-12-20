@@ -33,6 +33,9 @@ EXPECTED_UI_DEBUG_FIELDS = [
   ("hudTimingValidDEPRECATED", 21, "Bool"),
   ("modelBlindSpotStateMaskDEPRECATED", 22, "UInt8"),
   ("modelBlindSpotStateValidDEPRECATED", 23, "Bool"),
+  # ms-xy EV6 ATC HUD sync (read by the Hyundai carcontroller), appended after carrot-wip ordinals.
+  ("atcLaneDirection", 24, "UInt8"),
+  ("atcIconVisible", 25, "Bool"),
 ]
 
 EXPECTED_UI_DEBUG_PUBLISH_FIELDS = {name for name, ordinal, _ in EXPECTED_UI_DEBUG_FIELDS if ordinal <= 8}
@@ -50,7 +53,7 @@ def test_ui_debug_schema_reserves_detailed_profiling_ordinals():
 
   assert fields == EXPECTED_UI_DEBUG_FIELDS
   assert len({ordinal for _, ordinal, _ in fields}) == len(fields)
-  assert [ordinal for _, ordinal, _ in fields] == list(range(24))
+  assert [ordinal for _, ordinal, _ in fields] == list(range(26))
 
 
 def _is_attribute(node, *names):

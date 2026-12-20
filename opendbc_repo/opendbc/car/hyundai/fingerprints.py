@@ -1179,7 +1179,7 @@ FW_VERSIONS = {
       b'\xf1\x00JKev SCC -----      1.00 1.01 99110-DS000         ',
     ],
   },
-  
+
   CAR.HYUNDAI_NEXO_1ST_GEN: {
     (Ecu.abs, 0x7d1, None): [
       b'\xf1\x00FE IEB \x01 312 \x11\x13 58520-M5000',
@@ -1196,7 +1196,7 @@ FW_VERSIONS = {
       b'\xf1\x00FE__ SCC FHCUP      1.00 1.05 99110-M5000         ',
     ],
   },
-  
+
   CAR.GENESIS_GV60_EV_1ST_GEN: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00JW1 MFC  AT AUS RHD 1.00 1.03 99211-CU100 221118',
@@ -1246,10 +1246,22 @@ FW_VERSIONS = {
   },
   CAR.GENESIS_GV80: {
     (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00JX1 MFC  AT KOR LHD 1.00 1.01 99211-T6110 210603',
       b'\xf1\x00JX1 MFC  AT USA LHD 1.00 1.02 99211-T6110 220513',
     ],
     (Ecu.fwdRadar, 0x7d0, None): [
+      b'\xf1\x00JX1_ SCC -----      1.00 1.01 99110-T6100         ',
       b'\xf1\x00JX1_ SCC FHCUP      1.00 1.01 99110-T6100         ',
+    ],
+  },
+  CAR.GENESIS_GV80_PE: {
+    # 2027MY KOR facelift (JX1 PE, ccIC), measured 2026-11-30, comma 4, carrot-wip 2c380c9b.
+    # Separate from 2023 GENESIS_GV80: camera/radar FW strings differ.
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00JX  MFC  AT KOR LHD 1.00 1.12 99211-T6610 250423',
+    ],
+    (Ecu.fwdRadar, 0x7d0, None): [
+      b'\xf1\x00JX__ RDR -----      1.00 1.03 99110-T6500         ',
     ],
   },
   CAR.KIA_CARNIVAL_4TH_GEN: {
@@ -1299,7 +1311,7 @@ FW_VERSIONS = {
       b'\xf1\x00MV  MFC  AT EUR LHD 1.00 1.02 99211-DO000 230616',
     ],
   },
-  # KIA_EV3 (SV1), KIA_PV5 (SW1), HYUNDAI_SANTAFE_MX5 and HYUNDAI_SANTAFE_MX5_HEV have no FW versions yet:
+  # KIA_EV3 (SV1), KIA_EV5 (OV1), KIA_PV5 (SW1), HYUNDAI_SANTAFE_MX5 and HYUNDAI_SANTAFE_MX5_HEV have no FW versions yet:
   # they are selected manually (CarSelected3). An empty FW list can never match, so add them here with
   # their first real FW versions.
 }
