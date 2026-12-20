@@ -329,6 +329,7 @@ BO_ 298 LFA: 16 ADRV
  SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
  SG_ LKA_MODE : 24|3@1+ (1,0) [0|7] "" XXX
  SG_ LKA_ACTIVE : 27|2@1+ (1,0) [0|3] "" XXX
+ SG_ LKA_WARNING_LEFT_CANDIDATE : 30|1@1+ (1,0) [0|1] "" XXX
  SG_ LKA_WARNING : 32|1@1+ (1,0) [0|1] "" XXX
  SG_ LKA_ICON : 38|2@1+ (1,0) [0|3] "" XXX
  SG_ FCA_SYSWARN : 40|1@0+ (1,0) [0|1] "" XXX
@@ -1830,3 +1831,4 @@ CM_ SG_ 867 MAP_LANE_COUNT "Raw map road lane count, not ego lane index; zero/un
 CM_ SG_ 1204 MAP_LANE_COUNT "Raw map road lane count, not ego lane index; zero/unknown codes are not valid lane-change evidence.";
 CM_ SG_ 153 SEGMENT_LANE_COUNT "Raw segment lane count; may describe a future road. Reject reset, padding and unknown data before use.";
 CM_ SG_ 1209 SEGMENT_LANE_COUNT "Raw segment lane count; may describe a future road. Reject reset, padding and unknown data before use.";
+CM_ SG_ 1215 STUB_ROAD_ATTR "Bit 3 set: stub on the selected destination route. Clear: most-probable-path (MPP) horizon only.";

@@ -29,7 +29,6 @@ from openpilot.selfdrive.car.openpilot_toggle import CruiseMainOpenpilotToggle
 from openpilot.selfdrive.car.tesla_turn_signals import TeslaTurnSignals
 from openpilot.selfdrive.car.voice_indicator import NativeVoiceIndicator, native_indicator
 from openpilot.selfdrive.car.tesla_lane_signals import TeslaLaneSignals
-from openpilot.selfdrive.car.hyundai_kick import KickOutput
 from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate
 from openpilot.selfdrive.controls.lib.desire_lib.tesla_turn import turn_signal_context
 from openpilot.selfdrive.carrot.xiaoge.xiaoge_vision import (
@@ -148,7 +147,6 @@ class Car:
     self.tesla_signal_log_ns = 0
     stock_signal = native_indicator(self.CP)
     self.native_voice_indicator = NativeVoiceIndicator(stock_signal) if stock_signal else None
-    self.kick_output = KickOutput(self.CP, self.params, event=cloudlog.event)
 
     if self.CP.secOcRequired:
       # Copy user key if available
@@ -247,7 +245,6 @@ class Car:
     self.CI.CS.speedcam_engaged = self.sm['carControl'].enabled
     self.CI.CS.speedcam_v_cruise = self.v_cruise_helper.v_cruise_kph
     CS = self.CI.update(can_list)
-    self.kick_output.observe_driver(can_list, CS, time.monotonic())
     if self.CP.brand == 'mock':
       CS = self.mock_carstate.update(CS)
     ci_done_ns = time.monotonic_ns()
@@ -439,22 +436,8 @@ class Car:
         CC.assistantLaneSignalId = ''
         CC = CC.as_reader()
       self.apply_timing.mark('apply_context')
-      if self.kick_output.configured:
-        kick_valid = (CS.canValid and not impact_reboot and model_v2 is not None and
-                      all(self.sm.valid[k] and self.sm.alive[k] and 0 <= time.monotonic()-self.sm.recv_time[k] < .2
-                          for k in ('carControl', 'modelV2')))
-        kick_now = time.monotonic()
-        self.CI.CC.kick_output_ready = self.kick_output.update(kick_valid, kick_now)
-        self.apply_timing.mark('apply_kick_update')
-        self.CI.CC.kick_direction = self.kick_output.request(
-          CS, kick_now, self.initialized_prev, self.CI.CC.kick_output_ready, clock=time.monotonic,
-          model=model_v2 if kick_valid else None, lateral_active=CC.latActive)
-        self.CI.CC.kick_request_id = self.kick_output.request_id
-        self.apply_timing.mark('apply_kick_request')
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos, model_v2, radar_state)
       self.apply_timing.mark('apply_ci')
-      can_sends = self.kick_output.isolate(can_sends, model_v2, time.monotonic())
-      self.apply_timing.mark('apply_isolate')
       if self.tesla_signals.configured:
         fresh = all(self.sm.seen[s] and self.sm.alive[s] and self.sm.valid[s] and
                     0 <= time.monotonic() - self.sm.recv_time[s] <= 0.2 for s in ('carControl', 'modelV2'))
@@ -474,8 +457,6 @@ class Car:
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
       sendcan_done_ns = time.monotonic_ns()
       self.apply_timing.mark('apply_sendcan')
-      if self.kick_output.configured:
-        self.kick_output.feedback(CS, sendcan_done_ns * 1e-9, can_sends)
       if self.native_voice_indicator is not None:
         self.native_voice_indicator.update(sendcan_done_ns * 1e-9, CC, CS, self.CI.CS, can_sends)
       self.apply_timing.mark('apply_feedback')
@@ -483,8 +464,6 @@ class Car:
       controller_timing = getattr(self.CI.CC, 'runtime_timing', None)
       if isinstance(controller_timing, PhaseTiming):
         self.apply_detail.update(controller_timing.metrics)
-      if self.kick_output.configured:
-        self.apply_detail.update(self.kick_output.update_timing.metrics)
 
       process_us = (sendcan_done_ns - self.card_diag_recv_ns) // 1000
       self.card_diag_stage_current['apply'] = (apply_done_ns - apply_start_ns) // 1000

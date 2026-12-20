@@ -765,6 +765,8 @@ struct RadarState @0x9a185389d6fdd05f {
     score @17 :Float32;
     cutOutTime @18 :Float32;       # predicted body clearance, seconds; 0 = inactive
     cutOutConfidence @19 :Float32; # confirmed/ramped future headway relief, 0..1
+    # ms-xy fields, appended after carrot-wip ordinals.
+    radarSource @20 :Car.RadarData.RadarPoint.RadarSource;
   }
 
   deprecated :group {
@@ -1135,6 +1137,15 @@ struct ModelDataV2 {
       gasDisengageProb @3 :Float32;
       steerOverrideProb @4 :Float32;
     }
+    # ms-xy fields, appended after carrot-wip ordinals.
+    laneChangeBlocked @39 :UInt8;  # 0: none, 1: BSD, 2: lane line
+    atcBlinker @40 :UInt8;  # 0: none, 1: left, 2: right (ATC turn-signal request, CanfdBlinkerKick)
+    autoOvertakeState @41 :UInt8;  # 0: none, 1: overtake waiting, 2: overtaking, 3: return waiting (HUD only)
+    laneChangeWaitReason @42 :UInt8;  # preLaneChange only. 0: none, 1: BSD holds the start, 2: BSD data unavailable, 3: ATC turn signal not confirmed yet, 4: another start condition refuses torque
+    atcTurnDone @43 :UInt8;  # 0: none, 1: left, 2: right. AtcTurnBlinkerOff 1: the ATC turn DesireHelper saw completed (atc_turn_tracker); carrot_serv ends that side's current turn item
+    clusterLaneIntentDirection @44 :UInt8;  # display only: 0 none, 1 left, 2 right
+    autoOvertakeAccelState @45 :UInt8; # longitudinal boost: 0 idle/ramp out, 1 active, 2 inhibit (mode 2)
+    oneTouchObstacleDirection @46 :UInt8;  # display only: 0 none, 1 left, 2 right. Car side filters rear BSD.
   }
 
   enum ConfidenceClass {
@@ -1353,6 +1364,10 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
     gpsPlannerActive @19 :Bool;
     personality @36 :LongitudinalPersonality;
   }
+  # ms-xy fields, appended after carrot-wip ordinals.
+  signalFusionApplied @67 :Bool; # modes 3/4, fresh confirmed locally matched NAV signal; no distance threshold
+  signalFusionDistanceM @68 :Int16; # -1 if absent/out of Int16 range; diagnostic only
+  signalFusionPreferredColor @69 :UInt8; # 0 no vote, 1 NAV red/yellow priority, 2 NAV green priority; NOT vehicle authorization
 }
 struct UiPlan {
   frameId @2 :UInt32;
@@ -2505,6 +2520,9 @@ struct UIDebug {
   hudTimingValidDEPRECATED            @21 :Bool;
   modelBlindSpotStateMaskDEPRECATED   @22 :UInt8;
   modelBlindSpotStateValidDEPRECATED  @23 :Bool;
+  # ms-xy fields, appended after carrot-wip ordinals.
+  atcLaneDirection @24 :UInt8;  # blinking HUD only: 0 inactive, 1 left, 2 right
+  atcIconVisible @25 :Bool;     # current on/off phase
 }
 
 struct ManagerState {
