@@ -20,7 +20,12 @@ class TestAtcClusterBlink(unittest.TestCase):
 
   def value(self, frame=0, now=4.01):
     self.cs.atc_lane_blink = read_atc_lane_blink(self.sm, now)
-    return cluster_lane_display_value(self.cc, self.cs, frame)
+    self.cc.enabled = False
+    disabled = cluster_lane_display_value(self.cc, self.cs, frame)
+    self.cc.enabled = True
+    enabled = cluster_lane_display_value(self.cc, self.cs, frame)
+    self.assertEqual(disabled, enabled)
+    return enabled
 
   def test_hud_phase_before_and_during_lane_change(self):
     for direction in (1, 2):
@@ -47,9 +52,7 @@ class TestAtcClusterBlink(unittest.TestCase):
 
   def test_disabled_and_opposite_request(self):
     self.sm["uiDebug"].atcIconVisible = True
-    self.cc.enabled = False
-    self.assertEqual(self.value(), 0)
-    self.cc.enabled = True
+    self.assertEqual(self.value(), 1)
     self.cs.MD.meta.clusterLaneIntentDirection = 2
     self.assertEqual(self.value(0), 0)
     self.assertEqual(self.value(35), 2)
@@ -72,6 +75,3 @@ class TestAtcClusterBlink(unittest.TestCase):
         self.cs.MD.meta.clusterLaneIntentDirection = 0 if lever else direction
         for frame in range(140):
           self.assertEqual(self.value(frame), 0 if frame % 70 < 35 else direction)
-        self.cc.enabled = False
-        self.assertEqual(self.value(35), 0)
-        self.cc.enabled = True
