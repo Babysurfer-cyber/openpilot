@@ -31,3 +31,17 @@ def test_normal_red_stop_still_exits_on_green():
   sm['modelV2'].velocity.x = [10.] + [15.] * 32
   run(p, sm, 80.)
   assert p.xState.name == 'e2eCruise'
+
+
+def test_red_stop_keeps_its_target_through_a_go_plan_while_creeping_to_the_line():
+  # night drive log: at 2 km/h, 2 m before a red line, the model planned go and the car rolled 1.4 -> 10 km/h
+  p, sm = planner(), no_lead_red()
+  run(p, sm, 80.)
+  assert p.xState.name == 'e2eStop'
+  sm['carState'].vEgo = sm['carState'].vEgoCluster = 2.
+  sm['modelV2'].velocity.x = [2.] + [15.] * 32
+  run(p, sm, 80.)
+  assert p.xState.name == 'e2eStop' and p.stop_dist < 300.
+  sm['carState'].vEgo = sm['carState'].vEgoCluster = 0.
+  run(p, sm, 80.)  # stopped at the line: the green now starts as before
+  assert p.xState.name == 'e2eCruise'

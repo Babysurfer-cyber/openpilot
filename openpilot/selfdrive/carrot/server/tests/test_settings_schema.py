@@ -68,23 +68,6 @@ def test_localized_setting_summaries_and_related_controls(params):
   assert "AutoBlinkerControl" in manual["related"]
 
 
-def test_model_v_signal_trial_is_an_opt_in_speed_switch(settings):
-  from openpilot.selfdrive.carrot.server.services.params import filter_param_backup_values
-  _, by_name, _ = group_index(settings)
-  driving = next(c for c in build_menu_categories(settings, by_name) if c["id"] == "DRIVING")
-  speed = next(g for g in driving["groups"] if g["id"] == "SPEED")
-  traffic = next(s for s in speed["sections"] if s["id"] == "SPEED_TRAFFIC")
-  name = "ModelVSignalDecel"
-  item = by_name[name]
-  assert (item["control"], item["default"], item["risk"]) == ("toggle", 0, "high")
-  assert item["related"] == ["SignalAssistMode", "TrafficLightDetectMode"]
-  assert {name, *item["related"]} <= set(traffic["items"])
-  for prefix, warning, saved in (("", "폐쇄 코스", "직접 끌 때까지"), ("e", "Closed courses", "until switched off"), ("c", "封闭场地", "手动关闭")):
-    assert item[prefix + "title"] and all(s in item[prefix + "descr"] for s in (warning, saved, "openpilot", "2", "3"))
-  assert '{"ModelVSignalDecel", {PERSISTENT, BOOL, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert name not in filter_param_backup_values({name: 1})
-
-
 def test_tesla_switches_have_a_dedicated_browser_group(settings):
   _, by_name, _ = group_index(settings)
   categories = build_menu_categories(settings, by_name)
@@ -206,15 +189,13 @@ def test_longitudinal_comfort_settings_use_driver_facing_language(params):
 
   assert "DynamicTFollow" not in by_name
 
-  lead_accel_response = by_name["LeadAccelResponse"]
-  assert (lead_accel_response["min"], lead_accel_response["max"], lead_accel_response["default"]) == (0, 5, 0)
-  assert lead_accel_response["control"] == "select"
-  assert all(lead_accel_response[key].strip() for key in ("descr", "edescr", "cdescr"))
-  assert lead_accel_response["options"]["ko"][3] == "3 균형 추종"
-  assert lead_accel_response["options"]["ko"][-1] == "5 최대 추종(시험)"
+  # ms-xy1.0: the ms-xy longitudinal planner has no lead acceleration response or speed TF factor.
+  for removed_name in ("LeadAccelResponse", "LeadAccelResponseTF1", "LeadAccelResponseTF2", "LeadAccelResponseTF3",
+                       "LeadAccelResponseTF4", "SpeedTFFactor"):
+    assert removed_name not in by_name
 
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '{"LeadAccelResponse", {PERSISTENT, INT, "0"}}' in params_keys
+  assert '{"LeadAccelResponse",' not in params_keys
   assert '{"DynamicTFollow",' not in params_keys
 
   lane_change = by_name["DynamicTFollowLC"]
@@ -713,13 +694,13 @@ def test_carrot_radar_is_fixed_without_mode_or_sensitivity(settings, params):
     "RadarMotionMode",
     "CarrotRadarMode",
     "CarrotRadarCutInSensitivity",
+    "RadarTrackFlip",  # ms-xy1.0: the ms-xy radard does not flip tracks
   ):
     assert removed_name not in by_name
   vehicle = next(category for category in settings["menu"] if category["id"] == "VEHICLE")
   radar = next(group for group in vehicle["groups"] if group["id"] == "VEH_RADAR")
   assert radar["params"] == [
     "EnableRadarTracks",
-    "RadarTrackFlip",
     "EnableCornerRadar",
   ]
 

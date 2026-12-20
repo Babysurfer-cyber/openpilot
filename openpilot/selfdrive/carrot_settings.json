@@ -85,9 +85,7 @@
               "zh": "自动巡航",
               "params": [
                 "AutoCruiseControl",
-                "SoftHoldOnCancel",
                 "AutoGasTokSpeed",
-                "AutoGasCancelSpeed",
                 "AutoGasSyncSpeed",
                 "CruiseOnDist"
               ]
@@ -239,9 +237,6 @@
                 "LatMpcAccelCost",
                 "LatMpcJerkCost",
                 "LatMpcSteeringRateCost",
-                "LatMpcInputOffset",
-                "UseLaneLineSpeed",
-                "UseLaneLineCurveSpeed",
                 "AdjustLaneOffset"
               ]
             },
@@ -347,7 +342,6 @@
               "params": [
                 "TrafficLightDetectMode",
                 "SignalAssistMode",
-                "ModelVSignalDecel",
                 "LeadBrakeLights",
                 "TrafficStopDistanceAdjust"
               ]
@@ -469,13 +463,7 @@
                 "TFollowGap2",
                 "TFollowGap3",
                 "TFollowGap4",
-                "LeadAccelResponse",
-                "LeadAccelResponseTF1",
-                "LeadAccelResponseTF2",
-                "LeadAccelResponseTF3",
-                "LeadAccelResponseTF4",
                 "DynamicTFollowLC",
-                "SpeedTFFactor",
                 "TFollowDecelBoost"
               ]
             },
@@ -486,7 +474,6 @@
               "zh": "Carrot巡航",
               "params": [
                 "CruiseEcoControl",
-                "CruiseCoastingPercent",
                 "CarrotCruiseDecel",
                 "CarrotCruiseAtcDecel"
               ]
@@ -562,9 +549,7 @@
             "CanfdHDA2",
             "HyundaiCanfdClusterDirectTx",
             "CanfdDebug",
-            "HDPuse",
-            "CcncClusterDisplay",
-            "CcncTrafficBackground"
+            "HDPuse"
           ]
         },
         {
@@ -574,7 +559,6 @@
           "zh": "雷达",
           "params": [
             "EnableRadarTracks",
-            "RadarTrackFlip",
             "EnableCornerRadar"
           ]
         },
@@ -1030,22 +1014,6 @@
       "unit": 100
     },
     {
-      "group": "레인모드",
-      "name": "LatMpcInputOffset",
-      "title": "*LATMPC.InputOffset(4)",
-      "descr": "높을수록 레인 모드에서 커브에 일찍 진입함.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.InputOffset(4)",
-      "edescr": "Higher values start turns earlier in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC输入偏移(4)",
-      "cdescr": "车道模式下，值越大越早入弯。",
-      "min": 0,
-      "max": 20,
-      "default": 4,
-      "unit": 1
-    },
-    {
       "group": "조향토크",
       "name": "CustomSteerMax",
       "title": "_CustomSteerMax(0)",
@@ -1234,23 +1202,6 @@
       "default": 2,
       "unit": 1,
       "display_unit": "speedKph"
-    },
-    {
-      "group": "크루즈",
-      "name": "CruiseCoastingPercent",
-      "title": "크루즈 코스팅 여유",
-      "descr": "0%: 기존 제어 유지\n설정속도를 넘을 때 감속을 완화함. 여유 한도에 가까워지면 복원함.\n앞차 추종·정지·외부 속도 제어 중에는 제외함.",
-      "egroup": "CRUISE",
-      "etitle": "Cruise Coasting Margin",
-      "edescr": "0%: Standard control\nEase deceleration above set speed until near the margin.\nExcludes following, stops and external speed control.",
-      "cgroup": "巡航设置",
-      "ctitle": "巡航滑行余量",
-      "cdescr": "0%: 原有控制\n超过设定车速时减弱减速，接近余量上限时恢复。\n跟车、停车和外部控速时不生效。",
-      "min": 0,
-      "max": 10,
-      "default": 0,
-      "unit": 1,
-      "display_unit": "percent"
     },
     {
       "group": "크루즈",
@@ -2169,7 +2120,6 @@
       "name": "AutoCruiseControl",
       "title": "오토크루즈제어(HKG only)",
       "descr": "0: 사용 안 함\n1: 오토크루즈 + 소프트홀드\n2·3: 소프트홀드 오류 차량용",
-      "related": ["SoftHoldOnCancel"],
       "egroup": "AUTOCRUISE",
       "etitle": "Auto Cruise control(HKG only)",
       "edescr": "0: Off\n1: Auto cruise with Soft Hold\n2–3: Vehicles with Soft Hold errors",
@@ -2178,22 +2128,6 @@
       "cdescr": "0: 关闭\n1: 自动巡航和软驻车\n2–3: 适用于软驻车报错的车辆",
       "min": 0,
       "max": 3,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "오토크루즈",
-      "name": "SoftHoldOnCancel",
-      "title": "캔슬 상태 소프트홀드 허용(0)",
-      "descr": "끔: 크루즈 취소 시 소프트홀드 차단\n켬: 크루즈 취소 후에도 정차 시 소프트홀드 허용",
-      "egroup": "AUTOCRUISE",
-      "etitle": "Allow Soft Hold After Cancel(0)",
-      "edescr": "Off: Block Soft Hold after cancel\nOn: Allow Soft Hold at a stop after cancel",
-      "cgroup": "自动巡航",
-      "ctitle": "取消后允许软驻车(0)",
-      "cdescr": "关闭: 取消巡航后禁用软驻车\n开启: 取消巡航后停车仍可软驻车",
-      "min": 0,
-      "max": 1,
       "default": 0,
       "unit": 1
     },
@@ -2211,23 +2145,6 @@
       "min": 0,
       "max": 200,
       "default": 0,
-      "unit": 5,
-      "display_unit": "speedSelected"
-    },
-    {
-      "group": "오토크루즈",
-      "name": "AutoGasCancelSpeed",
-      "title": "가속페달 해제 시 크루즈 해제 속도(30)",
-      "descr": "가속페달을 놓을 때 차속이 설정값보다 낮으면 크루즈를 해제함.",
-      "egroup": "AUTOCRUISE",
-      "etitle": "Auto Cruise: Gas Release Cancel Speed",
-      "edescr": "Cancel cruise below this speed when the accelerator is released.",
-      "cgroup": "自动巡航",
-      "ctitle": "自动巡航: 松开油门取消速度",
-      "cdescr": "松开油门时，车速低于设定值则取消巡航。",
-      "min": 0,
-      "max": 200,
-      "default": 30,
       "unit": 5,
       "display_unit": "speedSelected"
     },
@@ -2450,42 +2367,6 @@
       "max": 2,
       "default": 0,
       "unit": 1
-    },
-    {
-      "group": "시작",
-      "name": "CcncClusterDisplay",
-      "title": "CCNC 계기판 순정형 표시",
-      "descr": "지원 차량의 CCNC 계기판에 차선·조향 상태·앞차 간격·경고를 순정 방식으로 표시함.\n표시 항목은 차종에 따라 다름.",
-      "related": ["CcncTrafficBackground"],
-      "egroup": "START",
-      "etitle": "CCNC cluster stock-style display",
-      "edescr": "Show lane lines, steering status, following gap and alerts in the stock CCNC style.\nAvailable items vary by vehicle.",
-      "cgroup": "启动设置",
-      "ctitle": "CCNC 仪表原厂式显示",
-      "cdescr": "在 CCNC 仪表上以原车样式显示车道线、转向状态、车距和警告。\n显示内容因车型而异。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "시작",
-      "name": "CcncTrafficBackground",
-      "title": "CCNC 계기판 신호등 배경",
-      "descr": "신호등에 따라 CCNC 계기판 배경을 바꿈.\n빨강: 감지 중\n초록: 전환 후 2초",
-      "related": ["CcncClusterDisplay"],
-      "egroup": "START",
-      "etitle": "CCNC cluster traffic-light background",
-      "edescr": "Match the CCNC background to the traffic light.\nRed: While detected\nGreen: 2 seconds after the change",
-      "cgroup": "启动设置",
-      "ctitle": "CCNC 仪表信号灯背景",
-      "cdescr": "CCNC 仪表背景跟随信号灯变色。\n红色: 检测期间\n绿色: 变绿后 2 秒",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
     },
     {
       "group": "시작",
@@ -2949,42 +2830,6 @@
     },
     {
       "group": "레인모드",
-      "name": "UseLaneLineSpeed",
-      "title": "레인모드: 속도(0)",
-      "descr": "설정속도 이상에서 레인 모드를 사용함.\n모델의 예측 속도가 크게 떨어지면 일시적으로 레인리스로 전환함.",
-      "related": ["UseLaneLineCurveSpeed"],
-      "egroup": "LANE",
-      "etitle": "Laneline: Speed(0)",
-      "edescr": "Use lane mode at or above this speed. Temporarily switch to laneless if predicted speed drops sharply.",
-      "cgroup": "转向",
-      "ctitle": "车道线: 速度 (0)",
-      "cdescr": "达到设定车速后启用车道模式。预测车速骤降时暂时切换至无车道线模式。",
-      "min": 0,
-      "max": 200,
-      "default": 0,
-      "unit": 1,
-      "display_unit": "speedSelected"
-    },
-    {
-      "group": "레인모드",
-      "name": "UseLaneLineCurveSpeed",
-      "title": "레인모드: 커브속도(0)",
-      "descr": "커브 속도가 설정값 이하면 레인 모드를 해제함.",
-      "related": ["UseLaneLineSpeed"],
-      "egroup": "LANE",
-      "etitle": "Laneline: Curve Speed(0)",
-      "edescr": "Disable lane mode at or below this curve speed.",
-      "cgroup": "转向",
-      "ctitle": "车道线: 弯道速度 (0)",
-      "cdescr": "弯道车速不高于设定值时退出车道模式。",
-      "min": 0,
-      "max": 200,
-      "default": 0,
-      "unit": 10,
-      "display_unit": "speedKph"
-    },
-    {
-      "group": "레인모드",
       "name": "AdjustLaneOffset",
       "title": "레인모드: 차선조절옵셋 (0)cm",
       "descr": "주행 위치를 도로 경계 쪽이나 커브 안쪽으로 보정함.",
@@ -3426,38 +3271,6 @@
     },
     {
       "group": "레이더설정",
-      "name": "RadarTrackFlip",
-      "title": "레이더 좌우 반전",
-      "descr": "0: 정상\n1: 전방 레이더 좌우 위치·횡속도 반전\n실제 좌우가 뒤바뀐 차량에서만 사용함. 재시동 또는 재부팅 필요.",
-      "egroup": "RADAR",
-      "etitle": "Radar Left/Right Inversion",
-      "edescr": "0: Normal\n1: Reverse front radar lateral position and velocity\nUse only for confirmed left/right errors. Restart the vehicle or reboot the device.",
-      "cgroup": "雷达设置",
-      "ctitle": "雷达左右反转",
-      "cdescr": "0: 正常\n1: 反转前雷达横向位置和横向速度\n仅在确认左右颠倒时使用。需重启车辆或设备。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "정상",
-          "좌우 반전"
-        ],
-        "en": [
-          "Normal",
-          "Invert left/right"
-        ],
-        "zh": [
-          "正常",
-          "左右反转"
-        ]
-      },
-      "risk": "high"
-    },
-    {
-      "group": "레이더설정",
       "name": "EnableCornerRadar",
       "title": "코너레이더 사용(0)",
       "descr": "0: 사용 안 함\n1: 코너 레이더 사용\n2: 끼어드는 차량 감지",
@@ -3591,7 +3404,6 @@
       "name": "TFollowGap1",
       "title": "TF(1): 차량간격시간1x0.01s(110)",
       "descr": "갭 1단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(1): TimeFollow1x0.01s(110)",
       "edescr": "Base time gap for level 1. A value of 50 means 0.50 s.",
@@ -3608,7 +3420,6 @@
       "name": "TFollowGap2",
       "title": "TF(2): 차량간격시간2x0.01s(120)",
       "descr": "갭 2단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(2): TimeFollow2x0.01s(120)",
       "edescr": "Base time gap for level 2. A value of 50 means 0.50 s.",
@@ -3625,7 +3436,6 @@
       "name": "TFollowGap3",
       "title": "TF(3): 차량간격시간3x0.01s(140)",
       "descr": "갭 3단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(3): TimeFollow3x0.01s(140)",
       "edescr": "Base time gap for level 3. A value of 50 means 0.50 s.",
@@ -3642,7 +3452,6 @@
       "name": "TFollowGap4",
       "title": "TF(4): 차량간격시간4x0.01s(160)",
       "descr": "갭 4단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(4): TimeFollow4x0.01s(160)",
       "edescr": "Base time gap for level 4. A value of 50 means 0.50 s.",
@@ -3653,325 +3462,6 @@
       "max": 300,
       "default": 160,
       "unit": 5
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponse",
-      "title": "추종응답성 · 공통",
-      "descr": "0: 추가 가속 없음\n1~5: 높을수록 앞차에 빠르게 반응함.\n에코는 최대 2, 안전은 최대 3으로 제한함.",
-      "related": ["MyDrivingMode"],
-      "egroup": "FDIST",
-      "etitle": "Following responsiveness · common",
-      "edescr": "0: No acceleration boost\n1–5: Higher values follow more quickly\nCapped at 2 in Eco and 3 in Safe mode.",
-      "cgroup": "跟车距离",
-      "ctitle": "跟车响应性 · 通用",
-      "cdescr": "0: 不增强加速\n1–5: 值越大，跟车响应越快\n经济模式最高 2，安全模式最高 3。",
-      "min": 0,
-      "max": 5,
-      "default": 0,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF1",
-      "title": "TF1 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 1단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF1 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 1. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF1 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 1 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF2",
-      "title": "TF2 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 2단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF2 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 2. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF2 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 2 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF3",
-      "title": "TF3 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 3단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF3 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 3. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF3 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 3 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF4",
-      "title": "TF4 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 4단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF4 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 4. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF4 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 4 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "SpeedTFFactor",
-      "title": "속도별 TF 배율",
-      "descr": "100km/h에서의 차간 시간 배율. 정지 시 1배에서 속도에 따라 증가함.\n10: 1배\n20: 2배",
-      "egroup": "FDIST",
-      "etitle": "Speed TF multiplier",
-      "edescr": "Time gap multiplier at 100 km/h. Scales from 1× at rest.\n10: 1×\n20: 2×",
-      "cgroup": "跟车距离",
-      "ctitle": "速度 TF 倍率",
-      "cdescr": "100 km/h 时的跟车时距倍率。由静止时的 1 倍随车速增加。\n10: 1 倍\n20: 2 倍",
-      "min": 10,
-      "max": 30,
-      "default": 10,
-      "unit": 1,
-      "options": {
-        "ko": [
-          "1.0×",
-          "1.1×",
-          "1.2×",
-          "1.3×",
-          "1.4×",
-          "1.5×",
-          "1.6×",
-          "1.7×",
-          "1.8×",
-          "1.9×",
-          "2.0×",
-          "2.1×",
-          "2.2×",
-          "2.3×",
-          "2.4×",
-          "2.5×",
-          "2.6×",
-          "2.7×",
-          "2.8×",
-          "2.9×",
-          "3.0×"
-        ],
-        "en": [
-          "1.0×",
-          "1.1×",
-          "1.2×",
-          "1.3×",
-          "1.4×",
-          "1.5×",
-          "1.6×",
-          "1.7×",
-          "1.8×",
-          "1.9×",
-          "2.0×",
-          "2.1×",
-          "2.2×",
-          "2.3×",
-          "2.4×",
-          "2.5×",
-          "2.6×",
-          "2.7×",
-          "2.8×",
-          "2.9×",
-          "3.0×"
-        ],
-        "zh": [
-          "1.0×",
-          "1.1×",
-          "1.2×",
-          "1.3×",
-          "1.4×",
-          "1.5×",
-          "1.6×",
-          "1.7×",
-          "1.8×",
-          "1.9×",
-          "2.0×",
-          "2.1×",
-          "2.2×",
-          "2.3×",
-          "2.4×",
-          "2.5×",
-          "2.6×",
-          "2.7×",
-          "2.8×",
-          "2.9×",
-          "3.0×"
-        ]
-      }
     },
     {
       "group": "차량간격",
@@ -4213,25 +3703,6 @@
       "max": 2,
       "default": 0,
       "unit": 1,
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "ModelVSignalDecel",
-      "title": "모델 속도 감속 보조 (시험)",
-      "descr": "커브에서 적색 신호와 모델 감속 예측이 겹치면 최대 3초 감속 보조.\n폐쇄 코스 전용. openpilot 가감속 제어, 신호보조 2, 신호감지 켜기 필요.\n직접 끌 때까지 다음 주행에도 유지. 공도 진입 전 끄기.\n오감속 가능. 정지는 직접 제동 필요.",
-      "related": ["SignalAssistMode", "TrafficLightDetectMode"],
-      "egroup": "SPEED",
-      "etitle": "Model Speed Deceleration Assist (Trial)",
-      "edescr": "Helps slow for up to 3 seconds on bends when a red light and predicted slowing coincide.\nClosed courses only. Requires openpilot longitudinal control, Signal Assist 2 and traffic light detection.\nStays on across drives until switched off. Turn off before public roads.\nMay slow unnecessarily. Brake to stop.",
-      "cgroup": "速度控制",
-      "ctitle": "模型车速减速辅助（试验）",
-      "cdescr": "弯道上同时检测到红灯且模型预测减速时，辅助减速最多 3 秒。\n仅限封闭场地试用。需由 openpilot 控制加减速，并开启信号辅助模式 2 和红绿灯检测。\n下次行驶仍保持开启，直到手动关闭。驶入公共道路前请关闭。\n可能误减速，停车需自行制动。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
       "risk": "high"
     },
     {

@@ -99,9 +99,10 @@ class WikiSettingsGeneratorTest(unittest.TestCase):
     self.assertIn("CenterToFrontRatio", result.index["settings"])
     self.assertNotIn("SteerHandoverMode", result.index["settings"])
     self.assertIn("SignalAssistMode", result.index["settings"])
-    self.assertIn("ModelVSignalDecel", result.index["settings"])
-    self.assertIn("CruiseCoastingPercent", result.index["settings"])
-    self.assertIn("RadarTrackFlip", result.index["settings"])
+    # ms-xy1.0: settings the ms-xy control code does not read were removed.
+    self.assertNotIn("ModelVSignalDecel", result.index["settings"])
+    self.assertNotIn("CruiseCoastingPercent", result.index["settings"])
+    self.assertNotIn("RadarTrackFlip", result.index["settings"])
     self.assertIn("DriverMonitoringEnabled", result.index["settings"])
     self.assertNotIn("DriverMonitoringSessionDisabled", result.index["settings"])
     self.assertIn("DriverMonitoringMode", result.index["settings"])

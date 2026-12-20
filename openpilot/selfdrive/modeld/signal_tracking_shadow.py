@@ -110,6 +110,9 @@ def run(directory=DIRECTORY, duration=None, comparison_override=None):
     from openpilot.selfdrive.carrot.signal_display import display_requested, publish_display
     from openpilot.selfdrive.carrot.signal_start_guard import publish_start_observation
     from openpilot.selfdrive.carrot.signal_stop_prepare_runtime import publish_prepare_observation
+    # ms-xy1.0: carrot-wip lead brake-lamp observation (LeadBrakeLights), display and log only.
+    from openpilot.selfdrive.carrot.lead_brake_lights import BrakeRuntime
+    brake_observer = BrakeRuntime()
     comparison_selection = comparison_requested(directory)
     comparison = comparison_selection if comparison_override is None else comparison_override
     revalidated = revalidated_requested(directory)
@@ -222,6 +225,12 @@ def run(directory=DIRECTORY, duration=None, comparison_override=None):
           temp.write_text(json.dumps(comparison_record))
           temp.replace(directory / 'daytime_comparison_latest.json')
         last_file = time.monotonic()
+      # ms-xy1.0: carrot-wip independent display/log experiment, after all signal publication. OFF imports no
+      # detector and subscribes to no additional messages.
+      try:
+        brake_observer.update(rgb, frame_id, eof / 1e9, session_id, work_start, cloudlog.event)
+      except Exception:
+        cloudlog.exception('leadBrakeLightsFailed')
       # A late result is unusable by the consumer's unchanged 200 ms age gate.
       # Do not erase object identity merely because computation ran late: the
       # next camera timestamp still has to pass the tracker's bounded gap and
