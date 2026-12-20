@@ -1,7 +1,8 @@
-"""Reviewed external models and a selection frozen for the entire device boot.
+"""Internal driving model selection, frozen for the entire device boot.
 
-The setting is deliberately separate from downloaded/loaded model status. Saving
-a choice must never change a running model, including during worker recovery.
+ms-xy1.0 runs only the models built into the C3X: Scarab (default) and CD210.
+External eGPU/Jetson models are gone. The setting is deliberately separate from
+loaded model status: saving a choice never changes a running model.
 """
 from contextlib import contextmanager
 from functools import wraps
@@ -11,9 +12,6 @@ import os
 from pathlib import Path
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2]
-DIRECTORY = ROOT / 'openpilot/selfdrive/modeld/model_catalog'
-DEFAULT = 'n16'
 INTERNAL = {'cd210': 'CD210', 'scarab': 'Scarab'}
 INTERNAL_DEFAULT = 'scarab'   # ms-xy1.0: Scarab by default; a Scarab that fails to build or load falls back to CD210
 
@@ -38,18 +36,6 @@ def synchronized(fn):
     with library_lock():
       return fn(*args, **kwargs)
   return call
-
-
-def catalog():
-  return json.loads((DIRECTORY / 'catalog.json').read_text(encoding='utf-8'))
-
-
-def available():
-  """Curator-owned choices; retired metadata stays for safe cache cleanup."""
-  models = {key: entry for key, entry in catalog().items() if entry.get('retired') is not True}
-  if DEFAULT not in models:
-    raise ValueError('catalog must retain an available default model')
-  return models
 
 
 def storage():
@@ -87,12 +73,6 @@ def boot_id():
     return 'desktop'
 
 
-def preferences():
-  value = read_json(storage() / 'selection.json')
-  models = available()
-  return {'selected': value.get('selected') if isinstance(value.get('selected'), str) and value['selected'] in models else DEFAULT}
-
-
 def internal_id(*, pending=False):
   if pending:
     key = read_json(storage() / 'internal-selection.json').get('selected')
@@ -118,82 +98,15 @@ def internal_failed():
     atomic_json(path, {**boot, 'internal': 'cd210', 'internal_failed': True})
 
 
-def effective_id():
-  value = read_json(storage() / 'boot-selection.json')
-  # Missing/corrupt boot state always keeps the branch's known default. Only
-  # launch, before delivery/modeld/jetlinkd, may accept the pending preference.
-  return value['selected'] if value.get('boot') == boot_id() and isinstance(value.get('selected'), str) and value['selected'] in catalog() else DEFAULT
-
-
-def parallax_requested():
-  # Sample the persistent setting only at boot, after Params has been built.
-  if not Path('/TICI').is_file():
-    return False
-  try:
-    from openpilot.common.params import Params
-    return Params().get_int('CarrotCruiseMode') in (1, 2)
-  except (ImportError, KeyError, OSError, RuntimeError, ValueError):
-    return False
-
-
-def signed_parallax():
-  release = read_json(DIRECTORY / 'parallax-release.json')
-  spec = read_json(DIRECTORY / 'parallax.json')
-  model = release.get('model')
-  # Match a committed pin here. The Jetson authenticates the entire manifest.
-  if (release.get('signature') and 'delivery' not in release and isinstance(model, dict)
-      and model.get('sha256') == spec.get('sha256') and model.get('size') == spec.get('nbytes')
-      and spec.get('sha256') and spec.get('nbytes')):
-    return release
-  return None
-
-
 @synchronized
 def freeze_boot():
+  # Launch freezes the pending choice once per boot, before modeld starts.
   path = storage() / 'boot-selection.json'
   value = read_json(path)
-  if value.get('boot') != boot_id() or not isinstance(value.get('selected'), str) or value['selected'] not in catalog():
-    value = {'boot': boot_id(), 'selected': preferences()['selected'], 'internal': internal_id(pending=True)}
-    # A locally provisioned experiment must never replace another selection
-    # or change the protocol halfway through a boot.
-    if value['selected'] == 'springbock':
-      local = read_json(storage() / 'parallax-jetson.json')
-      if local and local == read_json(DIRECTORY / 'parallax-local.json'):
-        value['parallax'] = local
-      elif not local and parallax_requested() and (release := signed_parallax()):
-        value['parallax'] = release
+  if value.get('boot') != boot_id() or value.get('internal') not in INTERNAL:
+    value = {'boot': boot_id(), 'internal': internal_id(pending=True)}
     atomic_json(path, value)
-  return value['selected']
-
-
-def parallax_profile():
-  boot = read_json(storage() / 'boot-selection.json')
-  if boot.get('boot') == boot_id() and boot.get('selected') == 'springbock' and boot.get('parallax'):
-    if boot['parallax'] == read_json(DIRECTORY / 'parallax-local.json') or boot['parallax'] == signed_parallax():
-      return boot['parallax']
-  return None
-
-
-def selected():
-  return catalog()[effective_id()]
-
-
-@synchronized
-def select(key):
-  if key not in available():
-    raise ValueError('model is not available')
-  value = preferences()
-  value['selected'] = key
-  atomic_json(storage() / 'selection.json', value)
-
-
-def model_spec(key):
-  return json.loads((DIRECTORY / catalog()[key]['jetson_spec']).read_text())
-
-
-def noo(key):
-  inputs = model_spec(key)['input_shapes']
-  return inputs.get('nav_map') == [1, 1, 256, 256] and inputs.get('navigation') == [1, 47]
+  return value['internal']
 
 
 if __name__ == '__main__':

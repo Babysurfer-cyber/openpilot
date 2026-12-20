@@ -845,10 +845,6 @@ def test_declared_nonzero_min_and_zero_labels_are_well_formed(params):
       assert set(item['zero_label']) == {'ko', 'en', 'zh'}
 
 
-def test_carrot_cruise_mode(params):
-  item = next(p for p in params if p['name'] == 'CarrotCruiseMode')
-  assert (item['min'], item['default'], item['max'], item['unit']) == (0, 0, 2, 1)
-  assert item['related'] == ['CarrotCruiseDecel', 'CarrotCruiseAtcDecel']
-  for key in ('descr', 'edescr', 'cdescr'):
-    assert [line[:2] for line in item[key].splitlines()[1:4]] == ['0:', '1:', '2:']
-    assert 'Jetson' in item[key] and 'Parallax' in item[key]
+def test_carrot_cruise_parallax_mode_is_hidden(params):
+  # ms-xy1.0 has no Jetson, so the Parallax mode setting is gone; the key stays for old devices.
+  assert not any(p['name'] == 'CarrotCruiseMode' for p in params)

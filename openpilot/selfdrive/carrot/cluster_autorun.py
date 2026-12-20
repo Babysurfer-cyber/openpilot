@@ -26,15 +26,6 @@ RETRY_INTERVAL_S = 5.0
 HUD_CHECK_INTERVAL_S = 0.1
 USB_FALLBACK_SCAN_INTERVAL_S = 5.0
 USB_OFF_DIM_INTERVAL_S = 30.0
-USBGPU_DISCOVERY_GRACE_S = 3.0
-USBGPU_STARTUP_TIMEOUT_S = 60.0
-USBGPU_STARTUP_POLL_S = 0.1
-USBGPU_DISPLAY_STABILIZE_S = 10.0
-USBGPU_DISPLAY_FPS = 5
-USBGPU_HARDWARE_SEEN_PARAM = "UsbGpuHardwareSeen"
-USBGPU_LOADING_PARAM = "UsbGpuLoading"
-USBGPU_ACTIVE_PARAM = "UsbGpuActive"
-USBGPU_STARTUP_FAILED_PARAM = "UsbGpuStartupFailed"
 NETLINK_KOBJECT_UEVENT = 15
 ENCODER_AUTO = 0
 ENCODER_JPEG = 1
@@ -167,7 +158,6 @@ def _cluster_args(
     configured_encoder_mode: int,
     active_encoder_mode: int,
     output_mode: str = "usb",
-    usbgpu_active: bool = False,
 ) -> list[str]:
     args = [
         "--input",
@@ -179,7 +169,7 @@ def _cluster_args(
         "--cluster-hud-encoder",
         str(configured_encoder_mode),
     ]
-    fps = USBGPU_DISPLAY_FPS if usbgpu_active else 10
+    fps = 10
     args.extend(["--fps", str(fps)])
     if output_mode in ("usb", "both"):
         args[4:4] = _encoder_args(active_encoder_mode)
@@ -191,7 +181,6 @@ def _run_cluster_once(
     hud_mode: int,
     encoder_mode: int,
     output_mode: str = "usb",
-    usbgpu_active: bool = False,
 ) -> None:
     from selfdrive.carrot import cluster_run
     # Install before renderer/encoder dependencies can bind graphics symbols.
@@ -227,7 +216,6 @@ def _run_cluster_once(
                         encoder_mode,
                         active_encoder_mode,
                         output_mode,
-                        usbgpu_active,
                     ),
                 ]
                 run_cluster_entry()
@@ -467,74 +455,6 @@ def _wait_for_hud_output_allowed(params: Params, expected_product_id: int) -> in
         time.sleep(max(0.1, min(next_hud_check, next_off_dim) - time.monotonic()))
 
 
-def _usbgpu_startup_expected() -> bool:
-    try:
-        from openpilot.selfdrive.modeld.helpers import usbgpu_compiled, usbgpu_present
-
-        return usbgpu_present() and usbgpu_compiled()
-    except Exception as exc:
-        print(f"[cluster_autorun] could not inspect eGPU startup state: {exc}", flush=True)
-        return False
-
-
-def _wait_for_usbgpu_startup(params: Params) -> None:
-    """Keep the shared USB display idle until initial eGPU transfers finish."""
-    remembered = params.get_bool(USBGPU_HARDWARE_SEEN_PARAM)
-    expected = _usbgpu_startup_expected()
-    discovery_deadline = time.monotonic() + USBGPU_DISCOVERY_GRACE_S
-    while remembered and not expected and time.monotonic() < discovery_deadline:
-        if (
-            params.get_bool(USBGPU_LOADING_PARAM)
-            or params.get_bool(USBGPU_ACTIVE_PARAM)
-            or params.get_bool(USBGPU_STARTUP_FAILED_PARAM)
-        ):
-            expected = True
-            break
-        time.sleep(USBGPU_STARTUP_POLL_S)
-        expected = _usbgpu_startup_expected()
-
-    if not expected:
-        return
-
-    print("[cluster_autorun] waiting for eGPU startup before opening USB display", flush=True)
-    startup_deadline = time.monotonic() + USBGPU_STARTUP_TIMEOUT_S
-    while time.monotonic() < startup_deadline:
-        loading = params.get_bool(USBGPU_LOADING_PARAM)
-        active = params.get_bool(USBGPU_ACTIVE_PARAM)
-        failed = params.get_bool(USBGPU_STARTUP_FAILED_PARAM)
-        if not loading and active:
-            print(
-                f"[cluster_autorun] eGPU startup complete; keeping USB display idle for "
-                f"{USBGPU_DISPLAY_STABILIZE_S:.0f}s",
-                flush=True,
-            )
-            stabilize_deadline = time.monotonic() + USBGPU_DISPLAY_STABILIZE_S
-            while time.monotonic() < stabilize_deadline:
-                if not params.get_bool(USBGPU_ACTIVE_PARAM):
-                    print(
-                        "[cluster_autorun] eGPU became inactive during stabilization; "
-                        "starting USB display",
-                        flush=True,
-                    )
-                    return
-                time.sleep(min(USBGPU_STARTUP_POLL_S, stabilize_deadline - time.monotonic()))
-            print(
-                f"[cluster_autorun] eGPU stable; starting USB display at {USBGPU_DISPLAY_FPS} fps",
-                flush=True,
-            )
-            return
-        if not loading and failed:
-            print("[cluster_autorun] eGPU startup failed; starting USB display after fallback", flush=True)
-            return
-        time.sleep(USBGPU_STARTUP_POLL_S)
-
-    print(
-        f"[cluster_autorun] eGPU startup wait timed out after {USBGPU_STARTUP_TIMEOUT_S:.0f}s; "
-        "starting USB display",
-        flush=True,
-    )
-
-
 def main() -> None:
     from openpilot.common.realtime import drop_realtime
     from openpilot.common.display_scheduling import DisplayScheduler
@@ -566,8 +486,6 @@ def main() -> None:
             if expected_product_id is None:
                 return
             continue
-
-        _wait_for_usbgpu_startup(params)
 
         if find_supported_usb_product(expected_product_id) is None:
             if not TICI:
@@ -602,11 +520,7 @@ def main() -> None:
             print(f"[cluster_autorun] found {product_label(expected_product_id)}; starting cluster HUD", flush=True)
 
         try:
-            _run_cluster_once(
-                hud_mode,
-                encoder_mode,
-                usbgpu_active=params.get_bool(USBGPU_ACTIVE_PARAM),
-            )
+            _run_cluster_once(hud_mode, encoder_mode)
             next_hud_mode = _read_hud_mode(params)
             next_encoder_mode = _read_encoder_mode(params)
             next_orientation = _read_orientation(params)

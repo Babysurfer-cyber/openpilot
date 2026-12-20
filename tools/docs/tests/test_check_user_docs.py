@@ -98,7 +98,7 @@ def clear_pr_body(monkeypatch):
 def test_internal_radar_and_web_changes_are_advisory(capsys):
   assert CHECKER.main([
     "--changed-file", "openpilot/selfdrive/carrot/radar_motion/primary.py",
-    "--changed-file", "openpilot/selfdrive/carrot/web/src/features/tools/egpu_model.js",
+    "--changed-file", "openpilot/selfdrive/carrot/web/src/features/tools/model_library.js",
   ]) == 0
   output = capsys.readouterr().out
   assert "Docs review suggested [radar]" in output

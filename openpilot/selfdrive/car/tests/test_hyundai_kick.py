@@ -7,7 +7,7 @@ import pytest
 from openpilot.selfdrive.car import hyundai_kick as kick
 from opendbc.car.hyundai.spas import SPAS
 from opendbc.car.hyundai.stalk_trial import crc
-from tools.jetlink.blink_owner import Owner, GRACE, external_output_allowed  # noqa: TID251
+from tools.blinker.blink_owner import Owner, GRACE, external_output_allowed  # noqa: TID251
 
 
 @pytest.fixture

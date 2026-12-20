@@ -37,13 +37,9 @@ def run_selected(directory, backend):
 
 
 def automatic_backend(params):
-  from openpilot.selfdrive.carrot.signal_mode import read_mode
-  if read_mode(params) == 2:
-    # Preparation requires the measured-housing CPU evidence contract.
-    return 'tracking_cpu'
-  # ms-xy1.0: driver monitoring is off, so only the driver camera preview needs the internal GPU.
-  preview_needed = params.get_bool('IsDriverViewEnabled')
-  return 'qcom' if params.get_bool('UsbGpuActive') and not preview_needed else 'tracking_cpu'
+  # ms-xy1.0: the driving model always runs on the internal GPU (no eGPU), so
+  # automatic mode keeps the signal observer on the lightweight CPU tracker.
+  return 'tracking_cpu'
 
 
 def run_auto(directory=DIRECTORY, duration=None):

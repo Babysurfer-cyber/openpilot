@@ -273,15 +273,3 @@ def test_other_hyundai_configurations_keep_fixed_tuning(monkeypatch, fingerprint
   assert (control.pid.k_p, control.pid.k_i, control.pid.k_f) == (1., 0., 1.)
 
 
-@pytest.mark.parametrize("px_accel, expected", [(-.7, -.7), (1.5, .2)])
-def test_parallax_respects_planner_and_pid_bounds(monkeypatch, px_accel, expected):
-  monkeypatch.setattr(longcontrol_module, "Params", RejectingParams)
-  control = LongControl(make_cp())
-  cs, plan, radar = stop_inputs()
-  cs.vEgo = plan.vTargetNow = 14.
-  plan.aTarget, plan.shouldStop = .2, False
-  action = SimpleNamespace(parallaxAcceleration=px_accel, parallaxShouldStop=False)
-  output, target, _ = control.update(True, cs, plan, (-1., 1.), 0., radar, action)
-  assert target == expected
-  assert -1. <= output <= 1.
-  assert control.update(True, cs, plan, (-1., 1.), 0., radar)[1] == .2

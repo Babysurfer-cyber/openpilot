@@ -686,7 +686,7 @@ function rerenderPageLangUi() {
   syncToolsMetaStatusLocale();
   renderToolsMeta();
   renderToolsShortcuts();
-  globalThis.CarrotEgpuModel?.render?.();
+  globalThis.CarrotModelLibrary?.render?.();
   refreshToolsMetaInfo().catch(() => {});
   if (CURRENT_PAGE === "logs") {
     globalThis.CarrotLogsRuntime?.dashcam.render?.({ animate: false });
@@ -1118,7 +1118,7 @@ function initToolsPage() {
   refreshGitPullStatus({ force: true }).catch(() => {});
   initToolsGroups();
   initToolsLogPanel();
-  globalThis.CarrotEgpuModel?.init?.();
+  globalThis.CarrotModelLibrary?.init?.();
   globalThis.CarrotBluetooth?.init?.();
 
   bindOnce("btnToolsCarSelect", () => {

@@ -170,8 +170,7 @@ def test_camera_and_critical_states_invalidate_both_layers(layer_env):
   sm.recv_frame = dict.fromkeys(services, 1)
   sm.valid = dict.fromkeys(services, True)
   sm.alive = dict.fromkeys(services, True)
-  ui = SimpleNamespace(sm=sm, started=True, started_frame=1, status=1, usbgpu_active=False,
-                       usbgpu_loading=False, usbgpu_startup_failed=False)
+  ui = SimpleNamespace(sm=sm, started=True, started_frame=1, status=1)
   camera = Mock()
   camera.is_connected.return_value = True
   state = module.OverlayState()

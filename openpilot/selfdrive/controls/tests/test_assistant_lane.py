@@ -90,7 +90,7 @@ def signal_vehicle(voice, request):
 @pytest.mark.parametrize('direction', ['left', 'right'])
 def test_adapter_signal_and_lane_change_start_together(signal_vehicle, direction, monkeypatch):
   from pathlib import Path
-  monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / 'tools/jetlink'))
+  monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / 'tools/blinker'))
   from blink_voice import VoiceLaneSignal
   from blink_policy import Policy
 

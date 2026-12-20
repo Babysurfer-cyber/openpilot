@@ -28,26 +28,22 @@ def test_internal_selection_is_independent_and_frozen(monkeypatch, tmp_path):
   catalog.select_internal('cd210')
   catalog.freeze_boot()
   catalog.select_internal('scarab')
-  catalog.select('springbock')
-  assert catalog.freeze_boot() == 'n16'
+  catalog.freeze_boot()
   assert catalog.internal_id() == 'cd210'      # frozen for this boot
-  monkeypatch.setattr(catalog, 'boot_id', lambda: 'second')
-  assert catalog.freeze_boot() == 'springbock'
-  assert catalog.internal_id() == 'scarab'
-  catalog.select('light-speed-2')
   assert catalog.internal_id(pending=True) == 'scarab'
+  monkeypatch.setattr(catalog, 'boot_id', lambda: 'second')
+  catalog.freeze_boot()
+  assert catalog.internal_id() == 'scarab'
   with pytest.raises(ValueError):
     catalog.select_internal('../model')
   monkeypatch.setattr(cheddar_model, 'CheddarModelState', lambda w, h, path: (w, h, path))
   assert internal_model.load(1344, 760, None, enable_shadow=True) == (1344, 760, internal_model.ARTIFACT)
   catalog.select_internal('cd210')
   assert catalog.internal_id() == 'scarab'
-  assert catalog.preferences()['selected'] == 'light-speed-2'
 
 
 def test_bad_scarab_artifact_uses_cd210_for_rest_of_boot(monkeypatch, tmp_path):
   monkeypatch.setenv('CARROT_BIG_MODEL_DIR', str(tmp_path))
-  catalog.select('springbock')
   catalog.select_internal('scarab')
   catalog.freeze_boot()
   monkeypatch.setattr(internal_model, 'ARTIFACT', tmp_path / 'model.pkl')
@@ -59,7 +55,7 @@ def test_bad_scarab_artifact_uses_cd210_for_rest_of_boot(monkeypatch, tmp_path):
   monkeypatch.setattr(cheddar_model, 'CheddarModelState', broken)
   assert internal_model.load(1928, 1208, lambda *args, **kw: (args, kw), enable_shadow=False) == (
     (1928, 1208, False), {'enable_shadow': False})
-  assert catalog.freeze_boot() == 'springbock'
+  catalog.freeze_boot()
   assert not stamp.exists()
   assert catalog.internal_id() == 'cd210'
   assert catalog.internal_id(pending=True) == 'scarab'

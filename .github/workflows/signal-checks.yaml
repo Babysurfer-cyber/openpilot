@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      PYTHONPATH: .:opendbc_repo:tools/jetlink
+      PYTHONPATH: .:opendbc_repo:tools/blinker
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -71,7 +71,7 @@ jobs:
             openpilot/selfdrive/carrot/tests/test_xiaoge_data.py \
             tools/signal_validation/test_trial_integration.py \
             tools/signal_validation/test_lane_line_time.py \
-            tools/jetlink/test_blinker.py tools/jetlink/test_blinker_auto.py
+            tools/blinker/test_blinker.py tools/blinker/test_blinker_auto.py
       - name: Lane announcement playback without live audio or IPC
         run: python tools/signal_validation/run.py openpilot/selfdrive/ui/tests/test_soundd.py -k 'not timeout'
       - name: Pedal protocol on the Python CAN backend
@@ -87,11 +87,11 @@ jobs:
             openpilot/selfdrive/car/tests/test_carnival_stalks.py \
             openpilot/selfdrive/car/tests/test_bluetooth_lane.py \
             openpilot/selfdrive/car/tests/test_bluetooth_hold.py \
-            tools/jetlink/test_blinker_boundary.py \
-            tools/jetlink/test_boundary_recent_intent.py \
-            tools/jetlink/test_manual_turn_indicator.py \
-            tools/jetlink/test_indicator_reconstruction.py \
-            tools/jetlink/test_indicator_continuity.py \
+            tools/blinker/test_blinker_boundary.py \
+            tools/blinker/test_boundary_recent_intent.py \
+            tools/blinker/test_manual_turn_indicator.py \
+            tools/blinker/test_indicator_reconstruction.py \
+            tools/blinker/test_indicator_continuity.py \
             openpilot/selfdrive/car/tests/test_card_diagnostics.py \
             opendbc_repo/opendbc/car/hyundai/tests/test_aprk_blinkers.py \
             opendbc_repo/opendbc/car/hyundai/tests/test_camera_set_speed_sync.py \
@@ -102,7 +102,7 @@ jobs:
             openpilot/selfdrive/carrot/tests/test_radar_moving_lead_shield.py \
             openpilot/selfdrive/carrot/tests/test_red_stop_hold.py
           python tools/signal_validation/run.py \
-            openpilot/selfdrive/carrot/bluetooth/tests/test_b1.py tools/jetlink/test_blink_owner.py
+            openpilot/selfdrive/carrot/bluetooth/tests/test_b1.py tools/blinker/test_blink_owner.py
       - name: Vehicle fault admission and CAN FD signal-stop object
         run: |
           python tools/signal_validation/run.py \

@@ -107,22 +107,6 @@ def test_usb_hud_shows_only_fresh_winning_maneuver(monkeypatch, reason, turn, la
   assert source._with_live_hud_state(state).cruise_override_label == "cam"
 
 
-def test_live_hud_reads_active_egpu_param(monkeypatch) -> None:
-  source = object.__new__(OpenpilotLiveSource)
-  source._max_lateral_accel = 3.0
-  source._energy_gauge_label = "fuel"
-  source._carrot_navi_media = None
-  source._current_carrot_navi = lambda _now: None
-  source.params = SimpleNamespace(get_bool=lambda key: key == "UsbGpuActive")
-  source._service_data = lambda _service: None
-  source._service_alive = lambda _service: False
-  monkeypatch.setattr(cluster_live.time, "monotonic", lambda: 100.0)
-
-  decorated = source._with_live_hud_state(standby_state())
-
-  assert decorated.egpu_active
-
-
 def test_vehicle_navigation_deceleration_presents_actual_reason() -> None:
   assert deceleration_source_presentation("hda") == ("cam", 3)
   assert deceleration_source_presentation("hda_section") == ("section", 3)

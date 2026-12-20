@@ -112,7 +112,7 @@ def test_prepare_mode_change_requires_new_observation(monkeypatch):
   assert obs is None and ctx['actuate'] and not runtime.prepare.active
 
 
-def test_mode_two_uses_measured_housing_backend_with_egpu():
+def test_mode_two_uses_measured_housing_backend():
   from openpilot.selfdrive.modeld.signal_neural_shadow import automatic_backend
   params=NS(get_int=lambda k:2,get_bool=lambda k:k=='UsbGpuActive')
   assert automatic_backend(params)=='tracking_cpu'

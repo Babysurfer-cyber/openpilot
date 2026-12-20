@@ -114,12 +114,12 @@ tree = ast.parse(source.read_text(encoding='utf8'))
 main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main')
 scope = {
  'gc': gc, 'TICI': False, 'Params': lambda: Mock(), 'HUD_PARAM': 'ClusterHud',
- 'USBGPU_ACTIVE_PARAM': 'UsbGpuActive', 'RETRY_INTERVAL_S': 5,
+ 'RETRY_INTERVAL_S': 5,
  'time': types.SimpleNamespace(sleep=retry_sleep),
  '_configure_autorun_locale': lambda: None, '_ensure_cluster_paths': lambda: None,
  '_read_hud_mode': hud_mode,
  '_read_encoder_mode': lambda p: 2, '_read_orientation': lambda p: None,
- '_hud_output_allowed': lambda p: True, '_wait_for_usbgpu_startup': lambda p: None,
+ '_hud_output_allowed': lambda p: True,
  '_run_cluster_once': run, '_report_cluster_failure': lambda exc: None,
 }
 gc.disable()
