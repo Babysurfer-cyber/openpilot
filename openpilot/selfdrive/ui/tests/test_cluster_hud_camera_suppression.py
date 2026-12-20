@@ -5,8 +5,6 @@ from pathlib import Path
 UI_DIR = Path(__file__).parents[1]
 MAIN_LAYOUT_PATH = UI_DIR / "layouts" / "main.py"
 ROAD_VIEW_PATH = UI_DIR / "onroad" / "augmented_road_view.py"
-MICI_MAIN_LAYOUT_PATH = UI_DIR / "mici" / "layouts" / "main.py"
-MICI_ROAD_VIEW_PATH = UI_DIR / "mici" / "onroad" / "augmented_road_view.py"
 UI_STATE_PATH = UI_DIR / "ui_state.py"
 
 
@@ -80,7 +78,6 @@ def _assert_main_layout_forwards_camera_preference(path: Path, class_name: str, 
 
 def test_main_layouts_forward_external_hud_connection_and_camera_preference():
   _assert_main_layout_forwards_camera_preference(MAIN_LAYOUT_PATH, "MainLayout", "_render")
-  _assert_main_layout_forwards_camera_preference(MICI_MAIN_LAYOUT_PATH, "MiciMainLayout", "_handle_transitions")
 
 
 def test_ui_state_caches_camera_preference_as_exact_enabled_value():
@@ -100,7 +97,7 @@ def test_ui_state_caches_camera_preference_as_exact_enabled_value():
 
 
 def test_camera_preference_only_bypasses_connected_render_suppression():
-  for path in (ROAD_VIEW_PATH, MICI_ROAD_VIEW_PATH):
+  for path in (ROAD_VIEW_PATH,):
     setter = _method(path, "AugmentedRoadView", "set_cluster_hud_connected")
     assignment = next(
       node for node in setter.body

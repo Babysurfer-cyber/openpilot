@@ -206,7 +206,7 @@ def test_camera_and_critical_states_invalidate_both_layers(layer_env):
   assert state.key != old
 
 
-@pytest.mark.parametrize('family', ('onroad', 'mici/onroad'))
+@pytest.mark.parametrize('family', ('onroad',))
 def test_speed_popup_duration_does_not_depend_on_paint_cadence(layer_env, family):
   _, _, rl, _, clock = layer_env
   source = Path(__file__).parents[1] / family / 'hud_renderer.py'

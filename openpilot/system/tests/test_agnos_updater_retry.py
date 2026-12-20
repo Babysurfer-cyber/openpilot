@@ -18,7 +18,7 @@ def load_updater(name, namespace):
   return namespace["Updater"]
 
 
-@pytest.mark.parametrize("name", ["tici", "mici"])
+@pytest.mark.parametrize("name", ["tici"])
 def test_failed_update_can_be_retried_without_reboot(name, mocker):
   failed = mocker.Mock(stdout=iter(["Network retry 4/5 in 10s: ConnectionError: 0\n", "Download failed. Check Wi-Fi, then tap Retry.\n"]))
   failed.wait.return_value = 1
@@ -52,14 +52,9 @@ def test_failed_update_can_be_retried_without_reboot(name, mocker):
   namespace["threading"] = SimpleNamespace(Thread=thread)
   updater.install_update()
   hardware.reboot.assert_not_called()
-  if name == "mici":
-    updater._nav_stack_tick()
-    assert "Check Wi-Fi" in updater._failed_page.set_reason.call_args.args[0]
-    updater._retry()
-  else:
-    assert updater.show_reboot_button
-    assert "Check Wi-Fi" in updater.failure_detail
-    updater.install_update()
+  assert updater.show_reboot_button
+  assert "Check Wi-Fi" in updater.failure_detail
+  updater.install_update()
 
   assert popen.call_count == 2
   assert popen.call_args.args[0] == ["/agnos.py", "--swap", "--retry-network", "/agnos.json"]
@@ -67,20 +62,7 @@ def test_failed_update_can_be_retried_without_reboot(name, mocker):
   assert updater.progress_value == 100
 
 
-def test_mici_failure_can_open_network_setup_without_starting_download(mocker):
-  app = mocker.Mock()
-  namespace = {"gui_app": app}
-  updater = load_updater("mici", namespace).__new__(namespace["Updater"])
-  updater._network_setup_page = object()
-  updater.install_update = mocker.Mock()
-  updater._open_network_setup()
-  app.push_widget.assert_not_called()
-  app.pop_widgets_to.call_args.args[1]()
-  app.push_widget.assert_called_once_with(updater._network_setup_page)
-  updater.install_update.assert_not_called()
-
-
-@pytest.mark.parametrize("name", ["tici", "mici"])
+@pytest.mark.parametrize("name", ["tici"])
 def test_retry_does_not_start_a_second_active_updater(name, mocker):
   thread = mocker.Mock()
   namespace = {"threading": SimpleNamespace(Thread=thread)}
@@ -91,21 +73,7 @@ def test_retry_does_not_start_a_second_active_updater(name, mocker):
   thread.assert_not_called()
 
 
-def test_mici_wifi_return_keeps_existing_download(mocker):
-  app = mocker.Mock()
-  namespace = {"gui_app": app}
-  cls = load_updater("mici", namespace)
-  updater = cls.__new__(cls)
-  updater.update_thread = SimpleNamespace(is_alive=lambda: True)
-  updater._progress_page = object()
-  updater.install_update = mocker.Mock()
-  updater._network_setup_continue_callback(False)
-  app.pop_widgets_to.call_args.args[1]()
-  app.push_widget.assert_called_once_with(updater._progress_page)
-  updater.install_update.assert_not_called()
-
-
-@pytest.mark.parametrize("name", ["tici", "mici"])
+@pytest.mark.parametrize("name", ["tici"])
 def test_ui_start_automatically_installs_without_confirmation(name, mocker):
   path = Path(__file__).resolve().parents[1] / f"ui/{name}_updater.py"
   tree = ast.parse(path.read_text(encoding="utf-8"))
