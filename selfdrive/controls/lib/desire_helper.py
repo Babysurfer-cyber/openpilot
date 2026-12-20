@@ -803,7 +803,7 @@ class DesireHelper:
                                             radar_state_fresh=radar_state_fresh)
     atc_right_admission_ready = self.atc_right_admission.update(right_clear_now, int(getattr(modeldata, "timestampEof", 0)))
 
-    # 고속도로 분기 2km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
+    # 고속도로 분기 1km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
     # 취소된 ATC 지점(atc_canceled)이나 사전 이동이 취소된 지점에서는 다시 요청하지 않습니다.
     pre_lane_canceled = self.atc_pre_lane_canceled.update(self.atc_item_now, self.odometer)
     atc_item_canceled = (self.atc_canceled.item is not None and self.atc_item_now.turn_info > 0
