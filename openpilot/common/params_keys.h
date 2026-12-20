@@ -230,6 +230,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DisableMinSteerSpeed", {PERSISTENT, INT, "0"}},
     {"AutoCurveSpeedLowerLimit", {PERSISTENT, INT, "30"}},
     {"AutoCurveSpeedFactor", {PERSISTENT, INT, "120"}},
+    {"AutoCurveSpeedAggressiveness", {PERSISTENT, INT, "100"}},
 
     {"AutoTurnControl", {PERSISTENT, INT, "0"}},
     {"AutoTurnControlRightLaneChange", {PERSISTENT, INT, "0"}},
@@ -239,13 +240,15 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ModelPathIndicator", {PERSISTENT, BOOL, "0"}},
     {"AutoTurnControlSpeedTurn", {PERSISTENT, INT, "20"}},
     {"AutoTurnControlTurnEnd", {PERSISTENT, INT, "6"}},
+    {"AutoTurnControlHighwayMode", {PERSISTENT, INT, "0"}},
+    {"AtcRouteGeometrySpeed", {PERSISTENT, BOOL, "0"}},
     {"AutoTurnMapChange", {PERSISTENT, INT, "0"}},
     {"UseHiPass", {PERSISTENT, BOOL, "0"}},
 
     {"AutoNaviSpeedCtrlEnd", {PERSISTENT, INT, "7"}},
     {"AutoNaviRearCameraHoldDistance", {PERSISTENT, INT, "100"}},
     {"AutoNaviSpeedCtrlMode", {PERSISTENT, INT, "2"}},
-    {"VehicleNaviCanControl", {PERSISTENT, INT, "0"}},
+    {"VehicleNaviCanControl", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviSchoolZoneControl", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviCurveControl", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviCurveMppControl", {PERSISTENT, BOOL, "1"}},
@@ -259,8 +262,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VehicleNaviAtcTurnSpeed", {PERSISTENT, INT, "20"}},
     {"VehicleNaviAtcHighwaySpeed", {PERSISTENT, INT, "0"}},
     {"VehicleNaviAtcTurnEnd", {PERSISTENT, INT, "6"}},
-    {"VehicleNaviAtcMapChange", {PERSISTENT, BOOL, "0"}},
+    {"VehicleNaviAtcMapChange", {PERSISTENT, INT, "0"}},
     {"VehicleNaviAtcRightLaneChange", {PERSISTENT, INT, "0"}},
+    {"VehicleNaviHighwayFork", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 fork ATC input
+    {"VehicleNaviRouteCurve", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 motorway/IC/JC, 3 all roads
+    {"VehicleNaviRouteCurveTime", {PERSISTENT, INT, "2"}},  // s before a stock-route curve to reach its speed
+    {"VehicleNaviRouteCurveReserve", {PERSISTENT, INT, "0"}},  // 0 off, 1 start stock-route curve approaches earlier by the planner's decel build-up
     {"VehicleNaviDecelCancel", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviDecelCancelBox", {PERSISTENT, BOOL, "1"}},
     {"VehicleNaviDecelCancelMobileZone", {PERSISTENT, BOOL, "1"}},

@@ -241,6 +241,8 @@ def test_dashcam_start_job_finalizes_unhandled_task_failure(monkeypatch):
 
 
 def test_carrot_runtime_contains_no_legacy_ftp_code():
+  # ms-xy1.0 keeps the ms-xy manual 'tmux_send' request, which still uploads the console log over FTP.
+  # test_carrot_auto_upload_removed pins that FTP path to the manual request; no other module may use FTP.
   carrot_root = Path(__file__).resolve().parents[2]
   legacy_terms = (
     "ft" + "plib",
@@ -258,16 +260,16 @@ def test_carrot_runtime_contains_no_legacy_ftp_code():
     text = path.read_text(encoding="utf-8", errors="ignore").lower()
     if any(term in text for term in legacy_terms):
       findings.append(str(path.relative_to(carrot_root)))
-  assert findings == []
+  assert findings == ["carrot_man.py"]
 
 
-def test_carrot_man_sends_diagnostics_to_dsm_and_carrot_logs():
+def test_carrot_man_sends_no_automatic_web_diagnostics():
+  # ms-xy removed every automatic diagnostics upload (onroad, pending reasons, exceptions).
   carrot_man = (Path(__file__).resolve().parents[2] / "carrot_man.py").read_text(encoding="utf-8")
-  assert "def send_tmux_web(" in carrot_man
-  assert "def send_tmux_carrot_logs(" in carrot_man
-  assert 'self.send_tmux_carrot_logs("onroad", send_settings = True)' in carrot_man
-  assert "self.send_tmux_carrot_logs(pending_tmux_reason, send_settings = False)" in carrot_man
-  assert 'self.send_tmux_carrot_logs("tmux_send")' in carrot_man
+  assert "send_tmux_web(" not in carrot_man
+  assert "send_tmux_carrot_logs(" not in carrot_man
+  assert "send_tmux_discord(" not in carrot_man
+  assert "pending_tmux_reason" not in carrot_man
   assert "using tmux web fallback" not in carrot_man
 
 

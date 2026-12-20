@@ -1,8 +1,11 @@
+import time
+
 from openpilot.selfdrive.carrot.carrot_navi_control import parse_carrot_navi_control
 
 
 def _meta(sequence=1, present=True):
-  return {"present": present, "sequence": sequence}
+  # ms-xy1.0: the ms-xy parser treats an item without a fresh receive time as absent.
+  return {"present": present, "sequence": sequence, "receivedMonoTimeNanos": time.monotonic_ns()}
 
 
 def _message(**overrides):
@@ -42,6 +45,8 @@ def test_parses_speed_sdi_and_guidance_for_control():
       "distanceM": 3339,
       "turnType": 104,
     },
+    # ms-xy1.0: the ms-xy parser uses SDI and turn guidance only with a present navigation status.
+    navigationStatus={"meta": _meta(10), "guidanceActive": True, "routePresent": True},
   ))
 
   assert control is not None
@@ -56,13 +61,15 @@ def test_parses_speed_sdi_and_guidance_for_control():
 
 
 def test_valid_section_control_takes_only_active_route_data():
+  # ms-xy1.0: the ms-xy parser uses section control only with a present navigation status.
+  status = {"meta": _meta(2), "guidanceActive": True}
   control = parse_carrot_navi_control(_message(speed={
     "meta": _meta(2),
     "sectionPresent": True,
     "sectionActive": True,
     "sectionSpeedLimitKph": 80,
     "sectionRemainingDistanceM": 2345.6,
-  }))
+  }, navigationStatus=status))
 
   assert control is not None
   assert control.speed.section_active
@@ -76,7 +83,7 @@ def test_valid_section_control_takes_only_active_route_data():
     "sectionSpeedLimitKph": 80,
     "sectionRemainingDistanceM": 1000,
     "sectionSuspended": True,
-  }))
+  }, navigationStatus=status))
   assert suspended is not None and not suspended.speed.section_active
 
 
@@ -125,9 +132,10 @@ def test_disconnected_or_wrong_schema_is_rejected():
 
 
 def test_parses_vehicle_route_traffic_and_secondary_sdi():
+  vehicle_received = time.monotonic_ns()
   control = parse_carrot_navi_control(_message(
     vehicle={
-      "meta": {**_meta(10), "receivedMonoTimeNanos": 123_456_789_012},
+      "meta": {**_meta(10), "receivedMonoTimeNanos": vehicle_received},
       "latitude": 37.5,
       "longitude": 127.1,
       "headingDeg": 361.0,
@@ -166,7 +174,7 @@ def test_parses_vehicle_route_traffic_and_secondary_sdi():
       "redOn": True,
       "redRemainSec": 18,
     },
-    laneCurrent={"meta": _meta(15), "roadCategory": 6},
+    laneCurrent={"meta": _meta(15), "roadCategory": 6, "roadCategoryValid": True},  # ms-xy1.0: ms-xy needs the valid flag
     navigationStatus={"meta": _meta(14), "guidanceActive": True},
   ))
 
@@ -174,10 +182,10 @@ def test_parses_vehicle_route_traffic_and_secondary_sdi():
   assert control.vehicle.present
   assert (control.vehicle.latitude, control.vehicle.longitude, control.vehicle.heading_deg) == (37.5, 127.1, 1.0)
   assert control.vehicle.road_name == "Test road"
-  assert control.vehicle.received_mono_time_ns == 123_456_789_012
+  assert control.vehicle.received_mono_time_ns == vehicle_received
   assert control.speed.sdi_block_distance_m == 390
-  assert control.speed.secondary_sdi_present
-  assert (control.speed.secondary_sdi_type, control.speed.secondary_sdi_distance_m) == (22, 93)
+  # ms-xy1.0: ms-xy never uses Carrot Navi speed-bump events (SDI 22), primary or secondary, for speed control.
+  assert not control.speed.secondary_sdi_present
   assert control.route.remaining_distance_m == 12500
   assert control.route.polyline == ((37.5, 127.1), (37.6, 127.2))
   assert (control.traffic.lamp, control.traffic.remain_sec) == ("red", 18)

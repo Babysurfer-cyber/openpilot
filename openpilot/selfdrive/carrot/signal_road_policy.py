@@ -28,11 +28,6 @@ def _vnavi_signal_detection_suspended(sm, now=None):
     return False
 
 
-def navi_motorway(sm, now):
-  """ms-xy1.0: the carrot-wip carrot_serv asks this for ATC highway context until the P4 navi port."""
-  return _vnavi_signal_detection_suspended(sm, now)
-
-
 def road_category_observation(payload, timestamp_ns):
   """Keep explicit legacy navigation evidence separate from roadcate's default 0."""
   value = payload.get('roadcate')

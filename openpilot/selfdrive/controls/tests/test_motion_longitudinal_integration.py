@@ -24,7 +24,8 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
   get_cutin_predecel_accel_limit,
 )
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan
-from openpilot.selfdrive.controls.lib.far_lead_accel import FarLeadAccelSuppressor, FarLeadInputs
+from openpilot.selfdrive.controls.lib.far_lead_accel import MODE_PREVIEW, FarLeadAccelSuppressor, FarLeadInputs
+from openpilot.selfdrive.controls.lib.preview_accel import PreviewLimiter, road_targets
 from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle_relief
 from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.modeld.constants import ModelConstants, index_function
@@ -195,6 +196,8 @@ def planner_module(mpc_module):
     "HumanLikeLaneChanges": HumanLikeLaneChanges,
     "OvertakeAccelBoost": OvertakeAccelBoost,
     "FarLeadAccelSuppressor": FarLeadAccelSuppressor, "FarLeadInputs": FarLeadInputs,
+    # ms-xy1.0: the planner's preview limiter (FarLeadAccelSuppress mode 3) was missing from this namespace.
+    "MODE_PREVIEW": MODE_PREVIEW, "PreviewLimiter": PreviewLimiter, "road_targets": road_targets,
   })
 
 
