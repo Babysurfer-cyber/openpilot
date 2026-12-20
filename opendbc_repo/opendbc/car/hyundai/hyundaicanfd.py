@@ -3,7 +3,7 @@ import math  # <--- 이 부분이 있는지 확인하고 없으면 추가
 import numpy as np
 from opendbc.car import CanBusBase, DT_CTRL
 from opendbc.car.crc import CRC16_XMODEM
-from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
 from opendbc.car.hyundai.front_bsd_warning import lfa_warning_fields
 from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
@@ -378,27 +378,7 @@ def create_acc_cancel(packer, CP, CAN, cruise_info_copy):
   })
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
-# Stock cameras whose LFAHDA_CLUSTER asks for the "auto disengage" popup (HDA_InfoPUDis 3) while openpilot steers.
-CAMERA_AUTO_DISENGAGE_POPUP_CARS = (CAR.GENESIS_GV70_1ST_GEN, CAR.KIA_SORENTO_HEV_4TH_GEN)
-
-
-def suppress_camera_auto_disengage_popup(values, CS, lat_active):
-  """Clear only the observed auto-disengage popup signature in the outgoing cluster copy.
-
-  The scoped GV70 / Sorento HEV stock cameras request this popup with lateral control, including while longitudinal
-  control is active. Raw camera evidence and every fault / hands-off popup identity are kept: the popup is cleared
-  only when no other popup, warning sound, camera warning, MDPS fault or SCC failure is present."""
-  lfa, mdps, scc = getattr(CS, "lfa", None), getattr(CS, "mdps", None), getattr(CS, "scc_control", None)
-  if (lat_active
-      and values.get("HDA_InfoPUDis") == 3 and values.get("HDA_InfoPUDis1") == 0
-      and values.get("HDA_LFA_WrnSnd") == 0
-      and lfa is not None and lfa.get("FCA_SYSWARN") == 1 and lfa.get("VALUE63") == 15
-      and mdps is not None and mdps.get("LKA_FAULT") == 0 and mdps.get("LFA2_FAULT") == 0
-      and scc is not None and scc.get("SysFailState") == 0):
-    values["HDA_InfoPUDis"] = 0
-
-
-def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control=None, *, suppress_camera_auto_disengage=False):
+def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control):
 
   if CS.lfahda_cluster is not None:
     values = copy.copy(CS.lfahda_cluster)
@@ -424,9 +404,6 @@ def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control=
   else:
     values["HDA_LFA_SymSta"] = 1 if lat_active else 0
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
-
-  if suppress_camera_auto_disengage:
-    suppress_camera_auto_disengage_popup(values, CS, lat_active)
 
   return [packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values, rx_counter=rx_counter)]
 

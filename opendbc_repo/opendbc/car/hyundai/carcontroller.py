@@ -4,7 +4,6 @@ from collections import deque
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, apply_driver_steer_torque_limits, common_fault_avoidance, make_tester_present_msg, structs, apply_std_steer_angle_limits
-from opendbc.car.carlog import carlog
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
 from opendbc.car.hyundai.carstate import CarState
@@ -13,7 +12,6 @@ from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBli
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
 from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
-from opendbc.car.hyundai.steering_handover import SteeringHandover
 from opendbc.car.hyundai.stop_object import SignalStopObject
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
@@ -50,8 +48,6 @@ CANFD_JERK_RELEASE_THRESHOLD = 0.1
 # toward this stock-like feedforward only after measured under-deceleration.
 CANFD_JERK_LOWER_ACCEL_BP = [0.0, 0.8, 1.2, 1.5, 2.0, 2.5, 3.2]
 CANFD_JERK_LOWER_LIMIT_V = [1.2, 1.2, 1.2, 1.7, 3.0, 3.3, 3.7]
-# Angle-control steering handover: the model input is valid for this long after its last new frame.
-HANDOVER_MODEL_MAX_AGE_NS = 150_000_000
 
 
 def calculate_canfd_jerk_limits(accel: float, jerk: float, tracking_error: float = 0.0) -> tuple[float, float]:
@@ -213,10 +209,6 @@ class CarController(CarControllerBase):
     self.apply_angle_last = 0
     self.lkas_max_torque = 0
     self.angle_max_torque = 250
-    # Angle-control steering handover (combined capture / release recovery over the legacy torque ceiling).
-    self.steer_handover = SteeringHandover()
-    self.handover_model_frame = None
-    self.handover_model_time = 0
 
     self.canfd_debug = 0
     self.MainMode_ACC_trigger = 0
@@ -392,11 +384,6 @@ class CarController(CarControllerBase):
       apply_torque = 0
       self.lkas_max_torque = 0
 
-    # Keep the legacy ceiling history independent, but let an active handover select the total CAN authority.
-    steering_authority = self.lkas_max_torque
-    if angle_control:
-      steering_authority = self._update_steering_handover(CC, CS, actuators, apply_angle, now_nanos)
-
     self.apply_angle_last = apply_angle
 
     # Hold torque with induced temporary fault when cutting the actuation bit
@@ -473,12 +460,12 @@ class CarController(CarControllerBase):
           warning = front_bsd_warning(CS, CC.latActive) if ready else 0
         can_sends.extend(hyundaicanfd.create_steering_messages_camera_scc(
           self.frame, self.packer, self.CP, self.CAN, CC, apply_steer_req, apply_torque,
-          CS, apply_angle, steering_authority, angle_control, front_bsd_direction=warning,
+          CS, apply_angle, self.lkas_max_torque, angle_control, front_bsd_direction=warning,
         ))
       else:
         can_sends.extend(hyundaicanfd.create_steering_messages(
           self.packer, self.CP, self.CAN, CC.enabled, apply_steer_req, apply_torque,
-          apply_angle, steering_authority, angle_control,
+          apply_angle, self.lkas_max_torque, angle_control,
         ))
 
       # prevent LFA from activating on HDA2 by sending "no lane lines detected" to ADAS ECU
@@ -487,10 +474,7 @@ class CarController(CarControllerBase):
 
       # LFA and HDA icons
       if self.frame % 5 == 0 and (not hda2 or hda2_long or camera_scc):
-        can_sends.extend(hyundaicanfd.create_lfahda_cluster(
-          self.packer, CS, self.CAN, CC.longActive, CC.latActive, CC.hudControl,
-          suppress_camera_auto_disengage=bool(camera_scc and self.car_fingerprint in hyundaicanfd.CAMERA_AUTO_DISENGAGE_POPUP_CARS),
-        ))
+        can_sends.extend(hyundaicanfd.create_lfahda_cluster(self.packer, CS, self.CAN, CC.longActive, CC.latActive, CC.hudControl))
         if not camera_scc:
           can_sends.extend(hyundaicanfd.create_lfa_icon_non_camera_scc(self.packer, CS, self.CAN, CC))
 
@@ -600,33 +584,6 @@ class CarController(CarControllerBase):
 
     self.frame += 1
     return new_actuators, can_sends
-
-  def _update_steering_handover(self, CC, CS, actuators, apply_angle, now_nanos):
-    """Angle control only: SteeringHandover (mode 3) selects the total CAN authority over the legacy ceiling."""
-    model = getattr(CS, "MD", None)
-    if model is not None and model.frameId != self.handover_model_frame:
-      self.handover_model_frame = model.frameId
-      self.handover_model_time = now_nanos
-    model_valid = (model is not None and 0 <= now_nanos - self.handover_model_time <= HANDOVER_MODEL_MAX_AGE_NS and
-                   len(model.position.yStd) > 10 and np.isfinite(model.position.yStd[10]) and
-                   0 <= model.position.yStd[10] <= 0.3)
-    previous_state = self.steer_handover.state
-    authority = self.steer_handover.update(
-      # Combined convergence/release recovery is standard for angle control.
-      mode=3, now=now_nanos * 1e-9, baseline=self.lkas_max_torque,
-      minimum=self.params.ANGLE_MIN_TORQUE, maximum=self.angle_max_torque,
-      driver=float(CS.out.steeringTorque), threshold=max(self.params.STEER_THRESHOLD, 1.0), pressed=CS.out.steeringPressed,
-      target_error=actuators.steeringAngleDeg - CS.out.steeringAngleDeg,
-      command_error=apply_angle - CS.out.steeringAngleDeg, speed=CS.out.vEgoRaw,
-      wheelbase=self.CP.wheelbase, steer_ratio=self.CP.steerRatio, active=CC.latActive,
-      valid=bool(CS.out.canValid and not CS.out.steerFaultTemporary and not CS.out.steerFaultPermanent and model_valid),
-    )
-    if self.frame % 100 == 0 or previous_state != self.steer_handover.state:
-      carlog.info("SteeringHandover mode=3 state=%s effort=%.3f error=%.3f legacy=%.1f cap=%.1f",
-                  self.steer_handover.state, self.steer_handover.effort or 0.0,
-                  self.steer_handover.error, self.lkas_max_torque, authority)
-    return authority
-
 
   def create_button_messages(self, CC: structs.CarControl, CS: CarState, use_clu11: bool):
     can_sends = []
