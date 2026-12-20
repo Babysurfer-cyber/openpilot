@@ -1,4 +1,4 @@
-"""Internal driving model choice (Scarab / CD210) for the Tools page.
+"""Internal driving model choice (Scarab / K-model Nav / CD210) for the Tools page.
 
 ms-xy1.0 has no eGPU or Jetson, so this replaces the former /api/egpu/model
 routes. A saved choice applies from the next boot; the running model never changes.
@@ -19,6 +19,7 @@ def library_status() -> dict[str, Any]:
   return {
     'internal': catalog.INTERNAL[effective],
     'internal_models': catalog.INTERNAL,
+    'internal_noo': list(catalog.INTERNAL_NOO),
     'internal_effective': effective,
     'internal_selected': pending,
     'internal_failed': boot.get('boot') == catalog.boot_id() and boot.get('internal_failed') is True,

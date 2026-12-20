@@ -19,8 +19,8 @@ function setupDocument() {
   globalThis.document = { getElementById: id => elements.get(id), createElement: tag => new Element(tag) };
   return { root: elements.get('externalModelLibrary'), editor: elements.get('modelLibraryEditor'), elements };
 }
-const library = { internal: 'Scarab', internal_models: { cd210: 'CD210', scarab: 'Scarab' },
-  internal_effective: 'scarab', internal_selected: 'scarab', internal_failed: false };
+const library = { internal: 'Scarab', internal_models: { cd210: 'CD210', scarab: 'Scarab', 'k-model': 'K-model Nav' },
+  internal_noo: ['k-model'], internal_effective: 'scarab', internal_selected: 'scarab', internal_failed: false };
 function save(t) {
   const old = { document: globalThis.document, postJson: globalThis.postJson, getJson: globalThis.getJson };
   t.after(() => Object.assign(globalThis, old));
@@ -32,7 +32,8 @@ test('summary and dialog show only the built-in models with Scarab selected', t 
   globalThis.getJson = async () => ({ library });
   renderLibrary(library);
   const select = editor.querySelector('select');
-  assert.deepEqual(select.children.map(x => x.value), ['cd210', 'scarab']);
+  assert.deepEqual(select.children.map(x => x.value), ['cd210', 'scarab', 'k-model']);
+  assert.deepEqual(select.children.map(x => x.textContent), ['CD210', 'Scarab', 'K-model Nav · NOO supported']);
   assert.equal(select.value, 'scarab');
   assert.equal(root.querySelector('strong').textContent, 'Scarab');
   assert.equal(root.querySelector('p').textContent, 'Driving model Scarab');
@@ -81,7 +82,7 @@ test('failed selection restores the saved choice', async t => {
   assert.ok(!editor.querySelector('select').disabled);
 });
 
-test('a Scarab start failure is reported and refresh reads the library endpoint', async t => {
+test('an internal model start failure is reported and refresh reads the library endpoint', async t => {
   save(t);
   const { root, editor } = setupDocument();
   const urls = [];
@@ -91,6 +92,24 @@ test('a Scarab start failure is reported and refresh reads the library endpoint'
   };
   await refresh();
   assert.deepEqual(urls, ['/api/model/library']);
-  assert.match(root.querySelector('p').textContent, /Scarab failed to start/);
-  assert.ok(editor.children.some(x => x.textContent === 'Scarab failed to start. Using CD210.'));
+  assert.match(root.querySelector('p').textContent, /Internal model failed to start/);
+  assert.ok(editor.children.some(x => x.textContent === 'Internal model failed to start. Using CD210.'));
+});
+
+test('K-model Nav is a NOO internal choice that saves for the next boot', async t => {
+  save(t);
+  const { root, editor } = setupDocument();
+  const calls = [];
+  globalThis.postJson = async (url, body) => {
+    calls.push(body);
+    return { library: { ...library, internal_selected: 'k-model' } };
+  };
+  renderLibrary(library, true);
+  const choice = editor.querySelector('select');
+  choice.value = 'k-model';
+  await choice.events.change();
+  assert.deepEqual(calls, [{ action: 'select_internal', model: 'k-model' }]);
+  assert.equal(editor.querySelector('select').value, 'k-model');
+  assert.equal(root.querySelector('strong').textContent, 'K-model Nav');
+  assert.match(root.querySelector('p').textContent, /Scarab → K-model Nav/);
 });

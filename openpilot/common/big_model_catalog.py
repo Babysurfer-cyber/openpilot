@@ -1,6 +1,6 @@
 """Internal driving model selection, frozen for the entire device boot.
 
-ms-xy1.0 runs only the models built into the C3X: Scarab (default) and CD210.
+ms-xy1.0 runs only the models built into the C3X: Scarab (default), K-model Nav and CD210.
 External eGPU/Jetson models are gone. The setting is deliberately separate from
 loaded model status: saving a choice never changes a running model.
 """
@@ -12,8 +12,9 @@ import os
 from pathlib import Path
 import tempfile
 
-INTERNAL = {'cd210': 'CD210', 'scarab': 'Scarab'}
-INTERNAL_DEFAULT = 'scarab'   # ms-xy1.0: Scarab by default; a Scarab that fails to build or load falls back to CD210
+INTERNAL = {'cd210': 'CD210', 'scarab': 'Scarab', 'k-model': 'K-model Nav'}
+INTERNAL_NOO = ('k-model',)   # internal models that take navigation (NOO) inputs
+INTERNAL_DEFAULT = 'scarab'   # ms-xy1.0: Scarab by default; a Scarab or K-model that fails to build or load falls back to CD210
 
 
 _LOCK = threading.RLock()
@@ -94,7 +95,7 @@ def internal_failed():
   # Never retry a failed worker on every modeld restart during this boot.
   path = storage() / 'boot-selection.json'
   boot = read_json(path)
-  if boot.get('boot') == boot_id() and boot.get('internal') == 'scarab':
+  if boot.get('boot') == boot_id() and boot.get('internal') in ('scarab', 'k-model'):
     atomic_json(path, {**boot, 'internal': 'cd210', 'internal_failed': True})
 
 

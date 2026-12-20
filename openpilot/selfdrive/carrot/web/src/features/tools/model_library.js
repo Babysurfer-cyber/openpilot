@@ -1,10 +1,10 @@
 ﻿"use strict";
-// ms-xy1.0: built-in driving models only (Scarab / CD210); no eGPU or Jetson.
+// ms-xy1.0: built-in driving models only (Scarab / K-model Nav / CD210); no eGPU or Jetson.
 const EN = {
   title: "Driving models", internal: "Driving model",
-  internal_help: "Restart comma to apply. Scarab compiles on first use.",
-  internal_saved: "Saved. Restart comma to apply.", failed: "Scarab failed to start. Using CD210.",
-  change: "Change model", close: "Close", current: "This boot",
+  internal_help: "Restart comma to apply. Scarab and K-model Nav compile on first use.",
+  internal_saved: "Saved. Restart comma to apply.", failed: "Internal model failed to start. Using CD210.",
+  change: "Change model", close: "Close", current: "This boot", noo: "NOO supported",
 };
 const API = "/api/model/library";
 let lastLibrary = null;
@@ -58,14 +58,14 @@ export function renderLibrary(library, force = false) {
   root.querySelector("button").textContent = t("change");
   document.getElementById("modelLibraryTitle").textContent = t("title");
   document.getElementById("btnCloseModelLibrary").textContent = t("close");
-  const signature = JSON.stringify([internal, current, next, library.internal_selected, library.internal_failed, t("title")]);
+  const signature = JSON.stringify([internal, library.internal_noo, current, next, library.internal_selected, library.internal_failed, t("title")]);
   if (!force && editor.dataset.signature === signature) return;
   editor.dataset.signature = signature;
   const label = text("label", t("internal"));
   const choice = document.createElement("select");
   choice.setAttribute("aria-label", t("internal"));
   for (const [id, name] of Object.entries(internal)) {
-    const option = text("option", name);
+    const option = text("option", library.internal_noo?.includes(id) ? `${name} · ${t("noo")}` : name);
     option.value = id;
     choice.append(option);
   }
