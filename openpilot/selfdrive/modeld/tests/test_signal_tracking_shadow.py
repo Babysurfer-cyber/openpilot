@@ -171,7 +171,7 @@ def test_worker_modes_select_engines_and_bound_transport(monkeypatch, tmp_path, 
     def recv(self, **kwargs):
       self.timestamp_eof = worker.time.monotonic_ns()
       (tmp_path / 'tracking_enabled').write_text('0')
-      return SimpleNamespace(frame_id=self.frame_id)
+      return SimpleNamespace(frame_id=self.frame_id, width=1344, height=760)
   monkeypatch.setitem(sys.modules, 'fcntl', SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *a: None))
   monkeypatch.setitem(sys.modules, 'msgq.visionipc', SimpleNamespace(
     VisionIpcClient=Camera, VisionStreamType=SimpleNamespace(VISION_STREAM_ROAD=0)))
@@ -200,4 +200,6 @@ def test_worker_modes_select_engines_and_bound_transport(monkeypatch, tmp_path, 
   assert all(r['assist_transport'] == (not comparison) and not r['control_permission'] for r in records.values())
   assert all(r['revalidated'] == revalidated for r in records.values())
   assert displays[0]['start_guard_transport'] == start_enabled
+  assert displays[0]['source_size'] == [1344, 760]
+  assert displays[0]['reference_transform'] == [1., 0., 0.]
   assert (tmp_path / 'daytime_comparison_latest.json').exists() == (comparison and not single)

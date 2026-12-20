@@ -25,8 +25,10 @@ def publish_prepare_observation(record, directory=ENABLE_PATH.parent, path=OBSER
   data = json.dumps(obj, allow_nan=False)
   if len(data.encode()) > MAX_BYTES:
     raise ValueError('prepare observation too large')
-  path = Path(path); tmp = path.with_suffix('.tmp')
-  tmp.write_text(data); tmp.replace(path)
+  path = Path(path)
+  tmp = path.with_suffix('.tmp')
+  tmp.write_text(data)
+  tmp.replace(path)
 
 
 class SignalPrepareRuntime(SignalAssistRuntime):
@@ -35,21 +37,17 @@ class SignalPrepareRuntime(SignalAssistRuntime):
     self.prepare = SignalStopPrepare()
     self.extra = None
     self.last_prepare_log = None
-    self.course_observation = None
-    self.yaw_deg_s = None
     self.mode = None
     self.mode_since = -math.inf
 
   def read(self, sm, now=None):
-    self.yaw_deg_s = None
-    self.course_observation = None
     obs, context = super().read(sm, now)
     from openpilot.selfdrive.carrot.signal_mode import signal_mode
     mode = signal_mode()
     if mode != self.mode:
       self.mode, self.mode_since = mode, context['now']
       self.prepare.reset('mode_change')
-    context['actuate'] = mode == 2
+    context['actuate'] = mode in (2, 3)
     if obs is not None and obs.get('timestamp', -math.inf) < self.mode_since:
       obs = None
     context.update(geometry=lambda box: None, alignment=None, night_geometry=None, turning=True)
@@ -71,19 +69,24 @@ class SignalPrepareRuntime(SignalAssistRuntime):
         services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
         context['valid'] = context['valid'] and all(
           0 <= context['now']-sm.recv_time[s] <= .25 for s in services)
-      now = context['now']; extra = self.extra
+      now = context['now']
+      extra = self.extra
       ok = all(extra.seen[k] and extra.valid[k] and extra.alive[k]
                and 0 <= now-extra.recv_time[k] <= age
                for k, age in [('liveCalibration', 2.), ('roadCameraState', .25), ('deviceState', 2.)])
       calib = extra['liveCalibration']
       config = DEVICE_CAMERAS.get((str(extra['deviceState'].deviceType), str(extra['roadCameraState'].sensor)))
-      # Current observer coordinates match OS04C10 road frames only.
-      ok = ok and config is not None and config.fcam.size == (1344, 760) and str(calib.calStatus) == 'calibrated'
+      from openpilot.selfdrive.carrot.signal_camera import reference_transform
+      # The producer normalizes both supported C3 road cameras to 1344x760.
+      # Use the identical uniform transform for calibrated ray geometry.
+      scale = reference_transform(*config.fcam.size)[0] if config is not None else 1.0
+      focal_length = config.fcam.focal_length * scale if config is not None else 0.0
+      ok = ok and config is not None and str(calib.calStatus) == 'calibrated'
       rpy = list(calib.rpyCalib)
       pose = sm['livePose']
       ok = (ok and len(rpy) == 3 and np.isfinite(rpy).all()
             and sm.seen['livePose'] and sm.valid['livePose'] and sm.alive['livePose']
-            and 0 <= now-sm.recv_time['livePose'] <= .2 and 0 <= now-pose.timestamp/1e9 <= .2
+            and 0 <= now-sm.recv_time['livePose'] <= .2 and 0 <= now-sm.logMonoTime['livePose']/1e9 <= .2
             and pose.inputsOK and pose.posenetOK and pose.sensorsOK
             and pose.angularVelocityDevice.valid and pose.orientationNED.valid)
       if not ok:
@@ -96,22 +99,17 @@ class SignalPrepareRuntime(SignalAssistRuntime):
         context['valid'] = False
         return obs, context
       yaw = math.degrees((rot_from_euler(rpy).T @ omega)[2])
-      self.yaw_deg_s = yaw if math.isfinite(yaw) else None
-      rate_uncertain = math.degrees(np.linalg.norm(std)) > 2.
-      context['turning'] = abs(yaw) > 1.5 or rate_uncertain
+      context['turning'] = abs(yaw) > 1.5 or math.degrees(np.linalg.norm(std)) > 2.
       model = sm['modelV2']
       context['geometry'] = lambda box: housing_range(
-        box, config.fcam.focal_length, rpy, model.roadEdges, model.roadEdgeStds,
+        box, focal_length, rpy, model.roadEdges, model.roadEdgeStds,
         model.laneLines, model.laneLineProbs, model.laneLineStds)
       context['alignment'] = lambda box, distance: housing_alignment(
-        box, distance, config.fcam.focal_length, rpy, model.roadEdges, model.roadEdgeStds,
+        box, distance, focal_length, rpy, model.roadEdges, model.roadEdgeStds,
         model.laneLines, model.laneLineProbs, model.laneLineStds)
       context['night_geometry'] = lambda box: night_lamp_support(
-        box, config.fcam.focal_length, rpy, model.roadEdges, model.roadEdgeStds,
+        box, focal_length, rpy, model.roadEdges, model.roadEdgeStds,
         model.laneLines, model.laneLineProbs, model.laneLineStds)
-      if (mode == 2 and context['enabled'] and context['valid'] and context['drive']
-          and self.yaw_deg_s is not None and not rate_uncertain):
-        self.course_observation = obs
     except (AttributeError, KeyError, TypeError, ValueError, IndexError):
       context['valid'] = False
     return obs, context
@@ -120,7 +118,7 @@ class SignalPrepareRuntime(SignalAssistRuntime):
     if not self.enabled and self.last_prepare_log is None:
       return
     value = asdict(decision)
-    value.update(mode=self.mode, control_active=decision.active and self.mode == 2)
+    value.update(mode=self.mode, control_active=decision.active and self.mode in (2, 3))
     if value != self.last_prepare_log:
       from openpilot.common.swaglog import cloudlog
       cloudlog.event('signalStopPrepare', **value)

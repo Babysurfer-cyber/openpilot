@@ -64,8 +64,18 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 
 def signal_color_observer(started: bool, params: Params, CP: car.CarParams) -> bool:
-  from openpilot.selfdrive.modeld.signal_color_shadow import requested
-  return started and requested()
+  from openpilot.selfdrive.carrot.signal_mode import read_mode
+  # Navigation-only mode 4 disables the camera worker as well as its transports.
+  return started and read_mode(params) in (1, 2, 3)
+
+
+class SignalObserverProcess(PythonProcess):
+  def start(self) -> None:
+    # The worker can observe a brief mode-off interval between manager polls.
+    # Retire only that normal exit; other Python processes keep their policy.
+    if self.proc is not None and self.proc.exitcode == 0:
+      self.stop()
+    super().start()
 
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
@@ -132,7 +142,7 @@ procs = [
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
-  PythonProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),
+  SignalObserverProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, restart_if_crash=True),
   PythonProcess("soundd", "openpilot.selfdrive.ui.soundd", driverview),

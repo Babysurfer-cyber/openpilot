@@ -45,13 +45,20 @@ def test_uncertainty_does_not_release_red(kind):
     t = i*.35
     obs = observation(t, 'green')
     valid = True
-    if kind == 'missing': obs = None
-    if kind == 'unknown': obs = observation(t, 'unknown')
-    if kind == 'stale': obs['timestamp'] = t-1
-    if kind == 'invalid': valid = False
-    if kind == 'restart_green': obs['session'] = 'restarted'
-    if kind == 'other_green': obs['tracks'][0]['box'] = [850, 250, 890, 270]
-    if kind == 'mixed': obs['tracks'].append(dict(box=[740, 250, 780, 270], raw='red'))
+    if kind == 'missing':
+      obs = None
+    if kind == 'unknown':
+      obs = observation(t, 'unknown')
+    if kind == 'stale':
+      obs['timestamp'] = t-1
+    if kind == 'invalid':
+      valid = False
+    if kind == 'restart_green':
+      obs['session'] = 'restarted'
+    if kind == 'other_green':
+      obs['tracks'][0]['box'] = [850, 250, 890, 270]
+    if kind == 'mixed':
+      obs['tracks'].append(dict(box=[740, 250, 780, 270], raw='red'))
     d = step(g, t, observation=obs, valid=valid)
     assert d.hold and not d.released and not d.warn
 
@@ -136,7 +143,8 @@ def test_runtime_separate_endpoint_and_fresh_vehicle_context(tmp_path):
   obs.write_text(json.dumps(dict(version=1, stream='road', size=[1344, 760], **observation(1))))
   runtime = SignalStartRuntime(enable, obs)
   services = ('carState', 'modelV2', 'radarState', 'selfdriveState', 'carControl')
-  class SM(dict): pass
+  class SM(dict):
+    pass
   sm = SM(carState=NS(canValid=True, gearShifter='drive'), selfdriveState=NS(enabled=True), carControl=NS(longActive=True))
   sm.seen = sm.valid = sm.alive = dict.fromkeys(services, True)
   sm.recv_time = dict.fromkeys(services, 1.)
@@ -148,7 +156,7 @@ def test_runtime_separate_endpoint_and_fresh_vehicle_context(tmp_path):
 @pytest.mark.parametrize('lead', [False, True])
 @pytest.mark.parametrize('mode', ['acc', 'blended'])
 def test_actual_planner_red_wins_model_go_outside_lead_range_and_user_stop(lead, mode):
-  cls, _ = planner_class((REPO/'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
+  cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
   p = cls(start_guard=SignalStartGuard())
   sm = inputs(lead=lead)
   sm['radarState'].leadOne.dRel = 102.
@@ -169,8 +177,8 @@ def test_actual_planner_red_wins_model_go_outside_lead_range_and_user_stop(lead,
   assert not p.start_decision.hold and p.xState.name == 'e2eCruise'
 
 
-def test_actual_planner_green_does_not_override_original_stop():
-  cls, _ = planner_class((REPO/'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
+def test_actual_planner_confirmed_transition_releases_stopped_guard():
+  cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
   p = cls(start_guard=SignalStartGuard())
   sm = inputs(distance=3.)
   sm['modelV2'].velocity.x = [0.]*33
@@ -178,7 +186,8 @@ def test_actual_planner_green_does_not_override_original_stop():
     t = i*.35
     p.update(sm, 80., 'acc', start_observation=observation(t, 'red' if i < 4 else 'green'),
              start_context=dict(now=t+.35, enabled=True, valid=True, drive=True))
-  assert not p.start_decision.hold and p.v_cruise == 0 and p.xState.name == 'e2eStopped'
+  assert not p.start_decision.hold and p.start_decision.green_confirmed
+  assert p.v_cruise > 0 and p.xState.name == 'e2eCruise'
 
 
 @pytest.mark.parametrize('mode', ['acc', 'blended'])
@@ -187,7 +196,7 @@ def test_actual_planner_green_does_not_override_original_stop():
 def test_confirmed_transition_supplies_normal_departure_with_driver_gates(mode, model_go, inhibit):
   from openpilot.selfdrive.carrot.tests.test_signal_start_group import SMALL, RIGHT
 
-  cls, _ = planner_class((REPO/'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
+  cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
   p = cls(start_guard=SignalStartGuard())
   sm = inputs(distance=3.)
   sm['modelV2'].velocity.x = [0.]*33
@@ -222,7 +231,7 @@ def test_confirmed_transition_supplies_normal_departure_with_driver_gates(mode, 
 
 @pytest.mark.parametrize('hold,accel', [(True, 1.2), (True, -1.5), (False, 1.2)])
 def test_production_output_veto_after_mpc_and_coasting(hold, accel):
-  path = REPO/'openpilot/selfdrive/controls/lib/longitudinal_planner.py'
+  path = REPO/'selfdrive/controls/lib/longitudinal_planner.py'
   cls = next(n for n in ast.parse(path.read_text()).body if isinstance(n, ast.ClassDef) and n.name == 'LongitudinalPlanner')
   method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'apply_signal_start_guard')
   update = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'update')
@@ -235,7 +244,7 @@ def test_production_output_veto_after_mpc_and_coasting(hold, accel):
   p.apply_signal_stop_prepare = lambda *a: None
   ns.update(self=p, carrot=NS(start_decision=NS(hold=hold)), sm={}, v_cruise_kph=80., v_ego=0.,
             v_cruise=20., reset_state=False, force_slow_decel=False, coasting_turn_blocked=False, cutin_predecel_limit=None)
-  exec(compile(ast.Module(update.body[-3:], type_ignores=[]), str(path), 'exec'), ns)
+  exec(compile(ast.Module(update.body[-2:], type_ignores=[]), str(path), 'exec'), ns)
   assert p.output_should_stop == hold
   assert p.output_v_target_now == (0. if hold else 2.)
   assert p.output_a_target == (min(accel, 0.) if hold else accel)

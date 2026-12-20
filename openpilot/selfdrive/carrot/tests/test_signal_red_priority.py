@@ -192,7 +192,7 @@ def test_actual_projected_red_and_side_green_reach_prepare():
 def test_planner_receives_alignment_and_model_stop_still_wins(actuate):
   from tools.signal_analysis.replay_signal_assist import planner_class, REPO  # noqa: TID251 -- root analysis tools
   from tools.signal_analysis.test_signal_assist_planner import inputs  # noqa: TID251 -- root analysis tools
-  cls, _ = planner_class((REPO/'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
+  cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
   p = cls(stop_prepare=SignalStopPrepare())
   sm = inputs(speed=15., distance=160.)
   c = aligned({1: (-.5, .5), 4: (2., 3.)})

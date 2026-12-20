@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import time
 
+# ms-xy1.0: carrot-wip loads this helper at startup so an update that replaces checkout files cannot break it
 from openpilot.selfdrive.carrot.signal_mode import flag_override
 
 DISPLAY_FLAG = Path('/data/signal-color-shadow/display_enabled')
@@ -34,6 +35,9 @@ def publish_display(record, *, path=DISPLAY_PATH):
                  engine=('neural_' + record['backend']) if record.get('neural') else
                         'trial' if record.get('revalidated') or record.get('daytime_comparison') else 'legacy',
                  tracks=tracks)
+  for name in ('source_size', 'reference_transform'):
+    if name in record:
+      payload[name] = record[name]
   text = json.dumps(payload, allow_nan=False)
   if len(text.encode()) > MAX_BYTES:
     raise ValueError('signal display payload too large')
@@ -183,8 +187,10 @@ class SignalDisplayReader:
       value = dict(display_revision=4, timestamp=now, boxes_drawn=count, held_boxes=self.held_count, camera_frame=camera_frame,
                    observation_frame=record.get('frame_id'), engine=record.get('engine'),
                    observation_timestamp=record.get('timestamp'))
-      path = Path(path); temp = path.with_suffix('.tmp')
-      temp.write_text(json.dumps(value, allow_nan=False)); temp.replace(path)
+      path = Path(path)
+      temp = path.with_suffix('.tmp')
+      temp.write_text(json.dumps(value, allow_nan=False))
+      temp.replace(path)
     except (OSError, ValueError, TypeError):
       pass
 

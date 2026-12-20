@@ -19,8 +19,10 @@ import time
 
 import numpy as np
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO))
+ROOT = Path(__file__).resolve().parents[2]
+# ms-xy1.0: the openpilot package directory holds common/ and selfdrive/, as the ms-xy repository root does
+REPO = ROOT / 'openpilot'
+sys.path.insert(0, str(ROOT))
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
 
 
@@ -48,7 +50,7 @@ class Events:
 def planner_class(source):
   """Load the actual target planner, isolating only process/native services."""
   import os
-  filters = load_file(REPO / 'openpilot/common/filter_simple.py', 'replay_filters')
+  filters = load_file(REPO / 'common/filter_simple.py', 'replay_filters')
   ns = dict(time=time, os=os, np=np, Enum=Enum, DT_MDL=.05,
             CV=NS(MS_TO_KPH=3.6, KPH_TO_MS=1/3.6),
             Params=lambda: NS(get_int=lambda name: 2 if name == 'MyDrivingMode' else 0),
@@ -83,7 +85,7 @@ def nested(x):
 
 
 def run(root, out, reference, cadence, latency):
-  source = (REPO / 'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8')
+  source = (REPO / 'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8')
   cls, ns = planner_class(source)
   old_cls, old_ns = planner_class(reference)
   planners = [old_cls(), cls(), cls(SignalAssist())]

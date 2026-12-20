@@ -15,16 +15,24 @@ CAMERA = (22, 10.1, 1344, 760, False)
 def test_summary_color_memory_is_bounded_and_new_red_replaces_old_green(monkeypatch, tmp_path):
   from openpilot.selfdrive.carrot import signal_display as display
   monkeypatch.setattr(display, 'display_requested', lambda: True)
-  path=tmp_path/'display'; reader=SignalStatusReader(path)
-  r=record(); r['tracks'][0]['raw']='green'; path.write_text(json.dumps(r))
+  path=tmp_path/'display'
+  reader=SignalStatusReader(path)
+  r=record()
+  r['tracks'][0]['raw']='green'
+  path.write_text(json.dumps(r))
   assert reader.read(10.1)==(2,False,True)
   assert reader.read(10.6)==(2,True,True)
-  r.update(frame_id=24,timestamp=10.7);r['tracks'][0]['raw']='unknown';path.write_text(json.dumps(r))
+  r.update(frame_id=24,timestamp=10.7)
+  r['tracks'][0]['raw']='unknown'
+  path.write_text(json.dumps(r))
   assert reader.read(10.8)==(2,True,True)
   # Repeating unknown does not renew the earlier green, even with live packets.
-  r.update(frame_id=44,timestamp=12.);path.write_text(json.dumps(r))
+  r.update(frame_id=44,timestamp=12.)
+  path.write_text(json.dumps(r))
   assert reader.read(12.1)==(0,False,True)
-  r.update(frame_id=46,timestamp=12.2);r['tracks'][0]['raw']='red';path.write_text(json.dumps(r))
+  r.update(frame_id=46,timestamp=12.2)
+  r['tracks'][0]['raw']='red'
+  path.write_text(json.dumps(r))
   assert reader.read(12.3)==(1,False,True)
   assert reader.read(14.3)==(0,False,False)
 
@@ -32,7 +40,9 @@ def test_summary_color_memory_is_bounded_and_new_red_replaces_old_green(monkeypa
 def test_mode_zero_never_reads_display_file_and_clears_memory(monkeypatch, tmp_path):
   from openpilot.selfdrive.carrot import signal_display as display
   monkeypatch.setattr(display, 'display_requested', lambda: True)
-  path=tmp_path/'display';reader=SignalStatusReader(path);path.write_text(json.dumps(record()))
+  path=tmp_path/'display'
+  reader=SignalStatusReader(path)
+  path.write_text(json.dumps(record()))
   assert reader.read(10.1)[0]==1
   monkeypatch.setattr(display, 'display_requested', lambda: False)
   class NoRead:
@@ -44,9 +54,14 @@ def test_mode_zero_never_reads_display_file_and_clears_memory(monkeypatch, tmp_p
 def test_summary_worker_restart_drops_previous_color(monkeypatch, tmp_path):
   from openpilot.selfdrive.carrot import signal_display as display
   monkeypatch.setattr(display, 'display_requested', lambda: True)
-  path=tmp_path/'display';reader=SignalStatusReader(path);r=record();path.write_text(json.dumps(r))
+  path=tmp_path/'display'
+  reader=SignalStatusReader(path)
+  r=record()
+  path.write_text(json.dumps(r))
   assert reader.read(10.1)[0]==1
-  r.update(session='new',timestamp=10.2);r['tracks']=[];path.write_text(json.dumps(r))
+  r.update(session='new',timestamp=10.2)
+  r['tracks']=[]
+  path.write_text(json.dumps(r))
   assert reader.read(10.3)==(0,False,True)
 
 
@@ -83,7 +98,8 @@ def test_remembered_green_does_not_override_missing_or_red_current_evidence():
                                   dict(stream='wide'), dict(size=[1928, 1208]), dict(frame_id=5),
                                   dict(version=2), dict(tracks=None), dict(session=None)])
 def test_stale_wrong_camera_or_invalid_records_are_hidden(change):
-  r = record(); r.update(change)
+  r = record()
+  r.update(change)
   assert visible_tracks(r, 10.2, CAMERA) == ()
 
 
@@ -96,7 +112,8 @@ def test_wrong_or_stale_displayed_image_hides_boxes(camera):
 @pytest.mark.parametrize('change', [dict(age=.05), dict(box=[-1, 0, 30, 10]), dict(box=[0, 0, 10, 800]),
                                   dict(box=[2, 0, 1, 10]), dict(box=[0, 0, float('nan'), 10]), dict(id='oops')])
 def test_lost_invalid_or_out_of_frame_boxes_are_hidden(change):
-  r = record(); r['tracks'][0].update(change)
+  r = record()
+  r['tracks'][0].update(change)
   assert visible_tracks(r, 10.2, CAMERA) == ()
 
 
@@ -124,7 +141,8 @@ def test_reader_expires_even_when_file_does_not_change_and_handles_invalid_data(
 
 
 def test_display_has_separate_endpoint_and_no_control_fields(tmp_path):
-  r = record(); t = r['tracks'][0]
+  r = record()
+  t = r['tracks'][0]
   source = dict(tracks=[dict(t, evidence={'raw':'red'})], frame_id=20, timestamp_eof=10_000_000_000,
                 session='worker', revalidated=True, daytime_comparison=True)
   path = tmp_path/'display.json'
@@ -140,7 +158,8 @@ def test_renderer_status_is_bounded_and_display_only(tmp_path):
   path = tmp_path/'status'
   reader.record_draw(CAMERA, 2, path=path, now=10.)
   assert not path.exists()
-  reader.enabled = True; reader.record = record()
+  reader.enabled = True
+  reader.record = record()
   reader.record_draw(CAMERA, 2, path=path, now=10.)
   before = path.read_bytes()
   reader.record_draw(CAMERA, 0, path=path, now=10.1)
@@ -154,7 +173,8 @@ def camera(now):
 
 
 def test_continuity_bridges_pending_result_without_refreshing_its_timestamp():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   assert not memory.update(r, 10.2, camera(10.2))[0]['held']
   held = memory.update(r, 10.5, camera(10.5))[0]
   assert held['held'] and held['state'] == 'red' and not held['confirmed']
@@ -164,7 +184,8 @@ def test_continuity_bridges_pending_result_without_refreshing_its_timestamp():
 
 
 def test_new_opposite_color_replaces_previous_immediately():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   r['tracks'][0].update(raw='green', state='green')
   memory.update(r, 10.2, camera(10.2))
   r.update(frame_id=26, timestamp=10.3)
@@ -174,7 +195,8 @@ def test_new_opposite_color_replaces_previous_immediately():
 
 
 def test_unknown_frames_move_box_but_cannot_renew_old_green():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   r['tracks'][0].update(raw='green', state='green')
   memory.update(r, 10.1, camera(10.1))
   for timestamp in [10.3, 10.6, 11.5, 12.1]:
@@ -188,7 +210,8 @@ def test_unknown_frames_move_box_but_cannot_renew_old_green():
 
 
 def test_temporarily_missing_object_expires_despite_new_empty_observations():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   memory.update(r, 10.1, camera(10.1))
   for timestamp in [10.3, 10.6, 11.5, 12.1]:
     r.update(timestamp=timestamp, frame_id=20+round((timestamp-10)*20), tracks=[])
@@ -199,7 +222,8 @@ def test_temporarily_missing_object_expires_despite_new_empty_observations():
 
 
 def test_replacement_track_removes_overlapping_old_color():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   memory.update(r, 10.1, camera(10.1))
   r.update(timestamp=10.3, frame_id=26)
   r['tracks'][0].update(id=4, raw='green')
@@ -208,7 +232,8 @@ def test_replacement_track_removes_overlapping_old_color():
 
 
 def test_same_housing_unknown_new_ids_retain_color_without_renewing_age():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   r['tracks'][0].update(raw='green', state='unknown')
   memory.update(r, 10.4, camera(10.4))
   for tid, timestamp in [(4, 10.45), (5, 10.9), (6, 11.35), (7, 11.8)]:
@@ -223,7 +248,8 @@ def test_same_housing_unknown_new_ids_retain_color_without_renewing_age():
 
 
 def test_ambiguous_housing_does_not_transfer_previous_color():
-  memory = DisplayContinuity(); r = record()
+  memory = DisplayContinuity()
+  r = record()
   r['tracks'].append(dict(r['tracks'][0], id=4, box=[602, 200, 642, 215], raw='green'))
   memory.update(r, 10.1, camera(10.1))
   r.update(timestamp=10.4, frame_id=28, tracks=[dict(r['tracks'][0], id=5, raw='unknown')])
@@ -234,14 +260,20 @@ def test_ambiguous_housing_does_not_transfer_previous_color():
 @pytest.mark.parametrize('failure', ['wide', 'frozen', 'malformed', 'disabled', 'session'])
 def test_continuity_cannot_cross_camera_failure_disable_or_worker_session(tmp_path, failure):
   flag, path = tmp_path/'flag', tmp_path/'data'
-  flag.write_text('1'); r = record(); path.write_text(json.dumps(r))
+  flag.write_text('1')
+  r = record()
+  path.write_text(json.dumps(r))
   reader = SignalDisplayReader(flag, path)
   assert reader.read(camera(10.1), 10.1)
   cam = camera(10.7)
-  if failure == 'wide': cam = (*cam[:4], True)
-  elif failure == 'frozen': cam = CAMERA
-  elif failure == 'malformed': path.write_text('invalid')
-  elif failure == 'disabled': flag.write_text('0')
+  if failure == 'wide':
+    cam = (*cam[:4], True)
+  elif failure == 'frozen':
+    cam = CAMERA
+  elif failure == 'malformed':
+    path.write_text('invalid')
+  elif failure == 'disabled':
+    flag.write_text('0')
   else:
     r.update(session='new worker', timestamp=10.6, frame_id=32, tracks=[])
     path.write_text(json.dumps(r))

@@ -19,7 +19,7 @@ def runtime_fixture(monkeypatch, receipt_offset=0., main_age=0., receive_delay=.
       self.recv_time = dict.fromkeys(self, clock[0]+receipt_offset)
 
   extra = SM(liveCalibration=NS(calStatus='calibrated', rpyCalib=[0., 0., 0.]),
-             roadCameraState=NS(sensor='os04c10'), deviceState=NS(deviceType='mici'))
+             roadCameraState=NS(sensor='os04c10'), deviceState=NS(deviceType='tici'))
   extra.seen = extra.valid = extra.alive = dict.fromkeys(extra, True)
   extra.recv_time = dict.fromkeys(extra, 10.)
   g = geometry()
@@ -31,6 +31,7 @@ def runtime_fixture(monkeypatch, receipt_offset=0., main_age=0., receive_delay=.
   sm = SM(livePose=pose, modelV2=model, carState=NS(), radarState=NS(), selfdriveState=NS(), carControl=NS())
   sm.seen = sm.valid = sm.alive = dict.fromkeys(sm, True)
   sm.recv_time = dict.fromkeys(sm, 10.-main_age)
+  sm.logMonoTime = {'livePose': 10_000_000_000}
   monkeypatch.setattr(time, 'monotonic', lambda: clock[0])
   monkeypatch.setattr(signal_mode, 'signal_mode', lambda: 2)
   monkeypatch.setattr(SignalAssistRuntime, 'read', lambda *a: (
@@ -47,7 +48,7 @@ def test_newly_received_camera_data_does_not_reset_confirmation(monkeypatch):
   for i in range(17):
     clock[0] = 10.+i*.05
     sm.recv_time = dict.fromkeys(sm, clock[0])
-    sm['livePose'].timestamp = round(clock[0]*1e9)
+    sm.logMonoTime['livePose'] = round(clock[0]*1e9)
     obs, ctx = runtime.read(sm)
     assert ctx['valid'] and ctx['now'] == pytest.approx(clock[0])
     args = context()
