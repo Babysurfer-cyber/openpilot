@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DIRECTORY = ROOT / 'openpilot/selfdrive/modeld/model_catalog'
 DEFAULT = 'n16'
 INTERNAL = {'cd210': 'CD210', 'scarab': 'Scarab'}
+INTERNAL_DEFAULT = 'scarab'   # ms-xy1.0: Scarab by default; a Scarab that fails to build or load falls back to CD210
 
 
 _LOCK = threading.RLock()
@@ -98,7 +99,7 @@ def internal_id(*, pending=False):
   else:
     boot = read_json(storage() / 'boot-selection.json')
     key = boot.get('internal') if boot.get('boot') == boot_id() else None
-  return key if isinstance(key, str) and key in INTERNAL else 'cd210'
+  return key if isinstance(key, str) and key in INTERNAL else INTERNAL_DEFAULT
 
 
 @synchronized

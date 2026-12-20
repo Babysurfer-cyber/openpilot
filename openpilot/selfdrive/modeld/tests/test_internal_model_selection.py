@@ -7,20 +7,30 @@ from openpilot.common import big_model_catalog as catalog
 from openpilot.selfdrive.modeld import internal_model, cheddar_model, cheddar_runtime
 
 
-def test_internal_default_is_cd210():
+def test_cd210_fallback_bytes():
   path = Path(__file__).parents[1] / 'models/driving_supercombo.onnx'
   with path.open('rb') as stream:
     assert hashlib.file_digest(stream, 'sha256').hexdigest() == 'f73a9e535523d5e9acb9e642c64e33d631825dc8ba74123757d107cedd047bb5'
 
 
+def test_internal_default_is_scarab(monkeypatch, tmp_path):
+  monkeypatch.setenv('CARROT_BIG_MODEL_DIR', str(tmp_path))
+  monkeypatch.setattr(catalog, 'boot_id', lambda: 'first')
+  assert catalog.INTERNAL_DEFAULT == 'scarab'
+  assert catalog.internal_id() == 'scarab' and catalog.internal_id(pending=True) == 'scarab'
+  catalog.freeze_boot()
+  assert catalog.internal_id() == 'scarab'
+
+
 def test_internal_selection_is_independent_and_frozen(monkeypatch, tmp_path):
   monkeypatch.setenv('CARROT_BIG_MODEL_DIR', str(tmp_path))
   monkeypatch.setattr(catalog, 'boot_id', lambda: 'first')
+  catalog.select_internal('cd210')
   catalog.freeze_boot()
   catalog.select_internal('scarab')
   catalog.select('springbock')
   assert catalog.freeze_boot() == 'n16'
-  assert catalog.internal_id() == 'cd210'
+  assert catalog.internal_id() == 'cd210'      # frozen for this boot
   monkeypatch.setattr(catalog, 'boot_id', lambda: 'second')
   assert catalog.freeze_boot() == 'springbock'
   assert catalog.internal_id() == 'scarab'
