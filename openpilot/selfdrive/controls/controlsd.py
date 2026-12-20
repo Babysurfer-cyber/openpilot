@@ -38,7 +38,6 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.selfdrive.carrot.carrot_controls import CarrotControls
 from openpilot.selfdrive.carrot.carrot_man_input import get_carrot_man
-from openpilot.selfdrive.monitoring.dm_alerts import driver_monitoring_hud_alert
 from openpilot.selfdrive.carrot.bluetooth.physical import HoldReader
 from openpilot.selfdrive.selfdrived.vehicle_faults import inhibit_faulted_controls
 
@@ -69,7 +68,7 @@ class Controls:
     self.sm = messaging.SubMaster(['liveDelay', 'liveParameters', 'liveTorqueParameters', 'modelV2', 'selfdriveState',
                                    'liveCalibration', 'livePose', 'longitudinalPlan', 'carState', 'carOutput',
                                    'carrotMan', 'lateralPlan', 'radarState',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
+                                   'onroadEvents', 'driverAssistance'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
     self.lat_err_frames = 0
 
@@ -393,7 +392,7 @@ class Controls:
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
-    hudControl.driverMonitoringAlert = driver_monitoring_hud_alert(self.sm)
+    hudControl.driverMonitoringAlert = 0   # ms-xy1.0: no driver monitoring
     # Read only by the Hyundai CAN-FD CCNC cluster (CcncClusterDisplay / CcncTrafficBackground): traffic-light
     # background, lane highlight, target ring at the gap openpilot keeps, and stock texts for openpilot alerts.
     hudControl.trafficState = self.sm['longitudinalPlan'].trafficState
@@ -471,9 +470,7 @@ class Controls:
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
-    cs.forceDecel = bool((not self.sm['driverMonitoringState'].dm2Disabled and
-                          self.sm['driverMonitoringState'].alertLevel == log.DriverMonitoringState.AlertLevel.three) or
-                         (self.sm['selfdriveState'].state == State.softDisabling))
+    cs.forceDecel = bool(self.sm['selfdriveState'].state == State.softDisabling)   # ms-xy1.0: no driver monitoring
 
 
     lat_tuning = self.CP.lateralTuning.which()

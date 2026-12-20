@@ -118,18 +118,11 @@ def test_first_tap_shows_labels_second_tap_goes_home():
   assert hud.show_side_labels() is True  # after 5 s the next tap shows them again
 
 
-def test_road_view_no_longer_gates_the_dm_preview():
-  render = _method(_tree(ROAD_VIEW), "AugmentedRoadView", "_render")
-  guards = [n for n in ast.walk(render) if isinstance(n, ast.If) and _calls(ast.Module(body=n.body, type_ignores=[]), "draw_onroad")]
-  assert not guards and "obd_ble_dongle" not in ast.unparse(render)
-
-
 @pytest.mark.parametrize("obd", (False, True))
-def test_dm_preview_drawn_with_or_without_the_panel(screen, obd):
+def test_hud_drawn_with_or_without_the_panel(screen, obd):
   view, state, _ = screen
   state.obd_ble_dongle = obd
   view._render(None)
-  view._driver_state_renderer.draw_onroad.assert_called_once()
   view._hud_renderer.render.assert_called_once()
   view._hud_renderer.draw_obd_tires_side.assert_called_once()
 

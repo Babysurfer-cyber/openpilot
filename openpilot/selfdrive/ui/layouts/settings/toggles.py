@@ -66,12 +66,6 @@ class TogglesLayout(Widget):
         "warning.png",
         False,
       ),
-      "AlwaysOnDM": (
-        lambda: tr("Always-On Driver Monitoring"),
-        DESCRIPTIONS["AlwaysOnDM"],
-        "monitoring.png",
-        False,
-      ),
       "RecordFront": (
         lambda: tr("Record and Upload Driver Camera"),
         DESCRIPTIONS["RecordFront"],

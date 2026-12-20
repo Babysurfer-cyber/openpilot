@@ -83,8 +83,8 @@ def test_live_camera_worker_separates_start_guard_from_old_assist(monkeypatch, t
 
 
 @pytest.mark.parametrize('selection', ['auto', 'qcom'])
-@pytest.mark.parametrize('change_dm', [False, True])
-def test_auto_switch_releases_previous_process_and_final_child(monkeypatch, tmp_path, selection, change_dm):
+@pytest.mark.parametrize('change_preview', [False, True])
+def test_auto_switch_releases_previous_process_and_final_child(monkeypatch, tmp_path, selection, change_preview):
   import multiprocessing
   from openpilot.common import params
   modes = [False, False, True, True, False]
@@ -105,8 +105,8 @@ def test_auto_switch_releases_previous_process_and_final_child(monkeypatch, tmp_
     def join(self, timeout): pass
     def close(self): self.closed = True
   def value(key):
-    if key == 'UsbGpuActive': return True if change_dm else modes[position[0]]
-    if key == 'DriverMonitoringEnabled': return not modes[position[0]] if change_dm else False
+    if key == 'UsbGpuActive': return True if change_preview else modes[position[0]]
+    if key == 'IsDriverViewEnabled': return not modes[position[0]] if change_preview else False
     return False
   monkeypatch.setattr(params, 'Params', lambda: SimpleNamespace(get_bool=value))
   monkeypatch.setattr(worker, 'requested', lambda _: position[0] < len(modes))
@@ -131,12 +131,11 @@ def test_explicit_qcom_also_passes_through_dm_guard(monkeypatch, tmp_path, selec
 
 
 @pytest.mark.parametrize('external', [False, True])
-@pytest.mark.parametrize('enabled,session_off,preview', [(True,False,False), (True,True,False), (False,False,False), (False,False,True), (True,True,True)])
-def test_gpu_selection_preserves_dm_and_preview(external, enabled, session_off, preview):
-  values = dict(UsbGpuActive=external, DriverMonitoringEnabled=enabled,
-                DriverMonitoringSessionDisabled=session_off, IsDriverViewEnabled=preview)
+@pytest.mark.parametrize('preview', [False, True])
+def test_gpu_selection_preserves_preview(external, preview):
+  values = dict(UsbGpuActive=external, IsDriverViewEnabled=preview)
   selected = worker.automatic_backend(SimpleNamespace(get_bool=values.__getitem__))
-  assert selected == ('qcom' if external and not ((enabled and not session_off) or preview) else 'tracking_cpu')
+  assert selected == ('qcom' if external and not preview else 'tracking_cpu')
 
 
 def test_auto_cpu_is_comparison_only_and_gpu_requires_cache(monkeypatch, tmp_path):

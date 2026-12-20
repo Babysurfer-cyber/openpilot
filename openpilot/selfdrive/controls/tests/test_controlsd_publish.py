@@ -8,7 +8,6 @@ from openpilot.cereal import car, log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.carrot.carrot_man_input import get_carrot_man
-from openpilot.selfdrive.monitoring.dm_alerts import driver_monitoring_hud_alert
 from opendbc.car.hyundai.stop_object import signal_stop_object_requested
 from opendbc.car.hyundai.values import HyundaiFlags
 
@@ -23,7 +22,6 @@ class Messages(dict):
       'carrotMan': new_message('carrotMan').carrotMan,
       'selfdriveState': log.SelfdriveState.new_message(active=True),
       'modelV2': log.ModelDataV2.new_message(),
-      'driverMonitoringState': log.DriverMonitoringState.new_message(),
       'driverAssistance': new_message('driverAssistance').driverAssistance,
     })
     self.frame = 100
@@ -53,7 +51,6 @@ def publish_fixture(brand, flags, enabled):
     'car': car, 'log': log, 'CV': CV, 'DT_CTRL': DT_CTRL,
     'State': log.SelfdriveState.OpenpilotState,
     'get_carrot_man': get_carrot_man,
-    'driver_monitoring_hud_alert': driver_monitoring_hud_alert,
     'signal_stop_object_requested': signal_stop_object_requested,
     'messaging': NS(new_message=new_message),
   }

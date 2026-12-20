@@ -387,7 +387,7 @@ def main(demo=False):
   pm = PubMaster(["modelV2", "drivingModelData", "cameraOdometry"])
   parallax_enabled = parallax.prepare(cloudlog)
   extra_services = ["controlsState"] if parallax_enabled else []
-  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl",
+  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "carControl",
                   "selfdriveState", "livePose", "liveDelay", "carrotMan", "radarState", "navInstructionCarrot", "navRoute", *extra_services])
 
   publish_state = PublishState()
@@ -468,7 +468,7 @@ def main(demo=False):
     if hasattr(model, 'update'):
       model.update(sm, meta_main)
     desire = DH.desire
-    is_rhd = sm["driverMonitoringState"].isRHD
+    is_rhd = False   # ms-xy1.0: no driver monitoring; EV6 (Korea) is left-hand drive
     frame_id = sm["roadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
     #lat_delay = sm["liveDelay"].lateralDelay + LAT_SMOOTH_SECONDS

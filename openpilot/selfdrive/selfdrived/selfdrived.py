@@ -50,8 +50,6 @@ LaneChangeDirection = log.LaneChangeDirection
 EventName = log.OnroadEvent.EventName
 ButtonType = car.CarState.ButtonEvent.Type
 SafetyModel = car.CarParams.SafetyModel
-AlertLevel = log.DriverMonitoringState.AlertLevel
-MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
@@ -94,8 +92,6 @@ class SelfdriveD:
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'liveTracks']
     if SIMULATION:
       ignore += ['driverCameraState', 'managerState']
-    if self.CP.notCar or SIMULATION:
-      ignore += ['driverMonitoringState']
 
     if REPLAY:
       # no vipc in replay will make them ignored anyways
@@ -103,7 +99,7 @@ class SelfdriveD:
       if self.use_wide_camera:
         ignore += ['wideRoadCameraState']
     self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'liveCalibration',
-                                   'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'livePose', # 'liveDelay',
+                                   'carOutput', 'longitudinalPlan', 'livePose', # 'liveDelay',
                                    'managerState', 'liveParameters', 'radarState', 'liveTracks', 'liveTorqueParameters',
                                    'carrotMan',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark', 'audioFeedback'] + \
@@ -144,12 +140,9 @@ class SelfdriveD:
     self.experimental_mode = False
     self.personality = self.read_personality_param()
     self.recalibrating_seen = False
-    self.dm_lockout_set = self.params.get_bool("DriverTooDistracted")
     self.cutin_audio_tracker = CutinAlertTracker()
     self.radar_only_warning = RadarOnlyWarning(front_radar_distance_delay_s(self.CP))
     self.car_state_time_s = 0.0
-    self.dm_uncertain_alerted = False
-    self.dm_disabled_prev = False
     self.update_reboot_alerted = False
     self.system_ready_alerted = False
     self.system_ready_since = None
@@ -274,31 +267,7 @@ class SelfdriveD:
     if not self.CP.pcmCruise and CS.vCruise > 250 and resume_pressed:
       self.events.add(EventName.resumeBlocked)
 
-    # Handle DM
-    dm_disabled = self.sm['driverMonitoringState'].dm2Disabled
-    if dm_disabled and not self.dm_disabled_prev:
-      set_offroad_alert("Offroad_DriverMonitoringUncertain", False)
-      self.dm_uncertain_alerted = False
-    self.dm_disabled_prev = dm_disabled
-    if not self.CP.notCar and not dm_disabled:
-      # Camera availability silently selects vision or interaction monitoring.
-      # Actual attention warnings, lockout and service-health checks still apply.
-      self.update_dm_lockout()
-      # No entry conditions
-      if self.sm['driverMonitoringState'].lockout or self.sm['driverMonitoringState'].alwaysOnLockout:
-        self.events.add(EventName.tooDistracted)
-      # Alerts
-      vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
-      if self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
-        self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.two:
-        self.events.add(EventName.driverDistracted2 if vision_dm else EventName.driverUnresponsive2)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.three:
-        self.events.add(EventName.driverDistracted3 if vision_dm else EventName.driverUnresponsive3)
-      # Warn consistent DM uncertainty
-      if self.sm['driverMonitoringState'].visionPolicyState.uncertainOffroadAlertPercent >= 100 and not self.dm_uncertain_alerted:
-        set_offroad_alert("Offroad_DriverMonitoringUncertain", True)
-        self.dm_uncertain_alerted = True
+    # ms-xy1.0: driver monitoring is off (no dmonitoringd / dmonitoringmodeld, no DM alerts or lockout)
 
     self.events.add_from_msg(self.sm['longitudinalPlan'].events)  ## carrot
 
@@ -426,10 +395,7 @@ class SelfdriveD:
       if not_running != self.not_running_prev:
         cloudlog.event("process_not_running", not_running=not_running, error=True)
       self.not_running_prev = not_running
-    dm_fallback_processes = {'dmonitoringmodeld'} if (self.sm.all_checks(['driverMonitoringState']) and
-                            (self.sm['driverMonitoringState'].cameraUnavailable or
-                             self.sm['driverMonitoringState'].dm2Disabled)) else set()
-    if self.sm.recv_frame['managerState'] and (not_running - self.ignored_processes - dm_fallback_processes):
+    if self.sm.recv_frame['managerState'] and (not_running - self.ignored_processes):
       self.events.add(EventName.processNotRunning)
     else:
       if not SIMULATION and not self.rk.lagging:
@@ -567,19 +533,6 @@ class SelfdriveD:
     #    self.personality = (self.personality - 1) % 3
     #    self.params.put_nonblocking('LongitudinalPersonality', str(self.personality))
     #    self.events.add(EventName.personalityChanged)
-
-  def update_dm_lockout(self):
-    # One writer persists both lock and release from fresh DM output. Otherwise
-    # restarting DM after a parked reset would reload the old saved lockout.
-    if not self.sm.all_checks(['driverMonitoringState']):
-      return
-    age = time.monotonic() - self.sm.logMonoTime['driverMonitoringState'] / 1e9
-    if not 0 <= age < 0.25:
-      return
-    locked = self.sm['driverMonitoringState'].lockout
-    if locked != self.dm_lockout_set:
-      self.params.put_bool("DriverTooDistracted", locked)
-      self.dm_lockout_set = locked
 
   def update_reboot_alert(self):
     # One NNFF-style notice per onroad session, after startup alerts finish.

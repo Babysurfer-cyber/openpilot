@@ -48,9 +48,6 @@ def _default_tg_input_devices(process_name: str, usbgpu: bool):
       'default': {'WARP_DEV': backend, 'QUEUE_DEV': backend},
       'usbgpu': {'WARP_DEV': backend, 'QUEUE_DEV': 'AMD'},
     },
-    'openpilot.selfdrive.modeld.dmonitoringmodeld': {
-      'default': {'DEV': backend},
-    },
   }
   return defaults[process_name]['default' if not usbgpu else 'usbgpu']
 

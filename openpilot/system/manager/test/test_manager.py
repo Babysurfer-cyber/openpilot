@@ -34,51 +34,20 @@ class TestManager:
   def test_duplicate_procs(self):
     assert len(procs) == len(managed_processes), "Duplicate process names"
 
-  def test_driver_monitoring_setting_stops_model_and_session_disable_keeps_it(self):
-    CP = car.CarParams.new_message()
-    params = Params()
-    params.put_bool("IsDriverViewEnabled", False)
-    params.put_bool("DriverMonitoringEnabled", True)
+  def test_driver_monitoring_processes_are_removed(self):
+    # ms-xy1.0: driver monitoring is off; neither DM process is managed.
+    assert "dmonitoringmodeld" not in managed_processes
+    assert "dmonitoringd" not in managed_processes
 
-    params.remove("DriverMonitoringSessionDisabled")
-    assert managed_processes["dmonitoringmodeld"].should_run(True, params, CP)
-    assert managed_processes["dmonitoringd"].should_run(True, params, CP)
-
-    # The session marker pauses inference in-process: restarting the model mid-drive forks the manager (12-14 freeze).
-    params.put_bool("DriverMonitoringSessionDisabled", True)
-    assert managed_processes["dmonitoringmodeld"].should_run(True, params, CP)
-    assert managed_processes["dmonitoringd"].should_run(True, params, CP)
-    assert not managed_processes["dmonitoringmodeld"].should_run(False, params, CP)
-    assert not managed_processes["dmonitoringd"].should_run(False, params, CP)
-
-    params.remove("DriverMonitoringSessionDisabled")
-    params.put_bool("DriverMonitoringEnabled", False)
-    assert not managed_processes["dmonitoringmodeld"].should_run(True, params, CP)
-    assert managed_processes["dmonitoringd"].should_run(True, params, CP)
-
-    params.put_bool("IsDriverViewEnabled", True)
-    assert managed_processes["dmonitoringmodeld"].should_run(False, params, CP)
-    assert managed_processes["dmonitoringd"].should_run(False, params, CP)
-
-  def test_ignition_reset_stops_dm_writer_before_clearing_session_params(self, monkeypatch):
+  def test_ignition_reset_clears_session_params(self):
     events = []
-
-    class FakeDmProcess:
-      def stop(self, block=True):
-        events.append(("stop", block))
 
     class FakeParams:
       def clear_all(self, flag):
         events.append(("clear", flag))
 
-    monkeypatch.setitem(manager.managed_processes, "dmonitoringd", FakeDmProcess())
     manager.clear_ignition_on_params(FakeParams())
-
-    assert events == [
-      ("stop", True),
-      ("clear", manager.ParamKeyFlag.CLEAR_ON_IGNITION_ON),
-    ]
-
+    assert events == [("clear", manager.ParamKeyFlag.CLEAR_ON_IGNITION_ON)]
 
   def test_radard_is_always_carrot_radar(self):
     CP = car.CarParams.new_message()

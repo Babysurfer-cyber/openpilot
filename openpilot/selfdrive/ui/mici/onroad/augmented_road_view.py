@@ -9,7 +9,6 @@ from openpilot.selfdrive.ui.overlay_state import OverlayState
 from openpilot.system.ui.lib import native_draw, native_geometry, native_text
 from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH
 from openpilot.selfdrive.ui.mici.onroad.alert_renderer import AlertRenderer
-from openpilot.selfdrive.ui.onroad.driver_preview import DriverPreview
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.mici.onroad.vision_renderer import VisionRenderer
@@ -170,7 +169,6 @@ class AugmentedRoadView(CameraView):
     self._hud_renderer._overlay_state = self._overlay_state
     self._vision_renderer = VisionRenderer()
     self._alert_renderer = AlertRenderer()
-    self._driver_state_renderer = DriverPreview(compact=True)
     self._confidence_ball = ConfidenceBall()
     self._side_shown = False  # last frame was settled on this screen while onroad (side column label trigger)
     self._traffic_light = TrafficLight()
@@ -308,9 +306,7 @@ class AugmentedRoadView(CameraView):
 
     # Custom UI extension point - add custom overlays here
     # Use self._content_rect for positioning within camera bounds
-    _t = time.monotonic()
-    self._driver_state_renderer.draw_onroad(self.rect, alert_to_render is not None)
-    ds_ms = (time.monotonic() - _t) * 1000.0
+    ds_ms = 0.0   # ms-xy1.0: no driver monitoring preview
     _t = time.monotonic()
     # Driving screen scrolled in (hand-over after boot, or back from home): name the side numbers once. More than half
     # in view, not "exactly settled": the scroller can rest a few px off 0, which left the labels out (owner 12-12 video).
@@ -357,8 +353,6 @@ class AugmentedRoadView(CameraView):
   def close(self):
     self._model_renderer._overlay.close()
     self._hud_renderer._overlay.close()
-    if preview := getattr(self, '_driver_state_renderer', None):
-      preview.close()
     super().close()
 
   def _road_view_mode(self):
