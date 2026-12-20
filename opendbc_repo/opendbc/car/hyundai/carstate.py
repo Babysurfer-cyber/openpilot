@@ -30,6 +30,8 @@ ButtonType = structs.CarState.ButtonEvent.Type
 PREV_BUTTON_SAMPLES = 8
 CLUSTER_SAMPLE_RATE = 20  # frames
 STANDSTILL_THRESHOLD = 12 * 0.03125 * CV.KPH_TO_MS
+CANFD_AVH_RELEASE_GRACE_FRAMES = round(0.5 / DT_CTRL)
+CANFD_AVH_LAMP_ACTIVE = 2
 CAMERA_SCC_STEERING_START_MAX_AGE_NS = 100_000_000
 # Two periods of the EV6's 50 Hz 0x1CF source, for camera forwarding only.
 EV6_CAMERA_CRUISE_BUTTONS_MAX_AGE_NS = 40_000_000
@@ -67,6 +69,38 @@ NUMERIC_TO_TZ = {
      36: "Australia/Sydney",   # 호주 (AU)
     356: "Asia/Kolkata",       # 인도 (IN)
 }
+
+
+def is_canfd_avh_active(avh_state: int) -> bool:
+  return avh_state in (1, 2)
+
+
+def is_canfd_parking_brake_active(parking_brake_state: int) -> bool:
+  return parking_brake_state == 1
+
+
+def update_canfd_auto_hold_interlock_state(avh_state: int, avh_lamp: int, oem_hold_latched: bool,
+                                           release_grace_frames: int) -> tuple[bool, int]:
+  """Track an OEM AutoHold without confusing SCC-induced hydraulic holds.
+
+  AVH_Sta reports the hydraulic service-brake state and is also asserted by
+  openpilot longitudinal control. AVH_LAMP identifies the OEM AutoHold state:
+  2 is actively holding and 3 is ready/releasing. Start the interlock only from
+  the active lamp state, then retain it through AVH release and short dropouts.
+  """
+  if avh_lamp == CANFD_AVH_LAMP_ACTIVE:
+    oem_hold_latched = True
+    release_grace_frames = CANFD_AVH_RELEASE_GRACE_FRAMES
+  elif oem_hold_latched and avh_state == 2:
+    release_grace_frames = CANFD_AVH_RELEASE_GRACE_FRAMES
+  elif oem_hold_latched:
+    release_grace_frames = max(0, release_grace_frames - 1)
+    if release_grace_frames == 0:
+      oem_hold_latched = False
+  else:
+    release_grace_frames = 0
+
+  return oem_hold_latched, release_grace_frames
 
 class CarState(CarStateBase):
   def __init__(self, CP):
@@ -174,6 +208,10 @@ class CarState(CarStateBase):
     self.ACCMode = 0
     self.LFA_ICON = 0
     self.paddle_button_prev = 0
+    # CAN-FD AutoHold interlock (openpilot longitudinal): the OEM hold latch and the SCC-induced hydraulic hold.
+    self.canfdSccHoldActive = False
+    self.canfdOemBrakeHoldLatched = False
+    self.canfdAvhReleaseGraceFrames = 0
 
     self.lf_distance = 0
     self.rf_distance = 0
@@ -903,6 +941,19 @@ class CarState(CarStateBase):
       # CAN-FD DBC: 0 off, 1 fault, 2 actively holding, 3 ready.
       ret.brakeHoldActive = cp.vl["ESP_STATUS"].get("AVH_LAMP", 0) == 2 and \
                             cp_cruise_info.vl["SCC_CONTROL"]["ACCMode"] not in (1, 2)
+
+    # AutoHold interlock: AVH_Sta is also asserted by the SCC hold openpilot longitudinal requests, so only the OEM
+    # AutoHold lamp (2 = active) starts the latch, which survives the release state and short dropouts.
+    esp_status = cp.vl["ESP_STATUS"]
+    avh_state = int(esp_status.get("AVH_Sta", 0))
+    self.canfdSccHoldActive = avh_state == 1
+    oem_hold, self.canfdAvhReleaseGraceFrames = update_canfd_auto_hold_interlock_state(
+      avh_state, int(esp_status.get("AVH_LAMP", 0)), self.canfdOemBrakeHoldLatched, self.canfdAvhReleaseGraceFrames,
+    )
+    self.canfdOemBrakeHoldLatched = oem_hold
+    if self.CP.openpilotLongitudinalControl:
+      ret.brakeHoldActive = oem_hold
+    ret.parkingBrake = is_canfd_parking_brake_active(int(cp.vl["TCS"].get("ESC_PrkBrkActvSta", 0)))
 
     speed_limit_cam = False
     self._update_canfd_blindspots(ret, cp, cp_cam)

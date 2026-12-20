@@ -1,4 +1,4 @@
-"""Decode the current CAN-FD Auto Hold signal without changing the ACC gate."""
+"""Decode the current CAN-FD Auto Hold signal: stock long keeps the ACC gate, openpilot long uses the AutoHold interlock."""
 import pytest
 
 from opendbc.can import CANPacker
@@ -63,4 +63,8 @@ def decoded_state(monkeypatch, extra_flags, openpilot_long, lamp, acc_mode):
 @pytest.mark.parametrize("acc_mode", [0, 1, 2, 4])
 def test_canfd_auto_hold_uses_current_dbc_and_preserves_acc_mode_gate(monkeypatch, extra_flags, openpilot_long, lamp, acc_mode):
   result = decoded_state(monkeypatch, extra_flags, openpilot_long, lamp, acc_mode)
-  assert result.brakeHoldActive == (not openpilot_long and lamp == 2 and acc_mode not in (1, 2))
+  if openpilot_long:
+    # AutoHold interlock: the OEM AutoHold lamp (2 = active) latches the hold whatever SCC_CONTROL reports.
+    assert result.brakeHoldActive == (lamp == 2)
+  else:
+    assert result.brakeHoldActive == (lamp == 2 and acc_mode not in (1, 2))

@@ -3,10 +3,11 @@ import math  # <--- 이 부분이 있는지 확인하고 없으면 추가
 import numpy as np
 from opendbc.car import CanBusBase, DT_CTRL
 from opendbc.car.crc import CRC16_XMODEM
-from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiExtFlags
 from opendbc.car.hyundai.front_bsd_warning import lfa_warning_fields
 from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
+from opendbc.car.hyundai.stop_object import SignalStopObject
 from openpilot.common.params import Params
 from opendbc.car.common.conversions import Conversions as CV
 from openpilot.cereal import log
@@ -16,6 +17,20 @@ LaneChangeDirection = log.LaneChangeDirection
 TurnDirection = log.Desire
 
 RADAR_CUTIN_DISPLAY_MAX_AGE_S = 0.25
+ACC_CONTROL_DT = 1.0 / 50.0
+
+
+def longitudinal_interlock_active(CS) -> bool:
+  """OEM AutoHold or the parking brake: openpilot longitudinal sends no SCC request or automatic button."""
+  return bool(CS.out.brakeHoldActive or CS.out.parkingBrake)
+
+
+def apply_accel_jerk_limit(a_raw: float, a_value_last: float, jerk_u: float, jerk_l: float,
+                           dt: float = ACC_CONTROL_DT) -> float:
+  """Ramp aReqValue toward aReqRaw using the asymmetric stock SCC jerk limits."""
+  upper_step = max(0.0, float(jerk_u)) * dt
+  lower_step = max(0.0, float(jerk_l)) * dt
+  return min(max(a_raw, a_value_last - lower_step), a_value_last + upper_step)
 
 
 def radar_cutin_detected(radar_state, *, valid, received_s, now_s):
@@ -363,7 +378,27 @@ def create_acc_cancel(packer, CP, CAN, cruise_info_copy):
   })
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
-def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control):
+# Stock cameras whose LFAHDA_CLUSTER asks for the "auto disengage" popup (HDA_InfoPUDis 3) while openpilot steers.
+CAMERA_AUTO_DISENGAGE_POPUP_CARS = (CAR.GENESIS_GV70_1ST_GEN, CAR.KIA_SORENTO_HEV_4TH_GEN)
+
+
+def suppress_camera_auto_disengage_popup(values, CS, lat_active):
+  """Clear only the observed auto-disengage popup signature in the outgoing cluster copy.
+
+  The scoped GV70 / Sorento HEV stock cameras request this popup with lateral control, including while longitudinal
+  control is active. Raw camera evidence and every fault / hands-off popup identity are kept: the popup is cleared
+  only when no other popup, warning sound, camera warning, MDPS fault or SCC failure is present."""
+  lfa, mdps, scc = getattr(CS, "lfa", None), getattr(CS, "mdps", None), getattr(CS, "scc_control", None)
+  if (lat_active
+      and values.get("HDA_InfoPUDis") == 3 and values.get("HDA_InfoPUDis1") == 0
+      and values.get("HDA_LFA_WrnSnd") == 0
+      and lfa is not None and lfa.get("FCA_SYSWARN") == 1 and lfa.get("VALUE63") == 15
+      and mdps is not None and mdps.get("LKA_FAULT") == 0 and mdps.get("LFA2_FAULT") == 0
+      and scc is not None and scc.get("SysFailState") == 0):
+    values["HDA_InfoPUDis"] = 0
+
+
+def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control=None, *, suppress_camera_auto_disengage=False):
 
   if CS.lfahda_cluster is not None:
     values = copy.copy(CS.lfahda_cluster)
@@ -389,6 +424,9 @@ def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control)
   else:
     values["HDA_LFA_SymSta"] = 1 if lat_active else 0
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+  if suppress_camera_auto_disengage:
+    suppress_camera_auto_disengage_popup(values, CS, lat_active)
 
   return [packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values, rx_counter=rx_counter)]
 
@@ -484,10 +522,14 @@ def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
     if hasattr(_apply_scc_lead, '_filt_dist'):
       del _apply_scc_lead._filt_dist
 
-def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control, hyundai_jerk, CS):
-
+def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopping, gas_override, set_speed, hud_control, hyundai_jerk, CS,
+                            stop_object: SignalStopObject | None = None):
+  """Returns (SCC_CONTROL frame or None, the aReqValue sent): aReqValue ramps from the previous frame's value."""
+  if stop_object is not None:
+    stop_object.active = False
   if CS.scc_control is None:
-    return None
+    return None, accel_value_last
+  interlock_active = longitudinal_interlock_active(CS)
 
   # ▼▼▼ 1. 패들 타이머(롱클릭 감지) 로직 추가 ▼▼▼
   if not hasattr(CS, 'paddle_timer'):
@@ -503,38 +545,39 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, g
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
   # ▼▼▼ 2. 롱클릭일 때만 크루즈(방어막)를 해제하여 순정 회생제동이 작동하게 함 ▼▼▼
-  enabled = (enabled or CS.softHoldActive > 0) and not is_paddle_long_pressed
+  # AutoHold / parking brake interlock: no SCC request while the OEM hold or the parking brake holds the car.
+  enabled = (enabled or CS.softHoldActive > 0) and not is_paddle_long_pressed and not interlock_active
 
   acc_mode = 0 if not enabled else (2 if gas_override else 1)
 
   if hyundai_jerk.carrot_cruise == 1:
     acc_mode = 4 if enabled else 0
     enabled = False
-    accel = accel_last = 0.5
+    accel = accel_value_last = 0.5
 
   elif hyundai_jerk.carrot_cruise == 2:
-    accel = accel_last = hyundai_jerk.carrot_cruise_accel
+    accel = accel_value_last = hyundai_jerk.carrot_cruise_accel
 
-  jerk_u = hyundai_jerk.jerk_u
+  # Jerk filter: aReqValue ramps toward aReqRaw with the SCC jerk limits sent in the same frame.
+  jerk_u = 2.0 if stopping or CS.softHoldActive else hyundai_jerk.jerk_u
   jerk_l = hyundai_jerk.jerk_l
-  jerk = 5
-  jn = jerk / 50
   if not enabled or gas_override:
     a_val, a_raw = 0, 0
   else:
     a_raw = accel
-    a_val = accel #np.clip(accel, accel_last - jn, accel_last + jn)
+    a_val = apply_accel_jerk_limit(a_raw, accel_value_last, jerk_u, jerk_l)
 
   values = copy.copy(CS.scc_control)
   rx_counter = values.pop("COUNTER", None)
   values["ACCMode"] = acc_mode
   values["MainMode_ACC"] = 1
-  values["StopReq"] = 1 if stopping or CS.softHoldActive > 0 else 0  # 1: Stop control is required, 2: Not used, 3: Error Indicator
+  # 1: Stop control is required, 2: Not used, 3: Error Indicator
+  values["StopReq"] = 1 if not interlock_active and (stopping or CS.softHoldActive > 0) else 0
   values["aReqValue"] = a_val
   values["aReqRaw"] = a_raw
   values["VSetDis"] = set_speed
   values["JerkLowerLimit"] = jerk_l if enabled else 1
-  values["JerkUpperLimit"] = 2.0 if stopping or CS.softHoldActive else jerk_u
+  values["JerkUpperLimit"] = jerk_u
   values["DISTANCE_SETTING"] = hud_control.leadDistanceBars
 
   values["DriveMode"] = 0 # 0: Default, 1: Comfort Mode, 2:Normal mode, 3:Dynamic mode, reserved
@@ -557,7 +600,7 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, g
   if values["InfoDisplay"] != 5: #5: Front Car Departure Notice
     # 1: SCC mode, 2: conventional cruise, 3: object disappeared at low speed, 4: resume available
     # 5: front vehicle departure notice, 6: reserved, 7: invalid
-    values["InfoDisplay"] = 4 if stopping and CS.out.aEgo > -0.3 else 0
+    values["InfoDisplay"] = 4 if not interlock_active and stopping and CS.out.aEgo > -0.3 else 0
 
   values["TakeOverReq"] = 0    # 1: Takeover request, 2: Not used, 3: Error indicator , 이것이 켜지면 가속을 안하는듯함.
   # 1: performance degradation, 2: temporarily unavailable, 3: SCC service required
@@ -569,11 +612,16 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_last, accel, stopping, g
 
   values["ZEROS_7"] = 1
 
-  return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
+  # Camera SCC stop object: a stationary object on the final, already-interlocked frame (stop_object.py).
+  if stop_object is not None:
+    stop_object.apply(values, CS, hud_control)
+
+  return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values), values["aReqValue"]
 
 def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control, jerk_u, jerk_l, CS):
 
-  enabled = enabled or CS.softHoldActive > 0
+  interlock_active = longitudinal_interlock_active(CS)
+  enabled = (enabled or CS.softHoldActive > 0) and not interlock_active
   jerk = 5
   jn = jerk / 50
   if not enabled or gas_override:
@@ -585,7 +633,7 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
   values = {
     "ACCMode": 0 if not enabled else (2 if gas_override else 1),
     "MainMode_ACC": 1,
-    "StopReq": 1 if stopping or CS.softHoldActive > 0 else 0,
+    "StopReq": 1 if not interlock_active and (stopping or CS.softHoldActive > 0) else 0,
     "aReqValue": a_val,
     "aReqRaw": a_raw,
     "VSetDis": set_speed,
@@ -603,7 +651,7 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
     #"SET_ME_3": 0x3,
     "ACC_ObjLatPos": 0x64,
     "DISTANCE_SETTING": hud_control.leadDistanceBars, # + 5,
-    "InfoDisplay": 4 if stopping and CS.out.cruiseState.standstill else 0,
+    "InfoDisplay": 4 if not interlock_active and stopping and CS.out.cruiseState.standstill else 0,
   }
 
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
@@ -918,6 +966,157 @@ def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 # 💡 파라미터에 corner_radar_cutin 추가
+class CameraSetSpeedSync:
+  """Keep the camera's stock SCC set speed (SCC_CONTROL VSetDis) equal to the driver's cruise set speed.
+
+  Purpose:
+    With openpilot longitudinal on a camera-SCC CAN-FD car, the camera's stock SCC keeps cruising in the background
+    (create_ccnc_messages keeps it active with SET_DECEL pulses) while its output is replaced by ours. When the device
+    drops out (reboot, crash, panda loss) panda stops replacing it and the car continues on the camera's OWN VSetDis,
+    which only follows the driver's physical +/- presses. After openpilot changed the set speed by itself (road limit,
+    navigation, RES+ restore), a drop-out therefore handed the car a different speed. This class presses +/- on the
+    camera bus until the two agree.
+
+  Scope:
+    - Hand-over only: it never changes openpilot's set speed, our SCC_CONTROL output, or how the car is driven while
+      engaged. The presses go to the camera bus only (CAN.CAM).
+    - The target is the driver's cruise set speed (CarState.vCruiseCluster), not hudControl.setSpeed: the latter is
+      the displayed speed, which follows the planned speed at a red light and temporary curve/navigation speeds.
+    - Called only through CameraSync (see its gates); always on for camera-SCC CAN-FD with openpilot longitudinal on
+      the CRUISE_BUTTONS / CRUISE_BUTTONS_ALT path that create_ccnc_messages forwards to the camera.
+
+  Rules (each one prevents a specific, observed or code-proven failure):
+    - target outside MIN..MAX (stock set range) = no press: an unreachable target would otherwise be pressed forever,
+      and clamping would move a camera that already matches (e.g. 25 mph raised to 30).
+    - camera 0 or >= 255 = no valid set speed (255 = MAIN off on the Ioniq 5 PE): no press.
+    - overshoot -> `done` for this target: on cars whose short press steps by 5/10 units, alternating +/- would never
+      settle. A new target clears it.
+    - jump guard: while the car is faster than VSetDis, a stock +/- press SETS VSetDis to the current speed instead of
+      stepping it (Ioniq 5 PE route 00000089 seg20: 81 -> 127). Press + only if that jump cannot pass the target
+      (speed <= target); press - only if no jump can happen (speed <= camera). Otherwise wait. The speed is the
+      cluster speed (integer CLU_SPEED), rounded so the comparison is exact.
+    - one short press per 0.3 s (frame % 30 window), so the camera always sees separate short presses (a long press
+      steps by 10).
+    - `busy` (pressing or waiting on the jump guard) makes the gap sync wait."""
+  # shortcut: stock SCC set range assumed 30..180 (km/h or mph units); a target outside is left alone
+  MIN, MAX = 30, 180
+
+  def __init__(self):
+    self.target = None
+    self.direction = 0
+    self.done = False
+    self.busy = False  # still working toward the target (pressing or waiting on the jump guard): gap sync waits
+
+  def button(self, target_speed, camera_speed, frame, v_ego=0.):
+    """target_speed, camera_speed and v_ego in the cluster unit (km/h or mph). Returns 1 (+), 2 (-) or 0 (no press)."""
+    target = int(round(target_speed))
+    if target != self.target:
+      self.target, self.direction, self.done = target, 0, False
+    camera = int(camera_speed)
+    if camera == target:
+      self.direction = 0  # reached: a later mismatch (driver press) is a new approach, not an overshoot
+    self.busy = (not self.done and self.MIN <= target <= self.MAX and 0 < camera < 255 and camera != target)
+    if not self.busy:
+      return 0
+    direction = 1 if target > camera else -1
+    if self.direction and direction != self.direction:
+      self.done, self.busy = True, False  # overshot: this car's short press is not a single unit; stop, do not toggle
+      return 0
+    if round(v_ego) > (target if direction > 0 else camera):
+      return 0  # jump guard (class docstring)
+    self.direction = direction
+    if not 10 < frame % 30 <= 16:  # one short press every 0.3 s
+      return 0
+    return 1 if direction > 0 else 2  # Buttons.RES_ACCEL (+) / Buttons.SET_DECEL (-)
+
+
+class CameraGapSync:
+  """Keep the camera's stock SCC gap (SCC_CONTROL DISTANCE_SETTING) equal to openpilot's leadDistanceBars.
+
+  Purpose: the same drop-out hand-over as CameraSetSpeedSync. Driver GAP presses reach both, yet the two drifted one
+  step apart on the Ioniq 5 PE (11-08/09 logs: camera = bars - 1, openpilot 1 <-> camera 4), so a drop-out handed stock
+  SCC another gap. The stock gap cycles 1 -> 2 -> 3 -> 4 -> 1 per press, so GAP is pressed until it matches.
+
+  Rules: only 1..4 on both sides are valid; one press per second (frame % 100 window) so the camera's new gap is read
+  back before the next press; at most MAX_PRESSES (two full cycles) per target, after which a camera that does not
+  follow is left alone instead of getting a press every second for the whole drive. A new target clears the count.
+  Runs only when the set speed sync is not busy (see CameraSync)."""
+  MAX_PRESSES = 8  # two full cycles; beyond that the camera is not following, so stop for this target
+
+  def __init__(self):
+    self.target = None
+    self.presses = 0
+    self.window = None
+
+  def button(self, target_bars, camera_gap, frame):
+    target, camera = int(target_bars), int(camera_gap)
+    if target != self.target or camera == target:
+      self.target, self.presses = target, 0
+    if camera == target or not (1 <= target <= 4 and 1 <= camera <= 4) or self.presses >= self.MAX_PRESSES:
+      return 0
+    if not 10 < frame % 100 <= 16:  # one short press per second, so the camera's gap updates before the next one
+      return 0
+    if frame // 100 != self.window:
+      self.window = frame // 100
+      self.presses += 1
+    return 3  # Buttons.GAP_DIST
+
+
+# The camera gets the driver's own +/-/GAP press first; openpilot's set speed / bars follow up to ~60 ms later, so a sync
+# press in between is one extra step. A long GAP press (driving mode) or CruiseGapLevels 2/3 change openpilot's bars
+# without the camera following one-to-one. Syncing resumes only after 1 s without any driver button press.
+SYNC_DRIVER_HOLD_FRAMES = 100
+# A different sync button (GAP after +/-, or +/- after GAP) starts only 0.3 s after the last sync press. The camera reads
+# a press on release (its gap changed 83-90 ms after release on the Ioniq 5 PE), so two different buttons back to back
+# without a released frame could merge or drop one.
+SYNC_SWITCH_FRAMES = 30
+
+
+class CameraSync:
+  """Decides the CameraSetSpeedSync / CameraGapSync button for the camera bus each frame (0 = no press).
+
+  Used only from the engaged branch of create_ccnc_messages after the keep-alive branches, i.e. while the camera's stock
+  SCC already cruises. Every gate below only removes presses; none adds one. When a gate is not met the frame carries
+  the driver's own buttons unchanged.
+    - no driver button press in the last SYNC_DRIVER_HOLD_FRAMES (note_driver is called on every button frame).
+    - CS.ACCMode == 1 only (the camera's stock SCC state): 2 = gas override, where a press sets VSetDis to the current
+      speed; 3 = not a plain active state, so it is not touched; 0/4 are handled by the keep-alive branch before.
+    - 0 < VSetDis < 255 (255 = MAIN off / no valid set speed) and a set cruise speed (0 < vCruiseCluster < 255).
+    - moving (vEgo > 3 m/s), like the keep-alive pulses: a stock + press at standstill is a RESUME from hold.
+    - set speed first, gap after: while the set speed sync is busy the gap waits.
+    - SYNC_SWITCH_FRAMES between two different sync buttons, so +/- and GAP never follow each other without a release."""
+
+  def __init__(self):
+    self.speed, self.gap = CameraSetSpeedSync(), CameraGapSync()
+    self.driver_frame = -SYNC_DRIVER_HOLD_FRAMES - 1
+    self.last_button, self.last_frame = 0, -SYNC_SWITCH_FRAMES - 1
+
+  def note_driver(self, frame, driver_pressed):
+    if driver_pressed:
+      self.driver_frame = frame
+
+  def button(self, CS, hud_control, frame):
+    scc = CS.scc_control
+    set_kph = CS.out.vCruiseCluster
+    if (scc is None or frame - self.driver_frame <= SYNC_DRIVER_HOLD_FRAMES or CS.ACCMode != 1 or
+        not 0 < scc["VSetDis"] < 255 or not 0 < set_kph < 255 or CS.out.vEgo <= 3.):
+      return 0
+    recent = frame - self.last_frame <= SYNC_SWITCH_FRAMES
+    if not (recent and self.last_button == 3):
+      kph_to_unit = 1. if CS.is_metric else CV.KPH_TO_MPH
+      button = self.speed.button(set_kph * kph_to_unit, scc["VSetDis"], frame, CS.out.vEgoCluster * CV.MS_TO_KPH * kph_to_unit)
+      if button or self.speed.busy:
+        return self._sent(button, frame)
+    if recent and self.last_button in (1, 2):
+      return 0
+    return self._sent(self.gap.button(hud_control.leadDistanceBars, scc["DISTANCE_SETTING"], frame), frame)
+
+  def _sent(self, button, frame):
+    if button:
+      self.last_button, self.last_frame = button, frame
+    return button
+
+
 def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
                          disp_angle, left_lane_warning, right_lane_warning,
                          corner_radar_cutin, enable_corner_radar, stopping, canfd_debug, *, cruise_buttons_msg=None):
@@ -926,6 +1125,8 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
   md = CS.MD
   if not hasattr(create_ccnc_messages, '_lane_line_check') or frame % 100 == 0:
     create_ccnc_messages._lane_line_check = Params().get_int("LaneLineCheck")
+  if not hasattr(create_ccnc_messages, '_camera_sync'):
+    create_ccnc_messages._camera_sync = CameraSync()
   lane_line_check = create_ccnc_messages._lane_line_check
   desire, lane_changing = _get_desire_and_lane_changing(md)
   # The ADRV blink hold has its own end (lane_change_blink_hold.py): it follows the model's >0.9 lane change desire,
@@ -940,7 +1141,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
       getattr(CP, "openpilotLongitudinalControl", False) and enable_corner_radar > 0
       and CS.scc_control is not None and CS.lfahda_cluster is not None
       and CS.out.canValid and CS.out.gearShifter == "drive"
-      and math.isfinite(CS.out.vEgo) and CS.out.vEgo > 3. and not CS.out.brakePressed
+      and math.isfinite(CS.out.vEgo) and CS.out.vEgo > 3. and not CS.out.brakePressed and not longitudinal_interlock_active(CS)
     )
 
     HDA_CntrlModSta = 0
@@ -957,6 +1158,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         driver_pressed = (values.get("LFA_BTN", 0) != 0 or values.get("CRUISE_BUTTONS", 0) != 0
                           or values.get("ADAPTIVE_CRUISE_MAIN_BTN", 0) != 0
                           or values.get("NORMAL_CRUISE_MAIN_BTN", 0) != 0)
+        create_ccnc_messages._camera_sync.note_driver(frame, driver_pressed)
 
         # ▼▼▼ [유지] 운전자가 누른 LFA 버튼 신호를 차량이 모르게 0으로 숨김 (코너 레이더 리셋 방지) ▼▼▼
         if "LFA_BTN" in values and values["LFA_BTN"] == 1:
@@ -967,7 +1169,8 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
           values["LFA_BTN"] = 1
 
         # 💡 [핵심 수정] CC.enabled(제어 중)이거나 keep_stock_scc_main(대기 중 유지)일 때 MAIN을 켬
-        if CC.enabled or keep_stock_scc_main:
+        # AutoHold / parking brake interlock: no automatic MAIN / SET / sync press while the car is held.
+        if (CC.enabled or keep_stock_scc_main) and not longitudinal_interlock_active(CS):
           if not CS.MainMode_ACC:
             # 운전자가 직접 버튼을 누르지 않은 상태에서만 가짜 MAIN 신호 송신
             if not driver_pressed and 10 < frame % 200 <= 16 and CS.out.vEgo > 3.:
@@ -979,6 +1182,10 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
           elif CC.enabled and CS.scc_control is not None and CS.scc_control["InfoDisplay"] == 4:
             if 10 < frame % 30 <= 16 and not stopping:
               values["CRUISE_BUTTONS"] = 2
+          # Camera SCC set speed / gap sync: the camera's stock VSetDis and gap follow openpilot's, so a device
+          # drop-out hands the car the same speed and gap (CameraSync).
+          elif CC.enabled and (sync_button := create_ccnc_messages._camera_sync.button(CS, hud_control, frame)):
+            values["CRUISE_BUTTONS"] = sync_button
           # 아래 주석처리, 고속도로 크루즈시 옆두부 10초 주기로 꺼졌다 켜짐
           #else:
             #if CS.adrv_0x1ea is not None and CS.adrv_0x1ea["HDA_MODE2"] == 0: # if corner radar is disabled, send main btn

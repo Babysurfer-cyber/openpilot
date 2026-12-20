@@ -1,8 +1,10 @@
 import time
+from collections import deque
 
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, apply_driver_steer_torque_limits, common_fault_avoidance, make_tester_present_msg, structs, apply_std_steer_angle_limits
+from opendbc.car.carlog import carlog
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
 from opendbc.car.hyundai.carstate import CarState
@@ -11,6 +13,8 @@ from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBli
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
 from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
+from opendbc.car.hyundai.steering_handover import SteeringHandover
+from opendbc.car.hyundai.stop_object import SignalStopObject
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.vehicle_model import VehicleModel
@@ -31,6 +35,41 @@ MAX_ANGLE_FRAMES = 89
 MAX_ANGLE_CONSECUTIVE_FRAMES = 2
 
 BLINKER_FEEDBACK_MAX_AGE_NS = 250_000_000
+
+# CAN-FD jerk filter: SCC jerk limits from the MPC jerk, with a stock-like lower-jerk feedforward that blends in only
+# after sustained measured under-deceleration (carrot-wip tracking assist).
+CANFD_JERK_UPPER_MIN = 1.0
+CANFD_JERK_LIMIT_MAX = 5.0
+CANFD_JERK_ERROR_DELAY = 0.5
+CANFD_JERK_ERROR_FILTER_TIME = 0.4
+CANFD_JERK_ERROR_DEADBAND = 0.25
+CANFD_JERK_ERROR_FULL_SCALE = 0.5
+CANFD_JERK_RELEASE_THRESHOLD = 0.1
+# Some CAN-FD SCC implementations need a higher lower-jerk limit to follow sustained
+# deceleration requests. Keep the historical MPC-jerk limit as the default and blend
+# toward this stock-like feedforward only after measured under-deceleration.
+CANFD_JERK_LOWER_ACCEL_BP = [0.0, 0.8, 1.2, 1.5, 2.0, 2.5, 3.2]
+CANFD_JERK_LOWER_LIMIT_V = [1.2, 1.2, 1.2, 1.7, 3.0, 3.3, 3.7]
+# Angle-control steering handover: the model input is valid for this long after its last new frame.
+HANDOVER_MODEL_MAX_AGE_NS = 150_000_000
+
+
+def calculate_canfd_jerk_limits(accel: float, jerk: float, tracking_error: float = 0.0) -> tuple[float, float]:
+  jerk_u = np.clip(jerk * 2.0, CANFD_JERK_UPPER_MIN, CANFD_JERK_LIMIT_MAX)
+  jerk_l_mpc = np.clip(-jerk * 4.0, 1.0, CANFD_JERK_LIMIT_MAX)
+
+  # A clearly positive jerk means the plan is releasing deceleration. In that case, or when
+  # the vehicle is already tracking the request, return to the historical jerk-based
+  # limit immediately instead of allowing acceleration demand alone to hold braking.
+  assist_ratio = 0.0
+  if jerk <= CANFD_JERK_RELEASE_THRESHOLD:
+    assist_ratio = np.clip((tracking_error - CANFD_JERK_ERROR_DEADBAND) / CANFD_JERK_ERROR_FULL_SCALE, 0.0, 1.0)
+
+  decel_request = max(0.0, -accel)
+  jerk_l_feedforward = np.interp(decel_request, CANFD_JERK_LOWER_ACCEL_BP, CANFD_JERK_LOWER_LIMIT_V)
+  jerk_l_assist = 1.0 + assist_ratio * (jerk_l_feedforward - 1.0)
+  jerk_l = np.clip(max(jerk_l_mpc, jerk_l_assist), 1.0, CANFD_JERK_LIMIT_MAX)
+  return float(jerk_u), float(jerk_l)
 
 
 def read_blinker_feedback(CS, now_nanos):
@@ -147,6 +186,8 @@ class CarController(CarControllerBase):
     self.angle_limit_counter = 0
 
     self.accel_last = 0
+    self.accel_value_last = 0.0  # aReqValue of the last camera-SCC frame: the jerk filter ramps from it
+    self.stop_object = SignalStopObject()
     self.apply_torque_last = 0
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
@@ -172,6 +213,10 @@ class CarController(CarControllerBase):
     self.apply_angle_last = 0
     self.lkas_max_torque = 0
     self.angle_max_torque = 250
+    # Angle-control steering handover (combined capture / release recovery over the legacy torque ceiling).
+    self.steer_handover = SteeringHandover()
+    self.handover_model_frame = None
+    self.handover_model_time = 0
 
     self.canfd_debug = 0
     self.MainMode_ACC_trigger = 0
@@ -347,6 +392,11 @@ class CarController(CarControllerBase):
       apply_torque = 0
       self.lkas_max_torque = 0
 
+    # Keep the legacy ceiling history independent, but let an active handover select the total CAN authority.
+    steering_authority = self.lkas_max_torque
+    if angle_control:
+      steering_authority = self._update_steering_handover(CC, CS, actuators, apply_angle, now_nanos)
+
     self.apply_angle_last = apply_angle
 
     # Hold torque with induced temporary fault when cutting the actuation bit
@@ -423,12 +473,12 @@ class CarController(CarControllerBase):
           warning = front_bsd_warning(CS, CC.latActive) if ready else 0
         can_sends.extend(hyundaicanfd.create_steering_messages_camera_scc(
           self.frame, self.packer, self.CP, self.CAN, CC, apply_steer_req, apply_torque,
-          CS, apply_angle, self.lkas_max_torque, angle_control, front_bsd_direction=warning,
+          CS, apply_angle, steering_authority, angle_control, front_bsd_direction=warning,
         ))
       else:
         can_sends.extend(hyundaicanfd.create_steering_messages(
           self.packer, self.CP, self.CAN, CC.enabled, apply_steer_req, apply_torque,
-          apply_angle, self.lkas_max_torque, angle_control,
+          apply_angle, steering_authority, angle_control,
         ))
 
       # prevent LFA from activating on HDA2 by sending "no lane lines detected" to ADAS ECU
@@ -437,7 +487,10 @@ class CarController(CarControllerBase):
 
       # LFA and HDA icons
       if self.frame % 5 == 0 and (not hda2 or hda2_long or camera_scc):
-        can_sends.extend(hyundaicanfd.create_lfahda_cluster(self.packer, CS, self.CAN, CC.longActive, CC.latActive, CC.hudControl))
+        can_sends.extend(hyundaicanfd.create_lfahda_cluster(
+          self.packer, CS, self.CAN, CC.longActive, CC.latActive, CC.hudControl,
+          suppress_camera_auto_disengage=bool(camera_scc and self.car_fingerprint in hyundaicanfd.CAMERA_AUTO_DISENGAGE_POPUP_CARS),
+        ))
         if not camera_scc:
           can_sends.extend(hyundaicanfd.create_lfa_icon_non_camera_scc(self.packer, CS, self.CAN, CC))
 
@@ -470,8 +523,10 @@ class CarController(CarControllerBase):
             can_sends.extend(hyundaicanfd.create_fca_warning_light(self.CP, self.packer, self.CAN, self.frame))
         if self.frame % 2 == 0:
           if self.CP.flags & HyundaiFlags.CAMERA_SCC.value:
-            msg = hyundaicanfd.create_acc_control_scc2(self.packer, self.CAN, CC.enabled, self.accel_last, accel, stopping, CC.cruiseControl.override,
-                                                             set_speed_in_units, hud_control, self.hyundai_jerk, CS)
+            msg, self.accel_value_last = hyundaicanfd.create_acc_control_scc2(
+              self.packer, self.CAN, CC.enabled, self.accel_value_last, accel, stopping, CC.cruiseControl.override,
+              set_speed_in_units, hud_control, self.hyundai_jerk, CS, self.stop_object,
+            )
             if msg is not None:
               can_sends.append(msg)
             can_sends.extend(hyundaicanfd.create_tcs_messages(self.packer, self.CAN, CS)) # for sorento SCC radar...
@@ -541,14 +596,41 @@ class CarController(CarControllerBase):
     new_actuators.torqueOutputCan = apply_torque
     new_actuators.steeringAngleDeg = float(apply_angle)
     new_actuators.accel = accel
+    new_actuators.stopObjectActive = self.stop_object.active
 
     self.frame += 1
     return new_actuators, can_sends
 
+  def _update_steering_handover(self, CC, CS, actuators, apply_angle, now_nanos):
+    """Angle control only: SteeringHandover (mode 3) selects the total CAN authority over the legacy ceiling."""
+    model = getattr(CS, "MD", None)
+    if model is not None and model.frameId != self.handover_model_frame:
+      self.handover_model_frame = model.frameId
+      self.handover_model_time = now_nanos
+    model_valid = (model is not None and 0 <= now_nanos - self.handover_model_time <= HANDOVER_MODEL_MAX_AGE_NS and
+                   len(model.position.yStd) > 10 and np.isfinite(model.position.yStd[10]) and
+                   0 <= model.position.yStd[10] <= 0.3)
+    previous_state = self.steer_handover.state
+    authority = self.steer_handover.update(
+      # Combined convergence/release recovery is standard for angle control.
+      mode=3, now=now_nanos * 1e-9, baseline=self.lkas_max_torque,
+      minimum=self.params.ANGLE_MIN_TORQUE, maximum=self.angle_max_torque,
+      driver=float(CS.out.steeringTorque), threshold=max(self.params.STEER_THRESHOLD, 1.0), pressed=CS.out.steeringPressed,
+      target_error=actuators.steeringAngleDeg - CS.out.steeringAngleDeg,
+      command_error=apply_angle - CS.out.steeringAngleDeg, speed=CS.out.vEgoRaw,
+      wheelbase=self.CP.wheelbase, steer_ratio=self.CP.steerRatio, active=CC.latActive,
+      valid=bool(CS.out.canValid and not CS.out.steerFaultTemporary and not CS.out.steerFaultPermanent and model_valid),
+    )
+    if self.frame % 100 == 0 or previous_state != self.steer_handover.state:
+      carlog.info("SteeringHandover mode=3 state=%s effort=%.3f error=%.3f legacy=%.1f cap=%.1f",
+                  self.steer_handover.state, self.steer_handover.effort or 0.0,
+                  self.steer_handover.error, self.lkas_max_torque, authority)
+    return authority
+
 
   def create_button_messages(self, CC: structs.CarControl, CS: CarState, use_clu11: bool):
     can_sends = []
-    if CS.out.brakePressed or CS.out.brakeHoldActive:
+    if CS.out.brakePressed or CS.out.brakeHoldActive or CS.out.parkingBrake:
       return can_sends
     if use_clu11:
       if CC.cruiseControl.cancel:
@@ -622,6 +704,10 @@ class CarController(CarControllerBase):
     trigger_start = 6
     self.MainMode_ACC_trigger = max(trigger_min, self.MainMode_ACC_trigger - 1)
     self.LFA_trigger = max(trigger_min, self.LFA_trigger - 1)
+    if hyundaicanfd.longitudinal_interlock_active(CS):
+      # AutoHold / parking brake interlock: no automatic MAIN press while the car is held.
+      self.MainMode_ACC_trigger = trigger_min
+      return
     if self.MainMode_ACC_trigger == trigger_min and self.LFA_trigger == trigger_min:
       if CC.enabled and not CS.MainMode_ACC and CS.out.vEgo > 3.:
         self.MainMode_ACC_trigger = trigger_start
@@ -646,6 +732,11 @@ class CarController(CarControllerBase):
 
 
   def make_spam_button(self, CC, CS):
+    if CS.out.brakeHoldActive or CS.out.parkingBrake:
+      # AutoHold / parking brake interlock: no automatic cruise button while the car is held.
+      self.activateCruise = 0
+      return 0
+
     hud_control = CC.hudControl
     set_speed_in_units = hud_control.setSpeed * (CV.MS_TO_KPH if CS.is_metric else CV.MS_TO_MPH)
     target = int(set_speed_in_units+0.5)
@@ -714,6 +805,8 @@ class HyundaiJerk:
     self.jerk_u_min = 0.5
     self.carrot_cruise = 1
     self.carrot_cruise_accel = 0.0
+    self.accel_request_history = deque(maxlen=max(1, round(CANFD_JERK_ERROR_DELAY / DT_CTRL)))
+    self.jerk_error_filter = MyMovingAverage(max(1, round(CANFD_JERK_ERROR_FILTER_TIME / DT_CTRL)), 0.0)
 
   def check_carrot_cruise(self, CC, CS, hud_control, stopping, accel, a_target):
     carrot_cruise_decel = self.params.get_float("CarrotCruiseDecel")
@@ -738,23 +831,50 @@ class HyundaiJerk:
       self.carrot_cruise_accel = CS.out.aEgo
 
   def make_jerk(self, CP, CS, accel, actuators, hud_control):
+    canfd = bool(CP.flags & HyundaiFlags.CANFD)
+    jerk_u_min = CANFD_JERK_UPPER_MIN if canfd else self.jerk_u_min
     if actuators.longControlState == LongCtrlState.stopping:
-      self.jerk = self.jerk_u_min / 2 - CS.out.aEgo
+      self.jerk = jerk_u_min / 2 - CS.out.aEgo
     else:
       jerk = actuators.jerk if actuators.longControlState == LongCtrlState.pid else 0.0
       #a_error = actuators.aTarget - CS.out.aEgo
       self.jerk = jerk# + a_error
 
-    jerk_max_l = 5.0
+    jerk_max_l = CANFD_JERK_LIMIT_MAX
     jerk_max_u = jerk_max_l
     if actuators.longControlState == LongCtrlState.off:
       self.jerk_u = jerk_max_u
       self.jerk_l = jerk_max_l
       self.cb_upper = self.cb_lower = 0.0
+      self.accel_request_history.clear()
+      self.jerk_error_filter.set_all(0.0)
     else:
-      if CP.flags & HyundaiFlags.CANFD:
-        self.jerk_u = min(max(self.jerk_u_min, self.jerk * 2.0), jerk_max_u)
-        self.jerk_l = min(max(1.0, -self.jerk * 4.0), jerk_max_l)
+      if canfd:
+        tracking_error = 0.0
+        tracking_error_active = actuators.longControlState == LongCtrlState.pid and not CS.out.brakePressed and not CS.out.gasPressed
+        if tracking_error_active:
+          self.accel_request_history.append(float(accel))
+          request_is_sustained = False
+          if len(self.accel_request_history) == self.accel_request_history.maxlen:
+            delayed_accel = self.accel_request_history[0]
+            request_is_sustained = delayed_accel < -1.0 and accel < -1.0 and abs(accel - delayed_accel) < 0.5
+            if request_is_sustained:
+              # Only assist when measured deceleration is weaker than both the
+              # current request and the delay-aligned request. The current-request
+              # comparison makes the assist release promptly while aReq unwinds.
+              tracking_error = min(CS.out.aEgo - delayed_accel, CS.out.aEgo - accel)
+          # Require sustained measured under-deceleration before slowly enabling
+          # feedforward. Release it immediately once the plan unwinds or the vehicle
+          # meets/exceeds either request, avoiding a filtered braking tail.
+          if request_is_sustained and self.jerk <= CANFD_JERK_RELEASE_THRESHOLD and tracking_error > 0.0:
+            filtered_tracking_error = self.jerk_error_filter.process(tracking_error)
+          else:
+            filtered_tracking_error = self.jerk_error_filter.set_all(0.0)
+        else:
+          self.accel_request_history.clear()
+          filtered_tracking_error = self.jerk_error_filter.set_all(0.0)
+
+        self.jerk_u, self.jerk_l = calculate_canfd_jerk_limits(accel, self.jerk, filtered_tracking_error)
         self.cb_upper = self.cb_lower = 0.0
       else:
         self.jerk_u = min(max(self.jerk_u_min, self.jerk * 2.0), jerk_max_u)
