@@ -807,6 +807,18 @@ msgid "Press Resume to Exit Brake Hold"
 msgstr "按下恢复以解除制动保持"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Auto Hold Active"
+msgstr "自动驻车已启用"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Object Ahead"
+msgstr "注意前方物体"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Check Ahead and Prepare to Slow Down"
+msgstr "请注意前方并准备减速"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Press Resume to Exit Standstill"
 msgstr "按下恢复以结束静止"
 
@@ -1527,3 +1539,31 @@ msgstr "请重启设备以应用更新"
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Park safely before rebooting your device"
 msgstr "请安全停车后再重启设备"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Rebooting into Dashcam Mode"
+msgstr "正在重启进入行车记录仪模式"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "CAN Controller Fault"
+msgstr "CAN 控制器故障"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "CAN Controller Fault: Check Connections"
+msgstr "CAN 控制器故障：请检查连接"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "SCC Controller Fault"
+msgstr "原厂 SCC 控制器故障"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "SCC Lead Data Frozen"
+msgstr "原厂 SCC 前车数据冻结"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "SCC Lead Data Unavailable"
+msgstr "原厂 SCC 前车数据接收异常"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Forward Collision-Avoidance Fault"
+msgstr "前方碰撞避免辅助(FCA)故障"

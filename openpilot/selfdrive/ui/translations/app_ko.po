@@ -807,6 +807,18 @@ msgid "Press Resume to Exit Brake Hold"
 msgstr "브레이크 홀드를 해제하려면 RES를 누르세요"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Auto Hold Active"
+msgstr "오토홀드 작동 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Object Ahead"
+msgstr "전방 물체 주의"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Check Ahead and Prepare to Slow Down"
+msgstr "전방을 확인하고 감속을 준비하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Press Resume to Exit Standstill"
 msgstr "정지 상태를 종료하려면 RES버튼을 누르세요"
 

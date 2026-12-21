@@ -255,15 +255,20 @@ def test_actual_audio_event_produces_timestamp_and_direction_only_on_cue():
   tree=ast.parse(path.read_text(encoding='utf8'))
   cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='SelfdriveD')
   fn=next(n for n in cls.body if isinstance(n,ast.FunctionDef) and n.name=='update_atc_events')
+  from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer, atc_turn_audio
+  from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnouncer
   ns={'time':NS(monotonic_ns=lambda:11000000000),
-      'LaneChangeState':NS(off='off',preLaneChange='preLaneChange',laneChangeStarting='laneChangeStarting'),
       'LaneChangeDirection':NS(left='left',right='right'),
-      'EventName':NS(audioTurn='turn',audioLaneChange='lane')}
+      'EventName':NS(audioTurn='turn',audioLaneChange='lane',audioPrompt='prompt'),
+      'atc_turn_audio':atc_turn_audio}
   exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),ns)
   class SM(dict):
     alive={'carrotMan':True,'modelV2':False}
-  sm=SM(carrotMan=NS(atcType='none'));events=[]
-  obj=NS(sm=sm,events=NS(add=events.append),atc_type_last='',atc_turn_start=0,atc_turn_direction='none')
+    valid={'carrotMan':True,'modelV2':False}
+    updated={'carrotMan':True,'modelV2':False}
+  sm=SM(carrotMan=NS(atcType='none'),modelV2=NS(meta=NS()));events=[]
+  obj=NS(sm=sm,events=NS(add=events.append),atc_type_last='',atc_turn_start=0,atc_turn_direction='none',
+         atc_announcer=AtcLaneChangeAnnouncer(),overtake_announcer=OvertakeTorqueAnnouncer())
   run=ns['update_atc_events']
   for value in ('fork left prepare','fork left'):
     sm['carrotMan'].atcType=value;run(obj)

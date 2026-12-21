@@ -21,6 +21,9 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.camera_config import get_camera_packets
 from openpilot.selfdrive.selfdrived.events import Events, ET, EmptyAlert
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
+from openpilot.selfdrive.selfdrived.lane_change_alert import lane_change_event
+from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer, atc_turn_audio
+from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnouncer
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.impact_detector import ImpactDetector
 from openpilot.selfdrive.selfdrived.vehicle_faults import VehicleFaultMonitor
@@ -88,7 +91,7 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    # Optional advisory input must not become a controls-readiness dependency.
+    # Advisory-only radar points must not affect controls readiness/communication faults.
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'liveTracks']
     if SIMULATION:
       ignore += ['driverCameraState', 'managerState']
@@ -155,9 +158,10 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     self.atc_type_last = ""
-    self.atc_lane_change_state_last = None
     self.atc_turn_start = 0
     self.atc_turn_direction = LaneChangeDirection.none
+    self.atc_announcer = AtcLaneChangeAnnouncer()
+    self.overtake_announcer = OvertakeTorqueAnnouncer()
 
 
     # some comma three with NVMe experience NVMe dropouts mid-drive that
@@ -341,20 +345,12 @@ class SelfdriveD:
 
     self.update_atc_events()
 
-    # Handle lane change
-    if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
-      direction = self.sm['modelV2'].meta.laneChangeDirection
-      if (CS.leftBlindspot and direction == LaneChangeDirection.left) or \
-         (CS.rightBlindspot and direction == LaneChangeDirection.right):
-        self.events.add(EventName.laneChangeBlocked)
-      else:
-        if direction == LaneChangeDirection.left:
-          self.events.add(EventName.preLaneChangeLeft)
-        else:
-          self.events.add(EventName.preLaneChangeRight)
-    elif self.sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting,
-                                                    LaneChangeState.laneChangeFinishing):
-      self.events.add(EventName.laneChange)
+    # Handle lane change (also the steer prompt of an AutoOvertake mode 2 request waiting for torque, FSM off)
+    meta = self.sm['modelV2'].meta
+    event = lane_change_event(meta.laneChangeState, meta.laneChangeDirection, meta.laneChangeWaitReason,
+                              meta.autoOvertakeState, CS.leftBlindspot, CS.rightBlindspot)
+    if event is not None:
+      self.events.add(event)
 
     if self.vehicle_fault_monitor.update_pandas(
         self.sm['pandaStates'], self.sm.logMonoTime['pandaStates'] * 1e-9,
@@ -683,32 +679,26 @@ class SelfdriveD:
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def update_atc_events(self):
-    # Announce an actual ATC lane start once, including preparation-distance
-    # requests and subsequent lanes. A navigation phase change is not a start.
-    if not self.sm.alive['modelV2'] or not self.sm.valid['modelV2']:
-      self.atc_lane_change_state_last = None
-    elif self.sm.updated['modelV2']:
-      meta = self.sm['modelV2'].meta
-      if (meta.laneChangeState == LaneChangeState.laneChangeStarting and
-          meta.atcLaneChange and
-          self.atc_lane_change_state_last in (LaneChangeState.off, LaneChangeState.preLaneChange) and
-          self.sm.alive['carrotMan'] and self.sm.valid['carrotMan']):
-        # Cereal enum readers compare equal to integer constants but hash by
-        # their string name, so integer-key dictionary lookup drops real cues.
-        direction = str(meta.laneChangeDirection)
-        atc_type = self.sm['carrotMan'].atcType.removesuffix(' prepare')
-        if direction in ('left', 'right') and atc_type in (f'fork {direction}', f'atc {direction}', f'turn {direction}'):
-          self.events.add(EventName.audioLaneChange)
-      self.atc_lane_change_state_last = meta.laneChangeState
+    # ATC 차선변경 안내음: 안내 단계 전환(fork prepare -> fork)이 아니라 ATC 차선변경이 실제로 시작될 때 한 번 재생합니다.
+    carrot_ok = self.sm.alive['carrotMan'] and self.sm.valid['carrotMan']
+    if self.atc_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
+                                 self.sm['modelV2'].meta, carrot_ok, self.sm['carrotMan'].atcType):
+      self.events.add(EventName.audioLaneChange)
+    # 자동 추월 모드 2: 운전자 토크 요청(좌/우)이 처음 표시될 때 기존 안내음을 한 번만 재생합니다(반복 없음).
+    if self.overtake_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
+                                      self.sm['modelV2'].meta):
+      self.events.add(EventName.audioPrompt)
+
     if self.sm.alive['carrotMan']:
       atc_type = self.sm['carrotMan'].atcType
       if atc_type != self.atc_type_last:
         if "prepare" not in atc_type and "prepare" in self.atc_type_last: # fork left/right prepare -> fork left/right
-          pass
+          pass  # 차선변경 안내음은 실제 시작 시점으로 옮겼습니다(위, atc_announce.py).
         elif "prepare" in atc_type:
           pass
-        elif "turn" in atc_type and "turn" not in self.atc_type_last:   # fork left/right -> turn left/right
+        elif atc_turn_audio(atc_type, self.atc_type_last):   # fork left/right -> turn left/right ("... done" is no turn)
           self.events.add(EventName.audioTurn)
+          # The blinker tools read selfdriveState.atcTurnStartMonoTime/atcTurnDirection (carrot-wip).
           direction = {"turn left": LaneChangeDirection.left, "turn right": LaneChangeDirection.right}.get(atc_type)
           if direction is not None:
             self.atc_turn_start = time.monotonic_ns()

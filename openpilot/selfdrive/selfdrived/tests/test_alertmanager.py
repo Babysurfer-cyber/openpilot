@@ -1,3 +1,4 @@
+import copy
 import random
 
 from openpilot.selfdrive.selfdrived.events import Alert, EmptyAlert, EVENTS
@@ -16,6 +17,8 @@ class TestAlertManager:
         event = random.choice([e for e in EVENTS.values() if len(e)])
         alert = random.choice(list(event.values()))
 
+      # Work on a copy: the EVENTS table is shared module state, and a changed duration leaks into later tests.
+      alert = copy.copy(alert)
       alert.duration = duration
 
       # check two cases:

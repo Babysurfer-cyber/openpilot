@@ -307,7 +307,7 @@ def audio_feedback_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 
 def torque_nn_load_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  model_name = Params().get("NNFFModelName")
+  model_name = Params().get("NNFFModelName") or ""
   if model_name == "":
     return Alert(
       "NNFF Torque Controller not available",
@@ -1108,6 +1108,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("Reverse Gear"),
   },
 
+
   # On cars that use stock ACC the car can decide to cancel ACC for various reasons.
   # When this happens we can no long control the car so the user needs to be warned immediately.
   EventName.cruiseDisabled: {
@@ -1183,7 +1184,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
   EventName.radarStationaryLead: {
     ET.WARNING: Alert(
-      "전방 물체 주의", "전방을 확인하고 감속을 준비하세요",
+      "Object Ahead", "Check Ahead and Prepare to Slow Down",
       AlertStatus.normal, AlertSize.mid,
       Priority.HIGH, VisualAlert.none, AudibleAlert.prompt, 2.),
   },
