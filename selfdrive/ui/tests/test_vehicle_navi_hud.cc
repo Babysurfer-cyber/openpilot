@@ -226,7 +226,11 @@ int main() {
   assert(count(ui, "if (!carrot_man.getVehicleNaviAtcActive() || !vehicle_navi_hud::drawn_turn(turn)) return -1;") == 1);
   assert(count(ui, "(turn != 1 && turn != 2)") == 0);
   assert(count(ui, "const bool canceled = vehicle_navi_hud::atc_canceled(vnavi_atc_type);") == 1);
-  assert(count(ui, "const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;") == 1);
+  assert(count(ui, "const bool vnavi_blink = vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type);") == 1);
+  assert(count(ui, "const bool vnavi_show_icon = !vnavi_blink || _blinker_pulse;") == 1);
+  assert(count(ui, "lane_blink = atc_lane_blink(turn, vnavi_blink, vnavi_show_icon);") == 1);
+  assert(count(ui, "lane_blink = atc_lane_blink(xTurnInfo, icon_blink_active, show_maneuver_icon);") == 1);
+  assert(count(ui, "lane_blink = {};") == 1);
   assert(count(ui, "if (vnavi_show_icon) {") == 1);
   assert(count(ui, "vnavi_decel_active") == 0);
   // An ended turn: no stock box, no TBT icon or distance, no route bar marker (display only).

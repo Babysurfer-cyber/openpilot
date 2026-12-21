@@ -12,12 +12,12 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   LANE_CHANGE_SPEED_MIN, LANE_CHANGE_TIME_MAX,
   BLINKER_NONE, BLINKER_LEFT, BLINKER_RIGHT,
   LANE_CHANGE_WAIT_NONE, LANE_CHANGE_WAIT_BSD, LANE_CHANGE_WAIT_BSD_DATA, LANE_CHANGE_WAIT_LAMP, LANE_CHANGE_WAIT_NOT_READY,
-  DESIRES, TURN_DESIRES
+  OVERTAKE_ACCEL_IDLE, OVERTAKE_ACCEL_INHIBIT, DESIRES, TURN_DESIRES
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
 from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, overtake_mode
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, MODE_APPROVAL, OvertakeState, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import AtcGateDropoutHold, LaneContext
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
@@ -176,6 +176,8 @@ class DesireHelper:
     self.lane_change_available_left = False
     self.lane_change_available_right = False
     self.lane_change_blocked = 0  # 0: none, 1: BSD, 2: lane line
+    self.one_touch_obstacle_direction = BLINKER_NONE
+    self.cluster_lane_intent_direction = BLINKER_NONE  # display only
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
     self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
 
@@ -265,6 +267,7 @@ class DesireHelper:
     self.atc_gate_dropout = AtcGateDropoutHold()
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
+    self.auto_overtake_accel_state = OVERTAKE_ACCEL_IDLE
 
     # 설정은 시작 즉시 읽습니다. 주기 읽기(100프레임)만 있으면 modeld 시작/재시작 후 5초 동안
     # LaneChangeBsd/LaneChangeNeedTorque/LaneChangeDelay/LaneLineCheck가 기본값 0으로 동작합니다.
@@ -604,7 +607,8 @@ class DesireHelper:
   def _get_selected_side(self, blinker_state: int) -> SideState:
     return self.left if blinker_state == BLINKER_LEFT else self.right
 
-  def _update_lane_change_blocked(self, carstate, side, driver_enabled, blinker_state):
+  def _update_lane_change_blocked(self, carstate, side, driver_enabled, blinker_state, *, bsd_start_denied=False):
+    self.one_touch_obstacle_direction = BLINKER_NONE
     # Export a wait reason only for a released physical one-touch request.
     # This observes the final FSM state and does not change its start gates.
     if (self.lane_change_state != LaneChangeState.preLaneChange or side is None
@@ -625,6 +629,11 @@ class DesireHelper:
                    and (self.laneChangeBsd == 1 or not torque_applied))
     if bsd_blocked:
       self.lane_change_blocked = 1
+      # Ordinary taps classify as "none". The start gate, not the maneuver label,
+      # tells us whether BSD refused this request. CarController filters rear BSD.
+      if (bsd_start_denied and self.maneuver_type != "turn" and side.lane_change_available_geom
+          and side.bsd_detected_now):
+        self.one_touch_obstacle_direction = blinker_state
     elif not side.side_object_detected:
       line_blocked = (side.lane_line_info_mod not in (0, 5) if self.laneLineCheck >= 1
                       else side.lane_line_info_raw >= 20)
@@ -667,6 +676,7 @@ class DesireHelper:
              gps_location=None, gps_fresh=False, now_unix_s=None):
     self.lane_change_blocked = 0
     self.torque_start_ready = False
+    bsd_start_denied = False
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
     desire_log_at_start = self.desireLog
@@ -793,7 +803,7 @@ class DesireHelper:
                                             radar_state_fresh=radar_state_fresh)
     atc_right_admission_ready = self.atc_right_admission.update(right_clear_now, int(getattr(modeldata, "timestampEof", 0)))
 
-    # 고속도로 분기 2km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
+    # 고속도로 분기 1km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
     # 취소된 ATC 지점(atc_canceled)이나 사전 이동이 취소된 지점에서는 다시 요청하지 않습니다.
     pre_lane_canceled = self.atc_pre_lane_canceled.update(self.atc_item_now, self.odometer)
     atc_item_canceled = (self.atc_canceled.item is not None and self.atc_item_now.turn_info > 0
@@ -944,7 +954,9 @@ class DesireHelper:
       atc_enabled = False
 
     # 자동 추월 요청은 운전자 입력과 ATC 요청이 없을 때만 ATC 요청처럼 FSM에 들어갑니다.
+    # 모드 2는 운전자 토크 승인 전에는 요청이 없습니다(FSM off, 실제 깜빡이 없음, 계기판 차선 점멸만).
     ovt_enabled = (self.auto_overtake.request in (BLINKER_LEFT, BLINKER_RIGHT)
+                   and not self.auto_overtake.approval_pending
                    and not driver_enabled and not atc_enabled)
     if ovt_enabled:
       atc_st = self.auto_overtake.request
@@ -1145,9 +1157,9 @@ class DesireHelper:
                            and not side.side_object_detected
                            and not self.auto_overtake.bsd_active(blinker_state))
               if self.auto_overtake.requires_torque:
-                # 모드 2: 운전자 토크 승인(요청 이후 새로 누르고 유지한 토크)이 확인된 프레임에서만 시작합니다.
-                # 승인은 안전 조건을 대신하지 않습니다(ovt_ready는 그대로 필요).
-                ovt_start = ovt_ready and torque_applied and self.auto_overtake.torque_approved
+                # 모드 2: 대기 중 순간 토크 1회로 받은 승인(유지 불필요) 이후, 실제 램프 점등 확인과
+                # 안전 조건 재검사를 통과한 프레임에서 시작합니다. 승인은 안전 조건을 대신하지 않습니다.
+                ovt_start = ovt_ready and self.auto_overtake.torque_approved
               else:
                 ovt_start = ovt_ready and (self.laneChangeNeedTorque <= 0 or torque_applied)
               if ovt_start:
@@ -1201,6 +1213,8 @@ class DesireHelper:
 
               if gate_starts(torque_applied):
                 self.lane_change_state = LaneChangeState.laneChangeStarting
+              elif driver_enabled and start_gate and physical_lamp_ready and not solid_line_blocked and bsd_active:
+                bsd_start_denied = True
               self.torque_start_ready = gate_starts(True)
 
               if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_owns_request
@@ -1472,8 +1486,32 @@ class DesireHelper:
       elif self.desire in (log.Desire.keepLeft, log.Desire.keepRight):
         self.desire = log.Desire.none
 
-    self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
+    self._update_lane_change_blocked(
+      carstate, side, driver_enabled, blinker_state,
+      bsd_start_denied=(bsd_start_denied and lateral_active and desire_enabled
+                        and not steering_pressed_cancel and bsd_car_state_fresh),
+    )
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
+
+    # Display only. Observe the final FSM/request; never influence its gates.
+    self.cluster_lane_intent_direction = BLINKER_NONE
+    if lateral_active and not steering_pressed_cancel:
+      if self.lane_change_state != LaneChangeState.off:
+        direction = self.lane_change_direction
+        if direction in (LaneChangeDirection.left, LaneChangeDirection.right):
+          self.cluster_lane_intent_direction = BLINKER_LEFT if direction == LaneChangeDirection.left else BLINKER_RIGHT
+        elif desire_enabled and blinker_state in (BLINKER_LEFT, BLINKER_RIGHT):
+          self.cluster_lane_intent_direction = blinker_state
+      elif (driver_enabled and desire_enabled and self.one_touch_triggered
+            and not self.one_touch_completed and not self.bsd_stalk_cancelled
+            and self.maneuver_type == "lane_change"):
+        self.cluster_lane_intent_direction = driver_st
+      elif (atc_enabled and desire_enabled and not driver_enabled and not self.bsd_cancelled
+            and not atc_turn_done and (atc_lane_change_requested or self.atc_pre_lane_move
+                                      or self.carrot_lane_change_count > 0)):
+        self.cluster_lane_intent_direction = atc_st
+      elif not driver_enabled and (not atc_enabled or ovt_enabled) and not overtake_aborted:
+        self.cluster_lane_intent_direction = self.auto_overtake.cluster_intent_direction
 
     # CanfdBlinkerKick: the turn signal ATC wants lit (modelV2.meta.atcBlinker). Only ATC's own request: never while
     # the driver's lever request leads, after a BSD/stalk cancel, or once a manual crossing consumed it. The car side
@@ -1485,11 +1523,23 @@ class DesireHelper:
     atc_turn_request = self.atc_blinker if (atc_lamp and self.atc_type in TURN_TYPES and not ovt_enabled) else 0
 
     # 자동 추월/복귀 깜빡이도 같은 CanfdBlinkerKick 경로로 켭니다. 운전자 입력이나 실제 ATC 요청이 있으면 양보합니다.
-    ovt_lamp = self.auto_overtake.lamp
+    # 모드 2 승인 대기 중에는 추월 깜빡이를 요청하지 않습니다(승인 후에만 점등).
+    ovt_lamp = BLINKER_NONE if self.auto_overtake.approval_pending else self.auto_overtake.lamp
     if (not overtake_aborted and ovt_lamp in (BLINKER_LEFT, BLINKER_RIGHT)
         and not driver_enabled and (ovt_enabled or not atc_lamp)):
       self.atc_blinker = int(ovt_lamp)
     self.auto_overtake_state = self.auto_overtake.display_state
+    self.auto_overtake_accel_state = self.auto_overtake.accel_state
+    if overtake_mode(self.autoOvertake) == MODE_APPROVAL:
+      # The final FSM/lamp arbitration can refuse a request after AutoOvertake.update ran.
+      # Never grant mode-2 acceleration on that frame, or on a reset of the policy.
+      if (self.auto_overtake.mode != MODE_APPROVAL or not lateral_active or driver_enabled
+          or overtake_aborted or steering_pressed_cancel
+          or (self.auto_overtake.state == OvertakeState.CHANGING_LEFT
+              and self.lane_change_state == LaneChangeState.off)
+          or (self.auto_overtake.state == OvertakeState.SIGNAL_LEFT
+              and (not ovt_enabled or self.atc_blinker != BLINKER_LEFT or not getattr(carstate, "blinkerLampFeedbackValid", False)))):
+        self.auto_overtake_accel_state = OVERTAKE_ACCEL_INHIBIT
     if atc_turn_request != self.atc_blinker:
       atc_turn_request = 0  # the overtake lamp took the output
     # 이번 프레임에 차량에 요청한 램프와 그 주체(다음 점등의 주체 판정용).

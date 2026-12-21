@@ -101,7 +101,7 @@ def same_item(a: AtcItem, b: AtcItem) -> bool:
 
 class CanceledAtcRequest:
   def __init__(self, max_travel_m: float = ATC_ITEM_MAX_TRAVEL_M):
-    # A record also ends after this much travel; a pre-lane record (atc_pre_lane.py) covers its 2 km range.
+    # A record also ends after this much travel; pre-lane cancellation has its own travel limit.
     self.max_travel_m = max_travel_m
     self.reset()
 

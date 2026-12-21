@@ -17,7 +17,8 @@ from openpilot.selfdrive.controls.lib.cutin_predecel import (
   apply_cutin_predecel_accel_limit,
   get_cutin_predecel_accel_limit,
 )
-from openpilot.selfdrive.controls.lib.far_lead_accel import FarLeadAccelSuppressor, FarLeadInputs
+from openpilot.selfdrive.controls.lib.far_lead_accel import MODE_PREVIEW, FarLeadAccelSuppressor, FarLeadInputs
+from openpilot.selfdrive.controls.lib.preview_accel import PreviewLimiter, road_targets
 from openpilot.selfdrive.controls.lib.human_like_lane_changes import HumanLikeLaneChanges
 from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_speed_error, get_accel_from_plan
@@ -132,6 +133,7 @@ class LongitudinalPlanner:
     self._human_like_lane_changes = HumanLikeLaneChanges()
     self.overtake_accel = OvertakeAccelBoost()
     self.far_lead = FarLeadAccelSuppressor(dt)
+    self.preview = PreviewLimiter()
 
   def _update_far_lead(self, sm, carrot, v_ego, v_cruise, max_accel, reset_state, radar_state_current, overtake_gain):
     meta = sm['modelV2'].meta
@@ -147,8 +149,26 @@ class LongitudinalPlanner:
       comfort_brake=float(getattr(carrot, 'comfort_brake', 2.5)), stop_distance=float(getattr(carrot, 'stop_distance', 6.0)),
     )
     self.far_lead.update(inputs)
-    limited = self.far_lead.apply(max_accel)
+    if self.far_lead.mode == MODE_PREVIEW:
+      # Blinkers/overtaking only invalidate the current-lane lead. Road constraints remain independent.
+      inputs.engaged = bool(sm['carControl'].longActive and not reset_state and not cs.gasPressed
+                            and not cs.brakePressed and sm.valid['carState'] and sm.alive['carState']
+                            and sm.valid['modelV2'] and sm.alive['modelV2'] and self.mpc.mode == 'acc')
+      self.preview.cap = self.far_lead.cap_now
+      previous = self.preview.source
+      limited = self.preview.update(inputs, max_accel, self.far_lead.active, road_targets(sm, v_ego), self.dt)
+      if previous != self.preview.source:
+        cloudlog.event("accel_preview", source=self.preview.source, previous=previous,
+                       maxAccelBefore=float(max_accel), maxAccelAfter=float(limited))
+      # Transfer the actual ramp to the legacy limiter for a smooth mode change.
+      self.far_lead.cap_now = self.preview.cap
+    else:
+      if math.isfinite(self.preview.cap) or math.isfinite(self.preview.lead_cap) or self.preview.source:
+        self.preview = PreviewLimiter()
+      limited = self.far_lead.apply(max_accel)
     for event, fields in self.far_lead.events:
+      if self.far_lead.mode == MODE_PREVIEW:
+        fields['cap'] = float(limited)
       cloudlog.event("far_lead_accel", phase=event, maxAccelBefore=round(float(max_accel), 2),
                      maxAccelAfter=round(float(limited), 2), aTargetPrev=round(float(self.output_a_target), 2), **fields)
     return limited
@@ -244,7 +264,7 @@ class LongitudinalPlanner:
 
     # Automatic overtake: up to 1.5x the configured speed-band acceleration while overtaking (overtake_accel.py).
     model_ok = bool(sm.alive['modelV2'] and sm.valid['modelV2'])
-    overtake_gain = self.overtake_accel.update(model_ok, sm['modelV2'].meta.autoOvertakeState)
+    overtake_gain = self.overtake_accel.update(model_ok, sm['modelV2'].meta.autoOvertakeAccelState)
 
     if self.mpc.mode == 'acc':
       #accel_limits = [A_CRUISE_MIN, get_max_accel(v_ego)]

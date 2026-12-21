@@ -10,6 +10,7 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBlinker
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
+from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.vehicle_model import VehicleModel
@@ -182,7 +183,8 @@ class CarController(CarControllerBase):
     self.enable_corner_radar = 0
 
     # 💡 [수정] radarState와 modelV2를 모두 수신하도록 변경
-    self.sm = messaging.SubMaster(['radarState', 'modelV2'])
+    self.sync_atc_hud = self.car_fingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_HDA2)
+    self.sm = messaging.SubMaster(['radarState', 'modelV2'] + (['uiDebug'] if self.sync_atc_hud else []))
     self.corner_radar_cutin = False
     self.blocked_lane_change_blinker = BlockedLaneChangeBlinker()
     self.blocked_blinker_source = None
@@ -239,6 +241,8 @@ class CarController(CarControllerBase):
       received_s=self.sm.recv_time['radarState'], now_s=time.monotonic(),
     )
     CS.MD = self.sm['modelV2']
+    if self.sync_atc_hud:
+      CS.atc_lane_blink = hyundaicanfd.read_atc_lane_blink(self.sm, time.monotonic())
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     if self.frame % 50 == 0:
@@ -408,9 +412,18 @@ class CarController(CarControllerBase):
       hda2_long = hda2 and self.CP.openpilotLongitudinalControl
       # steering control
       if camera_scc:
+        warning = 0
+        if self.car_fingerprint == CAR.KIA_EV6 and hda2 and not angle_control:
+          lfa = CS.lfa or {}
+          ready = (CS.camera_scc_steering_ready and CS.lfa is not None and CS.out.canValid
+                   and not lfa.get("LKA_WARNING_LEFT_CANDIDATE") and not lfa.get("LKA_WARNING")
+                   and not lfa.get("FCA_SYSWARN") and not CS.out.stockAeb
+                   and not CC.hudControl.leftLaneDepart and not CC.hudControl.rightLaneDepart
+                   and CC.hudControl.visualAlert == VisualAlert.none)
+          warning = front_bsd_warning(CS, CC.latActive) if ready else 0
         can_sends.extend(hyundaicanfd.create_steering_messages_camera_scc(
           self.frame, self.packer, self.CP, self.CAN, CC, apply_steer_req, apply_torque,
-          CS, apply_angle, self.lkas_max_torque, angle_control,
+          CS, apply_angle, self.lkas_max_torque, angle_control, front_bsd_direction=warning,
         ))
       else:
         can_sends.extend(hyundaicanfd.create_steering_messages(
@@ -718,8 +731,9 @@ class HyundaiJerk:
               self.carrot_cruise_accel = 0.0
           else:
             self.carrot_cruise = 2
-            carrot_cruise = min(accel, -carrot_cruise_decel * 0.01)
-            self.carrot_cruise_accel = max(carrot_cruise, self.carrot_cruise_accel - 1.0 * DT_CTRL) #  점진적으로 줄임.
+            # Ramp only the extra Carrot Cruise deceleration. Never weaken the clipped controller request.
+            ramped_accel = max(-carrot_cruise_decel * 0.01, self.carrot_cruise_accel - 1.0 * DT_CTRL)
+            self.carrot_cruise_accel = min(accel, ramped_accel)
     if self.carrot_cruise == 0:
       self.carrot_cruise_accel = CS.out.aEgo
 

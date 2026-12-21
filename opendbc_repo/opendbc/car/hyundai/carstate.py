@@ -201,6 +201,7 @@ class CarState(CarStateBase):
 
     self.cp_bsm = None
     self.corner_bsd = CornerBsdSupplement()
+    self.stock_bsd = (False, False)
     self.bsd_inputs = BlindspotInputState()
     self.bsd_reference_ns = 0
     self.bsd_data_monitor_available = CP.carFingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
@@ -1141,6 +1142,7 @@ class CarState(CarStateBase):
     supplemental = self.corner_bsd.update(now_ns, samples)
     self.bsd_limits = self.corner_bsd.limits.copy()
     stock_left, stock_right, ret.leftBsdStockValid, ret.rightBsdStockValid = read_stock_blindspots(stock_parsers, now_ns, source_timestamps)
+    self.stock_bsd = (stock_left, stock_right)
     # A supplemental expiry or cancellation must never clear a fresh OEM BSD.
     ret.leftBlindspot = stock_left or supplemental["L"]
     ret.rightBlindspot = stock_right or supplemental["R"]

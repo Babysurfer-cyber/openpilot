@@ -36,6 +36,12 @@ class Drive:
     self.state.mdps = self.state.lfa = self.state.lfa_alt = None
     self.state.adrv_0x161 = self.state.steer_touch_2af = None
     self.state.controls_ready_count = 201
+    self.state.out = structs.CarState.new_message()
+    self.state.MD_valid = True
+    self.state.blinker_stalks = None
+    self.state.MD = SimpleNamespace(meta=SimpleNamespace(
+      clusterLaneIntentDirection=0,
+    ))
     self.pt = CANParser(DBC, [("MDPS", 100)] if registered else [], BUSES.ECAN)
     commands = [("LFA_ALT", 100)] if angle else [("LFA", 100)]
     self.cam = CANParser(DBC, commands if registered else [], BUSES.CAM)
@@ -272,12 +278,12 @@ def lfa_payload(messages):
 
 
 @pytest.mark.parametrize("active", (False, True))
-def test_engaged_torque_lfa_draws_both_cluster_lane_lines_white(active):
-  # Engaged cruise with lateral paused (driver override, lane change) keeps the lines white.
+def test_engaged_torque_lfa_keeps_idle_cluster_lanes_grey(active):
+  # Cruise alone does not light either lane.
   drive = Drive()
   drive.ready()
   output = decode(drive.output(active=active, enabled=True), "LFA", BUSES.ECAN)
-  assert output["LKA_ACTIVE"] == 3
+  assert output["LKA_ACTIVE"] == 0
   assert output["HAS_LANE_SAFETY"] == 0
   assert output["LKA_MODE"] == 2
   assert output["STEER_REQ"] == int(active)
@@ -293,7 +299,7 @@ def test_disengaged_torque_lfa_leaves_the_cluster_lane_lines_grey():
 
 
 def test_cluster_lane_lines_change_only_display_bits_never_panda_checked_ones():
-  # Same command, engaged vs not: only LKA_ACTIVE (and the checksum) may differ.
+  # Without an intent, engagement alone changes no bits.
   idle = Drive()
   idle.ready()
   engaged = Drive()
@@ -301,7 +307,80 @@ def test_cluster_lane_lines_change_only_display_bits_never_panda_checked_ones():
   before = lfa_payload(idle.output(active=False, enabled=False))
   after = lfa_payload(engaged.output(active=False, enabled=True))
   changed = {bit for bit in range(len(before) * 8) if (before[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
-  assert {27, 28} <= changed <= set(range(16)) | {27, 28}
+  assert not changed
   # panda's steering check: TORQUE_REQUEST bits 41-51 and STEER_REQ bit 52
   assert (((after[6] & 0xF) << 7) | (after[5] >> 1)) - 1024 == 0
   assert after[6] >> 4 & 1 == 0
+
+
+@pytest.mark.parametrize("side,grey", ((1, 2), (2, 1)))
+@pytest.mark.parametrize("frame,grey_phase", ((0, True), (34, True), (35, False), (69, False), (70, True), (104, True), (105, False)))
+def test_cluster_intended_side_uses_stock_indicator_period(side, grey, frame, grey_phase):
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.clusterLaneIntentDirection = side
+  output = decode(drive.output(active=True, frame=frame), "LFA", BUSES.ECAN)
+  assert output["LKA_ACTIVE"] == (0 if grey_phase else side)
+  assert output["LKA_ACTIVE"] & grey == 0
+  assert output["STEER_REQ"] == 1
+  assert output["TORQUE_REQUEST"] == 40
+  assert output["HAS_LANE_SAFETY"] == 0
+  assert output["LKA_MODE"] == 2
+
+  # Compare equally initialized packers; only display and checksum may change.
+  reference = Drive()
+  reference.ready()
+  before = lfa_payload(reference.output(active=True, frame=frame))
+  actual = Drive()
+  actual.ready()
+  actual.state.MD.meta.clusterLaneIntentDirection = side
+  after = lfa_payload(actual.output(active=True, frame=frame))
+  changed = {bit for bit in range(len(before) * 8) if (before[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
+  display_bits = set() if grey_phase else {26 + side}
+  assert display_bits <= changed <= set(range(16)) | display_bits
+
+
+@pytest.mark.parametrize("side,stalk", ((1, "LEFT_BLINKER_TAP"), (2, "RIGHT_BLINKER_TAP")))
+def test_one_touch_blinks_before_model_update(side, stalk):
+  drive = Drive()
+  drive.ready()
+  drive.state.out.blinkerLever = 1
+  drive.state.blinker_stalks = {stalk: 1}
+  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == side
+  drive.state.out.blinkerLever = 0
+  drive.state.MD.meta.clusterLaneIntentDirection = side
+  assert decode(drive.output(active=True, frame=70), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  drive.state.MD.meta.clusterLaneIntentDirection = 0
+  assert decode(drive.output(active=True, frame=70), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+
+
+@pytest.mark.parametrize("raw_on", (False, True))
+def test_blink_period_does_not_depend_on_lamp_feedback(raw_on):
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.clusterLaneIntentDirection = 1
+  drive.state.out.blinkerLampFeedbackValid = True
+  drive.state.out.leftBlinkerLampRaw = raw_on
+  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 1
+
+
+def test_latched_lever_and_hazards():
+  drive = Drive()
+  drive.ready()
+  drive.state.out.blinkerLever = 2
+  drive.state.blinker_stalks = {"LEFT_BLINKER": 1}
+  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 1
+  drive.state.blinker_stalks["RIGHT_BLINKER"] = 1
+  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+
+
+def test_stale_model_is_ignored_and_fresh_intent_works_without_cruise():
+  drive = Drive()
+  drive.ready()
+  drive.state.MD.meta.clusterLaneIntentDirection = 2
+  drive.state.MD_valid = False
+  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  drive.state.MD_valid = True
+  assert decode(drive.output(active=False, enabled=False, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 2

@@ -253,8 +253,9 @@ void AnnotatedCameraWidget::paintEvent(QPaintEvent *event) {
     drawSignalBoxes(painter);
   }
   painter.beginNativePainting();
+  AtcLaneBlink lane_blink;
   try {
-      ui_draw(s, &model, width(), height());      
+    lane_blink = ui_draw(s, &model, width(), height());
   } catch (const std::exception &e) {
 	LOGE("ui_nvg_draw failed: %s", e.what());
     print_stack_trace();
@@ -278,6 +279,8 @@ void AnnotatedCameraWidget::paintEvent(QPaintEvent *event) {
   MessageBuilder msg;
   auto m = msg.initEvent().initUiDebug();
   m.setDrawTimeMillis(cur_draw_t - start_draw_t);
+  m.setAtcLaneDirection(lane_blink.direction);
+  m.setAtcIconVisible(lane_blink.visible);
   pm->send("uiDebug", msg);
 }
 

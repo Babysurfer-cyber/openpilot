@@ -1,6 +1,6 @@
 """Freeway pre-lane move toward an ATC fork (AtcPreLaneChange, default off): see desire_lib/atc_pre_lane.py.
 
-The pre-lane signal is shown only on a confirmed freeway, within 2 km of a fork or exit and before the ATC window,
+The pre-lane signal is shown only on a confirmed freeway, within 1 km of a fork or exit and before the ATC window,
 toward a known dashed line that is not the last lane. Every start keeps the existing ATC gates; a right start without
 torque also needs a fresh sustained admission in each lane, and a left start always needs the driver's torque.
 """
@@ -31,7 +31,7 @@ SIGNAL_FRAMES = ATC_SOLID_HOLD_FRAMES + frames(ATC_PRE_LANE_ON_S)
 class Rig(admission.Rig):
   """A freeway fork ahead; the guidance point gets closer as the car drives, like carrot_serv's xDistToTurn."""
 
-  def __init__(self, monkeypatch, side='right', enabled=True, dist=1500., category=0, **params):
+  def __init__(self, monkeypatch, side='right', enabled=True, dist=950., category=0, **params):
     self.dist = None
     self.road_fresh = True
     self.carrot_fresh = True
@@ -214,7 +214,8 @@ def test_the_car_link_class_fills_in_only_when_valid(rig):
   assert rig.frames_to_lamp() is not None
 
 
-def test_signal_starts_only_within_2km(monkeypatch):
+def test_signal_starts_only_within_1km(monkeypatch):
+  assert ATC_PRE_LANE_MAX_DIST_M == 1000.
   rig = Rig(monkeypatch, dist=ATC_PRE_LANE_MAX_DIST_M + 75.)  # 3 s at 25 m/s
   rig.solid(WHITE_DASHED)
   n = rig.frames_to_lamp(6.)
@@ -344,7 +345,7 @@ def test_a_new_fork_is_a_new_pre_lane_item(rig):
   rig.step()
   rig.torque(0)
   rig.never(2.)
-  rig.guidance(1800.)  # a different guidance point
+  rig.guidance(600.)  # a different guidance point
   assert rig.frames_to_lamp(4.) is not None
 
 
@@ -416,7 +417,7 @@ def test_effective_atc_type():
   assert effective_atc_type("fork right") == "fork right"
 
 
-def test_the_pre_lane_cancel_record_covers_its_2km_range():
+def test_the_pre_lane_cancel_record_keeps_its_existing_range():
   item = AtcItem(4, 2000.)
   record = CanceledAtcRequest(ATC_PRE_LANE_CANCEL_TRAVEL_M)
   record.record(item, 2, 0., "test")

@@ -7,6 +7,7 @@ import pytest
 from cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib import far_lead_accel as fla
+from openpilot.selfdrive.controls.lib.desire_lib.constants import OVERTAKE_ACCEL_INHIBIT
 from openpilot.selfdrive.controls.lib.far_lead_accel import (
   CAP_ENTRY_STEP, CAP_RELEASE_STEP, MODE_OFF, MODE_SOFTEN, MODE_SUPPRESS, TUNING,
   FarLeadAccelSuppressor, FarLeadInputs,
@@ -452,3 +453,16 @@ def test_planner_logs_transitions_with_the_ceiling_before_and_after(planner_modu
   assert start["maxAccelBefore"] == 1.0 and start["maxAccelAfter"] < 1.0
   assert {"aTargetPrev", "tApproach", "dRel", "vLead", "vRel", "mode", "reason"} <= set(start)
   assert events[-1][1]["reason"] == "blinker"
+
+@pytest.mark.parametrize("hud_state", [2, 4])
+def test_planner_mode2_waiting_keeps_far_lead_suppression(planner_module, restore_params, hud_state):
+  planner, carrot = planner_with_mode(planner_module, MODE_SUPPRESS)
+  for _ in range(60):
+    sm = planner_inputs()
+    sm["modelV2"].meta.autoOvertakeState = hud_state
+    sm["modelV2"].meta.autoOvertakeAccelState = OVERTAKE_ACCEL_INHIBIT
+    planner.update(sm, carrot)
+  assert planner.far_lead.active
+  assert not planner.overtake_accel.overtaking
+  assert planner.overtake_accel.gain == 1.0
+  assert planner.mpc.accel_limits[1] == pytest.approx(max(0.0, planner.a_desired - 0.05))

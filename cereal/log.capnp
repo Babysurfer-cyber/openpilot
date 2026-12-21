@@ -1192,6 +1192,10 @@ struct ModelDataV2 {
     autoOvertakeState @22 :UInt8;  # 0: none, 1: overtake waiting, 2: overtaking, 3: return waiting (HUD only)
     laneChangeWaitReason @23 :UInt8;  # preLaneChange only. 0: none, 1: BSD holds the start, 2: BSD data unavailable, 3: ATC turn signal not confirmed yet, 4: another start condition refuses torque
     atcTurnDone @24 :UInt8;  # 0: none, 1: left, 2: right. AtcTurnBlinkerOff 1: the ATC turn DesireHelper saw completed (atc_turn_tracker); carrot_serv ends that side's current turn item
+    clusterLaneBlockedDirectionDEPRECATED @25 :UInt8;
+    clusterLaneIntentDirection @26 :UInt8;  # display only: 0 none, 1 left, 2 right
+    autoOvertakeAccelState @27 :UInt8; # longitudinal boost: 0 idle/ramp out, 1 active, 2 inhibit (mode 2)
+    oneTouchObstacleDirection @28 :UInt8;  # display only: 0 none, 1 left, 2 right. Car side filters rear BSD.
 
     # deprecated
     brakeDisengageProbDEPRECATED @2 :Float32;
@@ -2432,6 +2436,8 @@ struct Sentinel {
 
 struct UIDebug {
   drawTimeMillis @0 :Float32;
+  atcLaneDirection @1 :UInt8;  # blinking HUD only: 0 inactive, 1 left, 2 right
+  atcIconVisible @2 :Bool;     # current on/off phase
 }
 
 struct ManagerState {

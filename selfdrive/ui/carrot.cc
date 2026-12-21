@@ -1263,7 +1263,7 @@ private:
 
     QString szSdiDescr = "";
     QString atc_type;
-    bool atc_decel_active = false;
+    bool atc_blink_request = false;
     float atc_guide_start_distance_m = 0.0f;
     float atc_icon_display_distance_m = 0.0f;
     QString szPosRoadName = "";
@@ -1496,7 +1496,9 @@ protected:
         const auto icon = vehicle_navi_hud::icon_for(turn, vnavi_atc_type);
 
         // Blink for an active ATC intent, independently of speed control or actual lamps.
-        const bool vnavi_show_icon = !vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type) || _blinker_pulse;
+        const bool vnavi_blink = vehicle_navi_hud::atc_intent_active(turn, vnavi_atc_type);
+        const bool vnavi_show_icon = !vnavi_blink || _blinker_pulse;
+        lane_blink = atc_lane_blink(turn, vnavi_blink, vnavi_show_icon);
 
         constexpr int x = vehicle_navi_hud::BOX_X, y = vehicle_navi_hud::BOX_Y;
         constexpr int w = vehicle_navi_hud::BOX_W, h = vehicle_navi_hud::BOX_H, sz = vehicle_navi_hud::ICON_SIZE;
@@ -1572,9 +1574,10 @@ protected:
             // Show the next maneuver steadily until it reaches the original blink window.
             const bool icon_blink_active = atc_display_icon_blink_active(
                 xTurnInfo, xDistToTurn, atc_icon_display_distance_m, atc_guide_start_distance_m,
-                atc_decel_active, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
+                atc_blink_request, atc_type.endsWith(" canceled", Qt::CaseInsensitive));
             const bool show_maneuver_icon =
                 atc_maneuver_icon_visible(xDistToTurn, icon_blink_active, _blinker_pulse);
+            lane_blink = atc_lane_blink(xTurnInfo, icon_blink_active, show_maneuver_icon);
             {
               int off_x = 0;
               int off_y = 0;
@@ -1679,10 +1682,12 @@ protected:
 public:
     // The HUD at the left that the traffic event box sits right of: the stock-navigation box place
     // unless the CarrotNavi TBT panel was drawn this frame.
+    AtcLaneBlink lane_blink;
     traffic_event_hud::Rect traffic_event_anchor = traffic_event_hud::STOCK_BOX;
 
     int draw(const UIState* s) {
         traffic_event_anchor = traffic_event_hud::STOCK_BOX;
+        lane_blink = {};
         return drawNavigation(s);
     }
 
@@ -1702,7 +1707,7 @@ private:
                 nGoPosDist = nGoPosTime = 0;
                 xTurnInfo = -1;
                 xDistToTurn = 0;
-                atc_decel_active = false;
+                atc_blink_request = false;
                 atc_turn_ended = false;
                 const auto status = nav.getNavigationStatus();
                 const auto vehicle = nav.getVehicle();
@@ -1810,7 +1815,7 @@ private:
             xDistToTurn = 0;
             atc_icon_display_distance_m = 0.0f;
             atc_type = "";
-            atc_decel_active = false;
+            atc_blink_request = false;
             atc_turn_ended = false;
             route_state = {};
             route_traffic_valid = false;
@@ -1851,13 +1856,12 @@ private:
                 xTurnInfo = -1;
                 xDistToTurn = 0;
             }
-            const QString desired_src = QString::fromStdString(carrot_man.getDesiredSource()).trimmed();
             const bool car_state_live = sm.alive("carState") && sm.valid("carState");
             atc_icon_display_distance_m = car_state_live ?
                 atc_icon_display_distance(sm["carState"].getCarState().getVEgo()) : 0.0f;
-            atc_decel_active = car_state_live &&
-                desired_src.compare("atc", Qt::CaseInsensitive) == 0 &&
-                carrot_man.getDesiredSpeed() < sm["carState"].getCarState().getVCruiseCluster();
+            // Match stock navigation. Speed control alone never requests a blink.
+            atc_blink_request = car_state_live &&
+                vehicle_navi_hud::atc_intent_active(xTurnInfo, atc_type.toStdString());
 
             nGoPosDist = live_distance_m;
             nGoPosTime = live_time_s;
@@ -1866,8 +1870,8 @@ private:
             szTBTMainText = QString::fromStdString(carrot_man.getSzTBTMainText());
         } else {
             // Hold only the *picture* for <=2 seconds. Do not repeat a stale
-            // ATC deceleration indication while the navigation source is lost.
-            atc_decel_active = false;
+            // ATC blink request while the navigation source is lost.
+            atc_blink_request = false;
         }
 
         // modelV2 is needed for AR/model rendering, not this navigation HUD.
@@ -1956,6 +1960,14 @@ public:
         auto meta = sm["modelV2"].getModelV2().getMeta();
         auto laneChangeDirection = meta.getLaneChangeDirection();
         auto laneChangeState = meta.getLaneChangeState();
+        // AutoOvertake mode 2 waiting for the driver's torque (autoOvertakeState 4/5): the FSM and the turn signal stay
+        // off until the approval, but the steer prompt is drawn as for a pending lane change in that direction.
+        const int overtake_steer = auto_overtake_hud::waiting_steer_direction(meta.getAutoOvertakeState(),
+                                                                              static_cast<int>(laneChangeState));
+        if (overtake_steer != 0) {
+            laneChangeState = cereal::LaneChangeState::PRE_LANE_CHANGE;
+            laneChangeDirection = overtake_steer == 1 ? cereal::LaneChangeDirection::LEFT : cereal::LaneChangeDirection::RIGHT;
+        }
 
         const auto car_state = sm["carState"].getCarState();
         bool left_blindspot = car_state.getLeftBlindspot();
@@ -1981,7 +1993,7 @@ public:
         bool actual_left_blinker = car_state.getLeftBlinker();
         bool actual_right_blinker = car_state.getRightBlinker();
         
-        bool is_blinker_on = false;
+        bool is_blinker_on = overtake_steer != 0;   // the waiting overtake request keeps its turn signal off on purpose
         if (laneChangeDirection == cereal::LaneChangeDirection::LEFT && actual_left_blinker) {
             is_blinker_on = true;
         } else if (laneChangeDirection == cereal::LaneChangeDirection::RIGHT && actual_right_blinker) {
@@ -3822,7 +3834,7 @@ NVGcolor alert_color;
 
 //MapRenderer mapRenderer;
 
-void ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
+AtcLaneBlink ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
   _model = model_renderer;
   if (s->fb_w != w || s->fb_h != h) {
     ui_resize(s, w, h);
@@ -3910,6 +3922,7 @@ void ui_draw(UIState *s, ModelRenderer* model_renderer, int w, int h) {
   nvgResetScissor(s->vg);
   nvgEndFrame(s->vg);
   glDisable(GL_BLEND);
+  return drawTurnInfo.lane_blink;
 }
 
 class BorderDrawer {

@@ -1,10 +1,12 @@
 import copy
 import math  # <--- 이 부분이 있는지 확인하고 없으면 추가
 import numpy as np
-from opendbc.car import CanBusBase
+from opendbc.car import CanBusBase, DT_CTRL
 from opendbc.car.crc import CRC16_XMODEM
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.front_bsd_warning import lfa_warning_fields
 from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
+from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
 from openpilot.common.params import Params
 from opendbc.car.common.conversions import Conversions as CV
 from cereal import log
@@ -113,7 +115,50 @@ class CanBus(CanBusBase):
 
 
 
-def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
+def read_atc_lane_blink(sm, now_s):
+  # uiDebug is on-demand. Its alive flag alone cannot detect a frozen UI.
+  if not sm.seen["uiDebug"] or not sm.valid["uiDebug"]:
+    return None
+  if not 0 <= now_s - sm.recv_time["uiDebug"] <= 0.2:
+    return None
+  hud = sm["uiDebug"]
+  direction = getattr(hud, "atcLaneDirection", 0)
+  if direction not in (1, 2):
+    return None
+  return direction, hud.atcIconVisible
+
+
+def cluster_lane_display_value(CC, CS, frame):
+  """Only the requested lane can turn white, independent of cruise engagement."""
+
+  carstate = CS.out
+  direction = 0
+  # A tap or latched stalk takes priority over a conflicting model/HUD request.
+  if carstate.blinkerLever in (1, 2):
+    stalk = getattr(CS, "blinker_stalks", None) or {}
+    stalk_left = bool(stalk.get("LEFT_BLINKER_TAP") or stalk.get("LEFT_BLINKER"))
+    stalk_right = bool(stalk.get("RIGHT_BLINKER_TAP") or stalk.get("RIGHT_BLINKER"))
+    if stalk_left and stalk_right:
+      return 0
+    if stalk_left != stalk_right:
+      direction = 1 if stalk_left else 2
+
+  if not direction and getattr(CS, "MD_valid", False):
+    direction = int(getattr(CS.MD.meta, "clusterLaneIntentDirection", 0))
+  hud = getattr(CS, "atc_lane_blink", None)
+  if hud is not None and direction in (0, hud[0]):
+    return hud[0] if hud[1] else 0
+  if direction not in (1, 2):
+    return 0
+
+  # Fixed nominal indicator cadence, independent of physical lamp feedback:
+  # Reuse the stock EV6 flasher period measured in the blinker-kick logs.
+  # At 100 Hz: 35 frames grey, 35 frames white (0.70 s total).
+  period_frames = round(LAMP_PERIOD / DT_CTRL)
+  return 0 if frame % period_frames < period_frames // 2 else direction
+
+
+def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control, front_bsd_direction=0):
   # Start command replacement and MDPS feedback forwarding together. Before
   # actual samples are ready, leave the existing Panda stock forwarding in
   # place rather than replacing an active LFA with an unpaired idle command.
@@ -194,10 +239,10 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
     values["STEER_REQ"] = 1 if lat_active else 0
     values["VALUE64"] = 0  # STEER_MODE, NEW_SIGNAL_2
     values["HAS_LANE_SAFETY"] = 0
-    # The stock camera's LKA_ACTIVE follows its lane recognition (1 left only,
-    # 2 right only, 3 both) and the cluster draws a recognized line white; with
-    # 0 the lines stay grey. Ask for both lines white while openpilot is engaged.
-    values["LKA_ACTIVE"] = 3 if CC.enabled else 0
+    # Cluster display: keep both lanes grey except for the intended side during a blink.
+    values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
+    if front_bsd_direction:
+      values.update(lfa_warning_fields(front_bsd_direction))
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0

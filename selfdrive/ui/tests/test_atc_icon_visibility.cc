@@ -1,10 +1,22 @@
 #include "selfdrive/ui/atc_icon_visibility.h"
 
+#include "selfdrive/ui/vehicle_navi_hud.h"
+
 #include <cassert>
 #include <initializer_list>
 #include <limits>
 
 int main() {
+  for (int turn : {1, 2, 3, 4}) {
+    for (bool phase : {false, true}) {
+      const auto blink = atc_lane_blink(turn, true, phase);
+      assert(blink.direction == ((turn == 1 || turn == 3) ? 1 : 2));
+      assert(blink.visible == phase);
+      assert(atc_lane_blink(turn, false, phase).direction == 0);
+    }
+  }
+  for (int turn : {-1, 0, 5, 6, 7, 8}) assert(atc_lane_blink(turn, true, true).direction == 0);
+
   const float speed_kph[] = {0, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120};
   const float distance_m[] = {50, 50, 50, 114.285714f, 178.571429f, 242.857143f,
                               307.142857f, 371.428571f, 435.714286f, 500, 500};
@@ -47,7 +59,7 @@ int main() {
   assert(at_original_blink_start);
   assert(!atc_maneuver_icon_visible(50, at_original_blink_start, false));
   assert(atc_maneuver_icon_visible(50, at_original_blink_start, true));
-  assert(atc_maneuver_icon_visible(50, false, false));  // no active deceleration or canceled
+  assert(atc_maneuver_icon_visible(50, false, false));  // no request or canceled
   assert(!atc_maneuver_icon_visible(0, false, true));
   assert(!atc_maneuver_icon_visible(-1, false, true));
 
@@ -65,8 +77,37 @@ int main() {
   assert(!atc_guide_icon_in_range(30, std::numeric_limits<float>::quiet_NaN()));
   assert(!atc_guide_icon_in_range(30, std::numeric_limits<float>::infinity()));
 
-  // The icon and AUTO badge consume exactly this same blinking predicate.
-  for (int maneuver : {1, 2, 3, 4, 7, 8}) {
+  // A matching intent alone drives both the CarrotNavi icon and the cluster.
+  const char *intents[] = {"turn left", "turn right", "fork left", "fork right"};
+  for (int turn : {1, 2, 3, 4}) {
+    const bool request = vehicle_navi_hud::atc_intent_active(turn, intents[turn - 1]);
+    assert(request);
+    assert(!vehicle_navi_hud::atc_intent_active(turn, intents[turn % 4]));
+    assert(!vehicle_navi_hud::atc_intent_active(turn, ""));
+    // A speed target without directional intent leaves the icon steady.
+    const bool idle = atc_display_icon_blink_active(turn, 100, 150, 100,
+        vehicle_navi_hud::atc_intent_active(turn, ""), false);
+    assert(!idle && atc_maneuver_icon_visible(100, idle, false));
+    assert(atc_lane_blink(turn, idle, true).direction == 0);
+    const bool active = atc_display_icon_blink_active(turn, 100, 150, 100, request, false);
+    assert(active);
+    for (bool phase : {false, true}) {
+      const auto lane = atc_lane_blink(turn, active, atc_maneuver_icon_visible(100, active, phase));
+      assert(lane.direction == (turn % 2 ? 1 : 2) && lane.visible == phase);
+    }
+    assert(!atc_display_icon_blink_active(turn, 100, 99, 150, request, false));
+    assert(!atc_display_icon_blink_active(turn, 100, 150, 99, request, false));
+    assert(!atc_display_icon_blink_active(turn, 100, 150, 150, request, true));
+  }
+  assert(vehicle_navi_hud::atc_intent_active(1, "atc left"));
+  assert(vehicle_navi_hud::atc_intent_active(2, "atc right"));
+  assert(!vehicle_navi_hud::atc_intent_active(1, "turn left done"));
+  assert(!vehicle_navi_hud::atc_intent_active(2, "atc right canceled"));
+  for (int turn : {7, 8}) {
+    assert(!atc_guide_icon_blink_active(turn, 100, 200.0f, true, false));
+  }
+
+  for (int maneuver : {1, 2, 3, 4}) {
     assert(atc_guide_icon_blink_active(maneuver, 100, 200.0f, true, false));
     assert(!atc_guide_icon_blink_active(maneuver, 100, 200.0f, true, true));
     assert(!atc_guide_icon_blink_active(maneuver, 100, 200.0f, false, false));
