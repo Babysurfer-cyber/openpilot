@@ -44,10 +44,14 @@ def hud_module(monkeypatch):
   raylib.GREEN = Color(0, 255, 0, 255)
   raylib.YELLOW = Color(255, 255, 0, 255)
   for name in (
+    "draw_circle",
+    "draw_circle_v",
     "draw_line_ex",
+    "draw_rectangle",
     "draw_rectangle_gradient_v",
     "draw_rectangle_rounded",
     "draw_rectangle_rounded_lines_ex",
+    "draw_ring",
     "draw_text_ex",
     "draw_texture_pro",
   ):
@@ -158,6 +162,10 @@ def test_direct_hud_param_reads_are_isolated_to_refresh():
     ("_refresh_hud_params", "ShowTpms"),
     ("_refresh_hud_params", "ShowPlotMode"),
     ("_refresh_hud_params", "LongitudinalPersonality"),
+    # ast.walk is breadth first: the nested ATC reads come after the signal mode
+    ("_refresh_hud_params", "SignalAssistMode"),
+    ("_refresh_hud_params", "AutoTurnControl"),
+    ("_refresh_hud_params", "VehicleNaviAtcMode"),
   ]
 
 
@@ -281,51 +289,75 @@ def test_personality_failure_uses_gap_eight_and_retries_next_frame(hud_module):
   assert params.calls.count("LongitudinalPersonality") == 2
 
 
-def test_speed_limit_snapshot_reads_submaster_once(hud_module):
+def test_panel_snapshot_uses_xspdtype_and_msxy_carrot_man_defaults(hud_module):
   module, fake_ui_state = hud_module
-  carrot_man = SimpleNamespace(xSpdLimit="80", xSignType=2.0, nRoadLimitSpeed=90)
-
-  class CountingSubMaster:
-    def __init__(self):
-      self.calls = 0
-
-    def __getitem__(self, key):
-      assert key == "carrotMan"
-      self.calls += 1
-      if self.calls > 1:
-        raise AssertionError("carrotMan was read more than once")
-      return carrot_man
-
-  fake_ui_state.sm = CountingSubMaster()
   renderer = object.__new__(module.HudRenderer)
+  renderer.set_speed = 100.0
+  carrot_man = SimpleNamespace(xSpdLimit=80, xSpdType=1, activeCarrot=2, desiredSpeed=72, desiredSource="cam",
+                               nRoadLimitSpeed=90, nGoPosDist=0, trafficState=2, xTurnInfo=0)
+  class SM(dict):
+    alive = {"carrotMan": True, "deviceState": True}
 
-  assert renderer._get_speed_limit_info() == (80, 2, 90)
-  assert fake_ui_state.sm.calls == 1
+  sm = SM(carrotMan=carrot_man, deviceState=SimpleNamespace(networkType="wifi"))
+  fake_ui_state.sm = sm
+  snap = renderer._read_panel_snapshot()
+  # The camera kind is carrotMan.xSpdType (there is no xSignType field).
+  assert (snap.x_spd_limit, snap.x_spd_type, snap.active_carrot) == (80, 1, 2)
+  assert (snap.apply_speed, snap.apply_source, snap.n_road_limit, snap.traffic_state_carrot) == (72, "cam", 90, 2)
+  assert snap.wifi
+
+  # apply source is only shown below the cruise speed
+  carrot_man.desiredSpeed = 100
+  assert renderer._read_panel_snapshot().apply_source == ""
+
+  # ms-xy defaults while carrotMan is not alive: no source, LIMIT 30, no destination
+  SM.alive = {"carrotMan": False, "deviceState": False}
+  snap = renderer._read_panel_snapshot()
+  assert (snap.active_carrot, snap.apply_speed, snap.apply_source, snap.n_road_limit, snap.n_go_pos_dist) == \
+    (0, 250.0, "", 30, 0)
+  assert not snap.wifi
 
 
-def test_speed_panel_reuses_one_snapshot(hud_module, monkeypatch):
+def test_speed_panel_reads_one_snapshot_in_msxy_order(hud_module, monkeypatch):
   module, _ = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._blink_timer = 15
   renderer._disp_timer = 63
-  speed_limit_info = (80, 2, 90)
+  snap = module.PanelSnapshot()
   snapshots = []
   calls = []
 
-  monkeypatch.setattr(renderer, "_get_speed_limit_info", lambda: calls.append("snapshot") or speed_limit_info)
-  monkeypatch.setattr(renderer, "_draw_carrot_main_background", lambda bx, by, info: (calls.append("background"), snapshots.append(info)))
-  monkeypatch.setattr(renderer, "_draw_carrot_traffic_light", lambda bx, by: calls.append("traffic"))
-  monkeypatch.setattr(renderer, "_draw_carrot_speed_panel", lambda bx, by: calls.append("speed"))
-  monkeypatch.setattr(renderer, "_draw_carrot_lower_status", lambda bx, by: calls.append("status"))
-  monkeypatch.setattr(renderer, "_draw_carrot_speed_limit_box", lambda bx, by, info: (calls.append("limit"), snapshots.append(info)))
-  monkeypatch.setattr(renderer, "_draw_carrot_device_state", lambda bx, by: calls.append("device"))
-  monkeypatch.setattr(renderer, "_draw_turn_info_hud", lambda rect: calls.append("navigation"))
+  def record(name, *, snap_index=None, result=None):
+    def fn(*args):
+      calls.append(name)
+      if snap_index is not None:
+        snapshots.append(args[snap_index])
+      return result
+    return fn
+
+  monkeypatch.setattr(renderer, "_read_panel_snapshot", lambda: calls.append("snapshot") or snap)
+  monkeypatch.setattr(renderer, "_draw_carrot_main_background", record("background"))
+  monkeypatch.setattr(renderer, "_draw_naver_signal_hud", record("naver", result=False))
+  monkeypatch.setattr(renderer, "_draw_auto_overtake_hud", record("overtake"))
+  monkeypatch.setattr(renderer, "_draw_current_speed_center", record("speed_center", snap_index=1))
+  monkeypatch.setattr(renderer, "_draw_carrot_speed_panel", record("speed", snap_index=2))
+  monkeypatch.setattr(renderer, "_draw_carrot_lower_status", record("status", snap_index=2))
+  monkeypatch.setattr(renderer, "_draw_carrot_speed_limit_box", record("limit", snap_index=2))
+  monkeypatch.setattr(renderer, "_draw_carrot_device_state", record("device"))
+  monkeypatch.setattr(renderer, "_draw_lfa_icon", record("lfa", snap_index=1))
+  monkeypatch.setattr(renderer, "_draw_turn_info_hud", record("navigation"))
+  monkeypatch.setattr(renderer, "_draw_lane_info_hud", record("lanes"))
 
   renderer._draw_set_speed_carrot(module.rl.Rectangle(10, 20, 1000, 600))
 
-  assert calls == ["snapshot", "background", "traffic", "speed", "status", "limit", "device", "navigation"]
-  assert snapshots[0] is speed_limit_info
-  assert snapshots[1] is speed_limit_info
+  assert calls == ["snapshot", "background", "naver", "overtake", "speed_center", "speed", "status", "limit",
+                   "device", "lfa", "navigation", "lanes"]
+  assert all(s is snap for s in snapshots) and len(snapshots) == 5
+  # The signal bar has priority over the overtake label in the same slot.
+  calls.clear()
+  monkeypatch.setattr(renderer, "_draw_naver_signal_hud", record("naver", result=True))
+  renderer._draw_set_speed_carrot(module.rl.Rectangle(10, 20, 1000, 600))
+  assert "overtake" not in calls
   # Painting must not advance animation time; a reused layer skips this method.
   assert renderer._blink_timer == 15
   assert renderer._disp_timer == 63
@@ -515,23 +547,30 @@ def test_tpms_position_follows_show_tpms(hud_module, monkeypatch, show_tpms, exp
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._show_tpms = show_tpms
+  renderer._door_open_start = 0.0
+  renderer._ic_car, renderer._ic_car_door_open = "car", "door"
   fake_ui_state.sm = {
-    "carState": SimpleNamespace(tpms=SimpleNamespace(fl=31, fr=32, rl=33, rr=34)),
+    "carState": SimpleNamespace(tpms=SimpleNamespace(fl=31, fr=32, rl=33, rr=34), doorOpenAny=False),
   }
   calls = []
+  icons = []
   monkeypatch.setattr(renderer, "_draw_tpms_values", lambda bx, by, dw, *values: calls.append((bx, by, dw, values)))
+  monkeypatch.setattr(renderer, "_draw_texture_rect", lambda tex, *rect: icons.append((tex, rect)))
 
   renderer._draw_tpms(module.rl.Rectangle(10, 50, 1000, 750))
 
   assert [call[1] for call in calls] == expected_y
   assert all(call[0] == 885 and call[2] == 80 for call in calls)
   assert all(call[3] == (31.0, 32.0, 33.0, 34.0) for call in calls)
+  # ms-xy: the car icon (180 px) sits only in the lower TPMS group
+  assert icons == ([("car", (795, 580, 180, 180))] if show_tpms in (2, 3) else [])
 
 
 def test_date_text_formats_only_when_minute_key_changes(hud_module, monkeypatch):
   module, _ = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._show_date_time = 1
+  renderer._n_go_pos_dist = 0
   renderer._date_time_minute_key = None
   renderer._date_time_text = ""
   renderer._date_text = ""
@@ -577,6 +616,13 @@ def test_date_text_formats_only_when_minute_key_changes(hud_module, monkeypatch)
   monkeypatch.setattr(module.time, "localtime", lambda: pytest.fail("hidden date HUD read the clock"))
   renderer._draw_date_time(rect)
   assert len(draw_calls) == 8
+  # ms-xy hides the clock during destination guidance (top-left navigation HUD).
+  renderer._show_date_time = 1
+  renderer._n_go_pos_dist = 1200
+  renderer._draw_date_time(rect)
+  assert len(draw_calls) == 8
+  # no text shadow, black outline 3 px, as ms-xy ui_draw_text
+  assert all(kwargs["shadow_offset"] == 0.0 and kwargs["border_width"] == 3.0 for _, kwargs in draw_calls)
 
 
 @pytest.mark.parametrize("reuse", (False, True))
@@ -588,6 +634,8 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   renderer._font_display = object()
   renderer._overlay_state = None
   renderer._blink_timer = renderer._disp_timer = 0
+  renderer._cruise_size = 110.0
+  renderer._auto_text_hidden = False
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: None if reuse else callback(rect))
   calls = []
 
@@ -599,7 +647,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   monkeypatch.setattr(renderer, "_refresh_hud_params", lambda now: calls.append(("params", now)))
   monkeypatch.setattr(renderer, "_draw_date_time", lambda rect: calls.append("date"))
   monkeypatch.setattr(renderer, "_draw_tpms", lambda rect: calls.append("tpms"))
-  monkeypatch.setattr(renderer, "_draw_cruise_speed_animation", lambda rect: calls.append("animation"))
+  monkeypatch.setattr(renderer, "_draw_reverse_dim", lambda rect: calls.append("reverse"))
   monkeypatch.setattr(module.rl, "draw_rectangle_gradient_v", lambda *args: calls.append("header"))
   monkeypatch.setattr(module.time, "monotonic", lambda: 12.5)
 
@@ -610,98 +658,8 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
     "plot",
     "date",
     "tpms",
-  ]) + ["button", "animation"]
-
-
-def test_vehicle_navigation_profile_does_not_force_speed_with_cruise_off(hud_module):
-  module, _ = hud_module
-  sm = {
-    "longitudinalPlan": SimpleNamespace(cruiseTarget=0.0),
-    "carrotMan": SimpleNamespace(
-      vehicleNaviActive=True,
-      vehicleNaviSpeed=105,
-      desiredSpeed=105,
-      desiredSource="hda_section",
-    ),
-  }
-
-  override = module.SetSpeedOverride().compute(sm, set_speed_kph=105)
-
-  assert not override.active
-  assert override.speed_kph == 105
-  assert override.label == "MAX"
-  assert override.speed_color_mode == 0
-  assert not override.force_persist
-
-
-@pytest.mark.parametrize("desired_source", ["hda", "hda_curve", "hda_ramp", "vturn"])
-@pytest.mark.parametrize(
-  ("curve_speed_kph", "is_ramp", "is_metric", "jtype", "jside", "jdist", "expected_label", "expected_text", "expected_badge"),
-  (
-    (85.0, True, True, 1, 2, 220, "ramp", "85", "FORK -> 220m"),
-    (100.0, False, False, 0, 0, 0, "curve", "62", None),
-    (250.0, False, True, 0, 0, 0, None, None, None),
-    (0.0, False, True, 0, 0, 0, None, None, None),
-  ),
-)
-def test_conditional_curve_ramp_and_junction_hud_draws(
-  hud_module, monkeypatch, curve_speed_kph, is_ramp, is_metric, jtype, jside, jdist,
-  expected_label, expected_text, expected_badge, desired_source,
-):
-  module, fake_ui_state = hud_module
-  renderer = object.__new__(module.HudRenderer)
-  renderer._set_speed_override = module.SetSpeedOverride()
-  renderer._txt_speed_bg = object()
-  renderer._font_display = object()
-  renderer._debug_speed_panel = False
-  renderer._engaged = True
-  renderer.is_cruise_set = True
-  renderer.speed = 80.0
-  renderer.set_speed = 100.0
-  renderer._cruise_speed_text_last = None
-  renderer._cruise_speed_animation_text = ""
-  renderer._cruise_speed_animation_time = 0
-  renderer._draw_texture_rect = lambda *args, **kwargs: None
-  fake_ui_state.is_metric = is_metric
-  fake_ui_state.sm = {
-    "carState": SimpleNamespace(),
-    "carrotMan": SimpleNamespace(
-      desiredSpeed=70.0,
-      desiredSource=desired_source,
-      vehicleNaviCurveCurrentSpeed=curve_speed_kph,
-      vehicleNaviCurveIsRamp=is_ramp,
-      vehicleNaviJunctionType=jtype,
-      vehicleNaviJunctionSide=jside,
-      vehicleNaviJunctionDistance=jdist,
-    ),
-    "longitudinalPlan": SimpleNamespace(cruiseTarget=100.0),
-  }
-  draws = []
-  monkeypatch.setattr(module, "draw_text_ui_style", lambda *args, **kwargs: draws.append(args))
-
-  renderer._draw_carrot_speed_panel(140, 600)
-
-  preview_draws = [args for args in draws if args[1] == 485]
-  override_draws = [args for args in draws if args[1] == 390 and args[2] in (555, 500)]
-  curve_source = desired_source in ("hda_curve", "hda_ramp", "vturn")
-  if curve_source:
-    # Curve-family overrides always render in the right-hand curve slot (one number, fixed position), never at x=390.
-    assert not any(args[0] in ("curve", "ramp", "vturn") for args in override_draws)
-    assert len([args for args in preview_draws if args[2] == 555]) == 1
-    assert any(args[0] in ("curve", "ramp", "vturn") and args[2] == 504 for args in preview_draws)
-  elif expected_text is None:
-    assert preview_draws == []
-  else:
-    speed_draw = next(args for args in preview_draws if args[0] == expected_text)
-    label_draw = next(args for args in preview_draws if args[0] == expected_label)
-    assert speed_draw[2:5] == (555, 44, module.COLORS.VEHICLE_NAVI_LAVENDER)
-    assert label_draw[2:5] == (504, 26, module.COLORS.VEHICLE_NAVI_LAVENDER)
-
-  if expected_badge is None:
-    assert not any("FORK" in args[0] or "MERGE" in args[0] for args in draws)
-  else:
-    badge_draw = next(args for args in draws if args[0] == expected_badge)
-    assert badge_draw[1:5] == (390, 465, 24, module.COLORS.VEHICLE_NAVI_LAVENDER)
+    "reverse",
+  ]) + ["button"]
 
 
 def test_turn_info_hud_uses_cjk_display_font_for_road_and_sdi_texts(hud_module, monkeypatch):
@@ -1013,28 +971,579 @@ def test_turn_info_hud_renders_compact_stock_navi_atc_without_goal_eta(hud_modul
   assert texts == []
 
 
-def test_gas_override_uses_vnavi_purple_only_while_vnavi_is_active(hud_module):
-  module, _ = hud_module
-  sm_vnavi = {
-    "longitudinalPlan": SimpleNamespace(cruiseTarget=0.0),
-    "carrotMan": SimpleNamespace(
-      desiredSpeed=45,
-      desiredSource="gas",
-      vehicleNaviAvailable=True,
-      remote="",
-    ),
-  }
-  ov_vnavi = module.SetSpeedOverride().compute(sm_vnavi, set_speed_kph=60)
-  assert (ov_vnavi.active, ov_vnavi.label, ov_vnavi.speed_color_mode) == (True, "gas", 3)
+# ---- ms-xy drawHud speed panel (DrawCarrot::drawHud) ----
 
-  sm_ext = {
-    "longitudinalPlan": SimpleNamespace(cruiseTarget=0.0),
-    "carrotMan": SimpleNamespace(
-      desiredSpeed=45,
-      desiredSource="gas",
-      vehicleNaviAvailable=True,
-      remote="192.168.1.10",
-    ),
-  }
-  ov_ext = module.SetSpeedOverride().compute(sm_ext, set_speed_kph=60)
-  assert (ov_ext.active, ov_ext.label, ov_ext.speed_color_mode) == (True, "gas", 2)
+class PanelSM(dict):
+  def __init__(self, alive=None, valid=None, recv_time=None, **services):
+    super().__init__(**services)
+    self.alive = dict(alive or {})
+    self.valid = dict(valid or {})
+    self.recv_time = dict(recv_time or {})
+
+
+@pytest.fixture
+def panel(hud_module, monkeypatch):
+  module, fake_ui_state = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer.speed = 0.0
+  renderer.set_speed = 100.0
+  renderer._engaged = True
+  renderer._font_display = "font"
+  renderer._blink_timer = 0
+  renderer._cruise_text = "--"
+  renderer._cruise_size = 110.0
+  renderer._cruise_pump = 0.0
+  renderer._atc_enabled = False
+  renderer._auto_text_hidden = False
+  renderer._auto_blink = 0.0
+  renderer._driving_mode_last = 1
+  renderer._road_name_last = ""
+  renderer._auto_mode_log_last = ""
+  renderer._door_open_last = False
+  renderer._door_open_start = 0.0
+  renderer._n_go_pos_dist = 0
+  renderer._longitudinal_personality = 1
+  renderer._signal_assist_mode = 0
+  renderer._panel_max_x = 2160
+  renderer._show_device_state = 1
+  renderer._show_tpms = 0
+  for name in ("_txt_speed_bg", "_traffic_red_icon", "_traffic_green_icon", "_ic_lfa_engaged", "_ic_car",
+               "_ic_car_door_open"):
+    setattr(renderer, name, SimpleNamespace(width=10, height=10, name=name))
+  fake_ui_state.sm = PanelSM()
+  fake_ui_state.is_metric = True
+  clock = [100.0]
+  monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0], localtime=stdlib_time.localtime))
+
+  rec = SimpleNamespace(texts=[], boxes=[], textures=[], circles=[], rings=[], lines=[], rects=[], clock=clock,
+                        renderer=renderer, module=module, ui=fake_ui_state)
+  monkeypatch.setattr(module, "draw_text_ui_style", lambda text, x, y, size, color, **kw: rec.texts.append(
+    SimpleNamespace(text=text, x=x, y=y, size=size, color=color, **kw)))
+  monkeypatch.setattr(renderer, "_draw_round_box", lambda x, y, w, h, fill, **kw: rec.boxes.append(
+    SimpleNamespace(x=x, y=y, w=w, h=h, fill=fill, **kw)))
+  monkeypatch.setattr(module.rl, "draw_texture_pro", lambda tex, src, dst, origin, rot, tint: rec.textures.append(
+    SimpleNamespace(name=tex.name, x=dst.x, y=dst.y, w=dst.width, h=dst.height, tint=tint)))
+  monkeypatch.setattr(module.rl, "draw_circle", lambda x, y, r, color: rec.circles.append((x, y, r, color)))
+  monkeypatch.setattr(module.rl, "draw_circle_v", lambda center, r, color: None)
+  monkeypatch.setattr(module.rl, "draw_ring", lambda c, r0, r1, a0, a1, seg, color: rec.rings.append((c.x, c.y, r0, r1, color)))
+  monkeypatch.setattr(module.rl, "draw_line_ex", lambda a, b, w, color: rec.lines.append((a.x, a.y, b.x, b.y, w, color)))
+  monkeypatch.setattr(module.rl, "draw_rectangle", lambda x, y, w, h, color: rec.rects.append((x, y, w, h, color)))
+  rec.text = lambda value: next(t for t in rec.texts if t.text == value)
+  rec.has_text = lambda value: any(t.text == value for t in rec.texts)
+  rec.clear = lambda: [lst.clear() for lst in (rec.texts, rec.boxes, rec.textures, rec.circles, rec.rings,
+                                                 rec.lines, rec.rects)]
+  return rec
+
+
+@pytest.mark.parametrize("speed, x_limit, x_type, display_limit, display_cam, expected", [
+  (80, 80, 1, 0, False, "WHITE"),
+  (81, 80, 1, 0, False, "ORANGE"),
+  (87.4, 80, 1, 0, False, "ORANGE"),
+  (88, 80, 1, 0, False, "RED"),
+  (95, 80, 22, 0, False, "WHITE"),   # 22 and 4 are not cameras
+  (95, 80, 4, 0, False, "WHITE"),
+  (66, 0, -1, 60, True, "RED"),      # vehicle navigation camera limit
+  (66, 0, -1, 60, False, "WHITE"),   # a display limit with no camera is not a camera
+])
+def test_center_speed_turns_orange_over_and_red_at_110_percent_of_camera(panel, speed, x_limit, x_type,
+                                                                          display_limit, display_cam, expected):
+  module = panel.module
+  panel.renderer.speed = speed
+  snap = module.PanelSnapshot(x_spd_limit=x_limit, x_spd_type=x_type, display_limit=display_limit,
+                              display_limit_camera=display_cam)
+  panel.renderer._draw_current_speed_center(module.rl.Rectangle(0, 0, 2160, 1080), snap)
+  number, unit = panel.texts
+  color = module.rl.WHITE if expected == "WHITE" else getattr(module.MSXY, expected)
+  assert (number.text, number.x, number.y, number.size, number.color, number.border_width) == \
+    (str(int(speed + .5)), 1080, 200, 160, color, 0.0)
+  assert (unit.text, unit.y, unit.size, unit.color) == ("km/h", 245, 40, color)
+  assert number.shadow_offset == 0.0
+
+
+@pytest.mark.parametrize("snap_kwargs, label, value, box", [
+  ({"x_spd_limit": 80, "x_spd_type": 1, "display_limit": 50, "n_road_limit": 60}, "CAM", "80", "RED"),
+  ({"display_limit": 70, "display_limit_camera": True, "n_road_limit": 60}, "CAM", "70", "RED"),
+  ({"display_limit": 70, "n_road_limit": 60}, "LIMIT", "70", "WHITE"),
+  ({"n_road_limit": 60}, "LIMIT", "60", "WHITE"),
+  ({"n_road_limit": 0}, "LIMIT", "-", "WHITE"),
+])
+def test_speed_limit_box_cam_or_limit(panel, snap_kwargs, label, value, box):
+  module = panel.module
+  panel.renderer._draw_carrot_speed_limit_box(140, 850, module.PanelSnapshot(**snap_kwargs))
+  title, number = panel.texts
+  assert (title.text, title.x, title.y, title.size) == (label, 215, 980, 30)
+  assert title.color == (module.MSXY.RED if label == "CAM" else module.rl.WHITE)
+  assert (number.text, number.x, number.y, number.size, number.color) == (value, 215, 1025, 40, module.rl.WHITE)
+  (b,) = panel.boxes
+  assert (b.x, b.y, b.w, b.h, b.line_thickness) == (160, 987, 110, 48, 2)
+  assert b.fill == (module.rl.Color(255, 59, 59, 190) if box == "RED" else module.rl.Color(255, 255, 255, 190))
+
+
+@pytest.mark.parametrize("snap_kwargs, text, fill", [
+  ({}, "APN", (0, 122, 255, 210)),   # ms-xy default road limit 30 counts as a navigation decel source
+  ({"n_road_limit": 0, "x_turn_info": 1}, "APN", (0, 122, 255, 210)),
+  ({"n_road_limit": 0, "cs_limit": 50}, "APN", (0, 122, 255, 210)),
+  ({"n_road_limit": 0, "active_carrot": 2}, "APN", (255, 255, 255, 190)),
+  ({"n_road_limit": 0, "active_carrot": 1}, "APM", (255, 255, 255, 190)),
+  ({"n_road_limit": 0, "active_carrot": 0}, None, None),
+])
+def test_lower_status_apn_box(panel, snap_kwargs, text, fill):
+  module = panel.module
+  panel.renderer._draw_carrot_lower_status(140, 850, module.PanelSnapshot(**snap_kwargs))
+  apn = [t for t in panel.texts if t.text in ("APN", "APM")]
+  boxes = [b for b in panel.boxes if (b.x, b.y) == (285, 987)]
+  if text is None:
+    assert not apn and not boxes
+    return
+  (t,) = apn
+  (b,) = boxes
+  assert (t.text, t.x, t.y, t.size) == (text, 340, 1025, 35)
+  assert (b.fill.r, b.fill.g, b.fill.b, b.fill.a) == fill
+  assert not panel.has_text("Wi-Fi") and not panel.has_text("GPS")
+
+
+def test_lower_status_wifi_gps_labels(panel):
+  module = panel.module
+  panel.ui.sm = PanelSM(gpsLocationExternal=SimpleNamespace(hasFix=True))
+  panel.renderer._draw_carrot_lower_status(140, 850, module.PanelSnapshot(wifi=True))
+  wifi, gps = panel.text("Wi-Fi"), panel.text("GPS")
+  assert (wifi.x, wifi.y, wifi.size) == (340, 980, 30)
+  assert (gps.x, gps.y, gps.size) == (90, 980, 30)
+
+
+@pytest.mark.parametrize("personality, bars", [(0, 1), (1, 2), (2, 3), (3, 4)])
+def test_gap_bars_are_white_with_no_gap_number(panel, personality, bars):
+  module = panel.module
+  panel.renderer._longitudinal_personality = personality
+  panel.renderer._draw_carrot_lower_status(140, 850, module.PanelSnapshot())
+  gap_boxes = [b for b in panel.boxes if b.w == 70]
+  assert len(gap_boxes) == bars
+  assert all(b.fill == module.rl.Color(255, 255, 255, 190) and b.x == 410 for b in gap_boxes)
+  assert [b.y for b in gap_boxes] == [int(1035 - 20 * (i + 1) + 2) for i in range(bars)]
+  assert not any(t.text == str(personality + 1) for t in panel.texts)
+
+
+@pytest.mark.parametrize("model, app, red, green", [
+  (0, 0, (270, 26), (270, 26)),
+  (1, 0, (270, 255), (270, 26)),
+  (2, 0, (270, 26), (270, 255)),
+  (0, 1, (378, 255), (270, 26)),   # the phone app's light is drawn 1.4x
+  (1, 2, (270, 255), (378, 255)),
+])
+def test_traffic_lights_always_drawn_dim_when_off_and_large_for_app(panel, model, app, red, green):
+  module = panel.module
+  panel.renderer._draw_carrot_traffic_light(140, 850, module.PanelSnapshot(traffic_state=model,
+                                                                           traffic_state_carrot=app))
+  r, g = panel.textures
+  assert (r.name, r.w, r.tint.a) == ("_traffic_red_icon", red[0], red[1])
+  assert (g.name, g.w, g.tint.a) == ("_traffic_green_icon", green[0], green[1])
+  assert (r.x + r.w // 2, r.y + r.w // 2) == (475, 917)
+  assert (g.x + g.w // 2, g.y + g.w // 2) == (401, 996)
+
+
+@pytest.mark.parametrize("mode, atc, text, fill, text_color", [
+  (1, False, "ECO", (0, 255, 148, 210), "WHITE"),
+  (2, False, "SAFE", (255, 149, 0, 210), "WHITE"),
+  (3, False, "NORM", (255, 255, 255, 210), "BLACK"),
+  (3, True, "NORM", (255, 228, 158, 210), "BLACK"),
+  (4, False, "FAST", (255, 59, 59, 210), "WHITE"),
+  (5, False, "AUTO", (0, 255, 148, 210), "WHITE"),
+  (5, True, "AUTO", (169, 118, 0, 210), "WHITE"),
+  (0, False, "ERRM", (0, 122, 255, 210), "WHITE"),
+])
+def test_driving_mode_badge_colors(panel, mode, atc, text, fill, text_color):
+  module = panel.module
+  panel.renderer._atc_enabled = atc
+  label, box, color = panel.renderer._driving_mode_badge(mode)
+  assert label == text
+  assert (box.r, box.g, box.b, box.a) == fill
+  assert color == getattr(module.rl, text_color)
+  panel.renderer._auto_text_hidden = True
+  assert (panel.renderer._driving_mode_badge(mode)[2].a == 0) == (mode == 5)
+
+
+def panel_state_sm(mode=5, road="", log="", carrot_cruise=0, door=False, go_pos=0):
+  return PanelSM(alive={"carrotMan": True},
+                 longitudinalPlan=SimpleNamespace(myDrivingMode=mode),
+                 carrotMan=SimpleNamespace(szPosRoadName=road, nGoPosDist=go_pos),
+                 carState=SimpleNamespace(carrotCruise=carrot_cruise, logCarrot=log, doorOpenAny=door))
+
+
+def step_panel(panel, sm, ticks=1.0):
+  panel.renderer._update_msxy_panel_state(sm, sm["carState"], ticks)
+  return panel.renderer._auto_text_hidden
+
+
+@pytest.mark.parametrize("ticks", [1.0, 2.0])
+def test_auto_badge_blinks_three_seconds_on_entering_auto_independent_of_frame_rate(panel, ticks):
+  panel.renderer._driving_mode_last = 3
+  frames = int(60 / ticks)
+  hidden = [step_panel(panel, panel_state_sm(), ticks) for _ in range(frames)]
+  assert any(hidden) and not all(hidden)
+  # 0.5 s visible / hidden phases at the nominal 20 Hz clock
+  assert hidden[:int(5 / ticks)] == [False] * int(5 / ticks)
+  assert step_panel(panel, panel_state_sm(), ticks) is False
+  assert panel.renderer._auto_blink == 0
+  assert [step_panel(panel, panel_state_sm(), ticks) for _ in range(10)] == [False] * 10
+
+
+def test_auto_badge_blink_triggers(panel):
+  r = panel.renderer
+  r._driving_mode_last = 5
+  step_panel(panel, panel_state_sm(road="도로"))
+  assert r._auto_blink == 0
+  # a bell in a new road-name text is the auto speed-change announcement
+  step_panel(panel, panel_state_sm(road="🔔 80"))
+  assert r._auto_blink == 59
+  r._auto_blink = 0
+  step_panel(panel, panel_state_sm(road="🔔 80"))
+  assert r._auto_blink == 0
+  # new auto-mode log lines with a known prefix
+  step_panel(panel, panel_state_sm(road="🔔 80", log="Auto speed: 70"))
+  assert r._auto_blink == 59
+  r._auto_blink = 0
+  step_panel(panel, panel_state_sm(road="🔔 80", log="Auto speed: 70"))
+  step_panel(panel, panel_state_sm(road="🔔 80", log="Other: 70"))
+  assert r._auto_blink == 0
+  step_panel(panel, panel_state_sm(road="🔔 80", log="Tollgate IN: 1"))
+  assert r._auto_blink == 59
+  # outside AUTO nothing blinks, and the text stays visible
+  r._auto_blink = 0
+  assert step_panel(panel, panel_state_sm(mode=3, road="🔔 90", log="Auto speed: 60")) is False
+  assert r._auto_blink == 0
+
+
+@pytest.mark.parametrize("ticks, sizes", [
+  (1.0, [145, 138, 131, 124, 117, 110, 110]),
+  (2.0, [145, 131, 117, 110]),
+])
+def test_cruise_number_pumps_five_frames_on_change_independent_of_frame_rate(panel, ticks, sizes):
+  r = panel.renderer
+  observed = []
+  for _ in sizes:
+    step_panel(panel, panel_state_sm(mode=3), ticks)
+    observed.append(r._cruise_size)
+  assert r._cruise_text == "100"
+  assert observed == sizes
+
+
+def test_cruise_number_cc_and_disengaged_text(panel):
+  r = panel.renderer
+  step_panel(panel, panel_state_sm(mode=3, carrot_cruise=1))
+  assert (r._cruise_text, r._cruise_size) == ("CC", 145)
+  r._engaged = False
+  step_panel(panel, panel_state_sm(mode=3))
+  # "--" never pumps; the earlier pump keeps counting down
+  assert (r._cruise_text, r._cruise_size) == ("--", 138)
+  panel.ui.is_metric = False
+  r._engaged = True
+  step_panel(panel, panel_state_sm(mode=3))
+  assert r._cruise_text == "62"
+
+
+def test_door_open_start_and_go_pos_distance_are_tracked(panel):
+  r = panel.renderer
+  panel.clock[0] = 50.0
+  step_panel(panel, panel_state_sm(mode=3, door=True, go_pos=1200))
+  assert (r._door_open_start, r._n_go_pos_dist) == (50.0, 1200)
+  panel.clock[0] = 51.0
+  step_panel(panel, panel_state_sm(mode=3, door=True))
+  assert r._door_open_start == 50.0
+  step_panel(panel, panel_state_sm(mode=3, door=False))
+  panel.clock[0] = 52.0
+  step_panel(panel, panel_state_sm(mode=3, door=True))
+  assert r._door_open_start == 52.0
+
+
+def test_speed_panel_cruise_and_apply_speed(panel):
+  module = panel.module
+  r = panel.renderer
+  r._cruise_text = "100"
+  r._cruise_size = 124.0
+  r._draw_carrot_speed_panel(140, 850, module.PanelSnapshot(apply_speed=72, apply_source="cam"))
+  (bg,) = panel.textures
+  assert (bg.name, bg.x, bg.y, bg.w, bg.h) == ("_txt_speed_bg", 40, 790, 350, 150)
+  cruise = panel.text("100")
+  assert (cruise.x, cruise.y, cruise.size, cruise.color, cruise.border_width) == (140, 900, 124, module.rl.WHITE, 0.0)
+  value, source = panel.text("72"), panel.text("cam")
+  assert (value.x, value.y, value.size, value.color) == (330, 880, 60, module.MSXY.GREY)
+  assert (source.x, source.y, source.size, source.color) == (330, 820, 35, module.MSXY.GREY)
+
+  panel.clear()
+  r._blink_timer = 8
+  r._draw_carrot_speed_panel(140, 850, module.PanelSnapshot(long_active=True, gas_pressed=True))
+  assert panel.text("100").color.a == 0
+  assert [t.text for t in panel.texts] == ["100"]
+
+
+@pytest.mark.parametrize("lat_active, lat_enabled, long_active, drawn", [
+  (False, False, False, False), (True, False, False, True), (False, True, False, True), (False, False, True, True)])
+def test_lfa_icon(panel, lat_active, lat_enabled, long_active, drawn):
+  module = panel.module
+  panel.renderer._draw_lfa_icon(module.rl.Rectangle(0, 0, 2160, 1080),
+                                module.PanelSnapshot(lat_active=lat_active, lat_enabled=lat_enabled,
+                                                     long_active=long_active))
+  assert [(t.name, t.x, t.y, t.w) for t in panel.textures] == ([("_ic_lfa_engaged", 1976, 45, 128)] if drawn else [])
+
+
+def test_device_state_column_and_thresholds(panel):
+  module = panel.module
+  r = panel.renderer
+  r._cpu_temp, r._cpu_temp_text = 80.0, "80°C"
+  r._memory_usage, r._memory_usage_text = 86, "86%"
+  r._disk_usage_text, r._voltage_text = "40%", "12.6V"
+  r._draw_carrot_device_state(module.rl.Rectangle(0, 0, 2160, 1080))
+  values = [t for t in panel.texts if t.size == 60]
+  labels = [t for t in panel.texts if t.size == 40]
+  assert [t.text for t in labels] == ["CPU", "DISK", "MEM", "VOLT"]
+  assert [(t.x, t.y) for t in values] == [(2040, 340), (2040, 470), (2040, 600), (2040, 730)]
+  assert [t.color for t in values] == [module.rl.WHITE, module.rl.WHITE, module.MSXY.RED, module.rl.WHITE]
+  panel.clear()
+  r._cpu_temp = 80.5
+  r._draw_carrot_device_state(module.rl.Rectangle(0, 0, 2160, 1080))
+  assert panel.text("80°C").color == module.MSXY.RED
+  panel.clear()
+  r._show_device_state = 0
+  r._draw_carrot_device_state(module.rl.Rectangle(0, 0, 2160, 1080))
+  assert not panel.texts
+
+
+@pytest.mark.parametrize("elapsed, icon", [(0.2, "_ic_car_door_open"), (0.7, "_ic_car"), (1.1, "_ic_car_door_open")])
+def test_tpms_door_icon_blinks_from_door_open(panel, elapsed, icon):
+  module = panel.module
+  r = panel.renderer
+  r._show_tpms = 2
+  r._door_open_start = 40.0
+  panel.clock[0] = 40.0 + elapsed
+  tpms = SimpleNamespace(fl=35, fr=35, rl=35, rr=35)
+  panel.ui.sm = PanelSM(carState=SimpleNamespace(tpms=tpms, doorOpenAny=True))
+  monkey_values = []
+  r._draw_tpms_values = lambda *args: monkey_values.append(args)
+  r._draw_tpms(module.rl.Rectangle(0, 0, 2160, 1080))
+  (car,) = panel.textures
+  assert (car.name, car.x, car.y, car.w) == (icon, 1945, 860, 180)
+  assert len(monkey_values) == 1
+
+
+@pytest.mark.parametrize("alive, gear, dimmed", [(True, "reverse", True), (True, "drive", False), (False, "reverse", False)])
+def test_reverse_gear_dims_the_onroad_view(panel, alive, gear, dimmed):
+  module = panel.module
+  panel.ui.sm = PanelSM(alive={"carState": alive}, carState=SimpleNamespace(gearShifter=gear))
+  panel.renderer._draw_reverse_dim(module.rl.Rectangle(0, 0, 2160, 1080))
+  assert panel.rects == ([(0, 0, 2160, 1080, module.rl.Color(0, 0, 0, 180))] if dimmed else [])
+
+
+class FakeDisplay:
+  def __init__(self, color=0, held=False):
+    self._color, self._held = color, held
+    self.enabled = []
+
+  def color(self, now):
+    return self._color
+
+  def held(self, now):
+    return self._held
+
+
+def signal_plan(**kwargs):
+  values = {"signalDetectionSuspended": False, "signalAssistAction": 0, "signalObservationColor": 0, "signalFusionApplied": False,
+                "signalFusionPreferredColor": 0, "signalFusionDistanceM": -1, "trafficState": 0}
+  values.update(kwargs)
+  return SimpleNamespace(**values)
+
+
+def draw_assist(panel, mode, plan=None, age=0.05, display=None, max_x=2160):
+  r = panel.renderer
+  r._signal_assist_mode = mode
+  display = display or FakeDisplay()
+  calls = []
+  r._signal_display_reader = SimpleNamespace(read=lambda enabled, now: calls.append(enabled) or display)
+  panel.ui.sm = PanelSM(alive={"longitudinalPlan": plan is not None}, valid={"longitudinalPlan": plan is not None},
+                        recv_time={"longitudinalPlan": panel.clock[0] - age}, longitudinalPlan=plan or signal_plan())
+  r._draw_signal_assist(530, 996, max_x)
+  return calls
+
+
+def test_signal_assist_hidden_when_off(panel):
+  assert draw_assist(panel, 0, signal_plan(signalAssistAction=1)) == []
+  assert not panel.circles and not panel.rings and not panel.texts
+
+
+def test_signal_assist_pause_is_gray_with_two_bars_and_no_dot(panel):
+  draw_assist(panel, 2, signal_plan(signalDetectionSuspended=True, signalAssistAction=1), display=FakeDisplay(1))
+  gray = panel.module.rl.Color(160, 165, 170, 255)
+  assert [ring[-1] for ring in panel.rings] == [gray]
+  assert len(panel.lines) == 2 and all(line[-1] == gray for line in panel.lines)
+  assert panel.circles == [(530, 996, 26, panel.module.rl.Color(20, 25, 30, 200))]
+  assert panel.text("신호보조").y == 1023
+
+
+@pytest.mark.parametrize("action, dot", [(0, None), (1, (255, 75, 75)), (2, (255, 185, 40)), (3, (60, 255, 120))])
+def test_signal_assist_mode_two_ring_is_display_evidence_and_dot_is_action(panel, action, dot):
+  calls = draw_assist(panel, 2, signal_plan(signalAssistAction=action, signalObservationColor=1), display=FakeDisplay(2))
+  assert calls == [True]
+  (ring,) = panel.rings
+  assert (ring[-1].r, ring[-1].g, ring[-1].b) == (60, 255, 120)   # display file, not the plan color
+  dots = [c for c in panel.circles if c[2] == 7]
+  assert [(c[3].r, c[3].g, c[3].b) for c in dots] == ([] if dot is None else [dot])
+  assert not panel.has_text("내비판단 대기")
+
+
+def test_signal_assist_held_display_color_is_dimmed(panel):
+  draw_assist(panel, 1, signal_plan(), display=FakeDisplay(1, held=True))
+  (ring,) = panel.rings
+  assert (ring[-1].r, ring[-1].g, ring[-1].b) == (int(255 * .55), int(75 * .55), int(75 * .55))
+
+
+def test_signal_assist_mode_three_fusion_text_inner_ring_and_dot(panel):
+  module = panel.module
+  draw_assist(panel, 3, signal_plan(signalObservationColor=1, signalFusionApplied=True, signalFusionPreferredColor=2,
+                                    signalFusionDistanceM=45, signalAssistAction=2), display=FakeDisplay(0))
+  outer, inner = panel.rings
+  assert (outer[2], outer[3], outer[-1].r) == (24.5, 27.5, 255)       # the plan's observation colour (red)
+  assert (inner[2], inner[3], inner[-1].g) == (11, 15, 255)           # NAV-preferred green
+  assert [(c[2], c[3].r, c[3].g) for c in panel.circles if c[2] == 6] == [(6, 255, 185)]
+  text = panel.text("7:3 / 45m")
+  assert (text.y, text.size, text.color) == (1044, 13, module.rl.Color(255, 255, 255, 230))
+
+  panel.clear()
+  draw_assist(panel, 3, signal_plan(signalFusionApplied=True, signalFusionDistanceM=-1, trafficState=1))
+  assert panel.has_text("7:3 / 거리미상")
+  assert panel.rings[1][-1].g == 165                                  # fusion with no preferred colour is gray
+
+  panel.clear()
+  draw_assist(panel, 3, signal_plan(trafficState=1))
+  assert panel.has_text("내비판단 대기")
+  assert panel.rings[1][-1].r == 255                                  # model light without NAV priority
+
+
+def test_signal_assist_stale_plan_waits_and_mode_four_has_no_dot(panel):
+  draw_assist(panel, 3, signal_plan(signalFusionApplied=True, signalAssistAction=1), age=0.5, display=FakeDisplay(2))
+  assert panel.has_text("내비판단 대기")
+  assert panel.rings[0][-1].g == 255          # a stale plan falls back to the display colour
+  assert not [c for c in panel.circles if c[2] in (6, 7)]
+
+  panel.clear()
+  calls = draw_assist(panel, 4, signal_plan(signalAssistAction=1, signalFusionApplied=True, signalFusionDistanceM=10))
+  assert calls == [False]
+  assert panel.has_text("내비/콤마") and panel.has_text("7:3 / 10m")
+  assert not [c for c in panel.circles if c[2] in (6, 7)]
+
+
+def test_signal_assist_stays_inside_the_screen(panel):
+  draw_assist(panel, 1, signal_plan(), max_x=540)
+  assert panel.circles[0][:2] == (504, 996)
+
+
+def naver_sm(panel, candidates, *, connected=True, present=True, age_ns=100_000_000):
+  now_ns = int(panel.clock[0] * 1e9)
+  meta = SimpleNamespace(present=present, receivedMonoTimeNanos=now_ns - age_ns)
+  nav = SimpleNamespace(connected=connected, signalHud=SimpleNamespace(meta=meta, candidates=candidates))
+  return PanelSM(alive={"carrotNavi": True}, valid={"carrotNavi": True}, carrotNavi=nav)
+
+
+def lamp(direction, state, remaining=0, valid=False):
+  return SimpleNamespace(direction=direction, state=state, remainingValid=valid, remainingSec=remaining,
+                         groupIndex=0, signalIndex=0)
+
+
+def test_naver_signal_pill_draws_lamps_and_countdown(panel):
+  module = panel.module
+  panel.clock[0] = 100.6     # blink phase "on"
+  panel.ui.sm = naver_sm(panel, [lamp("LEFT", "GREEN_BLINK"), lamp("STRAIGHT", "RED", 23, True)])
+  assert panel.renderer._draw_naver_signal_hud(module.rl.Rectangle(0, 0, 2160, 1080), 20, 765) is True
+  (pill,) = panel.boxes
+  assert (pill.x, pill.y, pill.w, pill.h) == (20, 687, 475, 68)
+  lamps = [c for c in panel.circles if c[2] == 20]
+  assert [c[0] for c in lamps] == [63, 131, 199, 267]
+  assert lamps[0][3] == module.MSXY.RED and lamps[1][3] == module.rl.Color(49, 57, 67, 245)
+  assert len(panel.lines) == 3 and all(line[-1] == module.MSXY.GREEN for line in panel.lines)
+  countdown = panel.text("23")
+  assert (countdown.x, countdown.size, countdown.color, countdown.align) == (325, 44, module.MSXY.RED, "left_center")
+
+  panel.clear()
+  panel.clock[0] = 101.0     # blink phase "off": the blinking left arrow is dark
+  panel.ui.sm = naver_sm(panel, [lamp("LEFT", "GREEN_BLINK"), lamp("STRAIGHT", "RED", 3, True)])
+  assert panel.renderer._draw_naver_signal_hud(module.rl.Rectangle(0, 0, 2160, 1080), 20, 765)
+  assert all(line[-1] == module.rl.Color(86, 97, 112, 235) for line in panel.lines)
+  assert panel.text("--").color == module.rl.Color(255, 255, 255, 155)   # under the minimum countdown
+
+
+@pytest.mark.parametrize("kwargs, rect_width, hud_top", [
+  ({"present": False}, 2160, 765), ({"connected": False, "present": False}, 2160, 765),
+  ({"age_ns": 3_000_000_000}, 2160, 765), ({}, 480, 765), ({}, 2160, 80)])
+def test_naver_signal_pill_needs_fresh_data_and_room(panel, kwargs, rect_width, hud_top):
+  module = panel.module
+  panel.ui.sm = naver_sm(panel, [lamp("STRAIGHT", "GREEN")], **kwargs)
+  assert panel.renderer._draw_naver_signal_hud(module.rl.Rectangle(0, 0, rect_width, 1080), 20, hud_top) is False
+  assert not panel.boxes and not panel.texts
+
+
+@pytest.mark.parametrize("state, text, color", [
+  (0, None, None),
+  (1, "추월 대기", (255, 200, 60)),
+  (2, "추월 중", (0, 255, 148)),
+  (3, "복귀 대기", (120, 200, 255)),
+  (4, "추월: 좌측 조향", (255, 200, 60)),
+  (5, "복귀: 우측 조향", (255, 200, 60)),
+])
+def test_auto_overtake_pill(panel, state, text, color):
+  module = panel.module
+  panel.ui.sm = PanelSM(alive={"modelV2": True}, valid={"modelV2": True},
+                        modelV2=SimpleNamespace(meta=SimpleNamespace(autoOvertakeState=state)))
+  panel.renderer._draw_auto_overtake_hud(module.rl.Rectangle(0, 0, 2160, 1080), 20, 765)
+  if text is None:
+    assert not panel.texts and not panel.boxes
+    return
+  (label,) = panel.texts
+  assert (label.text, label.x, label.y, label.size, label.align) == (text, 257.5, 721.0, 42, "center")
+  assert (label.color.r, label.color.g, label.color.b) == color
+  assert [(b.x, b.y, b.w, b.h) for b in panel.boxes] == [(20, 687, 475, 68)]
+
+
+def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
+  module, _ = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer._show_plot_mode = 0
+  renderer._overlay_state = SimpleNamespace(key=1, enabled=True, urgent=False)
+  renderer._blink_timer = renderer._disp_timer = 0
+  renderer._cruise_size, renderer._auto_text_hidden = 110.0, False
+  keys = []
+  renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: keys.append(key))
+  renderer._refresh_hud_params = lambda now: None
+  renderer._plot_renderer = SimpleNamespace(update=lambda mode: None)
+  renderer.is_cruise_available = False
+  renderer._exp_button = SimpleNamespace(render=lambda rect: None)
+  renderer._font_display = object()
+  rect = module.rl.Rectangle(0, 0, 1000, 600)
+  renderer._render(rect)
+  renderer._cruise_size = 117.0
+  renderer._render(rect)
+  renderer._auto_text_hidden = True
+  renderer._render(rect)
+  assert len(set(keys)) == 3
+
+
+IMAGES = Path(__file__).parents[2] / "assets" / "images"
+
+
+def _png_size(path):
+  data = path.read_bytes()[:24]
+  assert data[:8] == b"\x89PNG\r\n\x1a\n"
+  return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def test_hud_textures_exist_and_cluster_speed_background_is_untouched():
+  for path in ast.literal_eval(repr([n.args[0].value for n in ast.walk(ast.parse(HUD_RENDERER_PATH.read_text(encoding="utf8")))
+                                     if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "texture"
+                                     and n.args and isinstance(n.args[0], ast.Constant)])):
+    assert (IMAGES.parent / path).is_file(), path
+  sizes = {name: _png_size(IMAGES / f"{name}.png") for name in (
+    "hud_speed_bg", "hud_traffic_red", "hud_traffic_green", "LFA_Engaged", "car", "car_door_open",
+    "turn_l", "turn_r", "turn_u", "lane_change_l", "lane_change_r", "speed_bg")}
+  assert sizes["hud_speed_bg"] == (306, 108)
+  assert sizes["hud_traffic_red"] == sizes["hud_traffic_green"] == (256, 256)
+  assert sizes["LFA_Engaged"] == sizes["car"] == sizes["car_door_open"] == (128, 128)
+  assert {sizes[n] for n in ("turn_l", "turn_r", "turn_u", "lane_change_l", "lane_change_r")} == {(268, 268)}
+  # The USB cluster renderer keeps using its own speed background geometry.
+  assert sizes["speed_bg"] == (307, 115)

@@ -1,6 +1,5 @@
 """Display cadence, urgent invalidation and nested render-target contracts."""
 import importlib.util
-import ast
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -203,37 +202,3 @@ def test_camera_and_critical_states_invalidate_both_layers(layer_env):
   camera.is_connected.return_value = False
   state.update(ui, camera, 0, 0)
   assert state.key != old
-
-
-@pytest.mark.parametrize('family', ('onroad',))
-def test_speed_popup_duration_does_not_depend_on_paint_cadence(layer_env, family):
-  _, _, rl, _, clock = layer_env
-  source = Path(__file__).parents[1] / family / 'hud_renderer.py'
-  tree = ast.parse(source.read_text(encoding='utf8'))
-  cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'HudRenderer')
-  methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and
-             n.name in ('_draw_cruise_speed_animation', '_update_cruise_speed_animation')]
-  constants = [n for n in tree.body if isinstance(n, ast.Assign) and
-               any(isinstance(t, ast.Name) and t.id.startswith('CRUISE_SPEED_ANIMATION_') for t in n.targets)]
-  draws = []
-  namespace = {'rl': rl, 'COLORS': SimpleNamespace(CARROT_GREEN=rl.GREEN), 'time': SimpleNamespace(monotonic=lambda: clock.now),
-               'draw_text_ui_style': lambda *a, **kw: draws.append((a[1], a[2], a[3]))}
-  exec(compile(ast.Module(body=constants+methods, type_ignores=[]), str(source), 'exec'), namespace)
-  midpoints = []
-  for period in (.05, .1):
-    renderer = SimpleNamespace(_cruise_speed_text_last='', _cruise_speed_animation_time=0,
-                               _cruise_speed_animation_text='', _font_display=object(),
-                               _txt_speed_bg=SimpleNamespace(width=350, height=150))
-    clock.now = 10.0
-    namespace['_update_cruise_speed_animation'](renderer, '80')
-    rect = rl.Rectangle(0, 0, 2160, 1080)
-    for i in range(round(.2 / period)+1):
-      clock.now = 10.0 + i*period
-      namespace['_draw_cruise_speed_animation'](renderer, rect)
-    midpoints.append(draws[-1])
-    before = len(draws)
-    clock.now = 10.5
-    namespace['_draw_cruise_speed_animation'](renderer, rect)
-    assert len(draws) == before
-    assert renderer._cruise_speed_animation_time == 0
-  assert midpoints[0] == midpoints[1]
