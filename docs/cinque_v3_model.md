@@ -7,7 +7,7 @@ including its pinned Cinque v3 runtime, AGNOS 19.8 Bluetooth image and remote
 controls. After validation, the user retired `carrot-cinque_v3`; `carrot-wip`
 now maintains this same eGPU artifact and the complete merged history. The
 internal-GPU driving model stays unchanged. Driver monitoring separately moves
-to Super Leicht; see [the integration review](cinque_v3_integration_20260919.md).
+to Super Leicht; see [the integration review](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/cinque_v3_integration_20260919.md).
 The original experiment and its validation history follow below.
 
 `carrot-cinque_v3` was created on 2026-09-17 from `carrot-wip`

@@ -1,5 +1,11 @@
 # Repository memory
 
+- ms-xy1.0: this branch is the 2022 EV6 (HDA2) + comma 3X build with driver
+  monitoring off. The dated carrot-wip development notes were removed from
+  docs/; references below point to carrot-wip commit 30e69c658 where they
+  still exist. Notes about other brands, Jetson, eGPU or comma four describe
+  code that is not in this branch.
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests
@@ -443,7 +449,7 @@
   segment+6.720s versus no baseline initiation in that request; no physical or
   closed-loop completion claim.1562 local checks pass,2skip/26Linux-native
   safety deselected,25Wiki checks pass. Native CI follows publication. No device
-  writes. See docs/atc_native_lane_20261122.md; private evidence in task
+  writes. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/atc_native_lane_20261122.md; private evidence in task
   work/log1209 (full rlog/qcamera SHA-matched to read-only vehicle originals).
   Published bd6e537 passes Linux signal, Jetson, docs and Wiki CI. Correct the
   web catalog test's obsolete500m expectation;31web checks pass locally.
@@ -537,7 +543,7 @@
   two boundary-return.17added events have sampled video,25unavailable; parked-car
   avoidance is also admitted, so false-indication rate unproven.1196localpass/
   9platformskip and25Wiki tests. No vehicle writes/physical proof. CI follows
-  publication. Details docs/indicator_replay_20261114.md and private scratch
+  publication. Details https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_replay_20261114.md and private scratch
   2026-11-20-manual-indicator-fix/INDEX.md.
 
 - 2026-11-19 late: Owner explicitly requests Jetson-first Fairy Tale testing
@@ -578,7 +584,7 @@
   contract/slices exact,40CPU recurrent frames finite/parser/cereal pass.
   No NAV inputs. Official Chestnut60samples mean39.39/max39.92, not own hardware.
   Hold Fairy catalog/pins until exact PKL and native external validation.
-  See docs/fairy_tale_model_review_20261119.md, updated Cheddar review and
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/fairy_tale_model_review_20261119.md, updated Cheddar review and
   private scratch2026-11-19-cheddar-install and2026-11-19-fairy-tale.
 
 - 2026-11-19: Owner requests official-condition Cheddar comparison and runtime
@@ -598,7 +604,7 @@
   No road-load/thermal or physical-driving validation, installed vehicle changes,
   Params/control writes. Device disconnected during a later fresh QCOM compile;
   completion/raw-result retrieval/scratch cleanup await reconnection. Full build
-  and broader CI follow publication. See docs/cheddar_model_review_20261118.md
+  and broader CI follow publication. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/cheddar_model_review_20261118.md
   and private scratch2026-11-19-cheddar-integration.
 
 - 2026-11-18: Cheddar GPU follow-up isolates the first QCOM failure to constant
@@ -617,7 +623,7 @@
   Hold model/default/catalog/runtime-pin replacement; production state/reset/
   recovery integration and representative deadlines remain. No vehicle install
   or Params/control changes. Native CPU CI follows publication. Review
-  docs/cheddar_model_review_20261118.md; private scratch2026-11-18-cheddar-runtime.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/cheddar_model_review_20261118.md; private scratch2026-11-18-cheddar-runtime.
 
 - 2026-11-18: Owner replaces PR582 point shedding with equivalent computation
   reuse. Decode vision association fields lazily once per lead per detector
@@ -751,7 +757,7 @@
   actual SubMaster receipt/receiver feedback unavailable; no perfect-rate claim.
   Local889indicator+77Bluetooth pass/8platformskip. No live vehicle writes.
   Evidence .analysis/archive/2026-11-15/indicator-fixes/INDEX.md and
-  docs/indicator_replay_20261114.md follow-up.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_replay_20261114.md follow-up.
 
 - 2026-11-15: PreparationDeferred previously unwound daemon.main and closed the
   USB/network owner even when only engine readiness/offroad admission was pending.
@@ -803,7 +809,7 @@
   Normal GitPull/full comma restart.
   CAN transmit fault and moving ACK-loss causes remain unresolved. No live
   writes/actuation or physical proof of Nov15 corrections. Evidence
-  .analysis/archive/2026-11-15/indicators, docs/indicator_replay_20261114.md.
+  .analysis/archive/2026-11-15/indicators, https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_replay_20261114.md.
 
 
 - 2026-11-14: SD/NVMe Super image uses reviewed R2 initrd PARTUUID resolution,
@@ -861,7 +867,7 @@
   2platform skips; native MSVC and ESP32 core3.3.5 build pass. B1 release5 app651488B,
   SHA256bf60f950cf3f1334fd9e4fe932a55b45a1e2cf2a2d521207196a6884b79a3b4b.
   Normal GitPull/restart plus existing authenticated idle B1 OTA. No live writes
-  or physical hold proof. Details docs/indicator_replay_20261114.md and private
+  or physical hold proof. Details https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_replay_20261114.md and private
   .analysis/archive/2026-11-14/indicators.
 
 - 2026-11-12: Owner requests SD-only automatic Super firmware provisioning.
@@ -951,7 +957,7 @@
   baseline commands within2.99e-8. Initial candidate100/50/100 adds mean-.022
   m/s² at46..55s; Ki100 adds-.044. This is an estimate with recorded motion
   fixed. Optimal gains/physical response/incident correspondence unverified.
-  Details docs/comma_pedal.md, private archive2026-11-11/ray-tuning.
+  Details https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/comma_pedal.md, private archive2026-11-11/ray-tuning.
 
 - 2026-11-11: Ioniq5 b4dcfe6ce00fe149 route8/7..10 on ed157919 confirms
   ShareData0/xiaoge stopped, little-core load64..76%, but model56.29ms and
@@ -979,7 +985,7 @@
   vehicle calibration/feedback review. Both handovers restartgas0, ramp.02/40ms,
   raw8pairs reproduce, with about1m/s² decel. Additional route incident match
   unconfirmed. Both rlogsdf90dirty versus suppliedheaderecdd. No production
-  change or validated fix. See docs/comma_pedal.md and private Ray archive.
+  change or validated fix. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/comma_pedal.md and private Ray archive.
 
 - 2026-11-11: Casper owner supplies normal 1f02/0,1 on older2ea4415ac,
   recorded Nov11 on same ac960474 as Nov9 failure1ef4/12 b1c827468f.
@@ -993,7 +999,7 @@
   saved PandaSignatures differs, good early-boot versus baduptime729s confound
   rollback inference. Failure NAS11..14 empty, archived12 available. Upstream
   freeze trigger/causal commit unresolved. No production change. Details in
-  docs/casper_scc_input_20261109.md, private archive2026-11-11/casper-version.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/casper_scc_input_20261109.md, private archive2026-11-11/casper-version.
 
 - 2026-11-11: Owner requests state2 trial after I5PE11c8/2 rollback with real
   radar lead41 maintained. Camera-SCC final ACCMode1/StopReq1 now promotes
@@ -1060,7 +1066,7 @@
   four tools.jetlink Bluetooth imports as baseline0df836. Code7d337b0549 plus
   coneb8f7f3b405; NAS scheduled replay7d337 verified1196 frames/hash/public page.
   Normal GitPull/full comma restart, no vehicle installation or physical hold
-  proof. See docs/casper_scc_input_20261109.md and docs/canfd_signal_stop_object_20261109.md.
+  proof. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/casper_scc_input_20261109.md and https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_signal_stop_object_20261109.md.
 
 - 2026-11-09: Ioniq 5 PE route 11bb/7 camera shows a manual move into the
   right lane near 37 s. Speed fell from above 30 to 26.43 km/h during approach;
@@ -1404,7 +1410,7 @@
   never directly deletes markers, starts GPU or reboots. Desktop416+web19 pass,
   isolated web build/Ruff pass. No vehicle/CAN/model/Jetson writes. Initial fault
   and physical cure unverified; reporter JSONs not supplied. GitPull/full comma
-  reboot. See docs/egpu_rejection_recovery_20261106.md.
+  reboot. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/egpu_rejection_recovery_20261106.md.
 
 - On 2026-11-05, owner reports ATC indicator-associated warnings while driving,
   then explicitly requests PC-only fix/test/push and will apply after exercise.
@@ -1434,7 +1440,7 @@
   Full124489frame audit changes677 vision-only L1 frames in33logs to radar,
   no L2/risk identity changes. Local1847pass/4skip and Ruff pass. Actual road
   acceleration untested; NAS graph retains recorded commands. See
-  docs/id4_vision_transition_20261105.md; private evidence under .analysis/archive.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/id4_vision_transition_20261105.md; private evidence under .analysis/archive.
 
 - On 2026-11-05, owner requests Light speed 2 b92fc482 as an additional shared
   eGPU/Jetson choice, keeping old Light speed. Official PKL b4dead3e/767228907B,
@@ -1443,7 +1449,7 @@
   wrap rule, so retain old backport only for d39227. Add exact-runtime cooperative
   USB wait/captured copies and native compatibility CI. Signed selected-model
   host delivery required. Parked physical testing authorized before19:40; do not
-  treat desktop metadata/CI as road acceptance. See docs/light_speed_2_model_20261105.md.
+  treat desktop metadata/CI as road acceptance. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/light_speed_2_model_20261105.md.
   Published9faaee0ab9; native Light2 five/Jetson2364 checks pass. Owner car retained
   concurrent CAN-task f8e02ee19d, normal comma reboot selects Light2. ONNX downloaded
   on Jetson and reboot requested; owner then explicitly PAUSED Jetson work due to
@@ -1500,7 +1506,7 @@
   label becomes comma USB setup blocked. Automatic NCM fallback retains the
   cause at the start of its bounded error. Default opt-in/offroad/identity and
   ownership checks still govern release. No marker enrollment/live device writes.
-  See docs/jetlink_konik_usb_recognition_20261023.md diagnostic table.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_konik_usb_recognition_20261023.md diagnostic table.
 
 - On 2026-11-05, owner requests review/integration of PR570/571. PR570 final
   5f6712c422 doubles Ray command increment above neutral264/497; cap0.70 maps
@@ -1527,7 +1533,7 @@
   logs only. Desktop128 plus pinned matcher pass; eGPU41834213643 passes505+57,
   native old3/2skip and Light5 plusWeb. Jetson41834213685 passes5+2330/56skip
   and supporting suites/Windows; docs pass. Physical USB wrap untested.
-  No live writes/CAN/Jetson bundle. See docs/usb_wrap_curve_comparison_20261104.md.
+  No live writes/CAN/Jetson bundle. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/usb_wrap_curve_comparison_20261104.md.
 
 
 - On 2026-11-04, owner reports unintended steering with AutoEngage0 after the
@@ -1540,7 +1546,7 @@
   Production helper+full cruise+lateral-gate regression old7fail/2pass, new9pass;
   combined368 desktop pass. UTF8 required for pre-existing VW metadata reads on
   Windows. No live vehicle writes or individual complaint log validation.
-  GitPull/comma restart. See docs/ev5_cluster_corner_display.md correction.
+  GitPull/comma restart. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/ev5_cluster_corner_display.md correction.
 
 
 - On 2026-11-03, owner requests PR569 Comma Pedal review/integration with emphasis
@@ -1553,7 +1559,7 @@
   safety/profile-switch and Python/Cython checks added to SignalCI. Contributor
   limited-acceleration symptom remains unresolved; no vehicle/settings/CAN work.
   Normal GitPull/reboot includes Panda rebuild/signature verification. See
-  docs/comma_pedal.md; private comparison artifacts under .analysis.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/comma_pedal.md; private comparison artifacts under .analysis.
 
 
 - On 2026-11-03, EV5 corner-display review finds eight full logs and the earlier
@@ -1566,7 +1572,7 @@
   retry, SET/resume retain CC.enabled. Existing control-side SCC/Panda unchanged.
   258 desktop packet/entry tests and25 Wiki pass; native ALT2 added to Signal CI.
   No live CAN/install/reboot or physical cure claim. Git Pull/comma restart.
-  See docs/ev5_cluster_corner_display.md; raw evidence private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/ev5_cluster_corner_display.md; raw evidence private.
 
 
 - On 2026-11-03, owner requests comma0c40995 low-speed curvature review/adoption.
@@ -1597,7 +1603,7 @@
   torque350+0.5s trial advances morningone0.204s, priornone; stronger confirmation
   addsnothing. Unconditional0.5s adds roadside candidate. Manual timing unchanged.
   No vehicle writes/CAN/reboot/bundle. GitPull/comma restart. See
-  docs/indicator_morning_review_20261103.md. Raw evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_morning_review_20261103.md. Raw evidence private.
   Source1196a59d34 published. Native41535582601 1285/40skip/362subtests;
   Jetson41535583787 2329/56skip+232/62/94/119/11/11 andWindows pass. eGPU/docs
   pass. Localweb52+30 pass after oldtoggle expectation update. Wiki c815bd5
@@ -1618,7 +1624,7 @@
   torque can occur while still approaching; torque+0.05mretreat trial improves
   oneend55ms. Manual tuning stays OFFLINE/unchanged. No live writes/CAN/reboot
   or Jetson bundle; normal GitPull/comma restart. See
-  docs/indicator_timing_review_20261102.md; raw evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_timing_review_20261102.md; raw evidence private.
   Published08f99d4e41; CI41452434830 passes2224/56skip plus232/62/94/119/11/11
   andWindows; first41451133382 stalled HUD/cancelled after same-source pass.
   Fullbuild41451133200,eGPU/docs pass; Wiki d06cf2d three pages hash-verified.
@@ -1641,7 +1647,7 @@
   Source6054829dc8 published. Signal41273870185 1277/40skip/362subtests;
   Jetson41273870206 2214/56skip+232/62/94/119/11/11 andWindows pass.
   eGPU/docs pass; Wiki7589726->c8a0cf2 ninepages reviewed/current.
-  See docs/manual_indicator_response_20261101.md; raw evidence private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/manual_indicator_response_20261101.md; raw evidence private.
 
 
 - On 2026-11-01, owner requests C3/C4/USB HUD automatic-indicator reasons and
@@ -1652,7 +1658,7 @@
   Local679pass/2skip plus29 C3 HUD checks and rendered examples verified.
   Native Signal41267728745/Jetson41267728721 and eGPU/docs pass. Signed N16
   5fd3d09fa4/Flip18de2568b0/Lightcda6a9f2bb bundles1167files each, signatures
-  and HTTPS hashes verified. Catalog/model identities unchanged; MD remains retired. No live writes/reboot/CAN/road claim. See docs/indicator_display_20261101.md.
+  and HTTPS hashes verified. Catalog/model identities unchanged; MD remains retired. No live writes/reboot/CAN/road claim. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_display_20261101.md.
 
 - On 2026-11-01, owner approves indicator reconstruction with two default-OFF
   ModelDesireIndicator/ModelPathIndicator options, manual target-confidence10%
@@ -1670,7 +1676,7 @@
   362subtests; Jetson41265772883 broad2174/56skip plus232/62/94/119/11/11 and
   Windows pass. eGPU/docs/Wiki CI pass; Wiki15 affected pages current/hash verified.
   No live writes/CAN/reboot/Jetson bundle.
-  See docs/indicator_reconstruction_20261101.md. Raw evidence private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_reconstruction_20261101.md. Raw evidence private.
 
 
 - On 2026-11-01, owner requests880b40e1 review/integration plus attached Flip
@@ -1684,7 +1690,7 @@
   287pass; eGPU41265046121 passes427+57/oldnative3+1skip/newnative4 andWeb.
   Jetson41265046147 broad2137/56skip and supporting suites/Windows pass.
   UpstreamPR39187 attributes35% non-JIT slowdown; no localGPU speedup claim.
-  See docs/egpu_jit_copy_tlb_review_20261101.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/egpu_jit_copy_tlb_review_20261101.md.
 
 
 - On 2026-11-01, owner replaces manual-indicator adjacent-lane gate with left
@@ -1697,7 +1703,7 @@
   Seg4 hold reset correlates carrotMan350ms gap; nextleft cue duringlatInactive
   consumed/no restart. Turn/model-probability behavior NOT changed or cured.
   Desktop540/Wiki25 pass; no live writes/CAN/road acceptance, no Jetson bundle.
-  See docs/manual_indicator_directional_gates_20261101.md; raw evidence private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/manual_indicator_directional_gates_20261101.md; raw evidence private.
 
 - Later on 2026-10-31, EV6 nine full logs/110415270B hash-matched confirm same
   Light speed33ba/mici USB AMD. Cameras10800each consecutive; ordinary34skips/
@@ -1710,7 +1716,7 @@
   so exact stall stage unproven. USB5000active/no incident disconnect in excerpt.
   No process restart/thermal/sensor rejection, no tinygrad causal A/B. Report-only;
   same-device matched-package comparison plus finer failure stages needed.
-  See docs/light_speed_locationd_review_20261031.md; raw/private/no live writes.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/light_speed_locationd_review_20261031.md; raw/private/no live writes.
 
 
 - On 2026-10-31, supplied Oct30/10bf0a56 partial rlog confirms Light speed
@@ -1723,7 +1729,7 @@
   f0667cf6+02e698. No global revert needed; do not mix Light33ba with old runtime.
   No causal tinygrad A/B or proven cure; report-only, no runtime/selection/device
   changes. JetsonONNX/TRT unaffected by revert; hardware validation needs power.
-  See docs/light_speed_locationd_review_20261031.md; raw evidence stays private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/light_speed_locationd_review_20261031.md; raw evidence stays private.
 
 
 - On 2026-10-31, owner requests recent-intent manual indication and blocking centre
@@ -1736,7 +1742,7 @@
   all OEM yellow21 and outer confidence<0.5, intentionally blocked by new policy.
   Desktop557+50+2 pass; native publication checks included. No physical acceptance,
   vehicle writes or host bundle. Process.latest event-loss issue remains separate.
-  See docs/manual_indicator_recent_intent_20261031.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/manual_indicator_recent_intent_20261031.md.
 
 
 - On 2026-10-31, owner approves log-only manual boundary observation. Separate
@@ -1749,7 +1755,7 @@
   detector state differences. NOT improved detection/intent or physical validation.
   PC callback-only mean6.815us/P9918.5us/max224.9us, no hardware timing claim.
   Normal GitPull/comma restart, no Jetson bundle/live writes. See
-  docs/manual_boundary_observation_20261031.md; next-drive/video evaluation pending.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/manual_boundary_observation_20261031.md; next-drive/video evaluation pending.
 
 - On 2026-10-31, owner requests turn reliability/straight-through cancellation.
   Comma source allows fresh stopped-D cue with lateral permission; one receiver-
@@ -1762,7 +1768,7 @@
   gate rejected pending evidence. Desktop695+28 pass/26native excluded; 14262-frame
   private117f replay0differences,0usable newGPS/TBT anchors (not road validation).
   No live write/CAN/reboot; normal GitPull/comma restart, no Jetson bundle.
-  See docs/turn_indicator_tracking_20261031.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/turn_indicator_tracking_20261031.md.
 
 - On 2026-10-30, owner requests Light speed PR39173 as an eGPU/Jetson
   choice and review of0152aab4. Add catalog light-speed, exact c7cbe5de PKL
@@ -1776,7 +1782,7 @@
   native old/new runtime3each pass; Jetson40996730849 broad2028/56skip plus
   supporting232/62/94/119/11/11 andWindows pass. No vehicle write, selection,
   restart,CAN or physical inference/road validation. Jetson power needed only
-  for actual download/build/load/inference. See docs/light_speed_model_20261030.md.
+  for actual download/build/load/inference. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/light_speed_model_20261030.md.
 
 
 - Later on 2026-10-30, manual boundary indicator retry becomes3s plus1s valid
@@ -1785,7 +1791,7 @@
   opposite requests retain both origin masks and persist them across restarts.
   No timer replay, CAN/receiver change or live writes. Desktop685 pass/26native
   excluded. Git Pull/comma restart; no Jetson bundle. See
-  docs/indicator_drive_review_20261030.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_drive_review_20261030.md.
 
 - Later on 2026-10-30, owner explicitly changes the 250m add-on rear gate to
   OEM BSD only. This supersedes the corner-distance20m/24.9/25.0 veto for that
@@ -1809,7 +1815,7 @@
   detector replay0->2 candidates, NOT physical acceptance. Left auto sends
   completed but lamps unconfirmed; later stalk presses confirmed. No CAN retry
   or inactive-control bypass, no vehicle writes/reboot. Desktop499/26native
-  excluded. See docs/indicator_drive_review_20261030.md; raw evidence private.
+  excluded. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/indicator_drive_review_20261030.md; raw evidence private.
 
 
 - Later again on 2026-10-30, owner clarifies manual driver-lane indication is
@@ -1822,7 +1828,7 @@
   Wiki25; enabled-feature morning replay14558frames matches pre-merge Wip on
   all LC/desire/arming/ATC fields. Physical detection/lamps unvalidated; no
   vehicle writes/reboot/CAN/model bundle. See
-  docs/manual_lane_indicator_restore_20261030.md. Do not remove this option
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/manual_lane_indicator_restore_20261030.md. Do not remove this option
   when changing/restoring ATC or the separate250m add-on.
 
 
@@ -1836,7 +1842,7 @@
   desire/arming/ATCstate. Older code also fails to start the reported windows;
   code restoration is NOT proof of road cure or audio-only failure. No vehicle
   write/reboot/CAN/model/runtime change. Desktop450pass/26native excluded, Wiki25.
-  See docs/atc_restore_20261030.md; previous review is historical/superseded.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/atc_restore_20261030.md; previous review is historical/superseded.
 
 
 - On 2026-10-30, owner separates existing ATC preparation/announcement from the
@@ -1854,7 +1860,7 @@
   1277pass/40skip and Jetson40968732767 1810pass/56skip plus supporting suites
   and Windows pass. Sourcebd1ea4eb00 published; Wiki a25d12c synchronized.
   No live device writes/CAN/reboot; normal Wip Git Pull/comma restart, no host
-  bundle/model change. See docs/atc_boundary_indicator_review_20261030.md.
+  bundle/model change. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/atc_boundary_indicator_review_20261030.md.
 
 
 - On 2026-10-29, owner separates fixed250m TBT right-indicator helper from
@@ -1881,7 +1887,7 @@
   40466713799 passes1275/40skip/362subtests; eGPU/native/startup checks pass.
   NAS automatic updater SOURCE3c025cb4f5 and actual1196-frame served replay hash
   verified; Wiki068c7f6 published manual regions, auto-sync40467192717 passes.
-  Details:docs/carrot_wip_consolidation_20261027.md. Raw evidence private.
+  Details:https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/carrot_wip_consolidation_20261027.md. Raw evidence private.
 
 - On 2026-10-27, owner authorizes full carrot-nav/carrot-nav-blink integration
   into carrot-wip, vehicle migration, and deletion of BOTH retired remote branches
@@ -1889,7 +1895,7 @@
   Preserve Wip Bosch receiver/replay integration; adopt curated N16/Flip Flop
   catalog, fixed CD210, NAV/Jetson optimizations and indicator/DM changes.
   TBT mode4 remains opt-in; no automatic setting activation or live CAN test.
-  Consolidation report: docs/carrot_wip_consolidation_20261027.md.
+  Consolidation report: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/carrot_wip_consolidation_20261027.md.
 
 - On 2026-10-27, owner narrows proposed TBT right-lane automation to a physical
   right-indicator trigger only. Do NOT change manual/BT lane-change admission or
@@ -1921,7 +1927,7 @@
   engagement/torque, contributor false positives7+3; retains unacknowledged APRK
   pause/100Hz competingSPAS. Not imported. Panda symptom counters stable; large
   existing canState0 total10004410 already at route start, not a new blinker fault.
-  Details:docs/blinker_drive_review_20261027.md; raw logs private. Physical lamp
+  Details:https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/blinker_drive_review_20261027.md; raw logs private. Physical lamp
   recovery and unconfirmed-start failure remain unproven; do not claim full cure.
 
 
@@ -1944,7 +1950,7 @@
   unchanged,DMenabled/sessiondisablefalse,snapshotfalse,SPASfalse/test0/mode2.
   MD PKL already absent,Flip cache retained; no Jetson runtime/model change.
   No live signal/lead-stop or road acceptance claim. Details:
-  docs/dm_soft_hold_pause_20261013.md; docs/external_model_catalog_20261026.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/dm_soft_hold_pause_20261013.md; https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/external_model_catalog_20261026.md.
 
 
 - On 2026-10-26, owner requests urgent joongyu01 lever test, then immediate
@@ -1961,7 +1967,7 @@
   nonspas blink_source and Jetson blink_can restored; can1 UP500k LISTEN-ONLY
   idle,TX/RXerrors0,drops48unchanged. Panda totals0/0/0,no warning/rejection.
   N16sameSHA01effc67 active/ready,host0d4947499931 unchanged. No postrestore
-  physical lamp test/road claim. Details:docs/canfd_spas_blinkers_20261026.md.
+  physical lamp test/road claim. Details:https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_spas_blinkers_20261026.md.
 
 
 - On 2026-10-26, owner explicitly demands supplied patch fidelity. Added parked
@@ -1984,7 +1990,7 @@
   Passive60s errors1/0/22stable/counters0/no warning or rejection; N16/link/HUD
   60/60,mean40.742/max46.878ms. Observed one model/odom/wide framegap, notall
   consecutive; posehealthy. Test0/mode2/P/inactive/snapshotfalse restored.
-  Details: docs/canfd_spas_blinkers_20261026.md. Raw private.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_spas_blinkers_20261026.md. Raw private.
 
 
 - On 2026-10-26, owner requests SPAS-only holding if existing0x1EA hold fails.
@@ -2008,8 +2014,8 @@
   retired:true metadata retained for protected offroad cleanup, noactualretirement.
   CI40325554976 Linux1634/56skip+62/94/119/11/11, Windows pass; model/API56,
   web34,Wiki25 overlap. No Jetson runtime/model change. Raw private.
-  Details: docs/canfd_spas_blinkers_20261026.md and
-  docs/external_model_catalog_20261026.md.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_spas_blinkers_20261026.md and
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/external_model_catalog_20261026.md.
 
 
 - On 2026-10-26, owner requests visible repeat then0.2s-start/existing-hold10s.
@@ -2025,7 +2031,7 @@
   lamps off/test0/mode2, snapshotfalse/onroad/P/inactive restored. N16/DM/
   cameras/odom1200validconsecutive,pose1199healthy,mean40.658/max47.417ms,
   link/HUD/signal60/60,NAVabsent. No further active trial, no Jetson update.
-  Details: docs/canfd_spas_blinkers_20261026.md; raw private.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_spas_blinkers_20261026.md; raw private.
 
 - On 2026-10-26, owner challenges SPAS patch fidelity. Re-read both supplied
   f8448120/04dd4119 and execute combined original method offline with real packer,
@@ -2039,7 +2045,7 @@
   by our guard, so sustained-hold failure is not established. Bus2error+22 remains
   real, cause unresolved. No runtime/guard relaxation in this re-review; faithful
   reproduction and sustained hold acceptance remain incomplete. See correction
-  in docs/canfd_spas_blinkers_20261026.md; offline raw result private.
+  in https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_spas_blinkers_20261026.md; offline raw result private.
 
 
 - On 2026-10-26, owner requests generic CAN-FD SPAS indicators and comparison of
@@ -2064,7 +2070,7 @@
   Final60s N16:1201validconsecutive model/odom,1200DM/cameras/healthy pose,
   mean40.675/P9944.904/max47.820ms,0>50,link/HUD/signal60/60; NAV absent.
   Only carrot-nav-blink; no Jetson runtime change. Details:
-  docs/canfd_spas_blinkers_20261026.md. Raw evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/canfd_spas_blinkers_20261026.md. Raw evidence private.
 
 - On 2026-10-26, owner requests web reboot-selected shared eGPU/Jetson big models,
   internal CD210 fixed; N16 NAV/NOO, MDv3 and Flip Flop selectable with download,
@@ -2080,7 +2086,7 @@
   pending. DATA~6.6GB free. PR568 Tesla additivefields24/25 preserveIoniq22/23,
   nativeCI40302082309 passes1054/40skip/362subtests; noTesla hardware acceptance.
   All work only carrot-nav-blink; wip merge deferred. Details:
-  docs/external_model_catalog_20261026.md and docs/pr568_trial_integration_20261026.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/external_model_catalog_20261026.md and https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/pr568_trial_integration_20261026.md.
 
 
 - On 2026-10-26, owner requests PR567 and PR563 review/application.
@@ -2098,7 +2104,7 @@
   Linux/Windows pass;24local model-pin checks pass. No live install/latency claim;
   normal Git Pull/BOTH restarts. PR567 e2fac438 is optional exact Konik
   A1M/NX16 J4012-kernel manual installer, not needed for563/current hardware:
-  not integrated/enabled. Details: docs/jetlink_konik_nx16_recovery_20261024.md.
+  not integrated/enabled. Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_konik_nx16_recovery_20261024.md.
 
 - On 2026-10-26, owner requests PR564/562 review and necessary integration.
   PR564 9d2a435ed332 selects existing spawn=True only for qcomgpsd; preserve
@@ -2112,7 +2118,7 @@
   reject unconditional attached-boot cut/nonzero override/global link block.
   No new physical GPS, current, road or all-stall cure claim; no live install.
   Comma Git Pull/restart delivery, no Jetson update/model change. Review:
-  docs/pr564_562_review_20261026.md. Unrelated concurrent Jetlink work preserved.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/pr564_562_review_20261026.md. Unrelated concurrent Jetlink work preserved.
 
 - On 2026-10-26, owner reports audioTurn lamps extinguishing at intersection stop.
   Latest drive sourceab4fc46: leftcue195.697s,on195.919,latActivefalse197.882
@@ -2134,7 +2140,7 @@
   b757f3923c; fresh offroad/panda ignition/controlfalse and installedhashes match.
   Mode2/AlwaysLateral1 retained,no snapshot hold/onroad transition/CAN injection.
   Host605e7e2d7c/N16 unchanged,noJetson update. Physical road acceptance pending.
-  Details: docs/jetson_bluetooth_blinker_20261025.md; raw evidence private.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_bluetooth_blinker_20261025.md; raw evidence private.
 
 - On 2026-10-26, owner requests physical turn indication at audioTurn rather
   than waiting for turn desire. SelfdriveD latches exact existing event timestamp/
@@ -2150,7 +2156,7 @@
   Web timing text and schema verified; owner's mode2 preserved. Host605e7e2d7c
   and N16 unchanged, no Jetson update/reboot. Real ATC lamp acceptance pending;
   no onroad/model-health claim. KO/EN guides and trial Wiki patch synchronized.
-  Details: docs/jetson_bluetooth_blinker_20261025.md; raw evidence private.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_bluetooth_blinker_20261025.md; raw evidence private.
 
 
 - On 2026-10-25, owner extends trial indicators: AutoBlinkerControl0 default,
@@ -2175,7 +2181,7 @@
   TX0/errors0, RXdrops82 unchanged. S2 disconnected; actual BT hold/cancel and
   ATC turn/lane-change physical acceptance pending, no road/deadline claim.
   Public Wiki remains wip-owned; trial KO/EN patch staged. Raw evidence private.
-  Details: docs/jetson_bluetooth_blinker_20261025.md.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_bluetooth_blinker_20261025.md.
 
 
 - On 2026-10-25, owner authorizes only carrot-nav-blink publication and normal
@@ -2196,7 +2202,7 @@
   S2 disconnected; reconnect timed out, no integrated CAN TX/physical validation.
   Owner asked to wake remote, stock stalk cycle then parked L/R acceptance.
   Snapshot holds restored; raw evidence private. Details:
-  docs/jetson_bluetooth_blinker_20261025.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_bluetooth_blinker_20261025.md.
 
 
 - On 2026-10-24, owner requests further measured Jetson latency improvement.
@@ -2221,7 +2227,7 @@
   advancing and signal online,decode drops0; no physical visual/road claim.
   Original snapshot absence/onroad restored,watchdog exited,trial overlays
   absent; no new affinity policy. Raw private. Details:
-  docs/jetson_regression_isolation_20261024.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_regression_isolation_20261024.md.
 
 - On 2026-10-24, owner reiterates map-after-inference/HUD-next-frame trial.
   Prior DIRECT_MAP=0 did NOT test this. Exact-N16 negotiated map references
@@ -2254,7 +2260,7 @@
   excludesmode7preview, not modelNAV. Finalfc2109c436 tracked-clean, no trial
   modeld/jetlinkd flags, snapshot absent/onroad/P/inactive/pose verified;
   private root0600 boot-env profile deleted. Normal production LPM lease stays.
-  Details: docs/jetson_regression_isolation_20261024.md.
+  Details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_regression_isolation_20261024.md.
   Raw logs/private restart environment excluded from publication.
 
 - On 2026-10-24, owner requests one-at-a-time Jetson regression review and
@@ -2277,8 +2283,8 @@
   DIRECT_MAP=0 is conversion-only. Keep this distinction and unresolved50ms
   requirement. Wip30d2fd68ac fixes obsolete idle-session diagnostic fixture;
   Linux/Windows integration40075577257 passes. Reports:
-  docs/jetson_regression_isolation_20261024.md and
-  docs/jetson_usb_request_allocation_20261024.md. Raw evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_regression_isolation_20261024.md and
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_usb_request_allocation_20261024.md. Raw evidence private.
 
 - On 2026-10-23, owner requests review/application of PR560/561/562.
   560 staging/os fix already in e4779e059a; retain newer N16 defaults. Add
@@ -2293,7 +2299,7 @@
   suites as applicable; both Windows installers pass. Code NAV5d2437da6c and
   Wip190f96241c published single-parent. No live install, host bundle or model
   change; Git Pull/comma reboot. PRs not merged unchanged. See
-  docs/jetlink_pr560_562_review_20261023.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_pr560_562_review_20261023.md.
 
 
 - On 2026-10-23, owner requests contributor6914f6ce/fbe9a887 and live validation.
@@ -2305,7 +2311,7 @@
   Wip DHCP only; existing signed host54e706fa05/N16 stays. Normal comma Git Pull
   and reboot, no host bundle required. Read-only P baseline120s/2401valid,
   mean38.852/p9942.717/max45.374ms,zero>50; NAV absent. Native validation and
-  deployment details: docs/jetson_shared_input_integration_20261023.md.
+  deployment details: https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_shared_input_integration_20261023.md.
   Published NAV819ce67c7d/Wipa7658f4b6a; Linux CI passes(NAV1202/56skip,
   Wip820/2skip broad, other update/nav/storage/NAT checks). Actual offroad QCOM
   copyout/numpy+receiver64hashes match,4sessions isolated. First root observer
@@ -2336,7 +2342,7 @@
   Signed host54e706fa05/64707580B/42c2951e full HTTPS/hash verified,1099files.
   Synthetic1-track232B/sample; no actual vehicle latency/screen/road claim.
   Signed runtime for Git Pull/BOTH reboot; wip records only. See
-  docs/jetson_usb_signal_display_20261023.md for final release validation.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_usb_signal_display_20261023.md for final release validation.
 
 - On 2026-10-23, owner requests contributor fc02df9/e812f68 integration.
   Include prerequisite936ea57 native image conversion and os initialization fix.
@@ -2350,7 +2356,7 @@
   1097 committed payload files,26 pin/bundle checks pass/1skip.
   No local Orin/USB/road benchmark or additive timing/tail cure claim.
   Vehicle off, publish signed runtime for Git Pull/BOTH reboot; wip record only.
-  See docs/jetson_n16_staging_integration_20261023.md for validation and release.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_n16_staging_integration_20261023.md for validation and release.
 
 - On 2026-10-23, owner requests contributor136119c/2e971ad review, then explicitly
   requests publication without vehicle tests (Jetson off). NAV accepts exact
@@ -2365,7 +2371,7 @@
   all1091 files committed;26 pin/bundle tests pass/1skip. Publish bundle+pin
   for normal Git Pull/BOTH reboot; wip record
   only (different model/state runtime). Vehicle read-only, raw private. See
-  docs/jetson_n16_projection_integration_20261023.md for final release/CI.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_n16_projection_integration_20261023.md for final release/CI.
 
 - On 2026-10-23, owner requests forcing SCC object state during no-lead stops.
   Camera-SCC CANFD builder trials HUD_LEAD_INFO/OEM SCC_ObjSta 0->2 only after
@@ -2396,7 +2402,7 @@
   call has roundtrip55.08 vs server25.50ms, other warp/server tails remain.
   No complete latency/locationd cure or cable-root-cause claim. Raw private,
   vehicle read-only; normal Git Pull/reboot, no Jetson bundle. See
-  docs/jetson_startup_drive_review_20261022.md. Both branches single-parent.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_startup_drive_review_20261022.md. Both branches single-parent.
 
 - On 2026-10-21, paired USB trace localizes50.092ms call to comma reply
   rearm:8.496ms userspace gap after first read, worker queue0.051ms,
@@ -2414,7 +2420,7 @@
   pose healthy. NAV/HUD/preview240/240 ready/fresh. Watchdog~0.77 switches/s
   vs prior short trace106.9/s; original OTHER policy. No hard deadline/road or
   all-locationd cure claim. Wip source2ea4415ac2; no host update for this fix.
-  See docs/jetlink_watchdog_latency_20261021.md; raw private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_watchdog_latency_20261021.md; raw private.
 
 
 - On 2026-10-21, user requests enabling GPU recurrence if beneficial, then
@@ -2427,7 +2433,7 @@
   outside-server path rather than call it GPU inference. HUD480/480 fresh,
   NAV preview479/480; NAV ready471/480 with position/route-position exceptions.
   67 focused desktop regressions pass. Signed runtime deployment/trace follow-up
-  recorded in docs/jetson_gpu_state_activation_20261021.md. Raw private.
+  recorded in https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_gpu_state_activation_20261021.md. Raw private.
 
 
 - On 2026-10-21, user requests review/integration of tjdgus200 7cbedfe/8f0cd37.
@@ -2447,7 +2453,7 @@
   not a full-system/road/locationd fix.112 focused desktop tests pass; Linux
   socket/fcntl checks use CI. Signed runtime pin and live GPU opt-in unchanged.
   NAV a51dcb02d5/wip e925a3cce4 Linux integration and Windows installer CI pass.
-  See docs/jetson_gpu_usb_review.md; private diagnostic scripts/logs excluded.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_gpu_usb_review.md; private diagnostic scripts/logs excluded.
 
 
 - On 2026-10-21, owner requests restoring comma-to-Jetson USB display traffic.
@@ -2466,7 +2472,7 @@
   model/DM/both cameras,pose healthy;mean44.174/max57.566ms,two>50. HUD/preview
   fresh120/120,phone video no decode drops. Display~0.707MB/s(7.70%). USB stays
   applied; temporary offroad/overrides cleared. Wip alreadyUSB: models unchanged,
-  Cinquev2 Jetson and MDv3 eGPU. See docs/jetson_usb_hud_restore_20261021.md.
+  Cinquev2 Jetson and MDv3 eGPU. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_usb_hud_restore_20261021.md.
 
 - On 2026-10-21, owner rejects ending Jetson latency trials with diagnostics
   restored only. Retain FIFO2 USB completion scheduling through a session root
@@ -2480,7 +2486,7 @@
   ten-second reactivation/EOF cleanup pass, NAV route_position invalid. No hard
   deadline, complete locationd cure or road stability claim. Common Git Pull/
   comma reboot delivery; no Jetson image/bootstrap update. Raw evidence private.
-  See docs/jetlink_usb_completion_priority_20261021.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_usb_completion_priority_20261021.md.
   Published nav040f000e1b/wipc5a5876b68; both Linux/installer CI pass. Actual
   guarded comma Git Pull/reboot installs040f000e1b, N16 sameSHA active; automatic
   new-worker FIFO2 retained. Final60s model/DM1201 valid consecutive each,
@@ -2496,7 +2502,7 @@
   regressions fail original PR/pass corrected; 142 desktop Python tests with
   platform doubles, 261 web tests and25 Wiki tests pass. Both maintained branches,
   single-parent; Git Pull/reboot delivery, no vehicle install or measured-RSS claim.
-  See docs/pr559_visual_bsd_20261020.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/pr559_visual_bsd_20261020.md.
 
 - On 2026-10-20, owner clarifies initial red errors are comma upper-right
   Jetson badge. Distinguish normal boot-runtime handoff; first-handshake
@@ -2512,7 +2518,7 @@
   existing signed NAV host pin retained. No live install. Raw private.
   Nav CI39389864670:94root/923broad(56skip)/119nav/11storage/11NAT pass;
   wip CI39389916455:735broad(2skip)/119nav/11storage pass; both Windows pass.
-  See docs/jetson_startup_badge_20261020.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_startup_badge_20261020.md.
 
 - On 2026-10-20, owner clarifies missing map is Jetson USB screen mode7.
   C4 NAV256 preview is fresh but absent from host snapshot/files; received
@@ -2529,7 +2535,7 @@
   CI39386479268 passes94root/868broad(56skip)/119nav/11storage/11NAT.
   Signed hostc8a95308b0 published, full HTTPS size/hash verified; N16 unchanged.
   Nav runtime only; wip record only. Raw private.
-  See docs/jetson_nav_preview_drive_20261020.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_nav_preview_drive_20261020.md.
 
 - From 2026-10-20, user requires all normal delivery through comma Git Pull
   and restart/reboot. Design and package changes for that path; per-device
@@ -2539,7 +2545,7 @@
   Current boot-gated runtime selection requires Jetson reboot too; keep
   actual offroad and Internet throughout preparation. Do not claim a
   comma-only restart activates a new already-running Jetson release.
-  See docs/jetson_update_policy_20261020.md for the delivery contract,
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_update_policy_20261020.md for the delivery contract,
   AP Internet-sharing correction and outstanding end-to-end validation.
 
 - On 2026-10-20, read-only owner checks reproduce Jetson NAS timeout while
@@ -2570,7 +2576,7 @@
   6000/6000 valid consecutive at19.99947/19.99927Hz,
   sender61/61 and receiver60/60 connected, USB renderer~10Hz.
   Approx20Hz only; no actual-map, road, PKL/TRT or long-stability claim.
-  Raw private. See docs/jetson_n16_integration_20261020.md.
+  Raw private. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_n16_integration_20261020.md.
 
 
 - On 2026-10-20, owner reports default-only Jetson panel with ignition/P and
@@ -2585,7 +2591,7 @@
   each1200 valid consecutive at19.99812/19.99857Hz (~20, not strict>=20).
   Old80eedcdd model unchanged. No map bytes, independent visual confirmation,
   road/RF recovery/long stability or new full-image claim. Nav hardware only;
-  wip runtime unchanged. Raw private. See docs/jetson_wifi_usb_panel_20261020.md.
+  wip runtime unchanged. Raw private. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_wifi_usb_panel_20261020.md.
 
 
 - On 2026-10-20, user requests comma-to-Jetson HUD/navigation over Wi-Fi,
@@ -2603,7 +2609,7 @@
   Desktop52 integration and41 retirement tests/4Windows skips; Linux94 root,
   845 broad/55skips,119 nav,11 real-storage pass; eGPU and installer CI pass.
   No physical RF/display-rate/20Hz/road claim. Wip retains its separate runtime.
-  Private backups excluded; single-parent. See docs/jetson_wifi_usb_panel_20261020.md.
+  Private backups excluded; single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_wifi_usb_panel_20261020.md.
 
 - On 2026-10-20, user reviews tjdgus200 USB update release52a8ffee, then
   explicitly defers latest Jetson model/device work. Import optional SHA256 USB
@@ -2619,7 +2625,7 @@
   CI pass. Counts overlap. Code a863f4b763, all commits single-parent.
   Official HF now lists96244b1f/12800 ONNX814591107B/01effc67; this is availability,
   not TensorRT/equivalence validation. No model replacement, package publication,
-  device connection/install or20Hz claim. See docs/jetson_usb_update_review_20261020.md.
+  device connection/install or20Hz claim. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_usb_update_review_20261020.md.
 
 
 - On 2026-10-19, offroad Mapbox review finds real navd allManeuvers failure:
@@ -2633,7 +2639,7 @@
   driving-model inference/20Hz/steering claim. Cold537ms (earlier885ms) still
   exceeds500ms gate; not fixed. Operational code/Params/processes unchanged,
   no vehicle installation. Both maintained branches single-parent. See
-  docs/mapbox_instruction_serialization_20261019.md; tokens/evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/mapbox_instruction_serialization_20261019.md; tokens/evidence private.
 
 
 - On 2026-10-19, Ioniq9 route417/19 on5032afca77 reproduces retained stopped-red
@@ -2645,7 +2651,7 @@
   speed too. Seeded recorded-input127-pair replay: logged56/old55/new0 holds;
   no native MPC or closed-loop claim. Prior segment/latch origin unavailable.
   Both branches704 focused tests pass including61 new cases. Raw private; no
-  vehicle install. See docs/signal_departure_hold_20261019.md.
+  vehicle install. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_departure_hold_20261019.md.
 
 
 - On 2026-10-19, user selects pearl cartoon DM eyes for both C3/C4. Replace
@@ -2658,7 +2664,7 @@
   UI/sound tests pass (one Windows native-IPC exclusion); desktop actual-renderer
   captures cover both sizes with synthetic inputs/schematic HUD. No physical
   vehicle installation, readability or CPU/road validation. Both maintained
-  branches single-parent. See docs/dm_pearl_eyes_20261019.md.
+  branches single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/dm_pearl_eyes_20261019.md.
 
 - On 2026-10-19, user confirms company/hotspot share SSID and explicitly requests
   disconnect/reconnect testing without waiting for another hotspot. App-only S3
@@ -2681,7 +2687,7 @@
   untouched60s model1202/DM1201 consecutive valid at20.005802/20.000011Hz,
   HUD12/12 connected. Final120s UART has no disconnect/close/USB error.
   Both maintained branches single-parent; private backups/logs excluded.
-  See docs/s3_reconnect_20261019.md for final observation/release status.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_reconnect_20261019.md for final observation/release status.
 
 - On 2026-10-19, user rejects ending S3 work at parser-only correction. Native
   driver QP S_CTRL succeeds without applying ranges; pre-stream S_EXT_CTRLS
@@ -2700,7 +2706,7 @@
   no universal radio/firmware/hotspot fix. Model/DM3601/3600 valid consecutive,
   ~20Hz; mixed HUD-state available638->704MiB does not clear overnight creep.
   Both branches59 tests/oneLinuxskip; no router/firmware change, raw private.
-  Publish single-parent. See docs/s3_complex_scene_20261019.md follow-up.
+  Publish single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_complex_scene_20261019.md follow-up.
 
 - On 2026-10-19, user requests deliberately complex S3 traffic after motion-only
   dropouts on company Wi-Fi and hotspot. New boot/base68e7785c8b at~78% reproduces
@@ -2720,7 +2726,7 @@
   Small-command/discovery failures also precede video; auto can fall back toJPEG
   after lost capability response. Old pending memory watch ended at reboot after
   322samples/1639.90s, not2h; mixed HUD states do not prove a plateau. See
-  docs/s3_complex_scene_20261019.md. Raw evidence private; single-parent branches.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_complex_scene_20261019.md. Raw evidence private; single-parent branches.
 
 - On 2026-10-19, user requests HUD isolation and broad recent/native/signal
   memory review. Same C4 boot/base2d71d318: normal HUD stop90.22->84.12%; stop
@@ -2744,7 +2750,7 @@
   NAV42/wip43 lifecycle tests and20proclog/2Linuxskips pass. Publish both branches
   single-parent; model source not installed live. Restored-state low-priority
   observer408329 capped2h/32MiB is pending, not a stability result. See
-  docs/memory_feature_isolation_20261019.md. Raw evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/memory_feature_isolation_20261019.md. Raw evidence private.
 
 - On 2026-10-19, user requested applying Jetlink491cf1e USB-current protection
   after PV5 UVLO review. Port USB_ICL zero vote into Carrot's own daemon/helper,
@@ -2756,7 +2762,7 @@
   Desktop fake-sysfs and daemon regression pass; Linux real-socket validation
   remains CI-only. UVLO+Jetson is a plausible mechanism, not confirmed PV5 cure;
   available900mA is not measured draw. Both maintained branches single-parent.
-  See docs/jetlink_usb_power_20261019.md for activation and validation limits.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_usb_power_20261019.md for activation and validation limits.
 
 - On 2026-10-18, user again reports90% versus~80% after reboot. Completed2h
   capture has1412 samples/118 inventories: available421.45->375.51MiB,
@@ -2772,7 +2778,7 @@
   Model/DM/UI GPU inventories unchanged, HUD lifecycle median+0.59MiB, S3 often
   disconnected. Does NOT explain all80->90%, prove Wi-Fi/eGPU cause, or establish
   long stability. Publish both branches single-parent; raw evidence private.
-  See docs/proclog_memory_20261018.md. Supersedes pending2h status below.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/proclog_memory_20261018.md. Supersedes pending2h status below.
 
 - On 2026-10-18, user explicitly removed the Ioniq5PE-only CAN GPS restriction.
   Use actual DBC profile eligibility across Hyundai/Kia/Genesis: named0x374,
@@ -2784,7 +2790,7 @@
   wip134 focused tests pass with desktop OS doubles. Real driving evidence is
   still Ioniq5PE only; no vehicle install or new CPU claim. This supersedes the
   model-name restriction below. Both maintained branches, single-parent. See
-  docs/vehicle_can_gps_20261018.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/vehicle_can_gps_20261018.md.
 
 
 - On 2026-10-18, repeated S3 TCP failures persist after background downloads end;
@@ -2804,7 +2810,7 @@
   observer PID273288 runs at most2h/32MiB under /data/carrot/diagnostics; result
   pending, do not claim completed stability. Concurrent60s model/DM1200/1199
   valid consecutive at19.99856/19.99491Hz, not strict>=20. See
-  docs/s3_disconnect_followup_20261018.md and docs/memory_scope_followup_20261018.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_disconnect_followup_20261018.md and https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/memory_scope_followup_20261018.md.
 
 - On 2026-10-18, user requested external-nav > phone > vehicle > device GPS.
   Ioniq5PE bus0/0x374 contains positive LE32 lat/lon*1e-6: 20 segments/1195
@@ -2817,7 +2823,7 @@
   829 have course. Nav188 tests pass/9 native-render skips, desktop OS doubles.
   No vehicle install/native CPU/closed-loop claim. Publish both maintained
   branches single-parent, preserving model architecture; wip also needs existing
-  nav receipt/sequence handling. See docs/vehicle_can_gps_20261018.md. Raw private.
+  nav receipt/sequence handling. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/vehicle_can_gps_20261018.md. Raw private.
 
 
 - On 2026-10-18, user reported worse signals and requested evening/morning review.
@@ -2834,7 +2840,7 @@
   remembering central red housings and accepting strong same-housing transitions.
   Target whole-housing continuity/arrow separation, not brightness-only release.
   No vehicle/code/model change; publish records both branches, single-parent.
-  See docs/signal_drive_review_20261018.md; raw evidence remains private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_drive_review_20261018.md; raw evidence remains private.
 
 - On 2026-10-17, user requested locationd CPU optimization, then rejected the
   small benefit and explicitly requested stopping, original code and records
@@ -2848,7 +2854,7 @@
   valid consecutive at20.000005/20.003386Hz; pose1200 healthy at20.001242Hz,
   same PIDs and eGPU active at both ends. No model/settings/reboot changes or
   road/memory/hard-deadline claim. Publish records only to both maintained
-  branches, single-parent. See docs/locationd_cpu_20261017.md.
+  branches, single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/locationd_cpu_20261017.md.
 
 - On 2026-10-17, user requested central-priority signal improvement and historical
   validation. Offline 122 segments/56,612 observations: any-colour peripheral
@@ -2864,7 +2870,7 @@
   colour gap remains.750 desktop tests pass with native Params lookup doubled.
   Keep CentralSignalSelector OFFLINE: no observer/display/control/vehicle change.
   Publish both maintained branches single-parent. See
-  docs/signal_central_selection_20261017.md; raw evidence remains private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_central_selection_20261017.md; raw evidence remains private.
 
 - On 2026-10-17, user requested another live memory-leak investigation while
   ignition stays on. Same boot/base2ef833b2/selective HUD fixes: untouched580s
@@ -2877,7 +2883,7 @@
   92% event remains incompletely attributed; no hours/road/S3 stability claim.
   Restore HUD1; final453.42MiB available/87.43%, S3 disconnected. Independent60s
   model/DM1200 valid consecutive each at20.0012/20.0069Hz, original PIDs/eGPU.
-  Publish findings both branches single-parent. See docs/hud_memory_followup_20261017.md.
+  Publish findings both branches single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/hud_memory_followup_20261017.md.
 
 - On 2026-10-17, user reported >92% memory and clarified HUD power was cycled
   before the observed88%; user authorizes vehicle-log transfer for diagnosis,
@@ -2892,7 +2898,7 @@
   file install on C4 2ef833b2, no model/control/reboot. Final model/DM60s1200/1201
   valid consecutive at20.0049/20.0025Hz; S3 still disconnected. 114 desktop tests,
   one skip. Both maintained branches single-parent. See
-  docs/hud_memory_retry_20261017.md for remaining limits and measurements.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/hud_memory_retry_20261017.md for remaining limits and measurements.
 
 - On 2026-10-17, user requested muting signal notices with a lead and analysis
   of today's creeping/stopping. Gate all planner signal notices on current
@@ -2910,7 +2916,7 @@
   continuously bypassed. Do not call all creeping signal flicker or relax red
   further. Require separate validation of lead continuity/assignment and range
   stability. Publish both branches single-parent; no vehicle install. See
-  docs/signal_drive_review_20261017.md; recordings remain private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_drive_review_20261017.md; recordings remain private.
 
 - On 2026-10-17, user explicitly requested reusing the existing stop-to-lead
   condition to bypass auxiliary red departure vetoes. Share finite positive
@@ -2922,7 +2928,7 @@
   preserve soft hold/user stop/MPC leads. Moving mode2 preparation is unchanged.
   715 desktop tests pass with native Params lookup doubled. Publish both maintained
   branches single-parent; no vehicle install or closed-loop road claim. See
-  docs/signal_lead_handover_20261017.md. This supersedes prior blanket red-veto
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_lead_handover_20261017.md. This supersedes prior blanket red-veto
   priority over an eligible lead, not signal recognition/green confirmation.
 
 - On 2026-10-16, user reported repeated blank S3 H.264 output after initial pass.
@@ -2938,7 +2944,7 @@
   No router changes, AP lock, ongoing-roaming or general radio root-cause claim.
   Final180s UART has no close/off/USB failure;300s model/DM6000 consecutive valid
   each at19.9999977/19.9998398Hz (approximately20, not strict>=20).115 tests pass,
-  one skip. See docs/s3_h264_release_20261016.md for observation/distribution.
+  one skip. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_h264_release_20261016.md for observation/distribution.
 
 - On 2026-10-16, user requested implementing and deploying H.264 for S3 Wi-Fi.
   Firmware1.2.0 authenticates capability discovery and keeps video chunks awake;
@@ -2950,7 +2956,7 @@
   Initial model/DM60s each1200 valid consecutive at20.007/20.008Hz. A separate
   300s memory watch stays connected, same PID/104FDs, PSS184.95->185.66MiB;
   synchronous smaps reads lose observer frames at exact30s boundaries and are
-  not a model-rate pass. See docs/s3_h264_release_20261016.md for final clean
+  not a model-rate pass. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_h264_release_20261016.md for final clean
   frame observation, release checks and remaining Wi-Fi/long-duration limits.
   Preserve pairing; public firmware never includes NVS. Both branches single-parent.
 
@@ -2966,7 +2972,7 @@
   screen8/10 ON and0/16 OFF proposals is development evidence, not accuracy or
   temporal validation.693 desktop tests with Params double pass. Native /tmp
   diagnostics only; no vehicle installation. Publish both maintained branches,
-  single-parent. See docs/signal_speed_brake_lamps_20261016.md.
+  single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_speed_brake_lamps_20261016.md.
 
 - On 2026-10-16, user reported live low-memory warning after keeping ignition on.
   Captured93.29%/241.89MiB available on the same14.5h boot; guarded HUD stop
@@ -2981,7 +2987,7 @@
   639.38MiB, same PID/six current buffers, S3 connected at all40–180s samples.
   HUD PSS188.00->191.19MiB is not a proven long plateau. Concurrent final60s
   model/DM1202/1202 valid consecutive at20.0340/20.0323Hz, eGPU active. HUD stays1.
-  See docs/hud_low_memory_reboot_20261016.md for bounded
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/hud_low_memory_reboot_20261016.md for bounded
   HUD-restoration observation and remaining long-duration/Wi-Fi limits.
 
 - On 2026-10-16, reproduced the remaining HUD native leak without S3: each
@@ -3001,7 +3007,7 @@
   Recent S3 retries expose an older cleanup defect; introduction date unproven.
   Final model/DM60s1200/1200 consecutive valid frames at20.000010/20.000090Hz;
   S3 flag false at interval end, so Wi-Fi stability remains unresolved.
-  See docs/hud_native_cleanup_20261016.md for actual-cycle verification and limits.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/hud_native_cleanup_20261016.md for actual-cycle verification and limits.
 
 - On 2026-10-16, stop Wi-Fi HUD under fresh Park/inactive guard for memory/link
   diagnosis; ClusterHud stays0, networking stays on. Available memory recovers
@@ -3014,7 +3020,7 @@
   root-cause or long-duration fix claim. S3 firmware1.1.1 adds dim GPIO48 RGB
   states and secret-free S3STATUS UART diagnostics; GPIO38 revisions configurable.
   Pairing preserved, C policy tests/build pass; actual LED visual check pending.
-  No C4 model/control install. See docs/s3_wifi_memory_20261016.md.
+  No C4 model/control install. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_wifi_memory_20261016.md.
 
 - On 2026-10-16, user clarified mode2 is moving gentle deceleration with no/remote
   lead; after stopping it uses mode1 exactly. Near means fixed distance, with50m
@@ -3027,7 +3033,7 @@
   20full segments/10,020 observer records. Evening green/lead departure is still
   held by existing guard; no blanket lead release or solved-recognition claim.
   Publish both maintained branches single-parent; no vehicle deployment. See
-  docs/signal_modes_display_20261016.md for checks and limits.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_modes_display_20261016.md for checks and limits.
 
 - On 2026-10-15, user requested review/integration of Tesla PR551 c61d998ff8.
   Reproduced inactive phase-lead CAN/feedback and saturation defects; Tesla's
@@ -3039,7 +3045,7 @@
   generic disabled-angle safety cases still fail identically before/after;
   do not claim full safety suite success. Native C uses a desktop packet/forward
   ABI bridge, not MCU/vehicle validation. Publish single-parent on both branches;
-  no vehicle installation. See docs/tesla_pr551_review_20261015.md.
+  no vehicle installation. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/tesla_pr551_review_20261015.md.
 
 - On 2026-10-15, user requested historical attribution of memory >80%. Read925
   retained local logs (916 own-device with memory) plus on-device qlogs. Earliest
@@ -3054,7 +3060,7 @@
   81%/685MiB available is not leak clearance. Preboot model/DM1200 frames/60s,
   postboot1199 valid consecutive each at19.974Hz, no missing IDs/fallback;
   do not claim a strict >=20Hz postboot pass. S3 still times out. See
-  docs/hud_retry_memory_20261015.md; raw evidence private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/hud_retry_memory_20261015.md; raw evidence private.
 
 - On 2026-10-15, user's C4 Git Pull was blocked by two untracked manually
   installed eGPU helpers identical to incoming blobs; back up only those files,
@@ -3066,7 +3072,7 @@
   27 focused tests and native isolated12-cycle reclamation pass. This fixes a
   demonstrated retention path, not every system/native allocation or reboot
   cause. User authorizes parked system stop/update; verify fresh P/zero/inactive.
-  Publish both maintained branches, single-parent. See docs/hud_retry_memory_20261015.md.
+  Publish both maintained branches, single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/hud_retry_memory_20261015.md.
 
 - On 2026-10-15, user requested public S3 firmware/install guide after confirming
   the panel wakes and turns off. S3 1.1.0 confirms sync/brightness-off, retries
@@ -3076,7 +3082,7 @@
   --auto requires a unique bridge and verifies identity. Native three-phase
   150-frame final test passes with preserved pairing; browser-native flashing
   is distinct from UART validation. Publish both maintained branches, single-parent.
-  See docs/s3_release_20261015.md and tools/esp32s3_display/INSTALL_KO.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_release_20261015.md and tools/esp32s3_display/INSTALL_KO.md.
 
 - On 2026-10-15, user requested MD v3 PR39087 on carrot-wip ONLY unless already
   installed. Prior selection was8d736683; new checkpoint1365126a/12864, AMDd4c7a3fc,
@@ -3086,7 +3092,7 @@
   so extend only the exact hash allowlist.411 focused tests/13 Web tests pass,
   8 Windows skips; Linux CI403 plus3 native-runtime tests and HTTPS empty-cache
   install/offline reuse pass on8864280c9c.
-  No vehicle install or native20Hz/driving claim. See docs/md_v3_20261015.md.
+  No vehicle install or native20Hz/driving claim. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/md_v3_20261015.md.
 
 - On 2026-10-15, user requested explicit tmux error/retry visibility after
   repeated eGPU investigations. Add bounded stderr [eGPU] lifecycle events with
@@ -3094,7 +3100,7 @@
   waiting reason, probe-ready/handover, actual first live publication and stop
   reason. Preserve all retry/validation/model policies; never write diagnostic
   text to the worker stdout protocol.179 focused tests pass; no vehicle action.
-  See docs/egpu_persistent_rejection_20261015.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/egpu_persistent_rejection_20261015.md.
 
 - On 2026-10-15, identified the persistent Ioniq 5 PE block from actual NAS
   diagnostics: pinned90970e01 reports AMD failed with +1 during input upload.
@@ -3105,7 +3111,7 @@
   timing changes. Device wall clock was stale; do not assert recorded21:05 as
   incident time. Physical USB root cause remains unknown; no vehicle install.
   This supersedes the earlier unknown reporter cause below; numerical migration
-  is a separate correction. See docs/egpu_persistent_rejection_20261015.md.
+  is a separate correction. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/egpu_persistent_rejection_20261015.md.
 
 - On 2026-10-15, a Mountain Dew report remained rejected after reboot. Current
   wip lacked nav's previous-boot numerical-rejection migration; four positive
@@ -3115,7 +3121,7 @@
   remain blocked. Both web branches deny ineffective compile-restart on rejection
   and offer a bounded matching historical failure download. Original reporter
   failure/commit is still unknown; no vehicle action or USB root-cause claim.
-  See docs/egpu_persistent_rejection_20261015.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/egpu_persistent_rejection_20261015.md.
 
 - On 2026-10-15, Carnival225-28 on0e647cd2 has a visible moving-to-stop corner
   born in-lane, excluded from L1 and outside-history/45m CUT-IN L2. Prior Oct14
@@ -3131,7 +3137,7 @@
   braking validation; the later evidence gap remains.1230 Windows tests pass,
   vault36 pass/4 skips. Publish both maintained branches, single-parent, verify
   automatic NAS image/page/replay; no vehicle action. See
-  docs/carnival_in_lane_braking_20261015.md. Recordings remain private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/carnival_in_lane_braking_20261015.md. Recordings remain private.
 
 - On 2026-10-15, the user requested allowing S3 Wi-Fi HUD up to10fps while eGPU
   is active. Its live rate reader inherited the wired USB5fps cap. Give only the
@@ -3139,7 +3145,7 @@
   Parked HUD-only restart reports9.8-10.0Hz; model/DM each1200 consecutive valid
   frames in60s, no process restart or fallback.32 focused tests pass on both
   branches. This is host refresh, not optical panel FPS. See
-  docs/s3_wifi_egpu_investigation_20261015.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_wifi_egpu_investigation_20261015.md.
 
 - On 2026-10-15, the user required normal model output at20Hz and requested
   upstream NAV n16 afbf2e547e / AMD52205044 (checkpoint96244b1f/12800). It changes
@@ -3154,7 +3160,7 @@
   Final native300s has6000/6000 consecutive valid model/DM frames at20.0002Hz;
   no fallback, S3 connected. Later USB link counter remains1->1, not zero.
   Nav298/wip257 focused tests pass. User authorized parked restarts/install. See
-  docs/egpu_n16_stability_20261015.md for final validation and remaining limits.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/egpu_n16_stability_20261015.md for final validation and remaining limits.
 
 - On 2026-10-15, deeper direct-eGPU analysis confirms all three fault snapshots
   were USB4-1/5Gbps, active with autosuspend off. Outstanding output_read used
@@ -3165,7 +3171,7 @@
   Parent close can add2s; no runtime/model change or eGPU restart performed.
   Parked retry permission pending. S3-only TCP disconnect recovers in9.217s
   without process restart, model/DM601/600 valid updates in30s. Offroad Wi-Fi
-  association differs from HUD output gating. See docs/s3_wifi_egpu_investigation_20261015.md.
+  association differs from HUD output gating. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_wifi_egpu_investigation_20261015.md.
 
 - On 2026-10-15, S3 home Wi-Fi delay improved after an approved single-AP
   channel1->6/20MHz change: 35% loss/217ms mean to no loss/6.7ms after removing
@@ -3176,7 +3182,7 @@
   panel/road validation is separate. Three new Oct14/15 NAV-RL eGPU output-read
   timeouts cause~3s model gaps and~3s-old first fallback; underlying cause remains
   unresolved. No eGPU/model/control change. Publish host fixes to both maintained
-  branches, single-parent. See docs/s3_wifi_egpu_investigation_20261015.md.
+  branches, single-parent. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/s3_wifi_egpu_investigation_20261015.md.
 
 - On 2026-10-14, the upper/lower signal-group trial fixes supplied qualified
   observations but not actual departure: 43,090 historical planner inputs at
@@ -3188,7 +3194,7 @@
   No retraining or vehicle change. Next target is learned whole-housing/lamp
   recognition with encounter-separated labels, not another live rule relaxation.
   Publish offline tools/tests/findings to both maintained branches, single-parent.
-  See docs/signal_upper_group_trial_20261014.md; raw evidence stays private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_upper_group_trial_20261014.md; raw evidence stays private.
 
 - On 2026-10-14, Carnival 222-1 on 0245e76f shows late front arrival and a
   stopping-path tail rejecting visible stationary corner 1193. Add missing-L1
@@ -3203,7 +3209,7 @@
   no advisory fires, so real positive performance is unproven.1176 wip tests pass;
   two new Carnival cases pass all modes. Publish both maintained branches and
   verify automatic NAS replay deployment; no vehicle action. See
-  docs/carnival_stopped_car_20261014.md; recordings stay private.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/carnival_stopped_car_20261014.md; recordings stay private.
 
 - On 2026-10-14, Elantra route311 segments3/10 confirms86->88% memory use.
   DPathRadarD's lifetime Cap'n Proto builder leaks replaced list/error storage:
@@ -3213,7 +3219,7 @@
   not an hour of vehicle operation). Actual radar RSS grows3.31MiB across~8min;
   loggerd grows36.86MiB and remains unexplained. Do not claim the overall88%
   issue solved. Publish both maintained branches, single-parent; no vehicle action.
-  See docs/elantra_memory_20261014.md; recordings remain private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/elantra_memory_20261014.md; recordings remain private.
 
 - On 2026-10-14, the user requested recovering uncommitted completed work and
   an explanation before publication. The pending October 3 changes are NNFF
@@ -3223,7 +3229,7 @@
   The user explicitly requested deleting the failed parked-blinker experiment:
   remove its uncommitted safety hooks, helper and tests; retain only historical
   findings. Do not reinstall or revive that experiment. See
-  docs/uncommitted_work_recovery_20261014.md. No vehicle deployment is included.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/uncommitted_work_recovery_20261014.md. No vehicle deployment is included.
 
 - On 2026-10-12, 10a5 on nav ac1da01591/mode2 reproduces a real green held by
   a tiny sole red anchor and zero moving preparation after small night lamps
@@ -3236,7 +3242,7 @@
   replay releases the reviewed green hold; image replay requests preparation
   5.60s earlier for only0.9s, cap about-0.19m/s2. Not sustained braking or a full
   stop; no vehicle install/native timing/closed-loop claim. Publish to BOTH
-  carrot-nav and carrot-wip, single-parent only. See docs/signal_a5_followup_20261012.md.
+  carrot-nav and carrot-wip, single-parent only. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_a5_followup_20261012.md.
 
 - On 2026-10-12, the user reaffirmed that corrections must be committed and
   pushed to ALL maintained carrot-* branches unless explicitly excepted. This
@@ -3260,7 +3266,7 @@
   adds no entries. Not closed-loop improvement or guaranteed stop: identity loss
   and applicability remain limitations. No vehicle deployment; read-only vehicle
   remains carrot-nav135020d1. Work remains carrot-wip, single-parent only. See
-  docs/signal_night_group_20261012.md and private2026-10-12-night-geometry archive.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_night_group_20261012.md and private2026-10-12-night-geometry archive.
 
 - On 2026-10-12, the latest 10a4 evening drive has 1,063 fresh-red observer
   outputs but zero moving preparation: every confirmed red box is a night core
@@ -3273,7 +3279,7 @@
   connect the failed night candidate, pretend inferred width is metric housing
   size, or claim better stopping. No vehicle deployment/model changes. Work only
   on carrot-wip with single-parent commits; preserve the separate nav checkout.
-  See docs/signal_night_prepare_20261012.md and private evidence archives.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_night_prepare_20261012.md and private evidence archives.
 
 - On 2026-10-12, SignalAssistMode adds the requested live0/1/2 selection on
   carrot-wip only:0 auxiliary OFF,1 display/alerts and stopped-red departure veto,
@@ -3286,7 +3292,7 @@
   trial-only correction. Leave old topology/ref alone; no parallel trial changes.
   Range audit finds6 observations of a real red outside3.5m, all with blinker on;
   close signals mostly fail boundary confidence, not proven lateral exclusion.
-  See docs/signal_color_experiment_20261012.md for validation and limits.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md for validation and limits.
 
 - On 2026-10-12, after correcting branch mistakes, the user superseded the
   earlier trial-only instruction and explicitly requested ALL carrot-signal-shadow
@@ -3307,7 +3313,7 @@
   only1 passes the unchanged full25-140m distance-interval requirement, and none
   passes all color/context/temporal gates. Wider margins also widen distance
   uncertainty; do not claim measured range or earlier braking. 193 focused tests
-  pass. Default OFF, no vehicle deployment. See docs/signal_color_experiment_20261012.md.
+  pass. Default OFF, no vehicle deployment. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md.
 
 - On 2026-10-12, the user requested edge/lane XYZ geometry for red preparation.
   Remove position input/range constraints; use confident inner lanes or road
@@ -3318,7 +3324,7 @@
   zero qualified candidates/entries. Exact frames confirm real red lamps among
   lateral rejects: do not call these false-positive removals or claim improved
   braking. Signal mounting need not align with the ego lane. Keep OFF; no vehicle
-  deployment. See docs/signal_color_experiment_20261012.md and private road-geometry
+  deployment. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md and private road-geometry
   archive for assumptions and negative results.
 
 - On 2026-10-12, the user requested red pre-deceleration before model stopping.
@@ -3331,7 +3337,7 @@
   184 desktop tests and1,200 default-OFF target comparisons pass. Screening3,348
   retained night/morning observations yields zero qualified entries: do not claim
   better stopping or activate from this result. No vehicle deployment. See
-  docs/signal_color_experiment_20261012.md and private stop-prepare archive.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md and private stop-prepare archive.
 
 - On 2026-10-12, during the color experiment, the user prioritized avoiding
   false green over missed detections, accepted rejecting turn-time readings,
@@ -3344,7 +3350,7 @@
   Four-way3348-frame replay: pose gates898 observations with zero fresh/confirmed
   green outputs, retains the stationary real green;108 tests pass. Counts are
   not accuracy and LED/reflection false greens remain. Both variants stay
-  offline, no vehicle deployment. See docs/signal_color_experiment_20261012.md.
+  offline, no vehicle deployment. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md.
 
 - On 2026-10-12, the user requested a signal correction experiment. Add
   default-OFF offline conservative_green HSV38-90 consistently across housing,
@@ -3357,7 +3363,7 @@
   Guard color-confirmation probe differs from live release and is not control
   validation. 84 tests pass;21 default-OFF image results match prior code.
   No deployment, model training or live enable; keep DM GPU/start-guard policy.
-  See docs/signal_color_experiment_20261012.md and its private evidence archive.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md and its private evidence archive.
 
 - On 2026-10-11, user requested the latest signal camera observer with both
   internal and retrained eGPU models, parked switching and performance checks.
@@ -3376,7 +3382,7 @@
   Public ONNX catalog now has old 870a4823 but no matching 8d736683. Jetson
   stays Cinque v2; internal/DM models and control/validity/warp policies stay
   unchanged. No physical GPU, first-boot or driving validation is implied.
-  See docs/mdm_retrained_20261011.md. Keep the existing signal experiment scope.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/mdm_retrained_20261011.md. Keep the existing signal experiment scope.
 
 - On 2026-10-12, the user explicitly corrected the branch scope: current
   signal experiments belong ONLY on carrot-signal-shadow, not carrot-wip.
@@ -3397,7 +3403,7 @@
   and both miscrops but is not a validated detector or night regression test.
   No runtime/settings/model change or deployment. Prioritize sky rejection and
   complete housing/lamp alignment; road edges are supporting evidence, not lane
-  assignment. Keep DM GPU protection. See docs/signal_morning_false_green_20261012.md
+  assignment. Keep DM GPU protection. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_morning_false_green_20261012.md
   and private .analysis/archive/2026-10-12-day-signal/ for evidence and limits.
 
 - On 2026-10-11, the next drive exposed signal QCOM GPU contention with DM:
@@ -3412,7 +3418,7 @@
   immediate new color replacement. Ten-phase replay reduces visibility dropouts
   146-162 to14, not recognition accuracy. Stopped red guard stays650 ms, warning
   ON and moving assist OFF. 163 desktop tests pass, one Linux-only skip.
-  See docs/signal_dm_flicker_20261011.md for native verification and limitations.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_dm_flicker_20261011.md for native verification and limitations.
 
 - On 2026-10-11, the user explicitly requested red automatic-departure blocking
   AND one warning sound. Add separate default-OFF start_guard_enabled, fresh
@@ -3428,8 +3434,8 @@
   remain. Forward ROI is not lane association and detection can still fail.
   New MDM stays trial-only; auto chooses QCOM neural with eGPU, lightweight
   CPU tracker with internal model. Both sustain ~20 Hz parked; internal+QCOM
-  co-load falls to ~8 Hz and is rejected. See docs/signal_start_guard_20261011.md
-  and docs/signal_gpu_dual_model_20261011.md for evidence and device status.
+  co-load falls to ~8 Hz and is rejected. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_start_guard_20261011.md
+  and https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_gpu_dual_model_20261011.md for evidence and device status.
 
 - On 2026-10-11, the user redirected the new upstream 6f4c0faf eGPU model
   to carrot-signal-shadow for testing before a combined promotion. Revert the
@@ -3452,7 +3458,7 @@
   remain unvalidated and must not be called installed or activated. Last checked
   vehicle HEAD fc7588d67a contains only the earlier display-continuity deployment.
   Resume private scripts/data in .analysis/scratch/2026-10-11-signal-live/ after
-  connection recovery. See docs/signal_neural_live_20261011.md.
+  connection recovery. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_neural_live_20261011.md.
 
 - On 2026-10-11, the user requested holding prior signal display results and
   combining upper ROI, neural detection, fast tracking and high-resolution crop.
@@ -3468,7 +3474,7 @@
   not connected. New neural reference remains offline, original ONNX/assist OFF
   preserved. 123 related tests pass, one Linux-only skip. Vehicle install guards
   offroad/inactive Park; see private deployment.json for live activation status.
-  See docs/signal_continuity_20261011.md. Keep recordings private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_continuity_20261011.md. Keep recordings private.
 
 - On 2026-10-11, the user requested the best distant/fast/accurate signal
   recognition approach, including upper-path ROI and overlapping frames. Offline
@@ -3482,7 +3488,7 @@
   Logs confirm OS04C10; code downsamples 2688x1520 to1344x760 and has a full-res
   placeholder, whose safe per-frame access remains unverified. Preserve original
   driving ONNX and assist OFF; no vehicle changes in this investigation.
-  See docs/signal_detection_strategy_20261011.md; keep all raw evidence private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_detection_strategy_20261011.md; keep all raw evidence private.
 
 - On 2026-10-11, the post-overlay 1096/1097 drive contains 22 collected segments.
   Helper observations run 3.23--4.93 Hz; median result age is 178 ms and
@@ -3493,7 +3499,7 @@
   current color R?/G? for unconfirmed candidates, R/G for matching confirmation.
   Preserve freshness/lost-track gates, original ONNX and assist OFF; no memory
   hold or control timing change. 68 focused tests pass, one Linux-only skip.
-  See docs/signal_display_drive_20261011.md; keep all recordings private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_display_drive_20261011.md; keep all recordings private.
 
 - On 2026-10-11, the user requested signal candidate boxes on the USB
   camera image and vehicle installation. display_enabled opts into a separate
@@ -3508,7 +3514,7 @@
   valid consecutive model frames at 20.01 Hz, 501 plans, 25 renderer updates,
   an open USB device and unchanged process PIDs/control transport. 425 desktop
   tests pass, one Linux-only skip. Physical panel/road accuracy remain distinct.
-  See docs/signal_usb_display_20261011.md; keep captures and telemetry private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_usb_display_20261011.md; keep captures and telemetry private.
 
 - On 2026-10-11, accumulated signal replay tested 37 segments / 15,422
   images and 43,090 planner updates. The opt-in candidate combines housing/core
@@ -3523,7 +3529,7 @@
   Vehicle remains c115ce4, original ONNX, comparison ON and assist OFF; no vehicle
   code/settings changes. 360 tests and production/prototype parity pass, not
   perception or closed-loop validation. This is hand-written OpenCV, not neural
-  retraining. See docs/signal_revalidation_20261011.md. Keep raw evidence private.
+  retraining. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_revalidation_20261011.md. Keep raw evidence private.
 
 - On 2026-10-11, Ioniq 5 PE 1095 segments 65/66 show two red-light
   departures without gas while original x/v changes produce trafficState green.
@@ -3536,7 +3542,7 @@
   tracks in this drive; manual overrides prevent continuous green-release proof.
   Do not treat replay as vehicle-response validation or enable failed candidate.
   No vehicle/model/control changes in this investigation; CPL is not supported
-  as the remedy by these images. See docs/signal_1095_red_departure_20261011.md.
+  as the remedy by these images. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_1095_red_departure_20261011.md.
   Keep raw logs and captures private.
 
 - On 2026-10-11, the user authorized installing the new signal detector for
@@ -3549,7 +3555,7 @@
   failed daytime candidate is authorized for observation only, not braking/go.
   329 related desktop tests pass, including actual worker logging/no-publish.
   Use guarded Park/inactive installation and verify commit/model/log identity.
-  See docs/signal_live_comparison_20261011.md; keep vehicle evidence private.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_live_comparison_20261011.md; keep vehicle evidence private.
 
 - On 2026-10-11, the user demanded actual corrections and validation of the
   remaining daytime signal miss and latency failures. A compact colored-core
@@ -3565,7 +3571,7 @@
   Keep 200ms freshness, same-track release, original ONNX/x/v and opt-in policy.
   Vehicle production remains b80db2c97d; only an isolated test folder was used.
   Validation was performed and partially failed, not left unperformed. Preserve
-  failed evidence privately; see docs/signal_day_latency_fix_20261011.md.
+  failed evidence privately; see https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_day_latency_fix_20261011.md.
 
 - On 2026-10-11, the user requested latest-drive signal transition training and
   validation using lamp brightness/color changes plus original ONNX x/v. Three
@@ -3580,7 +3586,7 @@
   night holds and reaches normal departure states; 318 tests pass. Extra delay
   still loses red acquisition, and daytime housing proposals merge into dark
   background. No device deployment or vehicle-response validation is implied.
-  Keep footage, labels and weights private. See docs/signal_transition_training_20261011.md.
+  Keep footage, labels and weights private. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_transition_training_20261011.md.
 
 - On 2026-10-11, first post-assist night/morning drives confirm a helper
   regression: two visible green transitions remain hold_through_unknown until
@@ -3596,7 +3602,7 @@
   Recommend disabling assist pending timing/identity/day-detector corrections
   and both green-release/red-false-start regression validation. Parked readiness
   and old replay were insufficient; do not claim the helper is road-validated.
-  Keep raw evidence private. See docs/signal_assist_followup_20261011.md.
+  Keep raw evidence private. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_assist_followup_20261011.md.
 
 - On 2026-10-10, after successful parked installation, user requested bringing
   the signal experiment into carrot-wip. Imported signal camera observation,
@@ -3611,7 +3617,7 @@
   All300 focused observer/tracker/assist/CANFD tests pass (Windows Params stub,
   OpenCV4.13). Prior parked checks belong to the signal branch; no carrot-wip
   vehicle installation or closed-loop validation is implied by this promotion.
-  Preserve unrelated local edits. See docs/signal_assist_trial_20261010.md.
+  Preserve unrelated local edits. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_assist_trial_20261010.md.
 
 - On 2026-10-10, RAV4 route 0d segments 5-9 on e7987ed confirmed an
   onroadEvents cadence regression: healthy event-change bursts exceed the 1 Hz
@@ -3624,7 +3630,7 @@
   not fully explained by event cadence; live setting changes are not captured.
   166 focused tests pass; recorded-input readiness matches all 11,201 examined
   decisions in segments 5/8 after warmup. No physical steering validation.
-  Keep incident data local. See docs/rav4_steering_20261010.md.
+  Keep incident data local. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/rav4_steering_20261010.md.
 
 - On 2026-10-10, the user clarified that the Sonata startup fix must apply
   only until FIRST readiness, never reblock during operation. This supersedes
@@ -3638,7 +3644,7 @@
   tests, 5,969 recorded-input frames and 6,000 post-startup control frames pass;
   the latter exactly match pre-fix 5479d1279a outputs/PID/ratio with input health
   changes and reengagement. Replay is not vehicle-response validation. Keep raw
-  incident data local. See docs/sonata_92_startup_steering_20261010.md.
+  incident data local. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/sonata_92_startup_steering_20261010.md.
 
 - On 2026-10-09, after trying Mountain Dew 870a4823, the user requested
   returning carrot-wip's eGPU model to Cinque v3 (892fc3a1, AMD e758b96d,
@@ -3646,7 +3652,7 @@
   the completed branch consolidation. Retain shared HUD/camera/startup/UI
   fixes, MDM format compatibility, internal/DM models and Jetson Cinque v2.
   Do not recreate retired branches. A user-facing model selector was discussed
-  as a possible follow-up, not implemented. See docs/mdm2_20261008.md.
+  as a possible follow-up, not implemented. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/mdm2_20261008.md.
 
 - On 2026-10-09, the user requested full integration of `carrot-mdm2` into
   `carrot-wip` and deletion of the local and remote `carrot-mdm2`/`carrot-mdm`
@@ -3655,7 +3661,7 @@
   This supersedes the branch-only restriction below; do not recreate the retired
   branches. Keep the newer wip HUD/camera recovery, DM notices and GV70 fixes.
   Internal/DM models, Jetson Cinque v2 and control/validity policies remain
-  unchanged. Model compatibility CI follows carrot-wip. See docs/mdm2_20261008.md.
+  unchanged. Model compatibility CI follows carrot-wip. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/mdm2_20261008.md.
 
 - On 2026-10-08, the user confirmed PR #39047 commit 4bfb534063 for `carrot-mdm2`,
   starting from carrot-wip ca8f553d1e. The previous bea3fd4 remains carrot-mdm.
@@ -3666,7 +3672,7 @@
   Do not label this a new official MDM v2 or claim Jetson MDM support. Preserve
   internal/DM models, control, validity and C3 warp policy. Include the inherited
   boot selected-model delivery gate and core4 USB cluster placement.
-  See docs/mdm2_20261008.md for artifact identity and validation limits.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/mdm2_20261008.md for artifact identity and validation limits.
 
 - On 2026-10-05, the user clarified that instructions such as "작업해" or
   "진행해" include committing and pushing the completed task unless explicitly
@@ -3679,7 +3685,7 @@
   later clocks, NTP/GPS, file mtimes, caches and Cython/SCons behavior. 26 focused
   desktop tests pass; device clock setting and native builds remain unvalidated.
   This does not establish the cause or cure of intermittent native build errors.
-  See docs/build_time_floor_20261005.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/build_time_floor_20261005.md.
 
 - On 2026-10-05, the user approved a distance range for holding extra following
   headroom. Define D as ego speed times base TF plus configured stop distance,
@@ -3691,7 +3697,7 @@
   299 focused tests pass; recorded-input reference replay reduces one approach's
   extra margin from 1.916 to 0.142 m, not a vehicle stopping-time/clearance result.
   Closed-loop comfort and clearance remain unvalidated. Keep incident data local.
-  See docs/longitudinal_gap_hold_band_20261005.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/longitudinal_gap_hold_band_20261005.md.
 
 - On 2026-10-03, the user explicitly approved adding core7 to C3/C3X main UI
   onroad affinity: cores0,1,2,3,6,7 with SCHED_OTHER/nice19 for all UI threads.
@@ -3727,7 +3733,7 @@
   logged mode decisions and incident curvature closely; this is not native
   acados or vehicle-response validation. Shadow versus transporter influence
   on the original model output remains unresolved. See
-  docs/tucson_30c_left_steering_20261003.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/tucson_30c_left_steering_20261003.md.
 
 - On 2026-10-03, the user selected existing combined handover mode 3 as
   standard for Hyundai/Kia/Genesis angle control and removed the selector.
@@ -3739,7 +3745,7 @@
   45 settings tests, 25 Wiki tests and 6,000-frame old-mode-3/new CAN equality
   pass on desktop with Windows Params storage substituted. This promotion is
   not a new retry fix or vehicle-response validation. See
-  docs/steering_handover_20260930.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/steering_handover_20260930.md.
 
 - On 2026-10-01, Ioniq 5 PE `000005d3--54fb087f33--21` on eb58e6d7
   confirmed live handover mode 3. The reporter clarified first-curve inside
@@ -3757,7 +3763,7 @@
   42.79 s. No CAN/steering/model fault or decoded warning-vibration request.
   Torque/contact signals do not prove driver intent; the source of full-authority
   oscillation and physical remedy remain unresolved. Analysis only; do not infer
-  that faster handover alone fixes it. See docs/ioniq5_5d3_steering_20261001.md.
+  that faster handover alone fixes it. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/ioniq5_5d3_steering_20261001.md.
 
 - On 2026-10-02, after the native CPU experiment and Ioniq 5 PE before/after
   logs, the user explicitly approved promotion to `carrot-wip` and deletion of
@@ -3770,7 +3776,7 @@
   workload differs; same-input replay matches all 2,400 radar frames with 30-31%
   lower PC compute time. EV9 overloaded mode-3 native vehicle behavior is still
   unvalidated. Maintain native x86/ARM CI and the shared NAS replay build.
-  See docs/native_cpu_experiment_20261002.md.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/native_cpu_experiment_20261002.md.
 
 - On 2026-10-01, Casper EV `00001e75--ace5ac2325--9` confirmed SCC-only mode 0
   with every SCC lateral measurement zero. The user requested always using the
@@ -3784,7 +3790,7 @@
   source policy instead of forcing mode 2. Original mode-0 replay loses L1 on
   30/1,199 frames with SCC and strong vision; corrected replay loses none and
   uses vision on all 45 SCC-absent frames. Replay is not vehicle-response
-  validation. See docs/scc_longitudinal_lead_20261001.md.
+  validation. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/scc_longitudinal_lead_20261001.md.
 
 - On 2026-09-30, the user approved the handover revision and then explicitly
   selected torque-ceiling-only rapid recovery: keep target angles and existing
@@ -3798,7 +3804,7 @@
   bypass their rate; preserve independent legacy history, mode 0 and live polling.
   88 focused tests and 6,000-frame mode-0 CAN/angle equivalence pass. Recorded-input
   schedules are not vehicle response or steering-feel validation. See
-  docs/steering_handover_20260930.md for constants, replay and limitations.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/steering_handover_20260930.md for constants, replay and limitations.
 
 - On 2026-09-30, the handover follow-up review uses both angle-error and driver-
   effort trends for mode 1, with tolerance and paused/gradual withdrawal for
@@ -3810,7 +3816,7 @@
   ceiling defeats bounded recovery; any implementation must coordinate total
   authority and reference transition while preserving mode 0 and actuator limits.
   This review changes no production code. See
-  docs/steering_handover_ff6_ff7_20260930.md for evidence and unresolved cases.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/steering_handover_ff6_ff7_20260930.md for evidence and unresolved cases.
 
 - On 2026-09-30, Ioniq 5 PE ff6 segments 2/3 and ff7 segment 1 on b8a8a532
   confirmed live handover mode 2→3 but delayed recovery after torque release.
@@ -3822,7 +3828,7 @@
   despite decreasing force. This may explain a tactile discontinuity but is not
   proof of the user's exact felt moment. Touch-release edges arrive later and
   are not demonstrated to be a faster cue. No controller change was requested
-  or made during this analysis. See docs/steering_handover_ff6_ff7_20260930.md.
+  or made during this analysis. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/steering_handover_ff6_ff7_20260930.md.
 
 - On 2026-09-30, the user requested original-RX-paced forwarding of Hyundai
   CAN-FD CAMERA_SCC cluster 0x161/162/1e0/1ea/200 from bus2 to bus0. Consume
@@ -3849,7 +3855,7 @@
   Reversal, rising force, error and invalidity withdraw added authority. Mode 0
   matches the prior controller in a 6,000-frame input replay; synthetic/CAN tests
   do not establish closed-loop driving or driver consent. A prolonged zero crossing
-  remains ambiguous. See docs/steering_handover_20260930.md for tests and limits.
+  remains ambiguous. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/steering_handover_20260930.md for tests and limits.
 
 - On 2026-09-29, the user selected IMU-based suspected-impact detection at 1.5g
   horizontal acceleration, with a visible/audible warning, ten seconds to cancel
@@ -3862,7 +3868,7 @@
   manually enabled; reboot interrupts recording. No incident file protection or
   upload is implied. The 1.5g threshold, drop/rough-road rejection, physical
   display/audio and actual vehicle reboot remain unvalidated. See
-  docs/impact_dashcam_20260929.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/impact_dashcam_20260929.md.
 
 - On 2026-09-29, the user expanded the Carrot Web auto-update reboot sound request
   to ordinary reboots. Use the stdlib-parent common/reboot.py helper for hardware,
@@ -3871,7 +3877,7 @@
   Audio failure must not block reboot. Keep update eligibility and recovery policy
   unchanged. Raw OS/factory-reset/standalone-recovery-web commands are not hooked.
   Desktop tests do not establish physical speaker/reboot behavior. See
-  docs/reboot_sound_20260929.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/reboot_sound_20260929.md.
 
 - On 2026-09-29, the user requested one onroad readiness sound at the first
   engageable state (no NO_ENTRY event), preferring an existing sound. Use
@@ -3879,7 +3885,7 @@
   CAN/service readiness and after current alerts finish. systemReady is sound-only
   and lowest priority; preserve warning precedence and normal user/ambient volume.
   The latch lasts for selfdrived's onroad process lifetime. Desktop tests do not
-  establish vehicle speaker/timing validation. See docs/system_ready_sound_20260929.md.
+  establish vehicle speaker/timing validation. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/system_ready_sound_20260929.md.
 
 - On 2026-09-29, Ioniq 5 PE C4 ff1 segments 0/2 on 250f14ed showed startup
   DM inference/model readiness delay and a separate Jetlink 97.28 ms roundtrip
@@ -3890,7 +3896,7 @@
   first report, with READY restored on healthy connection. Preserve fresh model
   errors, active-session conflicts and stale-link errors. Physical display and
   the underlying isolated latency remain unvalidated. See
-  docs/jetlink_ff1_investigation_20260929.md.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetlink_ff1_investigation_20260929.md.
 
 - On 2026-09-29, after two GV70 camera-side warning recurrences with unknown
   cause, the user authorized blocking the observed stock-cluster popup and
@@ -3912,7 +3918,7 @@
   resets; camera-unavailable timing stays 15/30/45. Then experimental criteria
   resume, but occupied surroundings cannot earn the empty-road bonus. Retain
   accumulated warnings/lockout and the two-second observation dropout retention.
-  No forced warning for attentive drivers. See docs/dm_traffic_hold_20260929.md.
+  No forced warning for attentive drivers. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/dm_traffic_hold_20260929.md.
 
 - On 2026-09-29, the user approved the C4 DM inset immediately right of D:
   84x84 at (382,144), leaving 10px before the right strip. VISION moves above it;
@@ -3921,7 +3927,7 @@
   >=0.7, and stage3 (final) always uses 1.0 regardless of user/ambient volume.
   Match event identity and sound together so navigation sharing the WAV retains
   normal volume. Desktop PCM/UI tests and synthetic rendering do not establish
-  physical-device loudness or readability. See docs/dm_onroad_preview_20260928.md.
+  physical-device loudness or readability. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/dm_onroad_preview_20260928.md.
 
 - On 2026-09-28, the user requested live DriverMonitoringMode changes. Poll
   typed Params every 0.5 seconds in the existing DM dispatcher; ignore the retired
@@ -3929,7 +3935,7 @@
   hold, warning counts and lockout. A real mode change ends previous interaction
   grace and the forward-attention streak; an unchanged read must preserve them.
   Shorter budgets may immediately trigger warnings; toggling is never attention
-  or a lockout reset. See docs/driver_monitoring_dm2.md for desktop validation.
+  or a lockout reset. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/driver_monitoring_dm2.md for desktop validation.
 
 - On 2026-09-28, the user superseded the Ioniq 5 PE-only touch restriction:
   Hyundai/Kia/Genesis CAN-FD uses original ECAN STEER_TOUCH_2AF by received
@@ -3938,7 +3944,7 @@
   arrivals with optional registration only after reception; do not add missing-
   hardware CAN faults or populate/modify ADAS TX caches. Address 0x2AF alone
   is insufficient. All 37 configured CAN-FD platforms pass synthetic parser
-  tests; physical evidence remains Ioniq 5 PE only. See docs/driver_monitoring_dm2.md.
+  tests; physical evidence remains Ioniq 5 PE only. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/driver_monitoring_dm2.md.
 
 - On 2026-09-28, the user authorized clearing DM lockout after confirmed parking:
   valid/fresh Park, raw zero speed, standstill and disengaged/inactive status for
@@ -3946,7 +3952,7 @@
   may have only <0.01 m/s settling residue. Speed-only or engage OFF/ON resets
   are excluded. Keep stock policy.py unchanged; selfdrived persists fresh DM
   lock/release transitions so a cleared saved flag cannot relock on DM restart.
-  Desktop tests do not validate actual parking. See docs/driver_monitoring_dm2.md.
+  Desktop tests do not validate actual parking. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/driver_monitoring_dm2.md.
 
 - On 2026-09-28, the user requested a manual DM switch triggered by three
   distinct physical vehicle CANCEL presses,
@@ -3983,7 +3989,7 @@
   Driver View may run the model only for face preview while enforcement remains
   neutral. Keep DriverMonitoringMode and CarrotVisionEnabled independent;
   DisableDM remains migration-only. Desktop tests do not establish vehicle
-  validation. See docs/driver_monitoring_dm2.md and both localized DM guides.
+  validation. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/driver_monitoring_dm2.md and both localized DM guides.
 
 - On 2026-09-28, the user authorized automatic Git update/reboot after failed
   builds or manager startup, waiting through network loss. The launcher owns a
@@ -4006,7 +4012,7 @@
   indefinite grace from holding or reconnecting. Camera mode 0 stays stock.
   Unknown, stale, malformed or frozen-counter data grants no touch credit;
   terminal alerts remain. Scope this empirical profile to Ioniq 5 PE until other
-  vehicles are verified. See docs/driver_monitoring_dm2.md.
+  vehicles are verified. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/driver_monitoring_dm2.md.
 
 - On 2026-09-28, the user revised DriverMonitoringMode after the initial DM2
   implementation. Mode 0 keeps stock camera behavior, but unavailable-camera
@@ -4026,14 +4032,14 @@
   Stock policy/dmonitoringd files stay unchanged. DisableDM is migration-only;
   CarrotVisionEnabled is independent. These are requested experimental timing
   choices, not statutory limits or device/driving validation. See
-  docs/driver_monitoring_dm2.md and both localized DM guides.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/driver_monitoring_dm2.md and both localized DM guides.
 
 - On 2026-09-28, the user requested ordinary Git storage wherever possible to
   eliminate this branch's Git LFS bandwidth dependency. All seven remaining
   LFS pointers were converted to byte-identical Git blobs; bundled models and
   the legacy updater are below GitHub's per-file limit. Do not reintroduce LFS
   tracking or setup pulls. Existing NAS model delivery stays unchanged, and
-  historical refs are not rewritten. See docs/lfs_to_git_20260928.md.
+  historical refs are not rewritten. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/lfs_to_git_20260928.md.
 
 - On 2026-09-28, the user approved C3/C3X main UI onroad affinity cores0,1,2,3,6
   with SCHED_OTHER/nice19, superseding core6-only for tici/tizi. C4/mici stays
@@ -4058,7 +4064,7 @@
   The package prepares a patched file before writing, preserves the published
   base image/runtime/model and confirms the selected USB card before erasing.
   PC preparation and disk-guard tests do not establish physical-card writing
-  or first-boot validation. See docs/jetson_windows_installer_20260928.md.
+  or first-boot validation. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_windows_installer_20260928.md.
 
 - On 2026-09-27, the user requested full integration of `carrot-jetlink` into
   `carrot-wip` and Korean-first public installation/release instructions. The
@@ -4070,7 +4076,7 @@
   runtime/model or justify another image rebuild. Public host sources remain in
   ajouatom/carrot-jetson and images on NAS. PC offline SD patch first-boot and
   integrated vehicle driving/C3 checks remain distinct from prior parked C4
-  trials. See docs/jetson_wip_integration_20260927.md and the linked Korean guide.
+  trials. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_wip_integration_20260927.md and the linked Korean guide.
 
 - On 2026-09-24, the user requested AGNOS updates without per-update approval:
   automatically download/install, wait and retry transient network failures,
@@ -4079,7 +4085,7 @@
   during retries, prevent duplicate workers, and retain image verification,
   inactive-slot installation and fatal-error handling. This does not change
   the required OS image/version or authorize weakening startup compatibility.
-  See docs/cinque_v3_integration_20260919.md for behavior and validation limits.
+  See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/cinque_v3_integration_20260919.md for behavior and validation limits.
 
 - On 2026-09-24, the user requested cleanup of accumulated root `.tmp_*`
   analysis work. Local archives and an index are under
@@ -4126,7 +4132,7 @@
   the strict startup tolerance and all runtime validity/scheduling policies.
   Passive SOF/receive timing logs are bounded to one per second per camera.
   The startup fix is not a demonstrated fix for the later driving gap; C3/C4
-  target validation remains required. See docs/camera_sof_gap_20260923.md.
+  target validation remains required. See https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/camera_sof_gap_20260923.md.
 
 - On 2026-09-23, Group1 video/CAN comparisons showed reversed front lateral
   coordinates on one Tucson and one Sportage, but normal left/right on a
@@ -4233,7 +4239,7 @@
   camera/publication skew. Do not also zero CP.radarDelay: its ego-history
   compensation and velocity/acceleration effects have not been recalibrated.
   Other platforms retain their existing delay. See
-  docs/meb_radar_distance_alignment.md for scope and regression evidence.
+  https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/meb_radar_distance_alignment.md for scope and regression evidence.
 
 - On 2026-09-21, K9 C4 logs reproduced locationd timing-check invalidity from
   repeated IMU timestamps over 100 ms old. Historical captures first showed

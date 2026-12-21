@@ -157,7 +157,7 @@ remain to be verified, including behavior during host fallback.
 
 Private scripts, summaries and build results:
 `.analysis/archive/2026-09-30/cluster-rx-forwarding/`.
-Incident evidence: [Ioniq investigation](ioniq5_pe_cluster_warning_20260930.md).
+Incident evidence: [Ioniq investigation](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/ioniq5_pe_cluster_warning_20260930.md).
 
 ## Host template recovery after startup CAN interruptions (2026-10-04)
 

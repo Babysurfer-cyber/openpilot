@@ -60,7 +60,7 @@ clear when validating changes to this gate.
 The ID.4 segment 29e/46 checks continuous front track 281 across the 38.0--59.8 s
 window despite brief vision distance/speed outliers. This is a log-derived
 regression expectation, not human-verified target-motion ground truth. See
-`docs/id4_vision_transition_20261105.md` for the 0.20-second transition contract,
+[`id4_vision_transition_20261105.md`](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/id4_vision_transition_20261105.md) for the 0.20-second transition contract,
 full-corpus comparison, and remaining validation failures.
 
 Before normal CUT-IN confirmation, a separate corner-radar-only risk path may

@@ -120,7 +120,7 @@ parent-death termination. There is no blocking worker join in the model loop.
 The existing absent-AMD-eGPU five-second discovery policy is unchanged. This
 change does not alter internal model weights or the signed Jetson release, and
 does not fix the separate boot-gate protocol error described in
-`jetson_boot_update_20261007.md`. It is not an established Panda SPI remedy.
+[`jetson_boot_update_20261007.md`](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/jetson_boot_update_20261007.md). It is not an established Panda SPI remedy.
 
 Focused tests cover lazy construction, readiness/output/transition gates,
 continued internal frames during pending work, cancellation, install/worker

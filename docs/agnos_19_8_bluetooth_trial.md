@@ -2,7 +2,7 @@
 
 As of 2026-09-19, the user requested integration of this entire experiment into
 `carrot-wip`. References below to v3-only scope and the old wip model/OS describe
-the original trial. See [the integration review](cinque_v3_integration_20260919.md)
+the original trial. See [the integration review](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/cinque_v3_integration_20260919.md)
 for the current scope; the hardware validation limits below still apply.
 
 ## Scope

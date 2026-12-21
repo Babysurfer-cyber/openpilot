@@ -35,7 +35,7 @@ boundaries, retains recorded cadence and writes paired compressed traces and
 summary counts. Install this directory's OpenCV/NumPy requirements first.
 
 The option is default OFF and has no live-worker selector. It is not ONNX
-retraining. See `docs/signal_color_experiment_20261012.md` for the measured sky
+retraining. See [`signal_color_experiment_20261012.md`](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md) for the measured sky
 rejection, remaining LED/reflection false positives and motion-blur regression.
 
 Optional `--motion-dir DIRECTORY` adds a third tracker that rejects green during

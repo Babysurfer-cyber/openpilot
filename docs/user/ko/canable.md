@@ -98,4 +98,4 @@ H/L은 꼬임선 한 쌍으로 짧게 연결하고 단자 나사를 조입니다
 | 업데이트 후에도 전용 펌웨어가 필요하다고 표시됨 | Carrot Git Pull은 CANable의 BOOT 점퍼를 대신 움직이지 못합니다. 이 도구로 CANable 펌웨어를 설치하세요. |
 | 기록이나 검증 실패 | BOOT 상태를 유지하고 USB 연결을 확인하여 다시 설치합니다. 원본 백업과 로그를 보관합니다. |
 
-[제조사 자료](https://github.com/makerbase-mks/CANable-MKS) · [펌웨어 소스 및 빌드 설명](../../../tools/jetlink/canable/README.md) · [English](../en/canable.md)
+[제조사 자료](https://github.com/makerbase-mks/CANable-MKS) · [펌웨어 소스 및 빌드 설명](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/tools/jetlink/canable/README.md) · [English](../en/canable.md)
