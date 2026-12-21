@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run the built-in Scarab model outside openpilot (preflight check).
+"""Compile and run the built-in Chronos 1.1 model outside openpilot (preflight check).
 
 Run it from a checkout of this branch. On a comma device run it while the car
 is off (offroad), before switching to the branch:
@@ -7,11 +7,11 @@ is off (offroad), before switching to the branch:
   python3 selfdrive/modeld/scarab_check.py            # QCOM on a comma device, CPU:LLVM elsewhere
   python3 selfdrive/modeld/scarab_check.py --pc       # CPU:LLVM even on a comma device
 
-It writes only to --out. It does not read or write openpilot params,
+It caches verified weights in models/ and writes compiled files to --out. It does not read or write openpilot params,
 /data/openpilot or /data/models, and it starts no openpilot process.
 The compile steps are the ones SCons runs (scarab_runtime.py), and they run the
 model on the target device themselves. The runtime steps then drive the same
-ScarabModelState that modeld uses with synthetic camera frames.
+ChronosModelState that modeld uses with synthetic camera frames.
 """
 import argparse
 import gc
@@ -91,6 +91,7 @@ def check_environment(rep: Report, rt, qcom: bool) -> None:
   count, bad = verify_manifest(rt.RUNTIME_DIR)
   rep.check(not bad, f'tinygrad_scarab matches tinygrad {rt.REVISION[:8]} ({count} files)', f'tinygrad_scarab differs from the manifest: {bad[:5]}')
   try:
+    rt.fetch_model()
     rt.check_onnx(rt.ONNX_PATH)
     rep.ok(f'{rt.ONNX_PATH.name} sha256 {rt.ONNX_SHA256[:12]}')
   except (OSError, ValueError) as e:
@@ -102,6 +103,8 @@ def compile_all(rep: Report, rt, out: Path, qcom: bool, cameras: list[tuple[int,
   out.mkdir(parents=True, exist_ok=True)
   steps = [('model', lambda: rt.compile_model(rt.ONNX_PATH, out / rt.MODEL_PKL.name, qcom))]
   steps += [(f'warp {w}x{h}', lambda w=w, h=h: rt.compile_warp(w, h, out / rt.warp_pkl_path(w, h).name, qcom)) for w, h in cameras]
+  steps += [(f'light {w}x{h}', lambda w=w, h=h: rt.compile_warp(w, h, out / rt.light_pkl_path(w, h).name, qcom, light=True))
+            for w, h in cameras]
   for name, step in steps:
     st = time.monotonic()
     try:
@@ -119,7 +122,7 @@ def synthetic_inputs(rng, model, cam_w: int, cam_h: int, i: int):
   # model pixel -> camera pixel, a little different every frame
   scale = np.diag([cam_w / 512, cam_h / 256, 1.0]).astype(np.float32)
   transforms = {k: (scale + rng.normal(0, 0.01, (3, 3)) * np.array([[1, 1, 8], [1, 1, 8], [0, 0, 0]])).astype(np.float32)
-                for k in model.vision_input_names}
+                for k in (*model.vision_input_names, 'light')}
   desire = np.zeros(8, dtype=np.float32)
   if i % 40 in (10, 11, 12):
     desire[3 + (i // 40) % 2] = 1  # lane change left/right pulses
@@ -176,7 +179,7 @@ def main() -> int:
   from openpilot.selfdrive.modeld import scarab_runtime as rt
   qcom = rt.is_qcom() and not args.pc
   rep = Report()
-  print(f'== Scarab check ({rt.REVISION[:8]}), artifacts in {args.out}', flush=True)
+  print(f'== Chronos 1.1 check ({rt.REVISION[:8]}), artifacts in {args.out}', flush=True)
   check_environment(rep, rt, qcom)
   if rep.failed:
     return finish(rep)
@@ -188,7 +191,7 @@ def main() -> int:
   rt.activate(qcom)
   import tinygrad
   from tinygrad import Device
-  from openpilot.selfdrive.modeld.scarab_model import ScarabModelState
+  from openpilot.selfdrive.modeld.scarab_model import ChronosModelState
   rep.ok(f'tinygrad {Path(tinygrad.__file__).parent} on {Device.DEFAULT}')
 
   if args.realtime:
@@ -201,8 +204,10 @@ def main() -> int:
 
   cam_w, cam_h = CAMERAS[args.camera]
   st = time.monotonic()
-  model = ScarabModelState(cam_w, cam_h, model_pkl=args.out / rt.MODEL_PKL.name, warp_pkl=args.out / rt.warp_pkl_path(cam_w, cam_h).name)
+  model = ChronosModelState(cam_w, cam_h, model_pkl=args.out / rt.MODEL_PKL.name, warp_pkl=args.out / rt.warp_pkl_path(cam_w, cam_h).name)
   model.warmup()
+  separate = all(model.input_queues[key]._buffer() is not model.outputs[out]._buffer() for key, out in model.state_pairs.items())
+  rep.check(separate and len(model.state_pairs) == 7, 'seven independent recurrent buffer pairs', 'invalid recurrent state buffers')
   rep.ok(f'model {model.model_checkpoint} loaded and warmed up in {time.monotonic() - st:.1f} s ({args.camera})')
 
   import numpy as np
@@ -236,7 +241,7 @@ def main() -> int:
 def finish(rep: Report) -> int:
   for w in rep.warned:
     print(f'warning: {w}')
-  print('SCARAB CHECK:', 'FAIL' if rep.failed else 'PASS', flush=True)
+  print('CHRONOS CHECK:', 'FAIL' if rep.failed else 'PASS', flush=True)
   return 1 if rep.failed else 0
 
 

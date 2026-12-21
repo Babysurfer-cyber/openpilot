@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Driving model daemon for the built-in Scarab model.
+"""Driving model daemon for the built-in Chronos 1.1 model.
 
-Scarab is the only driving model on this branch. It runs on the pinned
+Chronos 1.1 is the only driving model on this branch. It runs on the pinned
 tinygrad in tinygrad_scarab/ (see scarab_runtime.py); custom models in
 /data/models are not used. Everything after inference (action, DesireHelper,
 carrot meta fields, message filling) is the same as on the base branch.
@@ -21,7 +21,7 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
-from openpilot.common.transformations.model import get_warp_matrix
+from openpilot.common.transformations.model import get_warp_matrix, medmodel_intrinsics
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import GPS_MAX_AGE_S
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
@@ -33,7 +33,7 @@ from openpilot.selfdrive.modeld import scarab_runtime
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
-FRESH_INTERPRETER_ENV = 'SCARAB_MODELD_FRESH'
+FRESH_INTERPRETER_ENV = 'CHRONOS_MODELD_FRESH'
 
 LAT_SMOOTH_SECONDS = 0.13
 LONG_SMOOTH_SECONDS = 0.3
@@ -49,7 +49,7 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
                                                      action_t=long_action_t,
                                                      vEgoStopping=vEgoStopping)
     if 'action' in model_output:
-      # Scarab outputs the lateral acceleration and acceleration for the requested action_t, as upstream reads them
+      # Chronos 1.1 outputs the lateral acceleration and acceleration for the requested action_t, as upstream reads them
       desired_accel = float(model_output['action'][0, 1])
       desired_curvature = float(model_output['action'][0, 0]) / max(2.5, v_ego) ** 2
     else:
@@ -117,7 +117,7 @@ def main(demo=False):
   ensure_fresh_interpreter(demo)
   cloudlog.warning("modeld init")
   scarab_runtime.activate()
-  from openpilot.selfdrive.modeld.scarab_model import ScarabModelState  # needs the pinned tinygrad
+  from openpilot.selfdrive.modeld.scarab_model import ChronosModelState  # needs the pinned tinygrad
 
   # visionipc clients
   while True:
@@ -146,9 +146,9 @@ def main(demo=False):
   cam_w, cam_h = vipc_client_main.width, vipc_client_main.height
   st = time.monotonic()
   cloudlog.warning("loading model")
-  model = ScarabModelState(cam_w, cam_h)
+  model = ChronosModelState(cam_w, cam_h)
   model.warmup()
-  cloudlog.warning(f"Scarab {model.model_checkpoint} loaded in {time.monotonic() - st:.1f}s " +
+  cloudlog.warning(f"Chronos 1.1 {model.model_checkpoint} loaded in {time.monotonic() - st:.1f}s " +
                    f"(tinygrad {scarab_runtime.REVISION[:8]}), modeld starting")
 
   config_realtime_process(7, 54)
@@ -169,6 +169,9 @@ def main(demo=False):
   last_vipc_frame_id = 0
   run_count = 0
 
+  # Chronos light camera (sunnypilot modeld_v2/light_frame.py), same calibrated road camera.
+  light_to_med = medmodel_intrinsics @ np.linalg.inv([[1000., 0., 256.], [0., 1000., 200.], [0., 0., 1.]])
+  model_transform_light = np.zeros((3, 3), dtype=np.float32)
   model_transform_main = np.zeros((3, 3), dtype=np.float32)
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
   live_calib_seen = False
@@ -259,6 +262,7 @@ def main(demo=False):
 
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['roadCameraState'].sensor))]
       model_transform_main = get_warp_matrix(device_from_calib_euler, dc.ecam.intrinsics if main_wide_camera else dc.fcam.intrinsics, False).astype(np.float32)
+      model_transform_light = (model_transform_main @ light_to_med).astype(np.float32)
       model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.ecam.intrinsics, True).astype(np.float32)
       live_calib_seen = True
 
@@ -284,6 +288,7 @@ def main(demo=False):
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
+    transforms['light'] = model_transform_light
     frame_delay = DT_MDL  # compensate for time passed since the frame was captured
     action_delay = DT_MDL / 2  # middle of the interval between model output and the next frame
     lat_action_t = lat_delay + frame_delay + action_delay
@@ -375,5 +380,5 @@ if __name__ == "__main__":
     cloudlog.warning("got SIGINT")
   except Exception:
     # after the exec the manager's launcher no longer reports the crash
-    cloudlog.exception("modeld: Scarab model failed")
+    cloudlog.exception("modeld: Chronos 1.1 model failed")
     raise

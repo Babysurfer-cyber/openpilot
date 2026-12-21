@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Pinned tinygrad runtime for the built-in Scarab driving model.
+"""Pinned tinygrad runtime for the built-in Chronos 1.1 driving model.
 
-Scarab is compiled and run with the unmodified upstream tinygrad revision that
-openpilot used for these weights (tinygrad_scarab/, see README_OPENPILOT.md).
+Chronos 1.1 uses the pinned tinygrad from the Scarab branch (tinygrad_scarab/, see README_OPENPILOT.md).
 Only modeld and its build step use it. Driver monitoring keeps the legacy
 tinygrad_repo runtime in its own process, so both versions never share an
 interpreter.
@@ -29,11 +28,14 @@ RUNTIME_DIR = BASEDIR / 'tinygrad_scarab'
 COMPILER_DIR = RUNTIME_DIR / 'examples' / 'openpilot'
 MODELS_DIR = MODELD_DIR / 'models'
 
-ONNX_PATH = MODELS_DIR / 'driving_supercombo.onnx'
-ONNX_SHA256 = '586696c9557db8523c1bf47d21e6dcb6bfd7a6076eab39e550dbaa21cf80840c'
-MODEL_PKL = MODELS_DIR / 'scarab_tinygrad.pkl'
+ONNX_PATH = MODELS_DIR / 'chronos_1_1.onnx'
+ONNX_SHA256 = 'cb378ef6182cc184bce539bd3868f4e4cf537e90d7520b3be58919e6cf4f3de1'
+MODEL_PKL = MODELS_DIR / 'chronos_1_1_tinygrad.pkl'
 MODEL_INPUT_SIZE = (512, 256)  # MEDMODEL_INPUT_SIZE
 OUTPUT_COUNT = 2580
+CHECKPOINT = '01ffae4b-74e3-f516-6336-fdfaccdeadb7/101'
+ONNX_SIZE = 89835686
+ONNX_URL = 'https://huggingface.co/buckets/sunnypilot/sunnypilot-lfs/resolve/sha256/' + ONNX_SHA256
 
 # Upstream openpilot's compiler flags for these weights. JIT_BATCH_SIZE=0 and
 # OPENPILOT_HACKS only matter while compiling; the runtime only needs DEV.
@@ -50,7 +52,11 @@ LLVM_NAMES = tuple(f'LLVM-{v}' for v in range(21, 13, -1)) + ('LLVM',)
 
 
 def warp_pkl_path(cam_w: int, cam_h: int) -> Path:
-  return MODELS_DIR / f'scarab_warp_{cam_w}x{cam_h}_tinygrad.pkl'
+  return MODELS_DIR / f'chronos_1_1_warp_{cam_w}x{cam_h}_tinygrad.pkl'
+
+
+def light_pkl_path(cam_w: int, cam_h: int) -> Path:
+  return MODELS_DIR / f'chronos_1_1_light_{cam_w}x{cam_h}_tinygrad.pkl'
 
 
 def is_qcom() -> bool:
@@ -129,9 +135,9 @@ def loaded_tinygrad() -> list[str]:
 def activate(qcom: bool | None = None) -> Path:
   """Select the pinned runtime for this interpreter. Call before importing tinygrad."""
   if loaded := loaded_tinygrad():
-    raise RuntimeError(f'Scarab runtime must be selected before tinygrad is imported (loaded: {loaded[:3]})')
+    raise RuntimeError(f'Chronos 1.1 runtime must be selected before tinygrad is imported (loaded: {loaded[:3]})')
   if not (RUNTIME_DIR / 'tinygrad' / '__init__.py').is_file():
-    raise FileNotFoundError(f'missing Scarab tinygrad runtime at {RUNTIME_DIR}')
+    raise FileNotFoundError(f'missing Chronos 1.1 tinygrad runtime at {RUNTIME_DIR}')
   qcom = is_qcom() if qcom is None else qcom
   os.environ.update(runtime_env(qcom))
   sys.path.insert(0, str(RUNTIME_DIR))
@@ -164,10 +170,39 @@ def sha256(path: Path) -> str:
 
 
 def check_onnx(path: Path) -> None:
-  if path.stat().st_size < 1024 * 1024:
-    raise ValueError(f'{path} is not the Scarab model (size {path.stat().st_size}); is it a git LFS pointer?')
+  if path.stat().st_size != ONNX_SIZE:
+    raise ValueError(f'{path} is not the Chronos 1.1 model (size {path.stat().st_size}); is it a git LFS pointer?')
   if (digest := sha256(path)) != ONNX_SHA256:
-    raise ValueError(f'{path} sha256 {digest} does not match Scarab {ONNX_SHA256}')
+    raise ValueError(f'{path} sha256 {digest} does not match Chronos 1.1 {ONNX_SHA256}')
+
+
+def fetch_model(path: Path = ONNX_PATH) -> None:
+  """Install only the pinned sunnypilot cc2fd49 graph, even after an interrupted build."""
+  import tempfile
+  import time
+  import urllib.request
+
+  if path.exists() and path.stat().st_size == ONNX_SIZE and sha256(path) == ONNX_SHA256:
+    return
+  path.parent.mkdir(parents=True, exist_ok=True)
+  for attempt in range(3):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+      tmp = Path(f.name)
+    try:
+      with urllib.request.urlopen(ONNX_URL, timeout=90) as response, tmp.open('wb') as out:
+        while chunk := response.read(1024 * 1024):
+          if out.tell() + len(chunk) > ONNX_SIZE:
+            raise ValueError('oversized Chronos download')
+          out.write(chunk)
+      check_onnx(tmp)
+      os.replace(tmp, path)
+      return
+    except (OSError, ValueError):
+      if attempt == 2:
+        raise
+      time.sleep(2 ** attempt)
+    finally:
+      tmp.unlink(missing_ok=True)
 
 
 def _run(cmd: list[str], qcom: bool, cwd: Path) -> None:
@@ -200,13 +235,13 @@ def warp_frame_arg(cam_w: int, cam_h: int) -> str:
   return f'{cam_w},{cam_h},{stride},{y_height},{uv_height},{stride * (y_height + uv_height)}'
 
 
-def compile_warp(cam_w: int, cam_h: int, output: Path, qcom: bool, benchmark_runs: int = 1) -> None:
+def compile_warp(cam_w: int, cam_h: int, output: Path, qcom: bool, benchmark_runs: int = 1, light: bool = False) -> None:
   output.parent.mkdir(parents=True, exist_ok=True)
   tmp = output.with_name(output.name + '.tmp')
   tmp.unlink(missing_ok=True)
   model_w, model_h = MODEL_INPUT_SIZE
   _run([sys.executable, str(COMPILER_DIR / 'compile_warp.py'), '--frame', warp_frame_arg(cam_w, cam_h),
-        '--warp-to', f'{model_w}x{model_h}', '--layout', 'yuv420', '--frames', '2',
+        '--warp-to', f'{model_w}x{model_h}', '--layout', 'yuv420', '--frames', '1' if light else '2',
         '--benchmark-runs', str(benchmark_runs), '--output', str(tmp)], qcom, output.parent)
   os.replace(tmp, output)
 
@@ -221,14 +256,19 @@ def main() -> None:
   w = sub.add_parser('warp')
   w.add_argument('--camera', required=True, help='WIDTHxHEIGHT')
   w.add_argument('--output', type=Path)
+  w.add_argument('--light', action='store_true')
+  sub.add_parser('fetch')
   sub.add_parser('env')
   args = parser.parse_args()
   qcom = is_qcom() and not args.pc
-  if args.cmd == 'model':
+  if args.cmd == 'fetch':
+    fetch_model()
+  elif args.cmd == 'model':
     compile_model(args.onnx, args.output, qcom)
   elif args.cmd == 'warp':
     cam_w, cam_h = map(int, args.camera.lower().split('x'))
-    compile_warp(cam_w, cam_h, args.output or warp_pkl_path(cam_w, cam_h), qcom)
+    path = light_pkl_path if args.light else warp_pkl_path
+    compile_warp(cam_w, cam_h, args.output or path(cam_w, cam_h), qcom, light=args.light)
   else:
     for k, v in sorted((runtime_env(qcom)).items()):
       print(f'{k}={v}')

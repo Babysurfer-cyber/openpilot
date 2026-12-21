@@ -4059,8 +4059,8 @@ public:
 
         // bottom_left
         QString gitBranch = QString::fromStdString(params.get("GitBranch"));
-        // this branch always runs the built-in Scarab model; DrivingModelName belongs to the model selector
-        QString drivingModelName = "Scarab";
+        // this branch always runs the built-in Chronos 1.1 model; DrivingModelName belongs to the model selector
+        QString drivingModelName = "Chronos 1.1";
         sprintf(bottom_left, "%s (%s)", gitBranch.toStdString().c_str(), drivingModelName.toStdString().c_str());
 
         // bottom_right

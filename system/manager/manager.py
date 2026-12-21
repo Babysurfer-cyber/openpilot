@@ -334,10 +334,10 @@ def compile_pending_model() -> None:
 def main() -> None:
   manager_init()
 
-  # Scarab is the only driving model on this branch: modeld ignores /data/models, so
+  # Chronos 1.1 is the only driving model on this branch: modeld ignores /data/models, so
   # selector downloads are not compiled here. /data/models_tmp is left for other branches.
   if os.path.exists("/data/models_tmp"):
-    cloudlog.warning("model_compile: skipped, this branch runs the built-in Scarab model only")
+    cloudlog.warning("model_compile: skipped, this branch runs the built-in Chronos 1.1 model only")
   print(f"python ../../opendbc/car/hyundai/values.py > {Params().get_param_path()}/SupportedCars")
   os.system(f"python ../../opendbc/car/hyundai/values.py > {Params().get_param_path()}/SupportedCars")
   os.system(f"python ../../opendbc/car/gm/values.py > {Params().get_param_path()}/SupportedCars_gm")

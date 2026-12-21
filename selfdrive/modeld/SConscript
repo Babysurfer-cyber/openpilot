@@ -66,7 +66,7 @@ def tg_compile(flags, model_name):
 
 tg_compile(tg_flags, 'dmonitoring_model')
 
-# ***** Scarab driving model: pinned upstream tinygrad (tinygrad_scarab/) *****
+# ***** Chronos 1.1 driving model: pinned upstream tinygrad (tinygrad_scarab/) *****
 # scarab_runtime.py holds upstream openpilot's compiler flags for these weights and
 # checks the ONNX hash. compile_onnx.py and compile_warp.py verify the captured JIT,
 # a changed input and the saved artifact before the target is written.
@@ -82,13 +82,17 @@ if scarab_compiler_available():
   scarab_deps = source_files("#tinygrad_scarab/tinygrad") + source_files("#tinygrad_scarab/examples") + \
                 [File("scarab_runtime.py"), File("#system/camerad/cameras/nv12_info.py")]
   scarab_cmd = f'python3 {File("scarab_runtime.py").abspath}'
-  onnx_path = File("models/driving_supercombo.onnx").abspath
-  model_pkl = File("models/scarab_tinygrad.pkl").abspath
+  onnx_path = File("models/chronos_1_1.onnx").abspath
+  lenv.Command(onnx_path, [File("scarab_runtime.py")], Action(f'{scarab_cmd} fetch', "  [CHRONOS] $TARGET"))
+  lenv.Precious(onnx_path)
+  model_pkl = File("models/chronos_1_1_tinygrad.pkl").abspath
   lenv.Command(model_pkl, [onnx_path] + scarab_deps,
-               Action(f'{scarab_cmd} model --onnx {onnx_path} --output {model_pkl}', "  [SCARAB] $TARGET"))
+               Action(f'{scarab_cmd} model --onnx {onnx_path} --output {model_pkl}', "  [CHRONOS] $TARGET"))
   for cam in [_ar_ox_fisheye, _os_fisheye]:
     w, h = cam.width, cam.height
-    warp_pkl = File(f"models/scarab_warp_{w}x{h}_tinygrad.pkl").abspath
-    lenv.Command(warp_pkl, scarab_deps, Action(f'{scarab_cmd} warp --camera {w}x{h} --output {warp_pkl}', "  [SCARAB] $TARGET"))
+    warp_pkl = File(f"models/chronos_1_1_warp_{w}x{h}_tinygrad.pkl").abspath
+    light_pkl = File(f"models/chronos_1_1_light_{w}x{h}_tinygrad.pkl").abspath
+    lenv.Command(light_pkl, scarab_deps, Action(f'{scarab_cmd} warp --light --camera {w}x{h} --output {light_pkl}', "  [CHRONOS] $TARGET"))
+    lenv.Command(warp_pkl, scarab_deps, Action(f'{scarab_cmd} warp --camera {w}x{h} --output {warp_pkl}', "  [CHRONOS] $TARGET"))
 else:
-  print("\033[93mmodeld: LLVM not found, skipping Scarab compilation. Install LLVM to compile the driving model.\033[0m")
+  print("\033[93mmodeld: LLVM not found, skipping Chronos 1.1 compilation. Install LLVM to compile the driving model.\033[0m")

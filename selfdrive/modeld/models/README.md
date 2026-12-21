@@ -1,28 +1,31 @@
 ## Neural networks in openpilot
 To view the architecture of the ONNX networks, you can use [netron](https://netron.app/)
 
-## Driving Model: Scarab (`driving_supercombo.onnx`)
-A single graph that keeps its own temporal history. modeld feeds it the current frames and
-desire pulse; the recurrent state outputs are written back into the state inputs on the GPU.
-It is compiled and run with the pinned tinygrad in `tinygrad_scarab/` (see `selfdrive/modeld/scarab_runtime.py`).
+## Driving model — Chronos 1.1 (C1.1)
 
-* sha256 `586696c9557db8523c1bf47d21e6dcb6bfd7a6076eab39e550dbaa21cf80840c`, 69,699,274 bytes
-* checkpoint `22843c35-4236-4971-bc3b-934fb0cddfc2/40960/b387361f-2abe-4fd3-b341-2f920dcd4aea/1`
+This branch uses the [sunnypilot Chronos 1.1 graph](https://github.com/sunnypilot/sunnypilot/commit/cc2fd49db586d9d01ef97d90a0fb98cbe11f92c2).
+The first build needs network access to download 89,835,686 bytes from the sunnypilot Hugging Face bucket.
+SCons verifies SHA-256 `cb378ef6182cc184bce539bd3868f4e4cf537e90d7520b3be58919e6cf4f3de1` before compiling with the pinned
+`tinygrad_scarab/` runtime. The checkpoint is `01ffae4b-74e3-f516-6336-fdfaccdeadb7/101`.
+The model and warp files have their own names. A missing or mismatched graph stops the build.
+Custom models in `/data/models` are ignored.
 
-### Inputs
-* **new_img** uint8 2 * 6 * 128 * 256: the warped road and wide road frames, YUV420 in 6 channels
-  (channels 0-3 full-res Y as Y[::2, ::2], Y[::2, 1::2], Y[1::2, ::2], Y[1::2, 1::2]; 4 half-res U; 5 half-res V)
-* **desire** float32 8: one-hot desire, sent only on its rising edge
-* **traffic_convention** float32 1 * 2: one-hot right-hand / left-hand traffic
-* **action_t** float32 1 * 2: lateral and longitudinal times at which the action outputs apply
-* **state_img_q** uint8 2 * 5 * 6 * 128 * 256, **state_desire_q** float32 132 * 1 * 8, **state_feat_q** float32 128 * 1 * 512:
-  recurrent history, fed back from **next_state_img_q**, **next_state_desire_q** and **next_state_feat_q**
+### Inputs and outputs
 
-### Output
-**outputs** float32 1 * 2580. The slices are stored in the ONNX `output_slices` metadata; see
-**parse_supercombo_outputs** in `parse_model_outputs.py`. `action` (4 values, not parsed) holds the lateral acceleration
-in [0] and the acceleration in [1] at `action_t`; modeld turns them into `modelV2.action` as upstream does.
+The two 512 × 256 road images use the existing YUV420 path. Chronos additionally receives
+a calibrated crop of the main camera for `light_img` (focal length 1000, principal point 256, 200).
+The crop uses the [sunnypilot light camera geometry](https://github.com/sunnypilot/sunnypilot/blob/5964b41c4a13274b9b4b9378b200897c4b2b9cd3/openpilot/sunnypilot/modeld_v2/light_frame.py).
+The model receives desire pulses, traffic convention and action times.
+Separate device buffers alternate for image, desire, feature, light, curve, calm and turn history.
+The 2,580 outputs are decoded with the graph's slice metadata. Action elements 0 and 1
+provide lateral and longitudinal acceleration to the existing planner and controller interfaces.
 
+### Offroad verification
+
+From the checkout, run `python3 selfdrive/modeld/scarab_check.py --frames 200` with openpilot stopped.
+The inherited script name identifies the runtime. Check for the Chronos checkpoint, finite outputs,
+repeatable state reset and device frame times within 50 ms. A CPU test does not establish device timing.
+No road validation is implied.
 
 ## Driver Monitoring Model
 * .onnx model can be run with onnx runtimes
