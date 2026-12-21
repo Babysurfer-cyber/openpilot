@@ -3,6 +3,7 @@ import json
 import math
 from pathlib import Path
 import time
+from openpilot.selfdrive.carrot.signal_camera import REFERENCE_SIZE, SUPPORTED_SIZES
 
 PARAM = 'LeadBrakeLights'
 PATH = Path('/dev/shm/carrot_lead_brake_lights.json')
@@ -37,7 +38,8 @@ def display_result(record, now, camera_frame):
   """No display hold: stale, wrong-camera or unrequested data disappears."""
   try:
     fid, stamp, width, height, wide = camera_frame
-    if (wide or (width, height) != (1344, 760) or record['version'] != 1
+    # The box is in the observer's 1344 x 760 reference image; C3X road frames are 1928 x 1208.
+    if (wide or (width, height) not in SUPPORTED_SIZES or record['version'] != 1
         or record['control_permission'] is not False or not 0 <= now-stamp <= .35
         or not 0 <= now-record['timestamp'] <= .35 or abs(stamp-record['timestamp']) > .25
         or abs(fid-record['frame_id']) > 5 or record['state'] not in ('candidate', 'unknown')):
@@ -45,7 +47,7 @@ def display_result(record, now, camera_frame):
     box = record.get('box')
     if box is not None:
       if (len(box) != 4 or not all(isinstance(x, (float, int)) and math.isfinite(x) for x in box)
-          or not 0 <= box[0] < box[2] <= width or not 0 <= box[1] < box[3] <= height):
+          or not 0 <= box[0] < box[2] <= REFERENCE_SIZE[0] or not 0 <= box[1] < box[3] <= REFERENCE_SIZE[1]):
         return None
     return record
   except (KeyError, TypeError, ValueError, OverflowError):

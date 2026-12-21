@@ -5,6 +5,10 @@ from openpilot.cereal import log, messaging
 from msgq.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.carrot_param_cache import BorderParamSnapshot, TimedSnapshotCache, read_border_params
+from openpilot.selfdrive.ui.carrot_hud.atc_icon import blinker_pulse
+from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps
+from openpilot.selfdrive.ui.onroad.onroad_touch import RapidTapCounter, TouchRegion, next_device_state, touch_region
+from openpilot.selfdrive.ui.onroad.signal_boxes import draw_signal_boxes, frame_boxes
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
@@ -22,6 +26,10 @@ CALIBRATED = log.LiveCalibrationData.Status.calibrated
 ROAD_CAM = VisionStreamType.VISION_STREAM_ROAD
 WIDE_CAM = VisionStreamType.VISION_STREAM_WIDE_ROAD
 DEFAULT_DEVICE_CAMERA = DEVICE_CAMERAS["tici", "ar0231"]
+
+# ms-xy BorderDrawer palette: lamp boxes and steering marker COLOR_ORANGE, deceleration bar COLOR_RED_ALPHA(190).
+BORDER_LAMP_ORANGE = rl.Color(255, 149, 0, 255)
+BORDER_DECEL_RED = rl.Color(255, 59, 59, 190)
 
 BORDER_COLORS = {
   UIStatus.DISENGAGED: rl.Color(0x12, 0x28, 0x39, 0xFF),  # Blue for disengaged state
@@ -61,6 +69,8 @@ class AugmentedRoadView(CameraView):
     # uiDebug.plotMode용 ShowPlotMode 캐시 — 파일 읽기라 매 프레임 금지, ~2초 스로틀
     self._plot_mode = 0
     self._plot_mode_next_t = 0.0
+    self._border_bars = BorderBarFilter()
+    self._rapid_taps = RapidTapCounter()
     self._border_params = TimedSnapshotCache(
       BorderParamSnapshot(),
       lambda: read_border_params(ui_state.params, ui_state.params_memory),
@@ -129,6 +139,8 @@ class AugmentedRoadView(CameraView):
       _t = time.monotonic()
       timing.call('model', self.model_renderer.render, self._content_rect)
       model_ms = (time.monotonic() - _t) * 1000.0
+      # ms-xy: traffic-light observation boxes on the road image, between the model and the HUD.
+      timing.call('signal_boxes', self._draw_signal_boxes, rect)
     _t = time.monotonic()
     timing.call('hud', self._hud_renderer.render, self._content_rect)  # includes plot when enabled
     hud_ms = (time.monotonic() - _t) * 1000.0
@@ -167,8 +179,27 @@ class AugmentedRoadView(CameraView):
     self._pm.send('uiDebug', msg)
     timing.finish()
 
-  def _handle_mouse_press(self, _):
-    if not self._hud_renderer.user_interacting() and self._click_callback is not None:
+  def set_driver_camera_callback(self, callback) -> None:
+    self._hud_renderer.set_driver_camera_callback(callback)
+
+  def current_alert(self):
+    return self.alert_renderer.get_alert(ui_state.sm)
+
+  def _handle_mouse_press(self, mouse_pos):
+    # ms-xy OnroadWindow::mousePressEvent tap regions.
+    if self._hud_renderer.user_interacting():
+      return
+    region = touch_region(mouse_pos.x, mouse_pos.y, self._rect)
+    if region == TouchRegion.DEVICE_INFO:
+      params = ui_state.params
+      params.put_int_nonblocking("ShowDeviceState", next_device_state(params.get_int("ShowDeviceState")))
+      return
+    if region == TouchRegion.INDICATOR:
+      return
+    if self._rapid_taps.tap(time.monotonic()):
+      # ms-xy SoftRestartTriggered; this tree restarts onroad processes with OnroadCycleRequested.
+      ui_state.params.put_bool_nonblocking("OnroadCycleRequested", True)
+    if self._click_callback is not None:
       self._click_callback()
 
   def close(self):
@@ -286,6 +317,39 @@ class AugmentedRoadView(CameraView):
 
     return self._cached_matrix
 
+  def _camera_dst_rect(self, rect: rl.Rectangle) -> "rl.Rectangle | None":
+    """Where CameraView._render draws the current frame (same arithmetic)."""
+    if self.frame is None or self._cached_matrix is None:
+      return None
+    transform = self._cached_matrix
+    scale_x = rect.width * transform[0, 0]
+    scale_y = rect.height * transform[1, 1]
+    x_offset = rect.x + (rect.width - scale_x) / 2 + transform[0, 2] * rect.width / 2
+    y_offset = rect.y + (rect.height - scale_y) / 2 + transform[1, 2] * rect.height / 2
+    return rl.Rectangle(float(x_offset), float(y_offset), float(scale_x), float(scale_y))
+
+  def _draw_signal_boxes(self, rect: rl.Rectangle) -> None:
+    if self.stream_type != ROAD_CAM:
+      return
+    now = time.monotonic()
+    display = self._hud_renderer.signal_display(now)
+    if display is None:
+      return
+    sm = ui_state.sm
+    if not (sm.valid["roadCameraState"] and sm.alive["roadCameraState"]):
+      return
+    frame = self.frame
+    camera = sm["roadCameraState"]
+    # Only on the camera frame actually drawn, never on another frame or the wide camera image.
+    if frame is None or int(camera.frameId) != int(frame.frame_id):
+      return
+    dst = self._camera_dst_rect(rect)
+    if dst is None:
+      return
+    width, height = int(frame.width), int(frame.height)
+    tracks = display.tracks(now, int(frame.frame_id), camera.timestampEof / 1e9, width, height, False)
+    draw_signal_boxes(frame_boxes(tracks, width, height, dst, self._content_rect))
+
   def _get_border_color(self, status: UIStatus) -> rl.Color:
     return BORDER_COLORS.get(status, BORDER_COLORS[UIStatus.DISENGAGED])
 
@@ -313,17 +377,11 @@ class AugmentedRoadView(CameraView):
     segments = 10
 
     # ---------- colors ----------
-    if car_state.steeringPressed:
-      top_color = self._get_border_color(UIStatus.OVERRIDE)
-    elif ui_state.lat_active:
-      top_color = self._get_border_color(UIStatus.ENGAGED)
-    else:
-      top_color = self._get_border_color(UIStatus.DISENGAGED)
+    # ms-xy ui.h bg_colors: every status shares the disengaged navy, so the border keeps one colour.
+    top_color = bottom_color = self._get_border_color(UIStatus.DISENGAGED)
 
-    bottom_color = self._get_border_color(ui_state.status)
-
-    left_blink = bool(car_state.leftBlinker)
-    right_blink = bool(car_state.rightBlinker)
+    # ms-xy: the boxes mirror the vehicle lamps (raw feedback on CAN-FD), never navigation/ATC intent.
+    left_blink, right_blink = border_lamps(car_state, bool(sm.valid["carState"]), blinker_pulse(time.monotonic()))
 
     # ---------- geometry ----------
     top_h = max(0.0, mid_y - gap_half - y)
@@ -409,7 +467,7 @@ class AugmentedRoadView(CameraView):
       left_blink_rect,
       roundness,
       segments,
-      rl.ORANGE if left_blink else rl.BLACK
+      BORDER_LAMP_ORANGE if left_blink else rl.BLACK
     )
     rl.draw_rectangle_rounded_lines_ex(
       left_blink_rect,
@@ -423,7 +481,7 @@ class AugmentedRoadView(CameraView):
       right_blink_rect,
       roundness,
       segments,
-      rl.ORANGE if right_blink else rl.BLACK
+      BORDER_LAMP_ORANGE if right_blink else rl.BLACK
     )
     rl.draw_rectangle_rounded_lines_ex(
       right_blink_rect,
@@ -433,6 +491,14 @@ class AugmentedRoadView(CameraView):
       top_color
     )
 
+    # ---------- ms-xy deceleration bar (bottom) and steering marker (top) ----------
+    bars = self._border_bars.update(float(car_state.aEgo), float(car_state.steeringAngleDeg), w)
+    if bars.decel_x is not None:
+      rl.draw_rectangle_rounded(rl.Rectangle(x + bars.decel_x, y + h - thickness, bars.decel_width, thickness),
+                                1.0, segments, BORDER_DECEL_RED)
+    rl.draw_rectangle_rounded(rl.Rectangle(x + bars.steer_x, y, bars.steer_width, thickness), 1.0, segments,
+                              BORDER_LAMP_ORANGE)
+
     # ---------- text ----------
     text_margin = 30.0
     font_size = 30.0
@@ -441,7 +507,6 @@ class AugmentedRoadView(CameraView):
     top = str(car_state.logCarrot)
     top_left = ""
     top_right = ""
-    bottom = ""
     bottom_left = ""
     bottom_right = ""
 
@@ -477,9 +542,7 @@ class AugmentedRoadView(CameraView):
       print("Error accessing live debug data for top right text")
       top_right = ""
 
-    if sm.alive["lateralPlan"]:
-      lat_plan = sm["lateralPlan"]
-      bottom = str(lat_plan.latDebugText)
+    # ms-xy: no bottom centre text (the lateral plan debug line was removed from the border).
 
     bottom_left = border_params.bottom_left
     bottom_right = border_params.bottom_right
@@ -494,8 +557,6 @@ class AugmentedRoadView(CameraView):
     draw_text_ui_style(top_right, x + w - text_margin, top_text_y, font_size, rl.WHITE,
                        align="right_top", y_offset=0.0)
 
-    draw_text_ui_style(bottom, x + w / 2.0, bottom_text_y, font_size, rl.WHITE,
-                       align="center_top", y_offset=0.0)
     draw_text_ui_style(bottom_left, x + text_margin, bottom_text_y, font_size, rl.WHITE,
                        align="left_top", y_offset=0.0)
     draw_text_ui_style(bottom_right, x + w - text_margin, bottom_text_y, font_size, rl.WHITE,

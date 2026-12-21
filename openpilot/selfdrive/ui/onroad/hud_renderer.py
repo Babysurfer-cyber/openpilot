@@ -258,6 +258,12 @@ class HudRenderer(Widget):
     self._atc_enabled = bool(atc_enabled)
     self._signal_assist_mode = signal_assist_mode
 
+  def signal_display(self, now: float):
+    """The ms-xy signal display state, shared by the assist dot and the camera boxes; None outside modes 1-3."""
+    if not 1 <= self._signal_assist_mode <= 3:
+      return None
+    return self._signal_display_reader.read(True, now)
+
   def _vehicle_navi_atc_active(self) -> bool:
     try:
       return bool(ui_state.sm.alive["carrotMan"] and ui_state.sm["carrotMan"].vehicleNaviAtcActive)
@@ -413,6 +419,10 @@ class HudRenderer(Widget):
 
   def user_interacting(self) -> bool:
     return self._exp_button.is_pressed
+
+  def set_driver_camera_callback(self, callback) -> None:
+    """ms-xy: a tap on the steering icon asks for the driver-camera preview."""
+    self._exp_button.set_click_callback(callback)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""

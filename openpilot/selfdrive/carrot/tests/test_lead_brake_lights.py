@@ -99,6 +99,10 @@ def test_display_stale_and_wrong_camera_never_holds_candidate():
   assert runtime.display_result(record, 1.1, (20, 1.05, 1344, 760, False)) is record
   assert runtime.display_result(record, 1.4, (27, 1.35, 1344, 760, False)) is None
   assert runtime.display_result(record, 1.1, (20, 1.05, 1344, 760, True)) is None
+  # C3X road frames: the box stays in the 1344x760 reference image
+  assert runtime.display_result(record, 1.1, (20, 1.05, 1928, 1208, False)) is record
+  assert runtime.display_result(dict(record, box=[1300, 340, 1400, 350]), 1.1, (20, 1.05, 1928, 1208, False)) is None
+  assert runtime.display_result(record, 1.1, (20, 1.05, 1920, 1080, False)) is None
 
 
 def test_parameter_defaults_off_and_has_single_setting_and_group_reference():

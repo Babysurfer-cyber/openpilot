@@ -279,3 +279,48 @@ def test_continuity_cannot_cross_camera_failure_disable_or_worker_session(tmp_pa
     path.write_text(json.dumps(r))
   assert reader.read(cam, 10.7) == ()
   assert not reader.continuity.tracks
+
+
+C3X_TRANSFORM = [1344 / 1928, 0., (760 - 1208 * 1344 / 1928) / 2]
+
+
+def c3x_record():
+  r = record()
+  r.update(source_size=[1928, 1208], reference_transform=list(C3X_TRANSFORM))
+  return r
+
+
+def test_c3x_road_frame_shows_reference_boxes_from_its_own_source():
+  from openpilot.selfdrive.carrot.signal_display import display_geometry
+  camera = (22, 10.1, 1928, 1208, False)
+  tracks = visible_tracks(c3x_record(), 10.1, camera)
+  assert [t['id'] for t in tracks] == [3]
+  # a reference-only record (or one from another source) is not drawn on the C3X frame
+  assert visible_tracks(record(), 10.1, camera) == ()
+  assert display_geometry(record(), 1344, 760)
+  assert not display_geometry(dict(c3x_record(), reference_transform=[1., 0., 0.]), 1928, 1208)
+  assert not display_geometry(dict(c3x_record(), source_size=[1920, 1080]), 1920, 1080)
+  assert not display_geometry(dict(c3x_record(), reference_transform=[1., 0.]), 1928, 1208)
+
+
+def test_project_box_maps_the_reference_crop_onto_the_full_c3x_frame():
+  video = (100., 50., 1928., 1208.)
+  # pixel-sized destination: the reference box maps back to source pixels
+  x, y, w, h = project_box([0, 0, 1344, 760], video, (1928, 1208))
+  assert x == pytest.approx(100.)
+  assert w == pytest.approx(1928.)
+  crop_top = -C3X_TRANSFORM[2] / C3X_TRANSFORM[0]
+  assert y == pytest.approx(50. + crop_top)
+  assert h == pytest.approx(760 / C3X_TRANSFORM[0])
+  # the reference frame itself keeps the old mapping
+  assert project_box([672, 380, 1344, 760], (0., 0., 672., 380.)) == pytest.approx((336., 190., 336., 190.))
+
+
+def test_display_geometry_matches_signal_camera():
+  from openpilot.selfdrive.carrot import signal_camera, signal_display
+  assert signal_display.SIZE == signal_camera.REFERENCE_SIZE
+  assert signal_display.SUPPORTED_SIZES == signal_camera.SUPPORTED_SIZES
+  for size in signal_camera.SUPPORTED_SIZES:
+    assert signal_display.reference_transform(*size) == pytest.approx(signal_camera.reference_transform(*size))
+  with pytest.raises(ValueError):
+    signal_display.reference_transform(1920, 1080)

@@ -2625,18 +2625,21 @@ class ClusterUiRenderer:
             rl.end_scissor_mode()
 
     def _draw_signal_detections(self, projection, live_camera) -> None:
-        brake = self._brake_display_reader.read(live_camera.display_frame)
+        camera_frame = live_camera.display_frame
+        # Boxes are in the 1344x760 reference image; map them through the drawn frame's own size (C3X: 1928x1208).
+        source_size = (camera_frame[2], camera_frame[3]) if camera_frame else (1344, 760)
+        brake = self._brake_display_reader.read(camera_frame)
         if brake is not None:
             video = projection.video_dest
             if brake.get('box') is not None:
-                x, y, w, h = project_box(brake['box'], (video.x, video.y, video.width, video.height))
+                x, y, w, h = project_box(brake['box'], (video.x, video.y, video.width, video.height), source_size)
                 color = (255, 100, 40) if brake['state'] == 'candidate' else (180, 180, 180)
                 rl.draw_rectangle_lines_ex(rl.Rectangle(x-2, y-2, w+4, h+4), 2., rl_color(color))
                 label = 'BRAKE?' if brake['state'] == 'candidate' else 'BRK?'
                 self._draw_text_with_stroke(label, x, max(projection.dest.y+20, y-15),
                                             max(14., self.height / DESIGN_HEIGHT * 17.), color, (0, 0, 0), 2)
         reader = self._signal_display_reader
-        tracks = reader.read(live_camera.display_frame)
+        tracks = reader.read(camera_frame)
         if not reader.enabled:
             return
         dest = projection.dest
@@ -2646,7 +2649,7 @@ class ClusterUiRenderer:
         letters = {'red': 'R', 'green': 'G', 'unknown': '?'}
         visible = 0
         for track in tracks:
-            x, y, w, h = project_box(track['box'], (video.x, video.y, video.width, video.height))
+            x, y, w, h = project_box(track['box'], (video.x, video.y, video.width, video.height), source_size)
             if x+w < dest.x or y+h < dest.y or x > dest.x+dest.width or y > dest.y+dest.height:
                 continue
             visible += 1
@@ -2676,7 +2679,7 @@ class ClusterUiRenderer:
             caption += ' | BRAKE?' if brake['state'] == 'candidate' else ' | BRK ?'
         self._draw_text_with_stroke(caption, dest.x+12, dest.y+font_size, font_size,
                                     (230, 230, 230), (0, 0, 0), 2)
-        reader.record_draw(live_camera.display_frame, visible)
+        reader.record_draw(camera_frame, visible)
 
     def _live_road_camera_view(self):
         live_camera = getattr(self, "_live_road_camera", None)
