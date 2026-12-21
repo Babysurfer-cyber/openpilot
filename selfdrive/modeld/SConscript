@@ -83,7 +83,8 @@ if scarab_compiler_available():
                 [File("scarab_runtime.py"), File("#system/camerad/cameras/nv12_info.py")]
   scarab_cmd = f'python3 {File("scarab_runtime.py").abspath}'
   onnx_path = File("models/chronos_1_1.onnx").abspath
-  lenv.Command(onnx_path, [File("scarab_runtime.py")], Action(f'{scarab_cmd} fetch', "  [CHRONOS] $TARGET"))
+  parts = [File(str(part)) for part in scarab_runtime.model_parts()]
+  lenv.Command(onnx_path, parts + [File("scarab_runtime.py")], Action(f'{scarab_cmd} assemble', "  [CHRONOS] $TARGET"))
   lenv.Precious(onnx_path)
   model_pkl = File("models/chronos_1_1_tinygrad.pkl").abspath
   lenv.Command(model_pkl, [onnx_path] + scarab_deps,

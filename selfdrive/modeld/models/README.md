@@ -4,7 +4,8 @@ To view the architecture of the ONNX networks, you can use [netron](https://netr
 ## Driving model — Chronos 1.1 (C1.1)
 
 This branch uses the [sunnypilot Chronos 1.1 graph](https://github.com/sunnypilot/sunnypilot/commit/cc2fd49db586d9d01ef97d90a0fb98cbe11f92c2).
-The first build needs network access to download 89,835,686 bytes from the sunnypilot Hugging Face bucket.
+This branch includes the complete model as 15 binary parts under `chronos_1_1.onnx.parts/`.
+SCons assembles the ONNX locally and verifies its size and SHA-256 before compilation. No model download is needed.
 SCons verifies SHA-256 `cb378ef6182cc184bce539bd3868f4e4cf537e90d7520b3be58919e6cf4f3de1` before compiling with the pinned
 `tinygrad_scarab/` runtime. The checkpoint is `01ffae4b-74e3-f516-6336-fdfaccdeadb7/101`.
 The model and warp files have their own names. A missing or mismatched graph stops the build.

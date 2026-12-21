@@ -52,7 +52,7 @@ def test_vendored_runtime_revision_documented():
 
 @pytest.fixture(scope='module')
 def chronos_weights():
-  rt.fetch_model()
+  rt.ensure_model()
   return rt.ONNX_PATH
 
 
@@ -298,15 +298,27 @@ def test_scarab_check_cpu(tmp_path):
   assert 'CHRONOS CHECK: PASS' in r.stdout
 
 
-def test_fetch_rejects_wrong_digest_without_replacing_cache(tmp_path, monkeypatch):
-  import io
-  import urllib.request
-  candidate = tmp_path / 'model.onnx'
-  candidate.write_bytes(b'old')
-  monkeypatch.setattr(rt, 'ONNX_SIZE', 3)
-  monkeypatch.setattr(urllib.request, 'urlopen', lambda *a, **kw: io.BytesIO(b'bad'))
-  monkeypatch.setattr('time.sleep', lambda _: None)
-  with pytest.raises(ValueError, match='sha256'):
-    rt.fetch_model(candidate)
-  assert candidate.read_bytes() == b'old'
-  assert list(tmp_path.iterdir()) == [candidate]
+def test_bundled_model_roundtrip(tmp_path):
+  path = tmp_path / rt.ONNX_PATH.name
+  parts = path.with_name(path.name + '.parts')
+  parts.symlink_to(rt.model_parts()[0].parent, target_is_directory=True)
+  rt.assemble_model(path)
+  rt.check_onnx(path)
+
+
+@pytest.mark.parametrize('problem', ['missing', 'truncated', 'corrupt'])
+def test_bad_part_preserves_previous_model(tmp_path, monkeypatch, problem):
+  path = tmp_path / 'model.onnx'
+  path.write_bytes(b'old')
+  monkeypatch.setattr(rt, 'ONNX_SIZE', 5)
+  monkeypatch.setattr(rt, 'PART_SIZE', 3)
+  monkeypatch.setattr(rt, 'PART_COUNT', 2)
+  first, last = rt.model_parts(path)
+  first.parent.mkdir()
+  first.write_bytes(b'abc')
+  if problem != 'missing':
+    last.write_bytes(b'x' if problem == 'truncated' else b'xy')
+  with pytest.raises(FileNotFoundError if problem == 'missing' else ValueError):
+    rt.assemble_model(path)
+  assert path.read_bytes() == b'old'
+  assert set(tmp_path.iterdir()) == {path, first.parent}
