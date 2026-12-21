@@ -160,6 +160,10 @@ class AugmentedRoadView(CameraView):
     ud.extrasTimeMillis = extras_ms
     ud.plotMode = self._plot_mode
     ud.recording = gui_app.is_recording()
+    # ms-xy: the blinking ATC lane-change/turn icon of the navigation HUD, mirrored by the C3X cluster lane.
+    lane_blink = self._hud_renderer.lane_blink
+    ud.atcLaneDirection = int(lane_blink.direction)
+    ud.atcIconVisible = bool(lane_blink.visible)
     self._pm.send('uiDebug', msg)
     timing.finish()
 

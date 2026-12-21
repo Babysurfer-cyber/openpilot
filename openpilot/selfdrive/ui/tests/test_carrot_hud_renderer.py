@@ -345,13 +345,11 @@ def test_speed_panel_reads_one_snapshot_in_msxy_order(hud_module, monkeypatch):
   monkeypatch.setattr(renderer, "_draw_carrot_speed_limit_box", record("limit", snap_index=2))
   monkeypatch.setattr(renderer, "_draw_carrot_device_state", record("device"))
   monkeypatch.setattr(renderer, "_draw_lfa_icon", record("lfa", snap_index=1))
-  monkeypatch.setattr(renderer, "_draw_turn_info_hud", record("navigation"))
-  monkeypatch.setattr(renderer, "_draw_lane_info_hud", record("lanes"))
 
   renderer._draw_set_speed_carrot(module.rl.Rectangle(10, 20, 1000, 600))
 
   assert calls == ["snapshot", "background", "naver", "overtake", "speed_center", "speed", "status", "limit",
-                   "device", "lfa", "navigation", "lanes"]
+                   "device", "lfa"]
   assert all(s is snap for s in snapshots) and len(snapshots) == 5
   # The signal bar has priority over the overtake label in the same slot.
   calls.clear()
@@ -367,6 +365,9 @@ def test_device_info_updates_only_on_first_frame_or_new_service_frame(hud_module
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._display_clock = SimpleNamespace(tick=lambda: 1.0)
+  navigation_updates = []
+  renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
+  renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
   renderer._device_info_recv_frames = (-1, -1)
@@ -398,12 +399,17 @@ def test_device_info_updates_only_on_first_frame_or_new_service_frame(hud_module
   fake_ui_state.sm.recv_frame["peripheralState"] = 21
   renderer._update_state()
   assert len(refreshes) == 3
+  # carState is older than the start frame here: the navigation HUD (and the cluster lane blink) still updates.
+  assert navigation_updates == [2160] * 4
 
 
 def test_device_display_cache_follows_service_receive_frames(hud_module):
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._display_clock = SimpleNamespace(tick=lambda: 1.0)
+  navigation_updates = []
+  renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
+  renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
   renderer._device_info_recv_frames = (-1, -1)
@@ -636,6 +642,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   renderer._blink_timer = renderer._disp_timer = 0
   renderer._cruise_size = 110.0
   renderer._auto_text_hidden = False
+  renderer._korean = True
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: None if reuse else callback(rect))
   calls = []
 
@@ -647,6 +654,9 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   monkeypatch.setattr(renderer, "_refresh_hud_params", lambda now: calls.append(("params", now)))
   monkeypatch.setattr(renderer, "_draw_date_time", lambda rect: calls.append("date"))
   monkeypatch.setattr(renderer, "_draw_tpms", lambda rect: calls.append("tpms"))
+  renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: None),
+                                        draw=lambda painter, rect, metric, korean: calls.append("navigation"))
+  monkeypatch.setattr(renderer, "_draw_lane_info_hud", lambda rect: calls.append("lanes"))
   monkeypatch.setattr(renderer, "_draw_reverse_dim", lambda rect: calls.append("reverse"))
   monkeypatch.setattr(module.rl, "draw_rectangle_gradient_v", lambda *args: calls.append("header"))
   monkeypatch.setattr(module.time, "monotonic", lambda: 12.5)
@@ -658,54 +668,13 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
     "plot",
     "date",
     "tpms",
+    "navigation",
+    "lanes",
     "reverse",
   ]) + ["button"]
 
 
-def test_turn_info_hud_uses_cjk_display_font_for_road_and_sdi_texts(hud_module, monkeypatch):
-  module, _ = hud_module
-  renderer = object.__new__(module.HudRenderer)
-  font_bold = object()
-  font_display = object()
-  renderer._font_bold = font_bold
-  renderer._font_display = font_display
-  renderer._draw_round_box = lambda *args, **kwargs: None
-  renderer._draw_turn_icon = lambda *args, **kwargs: None
-  renderer._format_turn_distance_text = lambda d: f"{d}m"
-  renderer._format_eta_text = lambda t: "12:30"
-  renderer._format_go_pos_distance_text = lambda d: "1.2km"
-
-  text_fonts = []
-  measured_fonts = []
-  monkeypatch.setattr(renderer, "_draw_text_left_bottom", lambda text, x, y, size, color, font=None, **kwargs: text_fonts.append((text, font)))
-  monkeypatch.setattr(module, "draw_text_ui_style", lambda *args, **kwargs: None)
-  monkeypatch.setattr(module, "measure_text_cached", lambda font, text, size: measured_fonts.append((text, font)) or SimpleNamespace(x=100, y=30))
-
-  info = {
-    "n_go_pos_dist": 1200,
-    "n_go_pos_time": 120,
-    "tbt_main_text": "下一段路名称",
-    "x_turn_info": 1,
-    "x_dist_to_turn": 200,
-    "atc_type": "",
-    "sdi_descr": "",
-    "road_name": "当前道路名称",
-  }
-  monkeypatch.setattr(renderer, "_get_turn_info_hud_data", lambda: info)
-  rect = module.rl.Rectangle(0, 0, 1920, 1080)
-  renderer._draw_turn_info_hud(rect)
-
-  info["sdi_descr"] = "区间测速"
-  renderer._draw_turn_info_hud(rect)
-
-  fonts_by_text = dict(text_fonts)
-  assert fonts_by_text["下一段路名称"] is font_display
-  assert fonts_by_text["当前道路名称"] is font_display
-  assert fonts_by_text["区间测速"] is font_display
-  assert dict(measured_fonts)["区间测速"] is font_display
-
-
-def test_lane_info_hud_draws_colors_arrows_and_avoids_tbt_overlap(hud_module, monkeypatch):
+def test_lane_info_hud_draws_colors_arrows_above_the_lower_band(hud_module, monkeypatch):
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._font_display = object()
@@ -740,14 +709,12 @@ def test_lane_info_hud_draws_colors_arrows_and_avoids_tbt_overlap(hud_module, mo
     },
     recv_time={"carrotNavi": 99.0},
   )
-  # Case 1: TBT card visible -> lane panel must sit cleanly above tbt_top (rect.height - 310)
-  monkeypatch.setattr(renderer, "_get_turn_info_hud_data", lambda: {"n_go_pos_dist": 1200, "n_go_pos_time": 120})
+  # Case 1: the lane panel sits above the lower HUD/TPMS band (the navigation HUD is at the top left)
   rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._draw_lane_info_hud(rect)
 
   outer_panel = boxes[0]
-  tbt_top = int(rect.y + rect.height - 250) - 60
-  assert outer_panel[1] + outer_panel[3] < tbt_top
+  assert outer_panel[1] + outer_panel[3] == rect.height - 230 - 12
   assert len(boxes) == 5  # 1 outer + 4 lane cells
   assert [a[0] for a in arrows] == [2, 8, 8, 32]
   assert boxes[1][4] == module.rl.Color(105, 112, 125, 165)  # 0 -> grey
@@ -757,7 +724,7 @@ def test_lane_info_hud_draws_colors_arrows_and_avoids_tbt_overlap(hud_module, mo
   assert boxes[1][5]["line_thickness"] == 2
   assert texts == [("-/4", outer_panel[0] + outer_panel[2] - 74, outer_panel[1] + outer_panel[3] * 0.5 + 22)]
 
-  # Case 2: unknown currentLane (-1) & TBT hidden -> "-/4" at bottom-right without overflow
+  # Case 2: unknown currentLane (-1) -> "-/4" at bottom-right without overflow
   boxes.clear()
   texts.clear()
   fake_ui_state.sm["carrotNavi"] = SimpleNamespace(
@@ -772,7 +739,6 @@ def test_lane_info_hud_draws_colors_arrows_and_avoids_tbt_overlap(hud_module, mo
       etcInfo=[],
     ),
   )
-  monkeypatch.setattr(renderer, "_get_turn_info_hud_data", lambda: {"n_go_pos_dist": 0, "n_go_pos_time": 0})
   renderer._draw_lane_info_hud(rect)
   assert texts[0][0] == "-/4"
   assert boxes[0][1] + boxes[0][3] <= rect.height
@@ -847,14 +813,13 @@ def test_lane_arrowheads_have_raylib_front_face_winding(lane_hud, monkeypatch):
     assert (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x) < 0
 
 
-@pytest.mark.parametrize("width,height,tbt", [(2160, 1080, False), (1200, 1080, True), (2160, 480, True)])
-def test_lane_card_avoids_bottom_tpms_left_hud_and_header(lane_hud, monkeypatch, width, height, tbt):
+@pytest.mark.parametrize("width,height", [(2160, 1080), (1200, 1080), (2160, 480)])
+def test_lane_card_avoids_bottom_tpms_left_hud_and_header(lane_hud, monkeypatch, width, height):
   module, renderer, _, _ = lane_hud
   boxes = []
   monkeypatch.setattr(renderer, '_draw_round_box', lambda x, y, w, h, *a, **kw: boxes.append((x,y,w,h)))
   monkeypatch.setattr(renderer, '_draw_lane_arrow', lambda *a: None)
   monkeypatch.setattr(module, 'draw_text_ui_style', lambda *a, **kw: None)
-  monkeypatch.setattr(renderer, '_get_turn_info_hud_data', lambda: {'n_go_pos_dist': int(tbt), 'n_go_pos_time': int(tbt)})
   renderer._draw_lane_info_hud(module.rl.Rectangle(30, 40, width, height))
   if height < 700:
     assert boxes == []
@@ -891,7 +856,6 @@ def test_lane_guidance_colors_use_direction_and_recommendation_flags(lane_hud, m
   monkeypatch.setattr(renderer, '_draw_round_box', lambda x, y, w, h, color, **kw: fills.append(color))
   monkeypatch.setattr(renderer, '_draw_lane_arrow', lambda *args: None)
   monkeypatch.setattr(module, 'draw_text_ui_style', lambda *a, **kw: None)
-  monkeypatch.setattr(renderer, '_get_turn_info_hud_data', lambda: {'n_go_pos_dist': 1, 'n_go_pos_time': 1})
   renderer._draw_lane_info_hud(module.rl.Rectangle(0, 0, 2160, 1080))
   colors = {'available': (95, 185, 255, 185), 'recommended': (125, 225, 145, 195), 'unknown': (105, 112, 125, 165)}
   assert fills[1] == module.rl.Color(*colors[expected])
@@ -926,51 +890,6 @@ def test_lane_hud_reads_real_cereal_bridge_and_clears(lane_hud):
   message.carrotNavi = build_carrot_navi_payload(snapshot, publish_mono_ns=100_000_000_000)
   sm['carrotNavi'] = message.carrotNavi
   assert renderer._get_lane_info_hud_data() is None
-def test_turn_info_hud_renders_compact_stock_navi_atc_without_goal_eta(hud_module, monkeypatch):
-  module, fake_ui_state = hud_module
-  renderer = object.__new__(module.HudRenderer)
-  renderer._font_display = object()
-  renderer._font_bold = object()
-  renderer._ic_turn_l = object()
-  renderer._draw_texture_rect = lambda *args, **kwargs: None
-  boxes = []
-  renderer._draw_round_box = lambda *args, **kwargs: boxes.append((args[:5], kwargs.get("line_color")))
-  texts = []
-  monkeypatch.setattr(module, "draw_text_ui_style", lambda *args, **kwargs: texts.append((args[0], args[4])))
-
-  fake_ui_state.is_metric = True
-  fake_ui_state.sm = {
-    "carrotMan": SimpleNamespace(
-      activeCarrot=0,
-      xTurnInfo=1,
-      xDistToTurn=1232,
-      nGoPosDist=0,
-      nGoPosTime=0,
-      atcType="turn left prepare",
-      szSdiDescr="",
-      szPosRoadName="",
-      szTBTMainText="좌회전",
-    ),
-  }
-
-  renderer._draw_turn_info_hud(module.rl.Rectangle(0, 0, 2160, 1080))
-  assert boxes[0][0][2] == 360  # compact card width
-  assert boxes[0][1] == module.rl.WHITE  # original white card border
-  assert boxes[1][0][4] == module.rl.Color(0, 255, 0, 100)  # original green prepare fill
-  assert ("좌회전", module.rl.WHITE) in texts
-  assert ("1.2 km", module.rl.WHITE) in texts
-  assert ("ATC 준비", module.rl.Color(180, 255, 180, 255)) in texts
-
-  # Inactive TBT without goal distance stays hidden
-  boxes.clear()
-  texts.clear()
-  fake_ui_state.sm["carrotMan"].xTurnInfo = -1
-  fake_ui_state.sm["carrotMan"].atcType = "none"
-  renderer._draw_turn_info_hud(module.rl.Rectangle(0, 0, 2160, 1080))
-  assert boxes == []
-  assert texts == []
-
-
 # ---- ms-xy drawHud speed panel (DrawCarrot::drawHud) ----
 
 class PanelSM(dict):
@@ -1508,6 +1427,8 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._overlay_state = SimpleNamespace(key=1, enabled=True, urgent=False)
   renderer._blink_timer = renderer._disp_timer = 0
   renderer._cruise_size, renderer._auto_text_hidden = 110.0, False
+  nav_key = [None]
+  renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: nav_key[0]))
   keys = []
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: keys.append(key))
   renderer._refresh_hud_params = lambda now: None
@@ -1521,7 +1442,9 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._render(rect)
   renderer._auto_text_hidden = True
   renderer._render(rect)
-  assert len(set(keys)) == 3
+  nav_key[0] = ("icon", False)
+  renderer._render(rect)
+  assert len(set(keys)) == 4
 
 
 IMAGES = Path(__file__).parents[2] / "assets" / "images"

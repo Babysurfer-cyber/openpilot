@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, navi_signal_hud
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import atc_mode_background_yellow
 from openpilot.selfdrive.ui.carrot_hud.signal_display import SignalDisplayReader
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
+from openpilot.selfdrive.ui.onroad.turn_info_hud import TurnInfoHud, korean_ui
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -160,6 +161,10 @@ class HudRenderer(Widget):
     self._ic_lane_change_l = gui_app.texture('images/lane_change_l.png')
     self._ic_lane_change_r = gui_app.texture('images/lane_change_r.png')
     self._ic_turn_u = gui_app.texture('images/turn_u.png')
+    self._ic_navi_point = gui_app.texture('images/navi_point.png')
+    # ms-xy TurnInfoDrawer: compact CarrotNavi HUD, SafeGuiding bar, stock-navigation ATC box (top left)
+    self._turn_info = TurnInfoHud()
+    self._korean = True
 
     self._engaged = False
 
@@ -236,6 +241,7 @@ class HudRenderer(Widget):
     self._show_plot_mode = show_plot_mode
     self._longitudinal_personality = longitudinal_personality
     self._hud_params_next_refresh_time = now if personality_read_failed else now + HUD_PARAM_REFRESH_INTERVAL
+    self._korean = korean_ui()
 
     # ms-xy reads these about once a second (ATC every 20 frames, signal mode every 0.5 s); a failed read keeps
     # the last values and never touches the snapshot above.
@@ -268,6 +274,8 @@ class HudRenderer(Widget):
       self._update_device_info()
       if self._device_info_loaded:
         self._device_info_recv_frames = device_info_recv_frames
+    # Every frame, also while the HUD layer is reused: the cluster lane blink follows the drawn ATC icon.
+    self._turn_info.update(sm, time.monotonic(), float(self._rect.width))
 
     if sm.recv_frame["carState"] < ui_state.started_frame:
       self.is_cruise_set = False
@@ -354,7 +362,7 @@ class HudRenderer(Widget):
     self._plot_renderer.update(self._show_plot_mode)
     state = self._overlay_state
     key = (state.key if state else None, self._blink_timer <= 8, self._disp_timer < 32, self._show_plot_mode,
-           self._cruise_size, self._auto_text_hidden)
+           self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key())
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
 
@@ -388,7 +396,15 @@ class HudRenderer(Widget):
 
     self._draw_date_time(rect)
     self._draw_tpms(rect)
+    # ms-xy draws the navigation HUD after date/time and TPMS, whether or not cruise is available.
+    self._turn_info.draw(self, rect, ui_state.is_metric, self._korean)
+    self._draw_lane_info_hud(rect)
     self._draw_reverse_dim(rect)
+
+  @property
+  def lane_blink(self):
+    """The directional ATC icon drawn on this frame, for the cluster lane blink (uiDebug)."""
+    return self._turn_info.frame.lane_blink
 
   def user_interacting(self) -> bool:
     return self._exp_button.is_pressed
@@ -966,158 +982,6 @@ class HudRenderer(Widget):
     self._text(self._get_tpms_text(rl_v), bx - dw, by + 70, 40, self._get_tpms_color(rl_v))
     self._text(self._get_tpms_text(rr), bx + dw, by + 70, 40, self._get_tpms_color(rr))
 
-  def _get_turn_info_hud_data(self) -> dict:
-    try:
-      cm = ui_state.sm["carrotMan"]
-    except Exception:
-      return {
-        "active_carrot": 0,
-        "x_turn_info": 0,
-        "x_dist_to_turn": 0,
-        "n_go_pos_dist": 0,
-        "n_go_pos_time": 0,
-        "atc_type": "",
-        "sdi_descr": "",
-        "road_name": "",
-        "tbt_main_text": "",
-      }
-
-    try:
-      active_carrot = int(cm.activeCarrot)
-    except Exception:
-      active_carrot = 0
-
-    try:
-      x_turn_info = int(cm.xTurnInfo)
-    except Exception:
-      x_turn_info = 0
-
-    try:
-      x_dist_to_turn = int(cm.xDistToTurn)
-    except Exception:
-      x_dist_to_turn = 0
-
-    try:
-      n_go_pos_dist = int(cm.nGoPosDist)
-    except Exception:
-      n_go_pos_dist = 0
-
-    try:
-      n_go_pos_time = int(cm.nGoPosTime)
-    except Exception:
-      n_go_pos_time = 0
-
-    try:
-      atc_type = str(cm.atcType or "")
-    except Exception:
-      atc_type = ""
-
-    try:
-      sdi_descr = str(cm.szSdiDescr or "")
-    except Exception:
-      sdi_descr = ""
-
-    try:
-      road_name = str(cm.szPosRoadName or "")
-    except Exception:
-      road_name = ""
-
-    try:
-      tbt_main_text = str(cm.szTBTMainText or "")
-    except Exception:
-      tbt_main_text = ""
-
-    return {
-      "active_carrot": active_carrot,
-      "x_turn_info": x_turn_info,
-      "x_dist_to_turn": x_dist_to_turn,
-      "n_go_pos_dist": n_go_pos_dist,
-      "n_go_pos_time": n_go_pos_time,
-      "atc_type": atc_type,
-      "sdi_descr": sdi_descr,
-      "road_name": road_name,
-      "tbt_main_text": tbt_main_text,
-    }
-
-  def _format_turn_distance_text(self, dist_m: int) -> str:
-    if dist_m <= 0:
-      return ""
-
-    if ui_state.is_metric:
-      if dist_m < 1000:
-        return f"{dist_m} m"
-      return f"{dist_m / 1000.0:.1f} km"
-    else:
-      if dist_m < 1609:
-        return f"{int(dist_m * 3.28084)} ft"
-      return f"{dist_m / 1609.344:.1f} mi"
-
-  def _format_eta_text(self, remain_sec: int) -> str:
-    if remain_sec <= 0:
-      return ""
-
-    # Arrival time is wall-clock based; monotonic time cannot be converted to local time.
-    eta_tm = time.localtime(time.time() + remain_sec)  # noqa: TID251
-    remain_min = remain_sec / 60.0
-    return f"도착: {remain_min:.1f}분({eta_tm.tm_hour:02d}:{eta_tm.tm_min:02d})"
-
-  def _format_go_pos_distance_text(self, dist_m: int) -> str:
-    if dist_m <= 0:
-      return ""
-
-    if ui_state.is_metric:
-      return f"{dist_m / 1000.0:.1f}km"
-    else:
-      return f"{dist_m / 1000.0 * KM_TO_MILE:.1f}mile"
-
-  def _draw_text_left_bottom(self, text: str, x: float, y: float, size: int, color, font=None, border_width: float = 2.0, shadow_offset: float = 4.0):
-    if not text:
-      return
-
-    draw_text_ui_style(
-      text, x, y, size, color,
-      font=font or self._font_display,
-      border_width=border_width,
-      shadow_offset=shadow_offset,
-      align="left_bottom",
-    )
-
-  def _draw_turn_icon(self, turn_info: int, bx: int, by: int, icon_size: int = 140):
-    if turn_info == 1:
-      self._draw_texture_rect(self._ic_turn_l, bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size)
-    elif turn_info == 2:
-      self._draw_texture_rect(self._ic_turn_r, bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size)
-    elif turn_info == 3:
-      self._draw_texture_rect(self._ic_lane_change_l, bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size)
-    elif turn_info == 4:
-      self._draw_texture_rect(self._ic_lane_change_r, bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size)
-    elif turn_info == 7:
-      self._draw_texture_rect(self._ic_turn_u, bx - icon_size / 2, by - icon_size / 2, icon_size, icon_size)
-    elif turn_info == 6:
-      draw_text_ui_style(
-        "TG", bx, by + 20, 35, rl.WHITE,
-        font=self._font_display,
-        border_width=2.0,
-        shadow_offset=4.0,
-        align="center_bottom",
-      )
-    elif turn_info == 8:
-      draw_text_ui_style(
-        "목적지", bx, by + 20, 35, rl.WHITE,
-        font=self._font_display,
-        border_width=2.0,
-        shadow_offset=4.0,
-        align="center_bottom",
-      )
-    else:
-      draw_text_ui_style(
-        f"감속:{turn_info}", bx, by + 20, 35, rl.WHITE,
-        font=self._font_display,
-        border_width=2.0,
-        shadow_offset=4.0,
-        align="center_bottom",
-      )
-
   def _get_lane_info_hud_data(self) -> dict | None:
     try:
       sm = ui_state.sm
@@ -1195,14 +1059,11 @@ class HudRenderer(Widget):
     if lane_info is None:
       return
 
-    tbt_info = self._get_turn_info_hud_data()
-    tbt_visible = tbt_info["n_go_pos_dist"] > 0 and tbt_info["n_go_pos_time"] > 0
-
     panel_w = min(790, rect.width - 515)
     panel_h = 104
     panel_x = int(rect.x + rect.width - panel_w - 10)
-    # Reserve the lower HUD/TPMS band even when no TBT card is visible.
-    lower_top = rect.y + rect.height - (310 if tbt_visible else 230)
+    # Above the lower HUD/TPMS band; the navigation HUD is at the top left (ms-xy).
+    lower_top = rect.y + rect.height - 230
     panel_y = int(lower_top - 12 - panel_h)
     if panel_y < rect.y + UI_CONFIG.header_height:
       return
@@ -1285,129 +1146,6 @@ class HudRenderer(Widget):
       align="center_bottom",
     )
 
-  def _draw_turn_info_hud(self, rect: rl.Rectangle):
-    if rect.width < 1200:
-      return
-
-    info = self._get_turn_info_hud_data()
-    n_go_pos_dist = info["n_go_pos_dist"]
-    n_go_pos_time = info["n_go_pos_time"]
-    x_turn_info = info["x_turn_info"]
-    x_dist_to_turn = info["x_dist_to_turn"]
-    has_goal = n_go_pos_dist > 0 and n_go_pos_time > 0
-
-    if not has_goal and x_turn_info <= 0:
-      return
-
-    box_w = 790 if has_goal else 360
-    tbt_x = int(rect.x + rect.width - box_w - 10)
-    tbt_y = int(rect.y + rect.height - 250)
-
-    self._draw_round_box(
-      tbt_x,
-      tbt_y - 60,
-      box_w,
-      300,
-      rl.Color(0, 0, 0, 120),
-      line_color=rl.WHITE,
-      roundness=30.0 / 300.0,
-      segments=12,
-      line_thickness=2,
-    )
-
-    if info["tbt_main_text"]:
-      self._draw_text_left_bottom(
-        info["tbt_main_text"], tbt_x + 20, tbt_y - 15, 40, rl.WHITE,
-        font=self._font_display, border_width=2.0, shadow_offset=4.0,
-      )
-
-    if x_turn_info > 0:
-      bx = tbt_x + 100
-      by = tbt_y + 85
-      atc_type = info["atc_type"]
-      atc_active_type = bool(atc_type and atc_type not in ("none", "none prepare"))
-
-      if atc_active_type:
-        fill_color = rl.Color(0, 255, 0, 100) if "prepare" in atc_type else rl.GREEN
-        self._draw_round_box(
-          bx - 80, by - 90, 160, 230,
-          fill_color,
-          line_color=rl.BLACK,
-          roundness=15.0 / 230.0,
-          segments=8,
-          line_thickness=1,
-        )
-
-      self._draw_turn_icon(x_turn_info, bx, by, 140)
-
-      dist_text = self._format_turn_distance_text(x_dist_to_turn)
-      if dist_text:
-        draw_text_ui_style(
-          dist_text,
-          bx, by + 120, 40, rl.WHITE,
-          font=self._font_bold,
-          border_width=2.0,
-          shadow_offset=4.0,
-          align="center_bottom",
-        )
-
-      if not has_goal:
-        if atc_active_type:
-          if "canceled" in atc_type:
-            atc_label, atc_color = "ATC 취소", rl.YELLOW
-          elif "prepare" in atc_type:
-            atc_label, atc_color = "ATC 준비", rl.Color(180, 255, 180, 255)
-          else:
-            atc_label, atc_color = "ATC 작동", rl.GREEN
-        else:
-          atc_label, atc_color = "V-NAVI", COLORS.VEHICLE_NAVI_LAVENDER
-        self._draw_text_left_bottom(
-          atc_label, tbt_x + 195, tbt_y + 100, 34, atc_color,
-          font=self._font_bold, border_width=2.0, shadow_offset=4.0,
-        )
-
-    if not has_goal:
-      return
-
-    if info["sdi_descr"]:
-      label_x = tbt_x + 200
-      label_y = tbt_y + 200
-      size = measure_text_cached(self._font_display, info["sdi_descr"], 40)
-      box_h = max(48, int(size.y + 13))
-      self._draw_round_box(
-        label_x - 10,
-        label_y - int(size.y) - 2,
-        int(size.x) + 20,
-        box_h,
-        rl.GREEN,
-        roundness=10.0 / box_h,
-        segments=8,
-        line_thickness=0,
-      )
-      self._draw_text_left_bottom(
-        info["sdi_descr"], label_x, label_y, 40, rl.WHITE,
-        font=self._font_display, border_width=1.5, shadow_offset=3.0,
-      )
-    elif info["road_name"]:
-      self._draw_text_left_bottom(
-        info["road_name"], tbt_x + 200, tbt_y + 200, 40, rl.WHITE,
-        font=self._font_display, border_width=1.5, shadow_offset=3.0,
-      )
-
-    eta_text = self._format_eta_text(n_go_pos_time)
-    if eta_text:
-      self._draw_text_left_bottom(
-        eta_text, tbt_x + 190, tbt_y + 80, 50, rl.WHITE,
-        font=self._font_bold, border_width=2.0, shadow_offset=4.0,
-      )
-
-    go_dist_text = self._format_go_pos_distance_text(n_go_pos_dist)
-    if go_dist_text:
-      self._draw_text_left_bottom(
-        go_dist_text, tbt_x + 310, tbt_y + 130, 50, rl.WHITE,
-        font=self._font_bold, border_width=2.0, shadow_offset=4.0,
-      )
-
   def _draw_set_speed_carrot(self, rect: rl.Rectangle) -> None:
     # ms-xy drawHud anchor
     bx = int(rect.x + 140)
@@ -1425,9 +1163,6 @@ class HudRenderer(Widget):
     self._draw_carrot_speed_limit_box(bx, by, snap)
     self._draw_carrot_device_state(rect)
     self._draw_lfa_icon(rect, snap)
-
-    self._draw_turn_info_hud(rect)
-    self._draw_lane_info_hud(rect)
 
   def _draw_reverse_dim(self, rect: rl.Rectangle) -> None:
     """ms-xy: the whole onroad view is dimmed while the gear is in reverse (alerts stay on top)."""

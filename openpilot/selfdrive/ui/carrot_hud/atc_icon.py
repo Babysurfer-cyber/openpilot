@@ -55,3 +55,17 @@ def atc_maneuver_icon_visible(distance_m: int, blink_active: bool, pulse: bool) 
 def atc_mode_background_yellow(atc_enabled: bool) -> bool:
   """AUTO and NORM keep the ATC enabled/disabled indication independent of icon visibility, blink or decel."""
   return bool(atc_enabled)
+
+
+# ms-xy DesireDrawer counts UI frames: 14 frames per period (0.7 s at 20 Hz), the first 6 on. Here it is taken from
+# the clock at the same nominal 20 Hz, so the period does not depend on the paint rate. The ATC icons and the cluster
+# lane blink (uiDebug.atcIconVisible) share it.
+BLINKER_PULSE_FRAMES = 14
+BLINKER_PULSE_ON_FRAMES = 6
+BLINKER_PULSE_RATE_HZ = 20.0
+
+
+def blinker_pulse(now_s: float) -> bool:
+  if not math.isfinite(now_s):
+    return False
+  return int(math.floor(now_s * BLINKER_PULSE_RATE_HZ)) % BLINKER_PULSE_FRAMES < BLINKER_PULSE_ON_FRAMES
