@@ -1,0 +1,57 @@
+"""ATC maneuver icon visibility (ms-xy atc_icon_visibility.h, atc_mode_background.h). Display only."""
+import math
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class AtcLaneBlink:
+  """Snapshot of the directional icon actually drawn on this UI frame."""
+  direction: int = 0
+  visible: bool = False
+
+
+def atc_lane_blink(turn: int, blinking: bool, visible: bool) -> AtcLaneBlink:
+  if not blinking or turn < 1 or turn > 4:
+    return AtcLaneBlink()
+  return AtcLaneBlink(1 if turn in (1, 3) else 2, visible)
+
+
+def atc_icon_display_distance(ego_speed_mps: float) -> float:
+  """The former display window still caps blinking based on actual ego speed (m/s)."""
+  if not math.isfinite(ego_speed_mps) or ego_speed_mps < 0.0:
+    return 0.0
+  min_speed_mps = 30.0 / 3.6
+  max_speed_mps = 100.0 / 3.6
+  if ego_speed_mps <= min_speed_mps:
+    return 50.0
+  if ego_speed_mps >= max_speed_mps:
+    return 500.0
+  return 50.0 + (ego_speed_mps - min_speed_mps) * (450.0 / (max_speed_mps - min_speed_mps))
+
+
+def atc_guide_icon_in_range(maneuver_distance_m: int, prepare_distance_m: float) -> bool:
+  """Shared positive-distance gate. No driving command is changed."""
+  return (maneuver_distance_m > 0 and math.isfinite(prepare_distance_m) and prepare_distance_m > 0.0 and
+          float(maneuver_distance_m) <= prepare_distance_m)
+
+
+def atc_guide_icon_blink_active(maneuver: int, distance_m: int, guide_start_m: float,
+                                blink_requested: bool, canceled: bool) -> bool:
+  return (1 <= maneuver <= 4 and atc_guide_icon_in_range(distance_m, guide_start_m) and
+          blink_requested and not canceled)
+
+
+def atc_display_icon_blink_active(maneuver: int, distance_m: int, display_start_m: float,
+                                  guide_start_m: float, blink_requested: bool, canceled: bool) -> bool:
+  """Keep the original blink limits even when the steady icon is visible farther away."""
+  return (atc_guide_icon_in_range(distance_m, display_start_m) and
+          atc_guide_icon_blink_active(maneuver, distance_m, guide_start_m, blink_requested, canceled))
+
+
+def atc_maneuver_icon_visible(distance_m: int, blink_active: bool, pulse: bool) -> bool:
+  return distance_m > 0 and (not blink_active or pulse)
+
+
+def atc_mode_background_yellow(atc_enabled: bool) -> bool:
+  """AUTO and NORM keep the ATC enabled/disabled indication independent of icon visibility, blink or decel."""
+  return bool(atc_enabled)
