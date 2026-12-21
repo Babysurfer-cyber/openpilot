@@ -206,6 +206,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TurnSpeedControlMode", {PERSISTENT, INT, "1"}},
 
     {"MapTurnSpeedFactor", {PERSISTENT, INT, "90"}},
+    {"ModelDecelRatio", {PERSISTENT, INT, "0"}},
     {"ModelTurnSpeedFactor", {PERSISTENT, INT, "0"}},
     {"StoppingAccel", {PERSISTENT, INT, "0"}},
     {"AutoSpeedUptoRoadSpeedLimit", {PERSISTENT, INT, "0"}},
