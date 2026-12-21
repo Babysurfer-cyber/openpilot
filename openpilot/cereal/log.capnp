@@ -164,8 +164,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     systemReady @127;
     impactDetected @128;
     impactDashcamReboot @129;
-    teslaTrafficStopWarning @130;
-    teslaTrafficStopTakeover @131;
+    teslaTrafficStopWarningDEPRECATED @130;
+    teslaTrafficStopTakeoverDEPRECATED @131;
     pandaCanFault @132;
     stockSccFault @133;
     stockSccLeadFrozen @134;

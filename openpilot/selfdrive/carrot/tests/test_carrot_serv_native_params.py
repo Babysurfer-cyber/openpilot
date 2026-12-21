@@ -28,9 +28,9 @@ def test_navigation_starts_with_native_registered_defaults(tmp_path, monkeypatch
   monkeypatch.setattr(carrot_serv, "Params", lambda *args: params)
   serv = carrot_serv.CarrotServ()
   serv.update_params()
-  # The optional shared highway parameter is absent on carrot-wip. Its fallback
+  # ms-xy1.0: the ms-xy highway ATC settings are registered; their defaults
   # must not prevent any camera, bump or external-navigation output from starting.
-  assert serv.autoTurnControlHighwaySpeed == 0
+  assert (serv.atcHighwayMode, serv.atcHighwaySpeed) == (0, 0)
   assert not serv.vehicleNaviRouteDrive
 
   # Avoid relying on the filesystem clock advancing between two quick writes.

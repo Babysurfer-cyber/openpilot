@@ -143,10 +143,13 @@ def test_settings_offer_three_modes_and_keep_the_default():
         walk(v)
   walk(settings)
   assert len(items) == 1 and (items[0]["min"], items[0]["max"], items[0]["default"]) == (0, 2, 0)
-  assert "2:토크 승인" in items[0]["descr"] and "1:자동 추월·자동 복귀(기존 동작)" in items[0]["descr"]
-  menu = (ROOT / "selfdrive/ui/qt/offroad/settings.cc").read_text()
-  line = next(x for x in menu.splitlines() if '"AutoOvertake"' in x)
-  assert line.rstrip().endswith("0, 2, 1));")
+  assert "2: 토크 승인" in items[0]["descr"] and "1: 자동 추월·자동 복귀(기존 동작)" in items[0]["descr"]
+  # ms-xy1.0: the Carrot web settings menu replaces the Qt CarrotPanel: one select with three modes, step 1.
+  assert items[0]["unit"] == 1 and items[0]["control"] == "select"
+  assert len(items[0]["options"]["ko"]) == len(items[0]["options"]["en"]) == len(items[0]["options"]["zh"]) == 3
+  overtake = [g for c in settings["menu"] for g in c.get("groups", []) for g in g.get("groups", [g])
+              if g.get("id") == "STEER_OVERTAKE"]
+  assert overtake and "AutoOvertake" in overtake[0]["params"]
 
 
 @pytest.mark.parametrize("raw", [0, 1, 2])
@@ -339,16 +342,16 @@ def test_settings_describe_the_tuned_values():
         walk(v)
   walk(settings)
   descr = found[0]["descr"]
-  assert "5km/h 이상 느린 차가 있으면 복귀하지 않습니다" in descr
+  assert "5km/h 이상 느린 차가 있으면 복귀하지 않음" in descr
   assert "설정속도보다 10km/h 이상 느리고, 좌측 차로 100m 이내" in descr
   assert "5초 안에" in descr and "설정속도 -2km/h 이상" in descr
-  assert "승인은 5초 + 차선변경 지연 설정값 동안 유효합니다" in descr
-  assert "요청이 표시되기 전부터 주던 토크는 승인되지 않습니다" in descr
-  assert "5 s + the lane change delay setting" in found[0]["edescr"] and "5秒+变道延迟设定值" in found[0]["cdescr"]
-  menu = (ROOT / "selfdrive/ui/qt/offroad/settings.cc").read_text()
-  assert "no lane-2 car 5 km/h or more below" in menu and "set speed - 2 km/h" in menu and "within 5 s" in menu
-  assert "torque applied before the request shows does not count" in menu
-  assert "the approval lasts 5 s + the lane change delay setting" in menu
+  assert "승인은 5초 + 차선변경 지연 설정값 동안 유효함" in descr
+  assert "요청이 표시되기 전부터 주던 토크는 승인되지 않음" in descr
+  # ms-xy1.0: the English text the Qt CarrotPanel carried now lives in the settings catalog.
+  edescr = found[0]["edescr"]
+  assert "5 s + the lane change delay setting" in edescr and "5秒+变道延迟设定值" in found[0]["cdescr"]
+  assert "5 km/h or more below the cruise set speed" in edescr and "set speed - 2 km/h" in edescr and "within 5 s" in edescr
+  assert "Torque already applied before the request shows does not count" in edescr
 
 
 # ───────────────────────── mode 2: overtake ─────────────────────────
@@ -979,9 +982,10 @@ def test_auto_overtake_follows_the_press_on_every_frame():
 # ───────────────────────── HUD ─────────────────────────
 
 def test_every_published_state_has_a_hud_label():
-  header = (ROOT / "selfdrive/ui/auto_overtake_hud.h").read_text()
+  # ms-xy1.0: auto_overtake_hud.h is the raylib UI's carrot_hud.auto_overtake_hud module.
+  from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud
   for state, label in ((1, "추월 대기"), (2, "추월 중"), (3, "복귀 대기"), (4, "추월: 좌측 조향"), (5, "복귀: 우측 조향")):
-    assert f"= {state}," in header and f'return "{label}";' in header
+    assert auto_overtake_hud.label(state) == label
   policy = AutoOvertake()
   policy.mode = MODE_APPROVAL
   policy._set_state(S.SIGNAL_LEFT)
@@ -1040,7 +1044,8 @@ def test_mode2_cluster_lane_blinks_at_the_unchanged_0_7s_rate_while_waiting(monk
   values = [hyundaicanfd.cluster_lane_display_value(cc, cs, frame) for frame in range(140)]
   period = round(LAMP_PERIOD / DT_CTRL)
   assert period == 70
-  assert values[:35] == [2] * 35 and values[35:70] == [3] * 35 and values[70:140] == values[:70]   # left lane blinks
+  # ms-xy 7cfe13444: the idle and the opposite lane stay grey (0), only the requested side pulses (1 = left).
+  assert values[:35] == [0] * 35 and values[35:70] == [1] * 35 and values[70:140] == values[:70]   # left lane blinks
 
 
 @pytest.mark.parametrize("side", ["left", "right"])
@@ -1378,17 +1383,22 @@ def test_selfdrived_uses_the_shared_lane_change_event():
   assert "pre_lane_change_event(" not in src
 
 
-def test_ui_draws_the_waiting_steer_icon(tmp_path):
-  import shutil
-  import subprocess
-  compiler = shutil.which("g++") or shutil.which("clang++")
-  if compiler is None:
-    pytest.skip("no C++ compiler")
-  binary = tmp_path / "test_auto_overtake_hud"
-  subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I.", "selfdrive/ui/tests/test_auto_overtake_hud.cc",
-                  "-o", str(binary)], cwd=ROOT, check=True)
-  result = subprocess.run([str(binary)], cwd=ROOT, check=True, capture_output=True, text=True)
-  assert "auto overtake HUD tests passed" in result.stdout
+def test_ui_draws_the_waiting_steer_icon():
+  # ms-xy1.0: the raylib desire icons draw the steer prompt of a mode 2 request waiting for torque, with the
+  # lane-change FSM and the turn signal still off (ms-xy carrot.cc DesireDrawer).
+  from types import SimpleNamespace
+  from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud
+  from openpilot.selfdrive.ui.onroad.desire_draw import desire_icons
+  assert auto_overtake_hud.waiting_steer_direction(auto_overtake_hud.STEER_LEFT, 0) == 1
+  assert auto_overtake_hud.waiting_steer_direction(auto_overtake_hud.STEER_RIGHT, 0) == 2
+  for fsm in (1, 2, 3):   # a lane change the FSM runs keeps its own icon
+    assert auto_overtake_hud.waiting_steer_direction(auto_overtake_hud.STEER_LEFT, fsm) == 0
+  car_state = SimpleNamespace(leftBlindspot=False, rightBlindspot=False, leftBlinker=False, rightBlinker=False)
+  for state, arrow in ((auto_overtake_hud.STEER_LEFT, "lane_change_l"), (auto_overtake_hud.STEER_RIGHT, "lane_change_r")):
+    meta = SimpleNamespace(laneChangeState=0, laneChangeDirection=0, autoOvertakeState=state, laneChangeWaitReason=0)
+    names = [icon.name for icon in desire_icons(meta, car_state, "", 0)]
+    assert names == ["steer", arrow]
+
 
 @pytest.mark.parametrize("cause", ["bsd", "opposite torque", "invalid lamp feedback"])
 def test_mode2_confirmed_lamp_then_cancel_or_hold_inhibits_boost(monkeypatch, cause):

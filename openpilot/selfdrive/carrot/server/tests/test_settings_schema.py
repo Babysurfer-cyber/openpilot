@@ -55,35 +55,23 @@ def test_localized_setting_summaries_and_related_controls(params):
     assert all(target in by_name and target != name for target in related), name
 
   atc = by_name["AutoTurnControl"]
-  distance = by_name["AutoTurnControlRightLaneChange"]
   for key in ("descr", "edescr", "cdescr"):
     assert [line.split(": ", 1)[0] for line in atc[key].splitlines()] == ["0", "1", "2", "3"]
-    assert all(value in distance[key] for value in ("500", "30"))
-  assert distance["name"] in atc["related"]
-  assert {"AutoBlinkerControl", "LaneChangeNeedTorque"} <= set(distance["related"])
-  assert all(term in distance["descr"] for term in ("0m", "500m", "30km/h", "안전 조건"))
-  manual = by_name["ManualLaneChangeIndicator"]
-  for key, side in (("descr", "우측"), ("edescr", "Right"), ("cdescr", "右侧")):
-    assert side in manual[key] and "2.5" in manual[key]
-  assert "AutoBlinkerControl" in manual["related"]
+  # ms-xy1.0: the ms-xy ATC has no right lane change distance, and the lever/indicator
+  # helpers of the carrot-wip blinker tool are not part of the ms-xy lane change.
+  for removed in ("AutoTurnControlRightLaneChange", "VehicleNaviAtcRightLaneChange", "ManualLaneChangeIndicator",
+                  "ManualTurnIndicator", "ModelDesireIndicator", "ModelPathIndicator", "LaneChangeLeverWait",
+                  "BlinkerLatchedTurn", "AlwaysLateral"):
+    assert removed not in by_name
 
 
-def test_tesla_switches_have_a_dedicated_browser_group(settings):
+def test_tesla_switches_are_not_offered_on_the_ev6_build(settings):
+  # ms-xy1.0: the build targets the EV6 HDA2 only, so the Tesla browser group is gone.
   _, by_name, _ = group_index(settings)
   categories = build_menu_categories(settings, by_name)
   driving = next(category for category in categories if category["id"] == "DRIVING")
-  tesla = next(group for group in driving["groups"] if group["id"] == "TESLA")
-  expected = ["TeslaAutoTurnSignals", "TeslaCanTrafficStop", "TeslaManualLaneSignals",
-              "TeslaModelDesireSignals", "TeslaModelPathSignals", "TeslaAutoSpeedLimit"]
-  assert tesla["count"] == 6
-  assert tesla["sections"][0]["items"] == expected
-  for category in categories:
-    for group in category["groups"]:
-      if group["id"] != "TESLA":
-        assert not set(expected).intersection(name for section in group["sections"] for name in section["items"])
-  wheel = by_name["TeslaAutoSpeedLimit"]
-  assert (wheel["control"], wheel["default"], wheel["min"], wheel["max"]) == ("toggle", 0, 0, 1)
-  assert '{"TeslaAutoSpeedLimit", {PERSISTENT, BOOL, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert not any(group["id"] == "TESLA" for group in driving["groups"])
+  assert not any(name.startswith("Tesla") for name in by_name)
 
 
 @pytest.mark.parametrize("maximum", (3, 4))
@@ -152,18 +140,18 @@ def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_sectio
     assert "ONNX" in vision[title]
 
 
-def test_obsolete_lead_response_settings_are_removed(settings, params):
-  removed = {"JLeadFactor3", "RadarReactionFactor"}
-  by_name = {p["name"] for p in params}
-  assert removed.isdisjoint(by_name)
-  assert all(
-    removed.isdisjoint(group.get("params", []))
-    for category in settings["menu"]
-    for section in category.get("groups", [])
-    for group in section.get("groups", [])
-  )
+def test_ms_xy_lead_response_settings_stay_in_long_tuning(settings, params):
+  # ms-xy1.0: the ms-xy longitudinal planner still reads both lead response settings.
+  kept = ("JLeadFactor3", "RadarReactionFactor")
+  by_name = {p["name"]: p for p in params}
+  assert (by_name["JLeadFactor3"]["default"], by_name["RadarReactionFactor"]["default"]) == (0, 100)
+  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
+  cruise = next(group for group in driving["groups"] if group["id"] == "CRUISE")
+  longtune = next(group for group in cruise["groups"] if group["id"] == "CRUISE_LONGTUNE")
+  assert longtune["params"][-2:] == list(kept)
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert all(name not in params_keys for name in removed)
+  assert '{"JLeadFactor3", {PERSISTENT, INT, "0"}}' in params_keys
+  assert '{"RadarReactionFactor", {PERSISTENT, INT, "100"}}' in params_keys
 
 
 def test_automatic_driving_mode_exposes_manual_normal_and_eco_choices(params):
@@ -177,7 +165,8 @@ def test_automatic_driving_mode_exposes_manual_normal_and_eco_choices(params):
 def test_longitudinal_comfort_settings_use_driver_facing_language(params):
   by_name = {p["name"]: p for p in params}
 
-  assert "DynamicTFollow" not in by_name
+  # ms-xy1.0: ms-xy keeps the dynamic following gap setting.
+  assert (by_name["DynamicTFollow"]["min"], by_name["DynamicTFollow"]["max"], by_name["DynamicTFollow"]["default"]) == (0, 100, 0)
 
   # ms-xy1.0: the ms-xy longitudinal planner has no lead acceleration response or speed TF factor.
   for removed_name in ("LeadAccelResponse", "LeadAccelResponseTF1", "LeadAccelResponseTF2", "LeadAccelResponseTF3",
@@ -186,7 +175,7 @@ def test_longitudinal_comfort_settings_use_driver_facing_language(params):
 
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
   assert '{"LeadAccelResponse",' not in params_keys
-  assert '{"DynamicTFollow",' not in params_keys
+  assert '{"DynamicTFollow", {PERSISTENT, INT, "0"}}' in params_keys
 
   lane_change = by_name["DynamicTFollowLC"]
   assert lane_change["default"] == 100
@@ -378,26 +367,14 @@ def test_c3x_lite_hardware_setting_is_exposed(settings, params):
 
   vehicle = next(category for category in settings["menu"] if category["id"] == "VEHICLE")
   device_hardware = next(group for group in vehicle["groups"] if group["id"] == "VEH_DEVICE")
-  assert device_hardware["params"] == ["CommaPedalEnabled", "HardwareC3xLite"]
+  # ms-xy1.0: the EV6 HDA2 has stock ACC, so the Comma Pedal toggle is not offered.
+  assert device_hardware["params"] == ["HardwareC3xLite"]
 
 
-def test_comma_pedal_toggle_is_default_off_and_under_device_hardware(settings, params):
-  by_name = {p["name"]: p for p in params}
-  pedal = by_name["CommaPedalEnabled"]
-  assert pedal["title"] == "Comma Pedal사용"
-  assert pedal["descr"].startswith("ACC 미장착 차량(CC_ONLY_CAR)에서 Comma Pedal로 가감속을 제어함.")
-  for key in ("descr", "edescr", "cdescr"):
-    assert "CC_ONLY_CAR" in pedal[key] and "Cruise ready" in pedal[key]
-    assert "HardwareC3xLite" not in pedal[key]
-  assert "순정 크루즈 컨트롤이 우선" in pedal["descr"]
-  assert (pedal["min"], pedal["max"], pedal["default"]) == (0, 1, 0)
-  assert pedal["control"] == "toggle"
-  assert pedal["risk"] == "high"
-  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '{"CommaPedalEnabled", {PERSISTENT, INT, "0"}}' in params_keys
-  vehicle = next(category for category in settings["menu"] if category["id"] == "VEHICLE")
-  device_hardware = next(group for group in vehicle["groups"] if group["id"] == "VEH_DEVICE")
-  assert pedal["name"] in device_hardware["params"]
+def test_comma_pedal_toggle_is_removed(params):
+  # ms-xy1.0: nothing in the EV6 HDA2 build reads CommaPedalEnabled any more.
+  assert "CommaPedalEnabled" not in {p["name"] for p in params}
+  assert '"CommaPedalEnabled"' not in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
 
 
 def test_wide_camera_fallback_setting_is_exposed(settings, params):
@@ -446,28 +423,38 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
   assert [section["id"] for section in stock["sections"]] == ["VNAVI_SETTINGS", "VNAVI_TBT"]
   assert master["items"] == ["VehicleNaviAtcSeparateSettings"]
   assert by_name[master["items"][0]]["default"] == 0
+  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
   assert "VehicleNaviAtcPreLaneChange" not in by_name
-  assert "AtcPreLaneChange" not in by_name
-  assert "VehicleNaviAtcPreLaneChange" not in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert "AtcPreLaneChange" not in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert "VehicleNaviAtcPreLaneChange" not in params_keys
+  # ms-xy1.0: the ms-xy pre-lane change before the turn stays, default off.
+  assert by_name["AtcPreLaneChange"]["default"] == 0
+  assert '{"AtcPreLaneChange", {PERSISTENT, BOOL, "0"}}' in params_keys
 
-  names = [name for group in (card, stock) for section in group["sections"] for name in section["items"]]
+  # ms-xy1.0: the stock-navi items still under test sit in the wip category.
+  [wip] = [group for category in categories if category["id"] == "WIP" for group in category["groups"]]
+  names = [name for group in (card, stock, wip) for section in group["sections"] for name in section["items"]
+           if name.startswith("VehicleNavi")]
   assert len(names) == len(set(names))
   assert set(names) == {name for name in by_name if name.startswith("VehicleNavi")}
-  elsewhere = {name for category in categories for group in category["groups"] if group is not card and group is not stock
+  assert {name for section in wip["sections"] for name in section["items"] if name.startswith("VehicleNavi")} == {
+    "VehicleNaviHighwayFork", "VehicleNaviRouteCurve", "VehicleNaviRouteCurveTime", "VehicleNaviRouteCurveReserve",
+  }
+  elsewhere = {name for category in categories for group in category["groups"] if group not in (card, stock, wip)
                for section in group["sections"] for name in section["items"]}
   assert not elsewhere.intersection(names)
   steering = next(group for group in driving["groups"] if group["id"] == "STEER")
   lane_change = next(section for section in steering["sections"] if section["id"] == "STEER_LANECHANGE")
-  assert lane_change["items"] == ["LaneChangeNeedTorque", "LaneChangeDelay", "LaneChangeBsd", "LaneLineCheck"]
-  assert set(general["sections"][0]["items"]) == {
-    "AutoTurnControl", "AutoTurnControlRightLaneChange", "AutoTurnControlSpeedTurn", "AutoTurnControlTurnEnd",
-    "AutoTurnMapChange",
-  }
-  assert by_name["AutoTurnControlRightLaneChange"]["detail_parent"] == "AutoTurnControl"
-  assert (general["count"], stock["count"]) == (4, 9)
+  assert lane_change["items"] == ["LaneChangeNeedTorque", "LaneChangeDelay", "LaneChangeBsd", "LaneLineCheck",
+                                  "HumanLikeLaneChanges"]
+  assert general["sections"][0]["items"] == [
+    "AutoTurnControl", "AutoTurnControlSpeedTurn", "AutoTurnControlTurnEnd", "AutoTurnMapChange",
+    "AutoTurnControlHighwayMode", "AutoTurnControlHighwaySpeed", "AtcRouteGeometrySpeed", "AtcPreLaneChange",
+    "AtcTurnBlinkerOff", "AtcLaneCountGate",
+  ]
+  assert by_name["AutoTurnControlHighwaySpeed"]["detail_parent"] == "AutoTurnControlHighwayMode"
+  assert (general["count"], stock["count"]) == (9, 6)
   assert "UseHiPass" not in by_name
-  assert "AutoTurnControlRightLaneChange" in elsewhere
+  assert "AutoTurnControlRightLaneChange" not in by_name
 
 
 def test_vehicle_navi_can_control_is_the_ms_xy_bump_toggle(settings, params):
@@ -622,6 +609,7 @@ def test_carrot_radar_is_fixed_without_mode_or_sensitivity(settings, params):
   assert radar["params"] == [
     "EnableRadarTracks",
     "EnableCornerRadar",
+    "RadarLatFactor",  # ms-xy1.0: ms-xy radard cut-in prediction (0 = off)
   ]
 
 

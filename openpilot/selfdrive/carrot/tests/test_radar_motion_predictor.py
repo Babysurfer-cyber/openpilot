@@ -8436,14 +8436,17 @@ def test_stale_radar_publication_is_rejected_before_delay_projection() -> None:
   ) == ()
 
 
-def test_meb_distance_alignment_keeps_near_lead_without_extra_projection() -> None:
-  from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s, VOLKSWAGEN_MEB_FLAG
+def test_distance_alignment_keeps_near_lead_without_extra_projection() -> None:
+  from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
 
-  cp = SimpleNamespace(brand="volkswagen", flags=VOLKSWAGEN_MEB_FLAG, radarDelay=0.8)
+  # ms-xy1.0: no brand exception remains; the distance delay is CP.radarDelay.
+  assert front_radar_distance_delay_s(SimpleNamespace(brand="hyundai", flags=0, radarDelay=0.8)) == pytest.approx(0.8)
+  assert front_radar_distance_delay_s(SimpleNamespace(brand="hyundai", flags=0, radarDelay=-0.1)) == 0.0
+  cp = SimpleNamespace(brand="hyundai", flags=0, radarDelay=0.0)
   points = (Point(613, 21.9375, 0.0, v_rel=-6.5), Point(619, 29.625, 0.0, v_rel=-7.75))
   model = model_with_lead(22.8867, 0.0, 0.441, probability=1.0)
   chosen = []
-  for delay in (front_radar_distance_delay_s(cp), cp.radarDelay):
+  for delay in (front_radar_distance_delay_s(cp), 0.8):
     controller = DPathRadarController(enable_radar_tracks=1, front_radar_measurement_delay_s=delay)
     output = controller.update(10.0, 6.5, points, model, radar_to_model_time_s=-0.06)
     assert output.lead_one is not None

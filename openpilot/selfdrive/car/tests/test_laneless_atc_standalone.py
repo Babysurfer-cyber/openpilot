@@ -224,15 +224,17 @@ class LanelessAtcStandalone(unittest.TestCase):
                              for node in ast.walk(source) if isinstance(node, ast.Constant) and isinstance(node.value, str)))
 
   def test_old_lane_settings_hidden_but_lane_change_safety_options_stay(self):
-    settings = (REPO / "selfdrive/ui/qt/offroad/settings.cc").read_text()
+    # ms-xy1.0: settings live in the web catalogue and the HUD is the raylib Python one.
+    import json
+    names = {p["name"] for p in json.loads((REPO / "selfdrive/carrot_settings.json").read_text())["params"]}
     for old_key in ("UseLaneLineSpeed", "UseLaneLineCurveSpeed", "ShowPathModeLane", "ShowPathColorLane"):
-      self.assertNotIn('CValueControl("' + old_key + '"', settings)
+      self.assertNotIn(old_key, names)
     for safety_key in ("LaneChangeNeedTorque", "LaneChangeBsd", "LaneLineCheck"):
-      self.assertIn('CValueControl("' + safety_key + '"', settings)
-    ui = (REPO / "selfdrive/ui/carrot.cc").read_text()
-    self.assertIn('atc_enabled = params.getBool("AutoTurnControlEnabled")', ui)
-    self.assertIn('nvgRGBA(169, 118, 0, 210)', ui)
-    self.assertIn('nvgRGBA(255, 228, 158, 210)', ui)
+      self.assertIn(safety_key, names)
+    ui = (REPO / "selfdrive/ui/onroad/hud_renderer.py").read_text()
+    self.assertIn('atc_enabled = ui_state.params.get_bool("AutoTurnControlEnabled")', ui)
+    self.assertIn('rl.Color(169, 118, 0, 210)', ui)
+    self.assertIn('rl.Color(255, 228, 158, 210)', ui)
     params = (REPO / "common/params_keys.h").read_text()
     self.assertIn('"AutoTurnControlEnabled", {PERSISTENT, BOOL, "1"}', params)
 

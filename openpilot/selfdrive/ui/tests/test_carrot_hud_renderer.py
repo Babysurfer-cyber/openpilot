@@ -164,6 +164,7 @@ def test_direct_hud_param_reads_are_isolated_to_refresh():
     ("_refresh_hud_params", "LongitudinalPersonality"),
     # ast.walk is breadth first: the nested ATC reads come after the signal mode
     ("_refresh_hud_params", "SignalAssistMode"),
+    ("_refresh_hud_params", "ShowDebugUI"),
     ("_refresh_hud_params", "AutoTurnControl"),
     ("_refresh_hud_params", "VehicleNaviAtcMode"),
   ]
@@ -645,6 +646,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   renderer._cruise_size = 110.0
   renderer._auto_text_hidden = False
   renderer._korean = True
+  renderer._show_debug_ui = 0
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: None if reuse else callback(rect))
   calls = []
 
@@ -1429,6 +1431,7 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   module, _ = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._show_plot_mode = 0
+  renderer._show_debug_ui = 0
   renderer._overlay_state = SimpleNamespace(key=1, enabled=True, urgent=False)
   renderer._blink_timer = renderer._disp_timer = 0
   renderer._cruise_size, renderer._auto_text_hidden = 110.0, False
@@ -1479,3 +1482,112 @@ def test_hud_textures_exist_and_cluster_speed_background_is_untouched():
   assert {sizes[n] for n in ("turn_l", "turn_r", "turn_u", "lane_change_l", "lane_change_r")} == {(268, 268)}
   # The USB cluster renderer keeps using its own speed background geometry.
   assert sizes["speed_bg"] == (307, 115)
+
+
+class _ParamsWithBool(FakeParams):
+  def get_bool(self, key):
+    self.calls.append(key)
+    return bool(self.values[key])
+
+
+def test_show_debug_ui_is_read_with_the_once_a_second_msxy_params(hud_module):
+  module, fake_ui_state = hud_module
+  fake_ui_state.params = _ParamsWithBool({
+    "ShowDeviceState": 0, "ShowDateTime": 0, "ShowTpms": 1, "ShowPlotMode": 0, "LongitudinalPersonality": 1,
+    "VehicleNaviAtcSeparateSettings": 0, "AutoTurnControlEnabled": 0, "SignalAssistMode": 0, "ShowDebugUI": 2,
+  })
+  renderer = make_param_renderer(module)
+  renderer._show_debug_ui = 0
+  renderer._refresh_hud_params(0.0)
+  assert renderer._show_debug_ui == 2
+
+
+def _debug_renderer(module, level):
+  renderer = object.__new__(module.HudRenderer)
+  renderer._font_display = object()
+  renderer._show_debug_ui = level
+  renderer._cpu_temp = 50.0
+  renderer._memory_usage = 40
+  renderer._device_debug_text = "MEM:40% DISK:61% CPU:12%,50°C"
+  renderer._carrot_debug_text = "debug line"
+  return renderer
+
+
+@pytest.mark.parametrize("level, expected", (
+  (0, []),
+  (1, [("MEM:40% DISK:61% CPU:12%,50°C", 990, 2, 30, "white", "right_top", 3.0)]),
+  (2, [("MEM:40% DISK:61% CPU:12%,50°C", 990, 2, 30, "white", "right_top", 3.0),
+       ("debug line", 1000, 590, 25, "white", "right_bottom", 1.0)]),
+))
+def test_show_debug_ui_levels_match_msxy_device_info_and_debug_line(hud_module, monkeypatch, level, expected):
+  module, _ = hud_module
+  renderer = _debug_renderer(module, level)
+  calls = []
+  monkeypatch.setattr(module, "draw_text_ui_style", lambda text, x, y, size, color, **kwargs: calls.append(
+    (text, x, y, size, "white" if color == module.rl.WHITE else color, kwargs["align"], kwargs["border_width"])))
+  renderer._draw_debug_info(module.rl.Rectangle(0, 0, 1000, 600))
+  assert calls == expected
+
+
+@pytest.mark.parametrize("cpu_temp, memory, hot", ((85.0, 85, False), (85.5, 10, True), (20.0, 86, True)))
+def test_device_debug_text_turns_orange_like_msxy(hud_module, monkeypatch, cpu_temp, memory, hot):
+  module, _ = hud_module
+  renderer = _debug_renderer(module, 1)
+  renderer._cpu_temp = cpu_temp
+  renderer._memory_usage = memory
+  colors = []
+  monkeypatch.setattr(module, "draw_text_ui_style", lambda text, x, y, size, color, **kwargs: colors.append(color))
+  renderer._draw_debug_info(module.rl.Rectangle(0, 0, 1000, 600))
+  assert colors == [module.MSXY.ORANGE if hot else module.rl.WHITE]
+
+
+def test_device_debug_text_uses_msxy_free_space_and_averages(hud_module):
+  module, fake_ui_state = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  fake_ui_state.sm = {
+    "deviceState": SimpleNamespace(freeSpacePercent=61.4, memoryUsagePercent=40, cpuTempC=[48.0, 52.0],
+                                   cpuUsagePercent=[10, 14, 0]),
+    "peripheralState": SimpleNamespace(voltage=12500),
+  }
+  renderer._update_device_info()
+  assert renderer._device_debug_text == "MEM:40% DISK:61% CPU:12%,50°C"
+
+
+class _SM:
+  def __init__(self, alive=True, velocity=None):
+    carrot_man = SimpleNamespace(desiredSpeed=80, xTurnInfo=2, xDistToTurn=350, xSpdType=1, xSpdLimit=60,
+                                 xSpdDist=420, atcType="turn left", trafficState=1)
+    velocity_x = [0.0] * 32 + [22.49] if velocity is None else velocity
+    model = SimpleNamespace(velocity=SimpleNamespace(x=velocity_x), meta=SimpleNamespace(desireLog="LOG"))
+    self.alive = {"carrotMan": alive}
+    self._data = {"carrotMan": carrot_man, "modelV2": model}
+
+  def __getitem__(self, key):
+    return self._data[key]
+
+
+def test_carrot_debug_line_follows_msxy_format(hud_module):
+  module, _ = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer._show_debug_ui = 2
+  renderer._update_carrot_debug_text(_SM())
+  assert renderer._carrot_debug_text == "LOG, m_kph= 80, 80km/h TBT(2): 350m, CAM(1): 60km/h, 420m, ATC(turn left), T(1)"
+
+
+@pytest.mark.parametrize("level, alive, velocity, expected_empty", (
+  (1, True, None, True),
+  (2, False, None, True),
+  (2, True, [], False),
+))
+def test_carrot_debug_line_is_built_only_when_shown_and_carrot_man_alive(hud_module, level, alive, velocity,
+                                                                         expected_empty):
+  module, _ = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer._show_debug_ui = level
+  renderer._carrot_debug_text = "stale"
+  renderer._update_carrot_debug_text(_SM(alive, velocity))
+  if expected_empty:
+    assert renderer._carrot_debug_text == ""
+  else:
+    assert renderer._carrot_debug_text.startswith("LOG, m_kph= 0, ")
+

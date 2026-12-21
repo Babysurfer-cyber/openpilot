@@ -211,6 +211,9 @@ class HudRenderer(Widget):
     self._show_tpms = 1
     self._show_plot_mode = 0
     self._longitudinal_personality = 7
+    self._show_debug_ui = 0
+    self._device_debug_text = ""
+    self._carrot_debug_text = ""
 
     self._date_time_minute_key: tuple[int, int, int, int, int] | None = None
     self._date_time_text = ""
@@ -253,10 +256,12 @@ class HudRenderer(Widget):
         ui_state.params.get_int("AutoTurnControl") > 0 or
         (separate_atc and ui_state.params.get_int("VehicleNaviAtcMode") > 0 and self._vehicle_navi_atc_active()))
       signal_assist_mode = ui_state.params.get_int("SignalAssistMode")
+      show_debug_ui = ui_state.params.get_int("ShowDebugUI")
     except Exception:
       return
     self._atc_enabled = bool(atc_enabled)
     self._signal_assist_mode = signal_assist_mode
+    self._show_debug_ui = show_debug_ui
 
   def signal_display(self, now: float):
     """The ms-xy signal display state, shared by the assist dot and the camera boxes; None outside modes 1-3."""
@@ -286,6 +291,7 @@ class HudRenderer(Widget):
     now_s = time.monotonic()
     self._turn_info.update(sm, now_s, float(self._rect.width))
     self._traffic_event.update(sm, now_s)
+    self._update_carrot_debug_text(sm)
 
     if sm.recv_frame["carState"] < ui_state.started_frame:
       self.is_cruise_set = False
@@ -375,6 +381,8 @@ class HudRenderer(Widget):
            self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key())
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
+    # The debug texts change every frame, so they stay out of the cached layer.
+    self._draw_debug_info(rect)
 
     # Input handling and the short speed-change popup remain at camera cadence.
     button_x = rect.x + rect.width - UI_CONFIG.border_size - UI_CONFIG.button_size
@@ -551,7 +559,47 @@ class HudRenderer(Widget):
     self._memory_usage_text = f"{self._memory_usage}%"
     self._disk_usage_text = f"{100 - self._free_space:.0f}%"
     self._voltage_text = f"{self._voltage:.1f}V"
+    # ms-xy drawDeviceInfo: DISK is freeSpacePercent, as ms-xy prints it.
+    self._device_debug_text = (f"MEM:{self._memory_usage}% DISK:{self._free_space:.0f}% " +
+                               f"CPU:{self._cpu_usage:.0f}%,{self._cpu_temp:.0f}°C")
     self._device_info_loaded = loaded
+
+  def _update_carrot_debug_text(self, sm) -> None:
+    """ms-xy carrot_man_debug: model desire log and carrotMan speed/turn/camera values (ShowDebugUI >= 2)."""
+    if getattr(self, "_show_debug_ui", 0) <= 1:
+      self._carrot_debug_text = ""
+      return
+    try:
+      if not sm.alive["carrotMan"]:
+        self._carrot_debug_text = ""
+        return
+      carrot_man = sm["carrotMan"]
+      model = sm["modelV2"]
+      velocity_x = model.velocity.x
+      model_kph = int(velocity_x[32] * 3.6) if len(velocity_x) > 32 else 0
+      self._carrot_debug_text = ", ".join((
+        str(model.meta.desireLog),
+        f"m_kph= {model_kph}",
+        f"{carrot_man.desiredSpeed}km/h TBT({carrot_man.xTurnInfo}): {carrot_man.xDistToTurn}m",
+        f"CAM({carrot_man.xSpdType}): {carrot_man.xSpdLimit}km/h",
+        f"{carrot_man.xSpdDist}m",
+        f"ATC({carrot_man.atcType})",
+        f"T({carrot_man.trafficState})",
+      ))
+    except Exception:
+      self._carrot_debug_text = ""
+
+  def _draw_debug_info(self, rect: rl.Rectangle) -> None:
+    """ms-xy drawDeviceInfo (ShowDebugUI >= 1) and drawDebug (ShowDebugUI >= 2), drawn live over the cached HUD."""
+    if self._show_debug_ui <= 0:
+      return
+    if self._device_debug_text:
+      color = MSXY.ORANGE if (self._cpu_temp > 85.0 or self._memory_usage > 85) else rl.WHITE
+      self._text(self._device_debug_text, rect.x + rect.width - 10, rect.y + 2, 30, color, border=3.0,
+                 align="right_top")
+    if self._show_debug_ui > 1 and self._carrot_debug_text:
+      self._text(self._carrot_debug_text, rect.x + rect.width, rect.y + rect.height - 10, 25, rl.WHITE,
+                 border=1.0, align="right_bottom")
 
   def _gps_has_fix(self) -> bool:
     sm = ui_state.sm

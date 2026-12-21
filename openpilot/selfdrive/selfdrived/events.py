@@ -400,10 +400,7 @@ def modeld_lagging_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 
 def wrong_car_mode_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  text = tr("Enable Adaptive Cruise to Engage")
-  if CP.brand == "honda":
-    text = tr("Enable Main Switch to Engage")
-  return NoEntryAlert(text)
+  return NoEntryAlert(tr("Enable Adaptive Cruise to Engage"))
 
 
 def joystick_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
@@ -429,14 +426,7 @@ def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging
 
 
 def invalid_lkas_setting_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  text = tr("Toggle stock LKAS on or off to engage")
-  if CP.brand == "tesla":
-    text = tr("Switch to Traffic-Aware Cruise Control to engage")
-  elif CP.brand == "mazda":
-    text = tr("Enable your car's LKAS to engage")
-  elif CP.brand == "nissan":
-    text = tr("Disable your car's stock LKAS to engage")
-  return NormalPermanentAlert("Invalid LKAS setting", text)
+  return NormalPermanentAlert("Invalid LKAS setting", tr("Toggle stock LKAS on or off to engage"))
 
 def car_parser_result(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   params = Params()
@@ -942,17 +932,6 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   EventName.commIssue: {
     ET.SOFT_DISABLE: soft_disable_alert("Communication Issue Between Processes"),
     ET.NO_ENTRY: comm_issue_alert,
-  },
-  EventName.teslaTrafficStopWarning: {
-    ET.WARNING: Alert(
-      "BRAKE! Tesla CAN Red Light",
-      "Stopping Distance May Be Insufficient",
-      AlertStatus.critical, AlertSize.full, Priority.HIGH,
-      VisualAlert.fcw, AudibleAlert.warningSoft, 2.),
-  },
-  EventName.teslaTrafficStopTakeover: {
-    ET.SOFT_DISABLE: soft_disable_alert("Tesla CAN Traffic Signal Lost or Inconsistent"),
-    ET.NO_ENTRY: NoEntryAlert("Tesla CAN Traffic Signal Lost or Inconsistent"),
   },
   EventName.commIssueAvgFreq: {
     ET.SOFT_DISABLE: soft_disable_alert("Low Communication Rate Between Processes"),

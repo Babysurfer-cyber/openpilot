@@ -1267,9 +1267,10 @@ def test_limit_display_does_not_depend_on_the_auto_mode_option():
   # The on-screen LIMIT shows carState.speedLimitDisplay, which carstate builds from 4A3 and 4BE for the road;
   # AutoModeOption only chooses the limit mode 5 sets the cruise speed from.
   root = Path(__file__).resolve().parents[3]
-  ui = (root / 'selfdrive/ui/carrot.cc').read_text(encoding='utf-8')
+  # ms-xy1.0: the raylib HUD replaces the Qt carrot.cc drawing.
+  ui = (root / 'selfdrive/ui/onroad/hud_renderer.py').read_text(encoding='utf-8')
   hyundai = root.parent / 'opendbc_repo/opendbc/car/hyundai'
   carstate = (hyundai / 'carstate.py').read_text(encoding='utf-8')
   display = (hyundai / 'speed_limit_display.py').read_text(encoding='utf-8')
-  assert 'car_state_hud.getSpeedLimitDisplay()' in ui
+  assert 'snap.display_limit = float(cs.speedLimitDisplay)' in ui
   assert all('AutoModeOption' not in text for text in (ui, carstate, display))
