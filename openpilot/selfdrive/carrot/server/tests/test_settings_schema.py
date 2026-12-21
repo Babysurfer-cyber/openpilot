@@ -124,16 +124,6 @@ def test_gap_cycle_setting_is_registered_and_in_gap_menu(settings):
   assert section["items"].index("CruiseGapLevels") < section["items"].index("TFollowGap1")
 
 
-def test_rear_camera_hold_uses_meter_values_and_persistent_default(settings, params):
-  hold = next(p for p in params if p["name"] == "AutoNaviRearCameraHoldDistance")
-  assert (hold["min"], hold["max"], hold["default"], hold["unit"]) == (0, 300, 100, 10)
-  assert '"AutoNaviRearCameraHoldDistance", {PERSISTENT, INT, "100"}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
-  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
-  cameras = next(group for group in speed["groups"] if group["id"] == "SPEED_CAMERA")
-  assert hold["name"] in cameras["params"]
-
-
 def test_onnx_vision_toggle_uses_existing_runtime_flag_and_first_steering_section(settings, params):
   by_name = {p["name"]: p for p in params}
   vision = by_name["ShareData"]
@@ -447,7 +437,7 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
   categories = build_menu_categories(settings, by_name)
   driving = next(category for category in categories if category["id"] == "DRIVING")
   [card] = [group for group in driving["groups"] if group["id"] == "VNAVI"]
-  assert [section["id"] for section in card["sections"]] == ["VNAVI_CAMERA", "VNAVI_CURVE"]
+  assert [section["id"] for section in card["sections"]] == ["VNAVI_CAMERA"]
   atc = categories[0]
   assert atc["id"] == "ATC"
   general, stock = atc["groups"]
@@ -463,7 +453,7 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
 
   names = [name for group in (card, stock) for section in group["sections"] for name in section["items"]]
   assert len(names) == len(set(names))
-  assert set(names) == {name for name in by_name if name == "UseHiPass" or name.startswith(("VehicleNavi", "VehicleSpeedCamera"))}
+  assert set(names) == {name for name in by_name if name.startswith("VehicleNavi")}
   elsewhere = {name for category in categories for group in category["groups"] if group is not card and group is not stock
                for section in group["sections"] for name in section["items"]}
   assert not elsewhere.intersection(names)
@@ -476,114 +466,44 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
   }
   assert by_name["AutoTurnControlRightLaneChange"]["detail_parent"] == "AutoTurnControl"
   assert (general["count"], stock["count"]) == (4, 9)
-  assert "UseHiPass" in tbt["items"]
-  assert "UseHiPass" not in lane_change["items"]
-  assert by_name["UseHiPass"]["default"] == 0
-  assert by_name["UseHiPass"]["control"] == "toggle"
-  assert '{"UseHiPass", {PERSISTENT, BOOL, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert "UseHiPass" not in by_name
   assert "AutoTurnControlRightLaneChange" in elsewhere
 
 
-def test_vehicle_navi_can_control_exposes_route_filter_modes(settings, params):
+def test_vehicle_navi_can_control_is_the_ms_xy_bump_toggle(settings, params):
+  # ms-xy1.0: ms-xy reads VehicleNaviCanControl as a 0/1 toggle for stock-navigation speed-bump distances.
   by_name = {p["name"]: p for p in params}
   control = by_name["VehicleNaviCanControl"]
-  assert (control["min"], control["max"], control["default"]) == (0, 3, 0)
-  assert control["control"] == "select"
-  assert all(len(control["options"][locale]) == 4 for locale in ("ko", "en", "zh"))
-  assert control["risk"] == "high"
-  assert "calculated route" in control["edescr"]
-  assert "VehicleSpeedCameraControlMode" in control["related"]
-
-  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
-  vnavi = next(group for group in driving["groups"] if group["id"] == "VNAVI")
-  camera = next(group for group in vnavi["groups"] if group["id"] == "VNAVI_CAMERA")
-  assert "VehicleNaviCanControl" in camera["params"]
-
-  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '{"VehicleNaviCanControl", {PERSISTENT, INT, "0"}}' in params_keys
-
-
-def test_speed_bump_early_release_distance_is_exposed_in_centimeters(settings, params):
-  by_name = {p["name"]: p for p in params}
-  distance = by_name["AutoNaviSpeedBumpEndDistance"]
-  assert (distance["min"], distance["max"], distance["default"], distance["unit"]) == (0, 5000, 200, 10)
-  assert distance["display_unit"] == "distanceCm"
-  assert distance["risk"] == "high"
-
-  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
-  speed = next(group for group in driving["groups"] if group["id"] == "SPEED")
-  bump = next(group for group in speed["groups"] if group["id"] == "SPEED_BUMP")
-  assert "AutoNaviSpeedBumpEndDistance" in bump["params"]
-
-  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '{"AutoNaviSpeedBumpEndDistance", {PERSISTENT, INT, "200"}}' in params_keys
-
-
-def test_vehicle_navi_school_zone_control_is_opt_in(settings, params):
-  by_name = {p["name"]: p for p in params}
-  control = by_name["VehicleNaviSchoolZoneControl"]
   assert (control["min"], control["max"], control["default"]) == (0, 1, 0)
-  assert control["control"] == "toggle"
+  assert "control" not in control and "options" not in control
   assert control["risk"] == "high"
-  assert "PV5 미지원" in control["descr"]
-  assert "Not yet supported on the PV5" in control["edescr"]
+  assert "speed-bump" in control["edescr"]
 
   driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
   vnavi = next(group for group in driving["groups"] if group["id"] == "VNAVI")
-  camera = next(group for group in vnavi["groups"] if group["id"] == "VNAVI_CAMERA")
-  assert "VehicleNaviSchoolZoneControl" in camera["params"]
+  assert [group["id"] for group in vnavi["groups"]] == ["VNAVI_CAMERA"]
+  assert vnavi["groups"][0]["params"] == ["VehicleNaviCanControl"]
 
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '{"VehicleNaviSchoolZoneControl", {PERSISTENT, BOOL, "0"}}' in params_keys
+  assert '{"VehicleNaviCanControl", {PERSISTENT, BOOL, "0"}}' in params_keys
 
 
-def test_speedcam_decel_cancel_and_section_average_settings_are_opt_in(settings, params):
-  by_name = {p["name"]: p for p in params}
-  master, children = "VehicleNaviDecelCancel", ("VehicleNaviDecelCancelBox", "VehicleNaviDecelCancelMobileZone",
-                                                 "VehicleNaviDecelCancelBump")
-  defaults = {master: 0, "VehicleNaviSectionAvgControl": 0, **{name: 1 for name in children},
-              "VehicleNaviDecelCancelUnknown": 0,  # experimental: kind unknown, opt-in
-              "VehicleNaviDecelCancelEarlyWarning": 0}  # experimental: wider lead window, opt-in
-  for name, default in defaults.items():
-    control = by_name[name]
-    assert (control["min"], control["max"], control["default"]) == (0, 1, default)
-    assert control["control"] == "toggle"
-    assert control["risk"] == "high"
-  # Per-kind toggles live in the master's detail screen; only the master is opt-in.
-  assert not by_name[master].get("detail_parent")
-  assert all(by_name[name]["detail_parent"] == master and by_name[name]["group"] == by_name[master]["group"]
-             for name in (*children, "VehicleNaviDecelCancelUnknown",
-                          "VehicleNaviDecelCancelEarlyWarning"))
-
-  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
-  vnavi = next(group for group in driving["groups"] if group["id"] == "VNAVI")
-  camera = next(group for group in vnavi["groups"] if group["id"] == "VNAVI_CAMERA")
-  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  for name, default in defaults.items():
-    assert name in camera["params"]
-    assert f'{{"{name}", {{PERSISTENT, BOOL, "{default}"}}}}' in params_keys
-  for removed in ("VehicleNaviSkipBoxCamera", "VehicleNaviSkipMobileZone", "VehicleNaviSectionAvgMargin"):
-    assert removed not in by_name
-    assert removed not in params_keys
+REMOVED_NAVI_SETTINGS = (
+  "AutoNaviRearCameraHoldDistance", "AutoNaviSpeedBumpEndDistance", "UseHiPass", "VehicleNaviAtcHighwaySpeed",
+  "VehicleNaviCurveControl", "VehicleNaviCurveCtrlEnd", "VehicleNaviCurveMppControl", "VehicleNaviCurveSpeedFactor",
+  "VehicleNaviJunctionAssist", "VehicleNaviRampCurveControl", "VehicleNaviSchoolZoneControl",
+  "VehicleSpeedCameraControlMode", "VehicleSpeedCameraDistanceTime", "VehicleNaviSectionAvgControl",
+  "VehicleNaviDecelCancel", "VehicleNaviDecelCancelBox", "VehicleNaviDecelCancelMobileZone",
+  "VehicleNaviDecelCancelBump", "VehicleNaviDecelCancelUnknown", "VehicleNaviDecelCancelEarlyWarning",
+)
 
 
-def test_vehicle_navi_curve_control_settings_present(settings):
-  driving = next(category for category in settings["menu"] if category["id"] == "DRIVING")
-  vnavi = next(group for group in driving["groups"] if group["id"] == "VNAVI")
-  curve = next(group for group in vnavi["groups"] if group["id"] == "VNAVI_CURVE")
-  expected = [
-    "VehicleNaviCurveControl",
-    "VehicleNaviCurveMppControl",
-    "VehicleNaviRampCurveControl",
-    "VehicleNaviCurveSpeedFactor",
-    "VehicleNaviCurveCtrlEnd",
-    "VehicleNaviJunctionAssist",
-  ]
-  for name in expected:
-    assert name in curve["params"]
-  params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  for name in expected:
-    assert name in params_keys
+@pytest.mark.parametrize("name", REMOVED_NAVI_SETTINGS)
+def test_dropped_carrot_wip_navi_settings_are_gone(settings, params, name):
+  # ms-xy1.0: the driver removed these carrot-wip-only navigation features; nothing reads them.
+  assert name not in {p["name"] for p in params}
+  assert f'"{name}"' not in json.dumps(settings["menu"], ensure_ascii=False)
+  assert f'{{"{name}", ' not in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
 
 
 def test_vehicle_navi_route_drive_setting_defaults_off(settings, params):

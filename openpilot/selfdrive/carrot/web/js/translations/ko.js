@@ -1527,7 +1527,6 @@ window.CarrotTranslations.register("ko", {
     git_branch_list: { running: "브랜치 불러오는 중...", done: "브랜치 로드 완료", failed: "로드 실패" },
     reboot: { running: "재부팅 요청 중...", done: "재부팅 시작됨", failed: "재부팅 실패" },
     send_tmux_log: { running: "로그 다운로드 중...", done: "다운로드 완료", failed: "다운로드 실패" },
-    server_tmux_log: { running: "서버 로그 전송 중...", done: "전송 완료", failed: "전송 실패" },
     backup_settings: { running: "설정 백업 중...", done: "백업 완료", failed: "백업 실패" },
     delete_all_videos: { running: "영상 삭제 중...", done: "삭제 완료", failed: "삭제 실패" },
     delete_all_logs: { running: "로그 삭제 중...", done: "삭제 완료", failed: "삭제 실패" },

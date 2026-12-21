@@ -17,7 +17,6 @@ from typing import Any
 from aiohttp import web
 import asyncio
 
-from ftplib import FTP
 
 import psutil
 import openpilot.cereal.messaging as messaging
@@ -713,53 +712,6 @@ class CarrotMan:
         print(f"Network error, retrying...: {e}")
         time.sleep(2)
 
-  def make_tmux_data(self):
-    try:
-      subprocess.run("rm /data/media/tmux.log; tmux capture-pane -pq -S-1000 > /data/media/tmux.log", shell=True, capture_output=True, text=False)
-      subprocess.run("/data/openpilot/openpilot/selfdrive/apilot.py", shell=True, capture_output=True, text=False)
-    except Exception as e:
-      print(f"TMUX creation error: {e}")
-      return
-
-  def send_tmux(self, ftp_password, tmux_why):
-
-    ftp_server = "shind0.synology.me"
-    ftp_port = 8021
-    ftp_username = "carrotpilot"
-    ftp = FTP()
-    ftp.connect(ftp_server, ftp_port)
-    ftp.login(ftp_username, ftp_password)
-    car_selected = Params().get("CarName")
-    if car_selected is None:
-      car_selected = "none"
-    else:
-      car_selected = car_selected
-
-    git_branch = Params().get("GitBranch")
-    try:
-      ftp.mkd(git_branch)
-    except Exception as e:
-      print(f"Directory creation failed: {e}")
-    ftp.cwd(git_branch)
-
-    directory = car_selected + " " + Params().get("DongleId")
-    current_time = datetime.now().strftime("%Y%m%d-%H%M%S")
-    filename = tmux_why + "-" + current_time + "-" + git_branch + ".txt"
-
-    try:
-      ftp.mkd(directory)
-    except Exception as e:
-      print(f"Directory creation failed: {e}")
-    ftp.cwd(directory)
-
-    try:
-      with open("/data/media/tmux.log", "rb") as file:
-        ftp.storbinary(f'STOR {filename}', file)
-    except Exception as e:
-      print(f"ftp sending error...: {e}")
-
-    ftp.quit()
-
   def carrot_cmd_zmq(self):
 
     context = zmq.Context()
@@ -803,9 +755,8 @@ class CarrotMan:
           #print(echo)
           socket.send(echo.encode())
         elif 'tmux_send' in json_obj:
-          self.make_tmux_data()
-          self.send_tmux(json_obj['tmux_send'], "tmux_send")
-          echo = json.dumps({"tmux_send": json_obj['tmux_send'], "result": "success"})
+          # ms-xy1.0: the driver removed console-log uploads. The REP socket still answers, without uploading.
+          echo = json.dumps({"tmux_send": True, "result": "disabled"})
           socket.send(echo.encode())
       except Exception as e:
         print(f"carrot_cmd_zmq error: {e}")

@@ -107,10 +107,10 @@ class WikiSettingsGeneratorTest(unittest.TestCase):
     self.assertNotIn("DriverMonitoringSessionDisabled", result.index["settings"])
     self.assertIn("DriverMonitoringMode", result.index["settings"])
     self.assertIn("CarrotVisionEnabled", result.index["settings"])
-    for added in ("VehicleNaviCurveControl", "VehicleNaviCurveMppControl", "VehicleNaviRampCurveControl",
-                  "VehicleNaviCurveSpeedFactor", "VehicleNaviCurveCtrlEnd", "VehicleNaviJunctionAssist"):
-      self.assertIn(added, result.index["settings"])
-    for retired in ("ClusterHudPriority", "ClusterHudCoreMode", "ClusterHudLiveFps", "CanfdStopRetry", "DisableDM",
+    # ms-xy1.0: the driver removed the carrot-wip stock-navigation curve settings (ms-xy route curve replaces them).
+    for retired in ("VehicleNaviCurveControl", "VehicleNaviCurveMppControl", "VehicleNaviRampCurveControl",
+                    "VehicleNaviCurveSpeedFactor", "VehicleNaviCurveCtrlEnd", "VehicleNaviJunctionAssist",
+                    "ClusterHudPriority", "ClusterHudCoreMode", "ClusterHudLiveFps", "CanfdStopRetry", "DisableDM",
                     "CarrotYouTubeLive", "CarrotYouTubeQuality", "CarrotYouTubeTimestamp",
                     "AtcPreLaneChange", "VehicleNaviAtcPreLaneChange"):
       self.assertNotIn(retired, result.index["settings"])

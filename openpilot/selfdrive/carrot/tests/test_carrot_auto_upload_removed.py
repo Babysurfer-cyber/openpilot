@@ -4,7 +4,9 @@ carrot_cmd_zmq used to capture the tmux console 50 s after going onroad and send
 together with the comma settings, to the developer FTP server, and it re-sent the log
 whenever CarrotException was set. These tests drive the real thread loop with mocked
 ZMQ, FTP and subprocess calls and check that no FTP connection is ever opened
-automatically, while echo_cmd and the explicit manual 'tmux_send' request keep working.
+automatically, while echo_cmd keeps working.
+ms-xy1.0: the driver removed console-log uploads altogether, so the manual 'tmux_send' request is answered as
+disabled and uploads nothing.
 ms-xy1.0: carrot-wip (8576293fa) removed the Panda debug trigger (pandad logs the panda serial), so no drive
 raises it any more.
 """
@@ -93,7 +95,7 @@ def drive_steps(onroad=True, network=NetworkType.wifi, ticks=1, exception=None, 
 def zmq_loop(monkeypatch):
   rec = Recorder()
   ftp_class = make_ftp_class(rec)
-  monkeypatch.setattr(carrot_man, "FTP", ftp_class)
+  monkeypatch.setattr(carrot_man, "FTP", ftp_class, raising=False)
   monkeypatch.setattr("ftplib.FTP", ftp_class)
 
   def blocked_connection(address, *args, **kwargs):
@@ -284,23 +286,21 @@ def test_echo_cmd_request_is_unchanged(zmq_loop):
   assert_no_upload(zmq_loop.rec)
 
 
-def test_manual_tmux_send_request_still_sends_only_the_console_log(zmq_loop):
+def test_manual_tmux_send_request_is_answered_as_disabled_without_upload(zmq_loop):
   zmq_loop.run(drive_steps(onroad=False, ticks=5) + drive_steps(onroad=False, ticks=1, message={"tmux_send": "user-password"}))
   rec = zmq_loop.rec
-  assert any("tmux capture-pane" in str(cmd) for cmd in rec.subprocess)
-  calls = [name for name, _ in rec.ftp]
-  assert calls[0] == "__init__"
-  assert ("login", ("carrotpilot", "user-password")) in rec.ftp
-  stored = [args[0] for name, args in rec.ftp if name == "storbinary"]
-  assert len(stored) == 1 and stored[0].startswith("STOR tmux_send-")
-  assert not any("toggles" in name for name in stored)
-  assert calls[-1] == "quit"
-  assert rec.replies == [{"tmux_send": "user-password", "result": "success"}]
+  assert not any("tmux capture-pane" in str(cmd) for cmd in rec.subprocess)
+  assert rec.ftp == []
+  assert rec.replies == [{"tmux_send": True, "result": "disabled"}]
+  assert_no_upload(rec)
 
 
-def test_send_tmux_no_longer_takes_a_settings_upload_flag():
-  with pytest.raises(TypeError):
-    carrot_man.CarrotMan.send_tmux(None, "pw", "onroad", send_settings=True)
+def test_console_log_upload_helpers_are_gone():
+  for removed in ("send_tmux", "make_tmux_data"):
+    assert not hasattr(carrot_man.CarrotMan, removed), removed
+  source = CARROT_MAN_PATH.read_text(encoding="utf-8")
+  for removed in ("ftplib", "FTP(", "shind0", "8021", "storbinary"):
+    assert removed not in source, removed
 
 
 # --- §3-3, 3-4: static checks on the remaining code ---
@@ -319,35 +319,6 @@ def test_auto_upload_code_is_gone():
                   "Ekdrmsvkdlffjt7710", "NetworkType", "networkConnected", '"onroad"'):
     assert removed not in source, removed
   assert not hasattr(carrot_man.CarrotMan, "save_toggle_values")
-
-
-def test_ftp_upload_is_reachable_only_from_the_manual_tmux_send_request():
-  cls = _carrot_man_class(_carrot_man_tree())
-  callers = []
-  for method in cls.body:
-    if not isinstance(method, ast.FunctionDef):
-      continue
-    for node in ast.walk(method):
-      if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("send_tmux", "make_tmux_data"):
-        callers.append((method.name, node.func.attr, node.lineno))
-  assert {(name, attr) for name, attr, _ in callers} == {("carrot_cmd_zmq", "send_tmux"), ("carrot_cmd_zmq", "make_tmux_data")}
-  assert len(callers) == 2
-
-  # Both calls sit inside the `elif 'tmux_send' in json_obj:` branch of a received request.
-  zmq_loop = next(m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "carrot_cmd_zmq")
-  branch = next(node for node in ast.walk(zmq_loop) if isinstance(node, ast.If) and isinstance(node.test, ast.Compare)
-                and isinstance(node.test.left, ast.Constant) and node.test.left.value == "tmux_send")
-  branch_lines = {n.lineno for stmt in branch.body for n in ast.walk(stmt) if hasattr(n, "lineno")}
-  assert all(lineno in branch_lines for _, _, lineno in callers)
-
-  # FTP is only constructed inside send_tmux, and the server is named nowhere else in the module.
-  ftp_users = {m.name for m in cls.body if isinstance(m, ast.FunctionDef)
-               for node in ast.walk(m) if isinstance(node, ast.Name) and node.id == "FTP"}
-  assert ftp_users == {"send_tmux"}
-  source_lines = CARROT_MAN_PATH.read_text(encoding="utf-8").splitlines()
-  send_tmux = next(m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "send_tmux")
-  server_lines = [i + 1 for i, line in enumerate(source_lines) if "shind0" in line or "8021" in line]
-  assert server_lines and all(send_tmux.lineno <= line <= send_tmux.end_lineno for line in server_lines)
 
 
 def test_broadcast_startup_no_longer_writes_settings_json():

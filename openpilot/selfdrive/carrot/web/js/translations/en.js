@@ -1524,7 +1524,6 @@ window.CarrotTranslations.register("en", {
     git_branch_list:  { running: "Loading branches...",      done: "Branches loaded",     failed: "Failed to load" },
     reboot:           { running: "Requesting reboot...",     done: "Reboot started",      failed: "Reboot failed" },
     send_tmux_log:    { running: "Downloading log...",       done: "Download complete",   failed: "Download failed" },
-    server_tmux_log:  { running: "Sending server log...",    done: "Sent",                failed: "Send failed" },
     backup_settings:  { running: "Backing up settings...",   done: "Backup complete",     failed: "Backup failed" },
     delete_all_videos:{ running: "Deleting videos...",       done: "Deleted",             failed: "Delete failed" },
     delete_all_logs:  { running: "Deleting logs...",         done: "Deleted",             failed: "Delete failed" },

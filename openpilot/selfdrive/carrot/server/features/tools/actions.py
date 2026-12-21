@@ -26,7 +26,6 @@ KNOWN_TOOL_ACTIONS = {
   "rebuild_all",
   "reset_calib",
   "send_tmux_log",
-  "server_tmux_log",
   "shell_cmd",
 }
 

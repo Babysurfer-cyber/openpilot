@@ -379,7 +379,6 @@ function getToolCommandPreview(action, payload = {}) {
     case "git_remote_set": return "change repository";
     case "git_remote_add": return `git remote add/set-url ${payload.name || ""}`.trim();
     case "send_tmux_log": return "capture tmux";
-    case "server_tmux_log": return "send tmux";
     case "delete_all_videos": return "delete all videos";
     case "delete_all_logs": return "delete all logs";
     case "rebuild_all": return "rebuild all";
@@ -1358,17 +1357,6 @@ function initToolsPage() {
       }
     } catch (e) {
       showError("send_tmux_log", e);
-    }
-  });
-
-  bindOnce("btnSendTmuxServerLog", async () => {
-    try {
-      const j = await runTool("server_tmux_log");
-      if (j.file) {
-        window.location.href = j.file;
-      }
-    } catch (e) {
-      showError("server_tmux_log", e);
     }
   });
 

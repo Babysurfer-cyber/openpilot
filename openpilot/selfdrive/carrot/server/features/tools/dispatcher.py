@@ -37,7 +37,7 @@ from ...services.git_config import (
 )
 from ...services.git_state import did_git_pull_update, write_git_pull_time
 from ...services.git_status import clear_git_status_cache
-from ...services.params import HAS_PARAMS, Params, ParamKeyType, get_all_param_values_for_backup
+from ...services.params import HAS_PARAMS, ParamKeyType, get_all_param_values_for_backup
 from . import jobs
 from .actions import normalize_action, validate_action, validate_shell_argv
 
@@ -792,13 +792,6 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       jobs.finish(job, ok=True, result=result)
       return
 
-    if action == "server_tmux_log":
-      jobs.progress(job, message="send tmux", current=1, total=1)
-      params = Params()
-      params.put_nonblocking("CarrotException", "tmux_send")
-      jobs.finish(job, ok=True, result={"ok": True, "out": "tmux send triggered"})
-      return
-
     if action == "backup_settings":
       if not HAS_PARAMS or ParamKeyType is None:
         jobs.finish(
@@ -1292,11 +1285,6 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
         "out": "tmux log captured",
         "file": "/download/tmux.log",
       })
-
-    if action == "server_tmux_log":
-      params = Params()
-      params.put_nonblocking("CarrotException", "tmux_send")
-      return web.json_response({"ok": True, "out": "tmux send triggered"})
 
     if action == "backup_settings":
       if not HAS_PARAMS or ParamKeyType is None:

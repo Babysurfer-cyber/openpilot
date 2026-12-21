@@ -241,8 +241,6 @@ def test_dashcam_start_job_finalizes_unhandled_task_failure(monkeypatch):
 
 
 def test_carrot_runtime_contains_no_legacy_ftp_code():
-  # ms-xy1.0 keeps the ms-xy manual 'tmux_send' request, which still uploads the console log over FTP.
-  # test_carrot_auto_upload_removed pins that FTP path to the manual request; no other module may use FTP.
   carrot_root = Path(__file__).resolve().parents[2]
   legacy_terms = (
     "ft" + "plib",
@@ -260,11 +258,11 @@ def test_carrot_runtime_contains_no_legacy_ftp_code():
     text = path.read_text(encoding="utf-8", errors="ignore").lower()
     if any(term in text for term in legacy_terms):
       findings.append(str(path.relative_to(carrot_root)))
-  assert findings == ["carrot_man.py"]
+  assert findings == []
 
 
 def test_carrot_man_sends_no_automatic_web_diagnostics():
-  # ms-xy removed every automatic diagnostics upload (onroad, pending reasons, exceptions).
+  # ms-xy removed every automatic diagnostics upload; the driver also removed the manual console-log upload.
   carrot_man = (Path(__file__).resolve().parents[2] / "carrot_man.py").read_text(encoding="utf-8")
   assert "send_tmux_web(" not in carrot_man
   assert "send_tmux_carrot_logs(" not in carrot_man

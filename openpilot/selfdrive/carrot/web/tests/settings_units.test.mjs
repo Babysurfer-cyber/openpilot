@@ -21,7 +21,8 @@ test("fixed-unit settings convert, existing selected-unit cruise presets do not 
   }
   assert.equal(settingUnits(item("StopDistanceCarrot"), false).format(600), "19.685ft");
   assert.equal(settingUnits(item("AutoTurnControlRightLaneChange"), false).format(1609), "0.99979mi");
-  assert.equal(settingUnits(item("AutoNaviRearCameraHoldDistance"), false).unit, "ft");
+  // ms-xy1.0 removed the only short metre setting (rear camera hold); keep the feet branch covered.
+  assert.equal(settingUnits({ name: "ShortDistance", display_unit: "distanceM", min: 0, max: 300, unit: 10 }, false).unit, "ft");
   assert.equal(settingUnits(item("AutoRoadSpeedLimitOffset"), false).format(-1), "-1");
 });
 

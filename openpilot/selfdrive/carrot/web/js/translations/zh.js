@@ -1527,7 +1527,6 @@ window.CarrotTranslations.register("zh", {
     git_branch_list: { running: "正在加载分支...", done: "分支已加载", failed: "加载失败" },
     reboot: { running: "正在请求重启...", done: "重启已开始", failed: "重启失败" },
     send_tmux_log: { running: "正在下载日志...", done: "下载完成", failed: "下载失败" },
-    server_tmux_log: { running: "正在发送服务器日志...", done: "已发送", failed: "发送失败" },
     backup_settings: { running: "正在备份设置...", done: "备份完成", failed: "备份失败" },
     delete_all_videos: { running: "正在删除视频...", done: "已删除", failed: "删除失败" },
     delete_all_logs: { running: "正在删除日志...", done: "已删除", failed: "删除失败" },
