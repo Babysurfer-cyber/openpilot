@@ -14,10 +14,15 @@
           "zh": "通用 ATC",
           "params": [
             "AutoTurnControl",
-            "AutoTurnControlRightLaneChange",
             "AutoTurnControlSpeedTurn",
             "AutoTurnControlTurnEnd",
-            "AutoTurnMapChange"
+            "AutoTurnMapChange",
+            "AutoTurnControlHighwayMode",
+            "AutoTurnControlHighwaySpeed",
+            "AtcRouteGeometrySpeed",
+            "AtcPreLaneChange",
+            "AtcTurnBlinkerOff",
+            "AtcLaneCountGate"
           ]
         },
         {
@@ -44,11 +49,8 @@
                 "VehicleNaviRouteDrive",
                 "VehicleNaviAtcMode",
                 "VehicleNaviAtcTurnSpeed",
-                "VehicleNaviAtcHighwaySpeed",
-                "UseHiPass",
                 "VehicleNaviAtcTurnEnd",
-                "VehicleNaviAtcMapChange",
-                "VehicleNaviAtcRightLaneChange"
+                "VehicleNaviAtcMapChange"
               ]
             }
           ]
@@ -73,7 +75,6 @@
               "en": "Engage",
               "zh": "起步动作",
               "params": [
-                "AlwaysLateral",
                 "AutoEngage",
                 "DisableMinSteerSpeed"
               ]
@@ -85,33 +86,9 @@
               "zh": "自动巡航",
               "params": [
                 "AutoCruiseControl",
-                "SoftHoldOnCancel",
                 "AutoGasTokSpeed",
-                "AutoGasCancelSpeed",
                 "AutoGasSyncSpeed",
                 "CruiseOnDist"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "TESLA",
-          "ko": "Tesla 전용",
-          "en": "Tesla",
-          "zh": "特斯拉专用",
-          "groups": [
-            {
-              "id": "TESLA_FEATURES",
-              "ko": "Tesla 기능",
-              "en": "Tesla Features",
-              "zh": "特斯拉功能",
-              "params": [
-                "TeslaAutoTurnSignals",
-                "TeslaCanTrafficStop",
-                "TeslaManualLaneSignals",
-                "TeslaModelDesireSignals",
-                "TeslaModelPathSignals",
-                "TeslaAutoSpeedLimit"
               ]
             }
           ]
@@ -213,6 +190,7 @@
                 "LatSmoothSec",
                 "LatSuspendAngleDeg",
                 "CustomSR",
+                "CustomSRLocalHigh",
                 "SteerRatioRate"
               ]
             },
@@ -225,7 +203,18 @@
                 "LaneChangeNeedTorque",
                 "LaneChangeDelay",
                 "LaneChangeBsd",
-                "LaneLineCheck"
+                "LaneLineCheck",
+                "HumanLikeLaneChanges"
+              ]
+            },
+            {
+              "id": "STEER_OVERTAKE",
+              "ko": "자동 추월",
+              "en": "Auto Overtake",
+              "zh": "自动超车",
+              "params": [
+                "AutoOvertake",
+                "BusLaneSchedule"
               ]
             },
             {
@@ -239,9 +228,6 @@
                 "LatMpcAccelCost",
                 "LatMpcJerkCost",
                 "LatMpcSteeringRateCost",
-                "LatMpcInputOffset",
-                "UseLaneLineSpeed",
-                "UseLaneLineCurveSpeed",
                 "AdjustLaneOffset"
               ]
             },
@@ -258,6 +244,7 @@
                   "zh": "扭矩系数",
                   "params": [
                     "NNFF",
+                    "NNFFLite",
                     "LateralTorqueCustom",
                     "LateralTorqueAccelFactor",
                     "LateralTorqueFriction",
@@ -298,7 +285,6 @@
               "params": [
                 "AutoNaviSpeedCtrlMode",
                 "AutoNaviSpeedCtrlEnd",
-                "AutoNaviRearCameraHoldDistance",
                 "AutoNaviSpeedDecelRate",
                 "AutoNaviSpeedSafetyFactor",
                 "AutoNaviCountDownMode"
@@ -322,8 +308,7 @@
               "zh": "减速带",
               "params": [
                 "AutoNaviSpeedBumpTime",
-                "AutoNaviSpeedBumpSpeed",
-                "AutoNaviSpeedBumpEndDistance"
+                "AutoNaviSpeedBumpSpeed"
               ]
             },
             {
@@ -336,6 +321,7 @@
                 "AutoCurveSpeedLowerLimit",
                 "TurnSpeedControlMode",
                 "MapTurnSpeedFactor",
+                "ModelTurnSpeedFactor",
                 "ApplyModelSpeed"
               ]
             },
@@ -347,7 +333,6 @@
               "params": [
                 "TrafficLightDetectMode",
                 "SignalAssistMode",
-                "ModelVSignalDecel",
                 "LeadBrakeLights",
                 "TrafficStopDistanceAdjust"
               ]
@@ -366,31 +351,7 @@
               "en": "Camera, Section & School Zone",
               "zh": "测速·区间·学区",
               "params": [
-                "VehicleNaviCanControl",
-                "VehicleSpeedCameraControlMode",
-                "VehicleSpeedCameraDistanceTime",
-                "VehicleNaviSectionAvgControl",
-                "VehicleNaviSchoolZoneControl",
-                "VehicleNaviDecelCancel",
-                "VehicleNaviDecelCancelBox",
-                "VehicleNaviDecelCancelMobileZone",
-                "VehicleNaviDecelCancelBump",
-                "VehicleNaviDecelCancelUnknown",
-                "VehicleNaviDecelCancelEarlyWarning"
-              ]
-            },
-            {
-              "id": "VNAVI_CURVE",
-              "ko": "커브·램프·분기",
-              "en": "Curve, Ramp & Junction",
-              "zh": "弯道·匝道·分流",
-              "params": [
-                "VehicleNaviCurveControl",
-                "VehicleNaviCurveMppControl",
-                "VehicleNaviRampCurveControl",
-                "VehicleNaviCurveSpeedFactor",
-                "VehicleNaviCurveCtrlEnd",
-                "VehicleNaviJunctionAssist"
+                "VehicleNaviCanControl"
               ]
             }
           ]
@@ -455,7 +416,9 @@
                 "LongTuningKpV",
                 "LongTuningKiV",
                 "LongTuningKf",
-                "LongActuatorDelay"
+                "LongActuatorDelay",
+                "JLeadFactor3",
+                "RadarReactionFactor"
               ]
             },
             {
@@ -469,13 +432,9 @@
                 "TFollowGap2",
                 "TFollowGap3",
                 "TFollowGap4",
-                "LeadAccelResponse",
-                "LeadAccelResponseTF1",
-                "LeadAccelResponseTF2",
-                "LeadAccelResponseTF3",
-                "LeadAccelResponseTF4",
+                "DynamicTFollow",
+                "EnableSpeedTF",
                 "DynamicTFollowLC",
-                "SpeedTFFactor",
                 "TFollowDecelBoost"
               ]
             },
@@ -486,8 +445,6 @@
               "zh": "Carrot巡航",
               "params": [
                 "CruiseEcoControl",
-                "CruiseCoastingPercent",
-                "CarrotCruiseMode",
                 "CarrotCruiseDecel",
                 "CarrotCruiseAtcDecel"
               ]
@@ -525,11 +482,7 @@
               "en": "Automatic Indication",
               "zh": "自动点亮",
               "params": [
-                "AutoBlinkerControl",
-                "ManualLaneChangeIndicator",
-                "ManualTurnIndicator",
-                "ModelDesireIndicator",
-                "ModelPathIndicator"
+                "AutoBlinkerControl"
               ]
             },
             {
@@ -539,17 +492,10 @@
               "zh": "输出设备",
               "params": [
                 "CanfdBlinkerKick",
-                "CanfdBlinkerKickMode"
-              ]
-            },
-            {
-              "id": "INDICATOR_LEVER",
-              "ko": "레버 동작",
-              "en": "Lever Behavior",
-              "zh": "拨杆操作",
-              "params": [
-                "BlinkerLatchedTurn",
-                "LaneChangeLeverWait"
+                "CanfdBlinkerKickMode",
+                "CanfdBlinkerKickHoldMode",
+                "CanfdBlinkerKickSpas2Only",
+                "CanfdBlinkerKickTest"
               ]
             }
           ]
@@ -561,11 +507,9 @@
           "zh": "CANFD·HDA",
           "params": [
             "CanfdHDA2",
-            "HyundaiCanfdClusterDirectTx",
             "CanfdDebug",
             "HDPuse",
-            "CcncClusterDisplay",
-            "CcncTrafficBackground"
+            "CanErrorCruiseResume"
           ]
         },
         {
@@ -575,18 +519,16 @@
           "zh": "雷达",
           "params": [
             "EnableRadarTracks",
-            "RadarTrackFlip",
-            "EnableCornerRadar"
+            "EnableCornerRadar",
+            "RadarLatFactor"
           ]
         },
         {
           "id": "VEH_DM",
-          "ko": "운전자 모니터링",
-          "en": "Driver Monitor",
-          "zh": "驾驶员监控",
+          "ko": "카메라·알림",
+          "en": "Camera & Chimes",
+          "zh": "摄像头与提示",
           "params": [
-            "DriverMonitoringEnabled",
-            "DriverMonitoringMode",
             "CarrotVisionEnabled",
             "MuteDoor",
             "MuteSeatbelt"
@@ -608,7 +550,6 @@
           "en": "Device Hardware",
           "zh": "设备硬件",
           "params": [
-            "CommaPedalEnabled",
             "HardwareC3xLite"
           ]
         }
@@ -633,7 +574,6 @@
             "ShowDeviceState",
             "ShowLaneInfo",
             "ShowRadarInfo",
-            "ShowRouteInfo",
             "ShowPlotMode"
           ]
         },
@@ -646,9 +586,7 @@
             "CarrotTireTrajectory",
             "ShowPathMode",
             "ShowPathColor",
-            "ShowPathColorCruiseOff",
-            "ShowPathModeLane",
-            "ShowPathColorLane"
+            "ShowPathColorCruiseOff"
           ]
         },
         {
@@ -784,9 +722,347 @@
           ]
         }
       ]
+    },
+    {
+      "id": "WIP",
+      "ko": "wip",
+      "en": "wip",
+      "zh": "wip",
+      "groups": [
+        {
+          "id": "WIP_ITEMS",
+          "ko": "테스트 중",
+          "en": "Under test",
+          "zh": "测试中",
+          "params": [
+            "VehicleNaviHighwayFork",
+            "VehicleNaviRouteCurve",
+            "VehicleNaviRouteCurveTime",
+            "VehicleNaviRouteCurveReserve",
+            "AutoModeOption",
+            "LowSpeedNoseIn",
+            "FarLeadAccelSuppress"
+          ]
+        }
+      ]
     }
   ],
   "params": [
+    {
+      "group": "ATC · 자동회전",
+      "name": "AutoTurnControl",
+      "title": "ATC: AutoTurnControl(0)",
+      "descr": "0: 사용 안 함\n1: 차선변경·턴\n2: 차선변경·턴 + 속도 제어\n3: 속도 제어만",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: AutoTurnControl",
+      "edescr": "0: Off\n1: Lane changes and turns\n2: Lane changes, turns and speed control\n3: Speed control only",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 自动转向控制",
+      "cdescr": "0: 关闭\n1: 变道和转弯\n2: 变道、转弯和控速\n3: 仅控速",
+      "min": 0,
+      "max": 3,
+      "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AutoTurnControlSpeedTurn",
+      "title": "ATC: 턴속도(20)",
+      "descr": "회전 시 목표속도를 설정함.\n0: 사용 안 함",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Turn Speed(20)",
+      "edescr": "Target speed during a turn.\n0: Off",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 转向速度(20)",
+      "cdescr": "转弯目标车速。\n0: 关闭",
+      "min": 0,
+      "max": 100,
+      "default": 20,
+      "unit": 5,
+      "display_unit": "speedKph"
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AutoTurnControlTurnEnd",
+      "title": "ATC: 시간거리(3)",
+      "descr": "속도 × 설정 시간으로 ATC 감속 완료 거리를 정함.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Speed Ctrl left Time(3)",
+      "edescr": "Braking completion distance equals speed × time.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 速度控制剩余时间(3)",
+      "cdescr": "减速完成距离为车速 × 设定时间。",
+      "min": 0,
+      "max": 30,
+      "default": 6,
+      "unit": 1
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AutoTurnMapChange",
+      "title": "ATC Helper 맵전환(0)",
+      "descr": "ATC 작동 시 지도로 자동 전환함.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC Helper Map display(0)",
+      "edescr": "Switch to the map automatically during ATC.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC 辅助地图显示(0)",
+      "cdescr": "ATC 工作时自动切换到地图。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AutoTurnControlHighwayMode",
+      "title": "ATC: 고속도로 분기 속도 방식(0)",
+      "descr": "고속도로·자동차전용도로의 ATC 회전·분기 목표속도.\n0: 기존(분기=제한속도, 회전=턴속도)\n1: 고정(고속도로 분기 고정 속도)\n2: 적응형(진입속도의 80%, 최소 50km/h·본선 제한속도의 60%)\n곡선·카메라·선행차·제한속도 감속이 더 낮으면 그 값을 따름. 2는 실차 검증 전이라 기본값으로 쓰지 않음.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Freeway fork speed mode(0)",
+      "edescr": "ATC turn/fork target on freeways and expressways.\n0: existing (fork = road limit, turn = turn speed)\n1: fixed (freeway fixed fork speed)\n2: adaptive (80% of the approach speed, at least 50 km/h and 60% of the main road limit)\nLower curve, camera, lead and limit targets still apply. Verify 2 on the vehicle before relying on it.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 高速分岔速度方式(0)",
+      "cdescr": "高速公路及快速路上 ATC 转弯与分岔目标速度。\n0: 原有(分岔=限速, 转弯=转向速度)\n1: 固定(高速分岔固定速度)\n2: 自适应(进入速度的80%, 最低50km/h及主路限速的60%)\n更低的弯道、测速、前车与限速目标仍然生效。",
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "기존",
+          "고정",
+          "적응형"
+        ],
+        "en": [
+          "Existing",
+          "Fixed",
+          "Adaptive"
+        ],
+        "zh": [
+          "原有",
+          "固定",
+          "自适应"
+        ]
+      }
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AutoTurnControlHighwaySpeed",
+      "title": "ATC: 고속도로 분기 고정 속도(0)",
+      "descr": "분기 속도 방식 1(고정)에서 확인된 고속도로의 ATC 회전·분기 목표속도.\n0: 기존 속도를 따름.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Freeway fixed fork speed(0)",
+      "edescr": "ATC turn/fork target on confirmed freeways with mode 1 (fixed).\n0 keeps the existing target.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 高速分岔固定速度(0)",
+      "cdescr": "固定方式(1)下确认的高速公路 ATC 转弯与分岔目标速度。\n0 沿用原有速度。",
+      "min": 0,
+      "max": 120,
+      "default": 0,
+      "unit": 5,
+      "display_unit": "speedKph",
+      "detail_parent": "AutoTurnControlHighwayMode"
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AtcRouteGeometrySpeed",
+      "title": "ATC: 경로선 회전각·램프 곡률 속도(0)",
+      "descr": "실험 기능, 기본 꺼짐. 목적지 안내 경로선으로 일반도로 회전각(15~70도 완만 회전 감속 완화)과 고속도로 분기 뒤 램프 곡률(분기 전 감속)을 계산함.\n경로선이 안내 지점과 맞지 않거나 끊기면 기존 ATC 속도를 씀. 실차 검증 전 사용 금지.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Route-path turn angle & ramp curve speed(0)",
+      "edescr": "Experimental, off by default. Uses the destination route path for the city junction angle (eases 15-70 degree turns) and the ramp curves after a freeway fork (slows before the fork).\nFalls back to the existing ATC speed when the path does not match the guidance point or drops out. Do not enable before vehicle verification.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 路线转角与匝道曲率速度(0)",
+      "cdescr": "实验功能，默认关闭。根据目的地路线计算市区路口转角(放宽15~70度缓弯减速)及高速分岔后匝道曲率(分岔前减速)。\n路线与引导点不符或中断时使用原有 ATC 速度。车辆验证前请勿开启。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle"
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AtcPreLaneChange",
+      "title": "ATC: 고속도로 분기 전 사전 차로 이동(0)",
+      "descr": "실험 기능, 기본 꺼짐. 고속도로(내비 도로종류 확인)에서 분기·출구 2km 이내, 분기 방향 차선이 알려진 점선일 때 1차로씩 미리 이동을 요청함.\n우측은 점선과 BSD·측방·전방 간격이 연속으로 확인된 뒤에만 토크 없이 시작하고, 좌측은 기존처럼 운전자 토크가 필요함. 끝 차로(도로 경계)·실선·데이터 없음에서는 요청하지 않으며, 취소하면 그 안내 지점에서는 다시 요청하지 않음. 시뮬레이션·폐쇄 시험장 검증 전 실제 도로 사용 금지.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Freeway pre-lane move before a fork(0)",
+      "edescr": "Experimental, off by default. On a confirmed freeway, within 2 km of a fork or exit, requests one lane at a time toward the fork side while the line on that side is a known dashed line.\nRight: starts without torque only after the dashed line and the BSD, side and front gap checks hold continuously; left: driver torque as before. No request toward the last lane (road edge), a solid line or missing data; a canceled move is not requested again for that guidance point. Do not enable on public roads before simulation and closed-course validation.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 高速分岔前提前变道(0)",
+      "cdescr": "实验功能，默认关闭。在已确认的高速公路上，距分岔/出口2km以内且分岔方向车道线为已知虚线时，每次提前变一条车道。\n右侧仅在虚线及BSD、侧方、前方间距持续确认后无需扭矩开始；左侧仍需驾驶员扭矩。最外侧车道(路缘)、实线或无数据时不请求，取消后该引导点不再请求。在完成仿真和封闭场地验证前请勿在实际道路开启。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle"
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AtcTurnBlinkerOff",
+      "title": "ATC: 회전 완료 후 깜빡이·회전 종료(0)",
+      "descr": "0: 섀도(기록만)\n1: 적용\n차량의 실제 회전각과 조향 복귀를 이용해 회전 완료 판단. 완료 시 ATC 깜빡이·회전 유도·회전 감속·HUD 회전 안내를 함께 종료. 동일 안내 항목으로 재작동하지 않으며 다음 회전·분기는 정상 작동. 운전자가 직접 켠 깜빡이와 순정내비 표시는 유지. 실차 검증 전 적용 금지.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Turn signal and turn end after the turn(0)",
+      "edescr": "0: shadow (log only)\n1: apply\nAn ATC left/right turn is complete once the car has rotated toward the turn and then drives straight with the wheel centered. 1 ends the ATC turn signal, the turn desire, the turn deceleration and the on-screen turn guidance together; the same guidance item does not bring them back, and the next turn or fork works as usual. A turn signal lit by the driver and the car's own cluster display stay. Do not set 1 before real-vehicle validation.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 转弯完成后关闭转向灯并结束转弯(0)",
+      "cdescr": "0: 影子模式(仅记录)\n1: 应用\nATC 左/右转时，车辆实际转向后回正方向盘直行即判定转弯完成。1 在完成时一并结束 ATC 转向灯、转弯引导、转弯减速和屏幕转弯提示；同一引导项目不会再次触发，下一个转弯或分岔照常工作。驾驶员打开的转向灯和车辆仪表盘显示保持不变。在实车验证前请勿设为1。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "섀도",
+          "적용"
+        ],
+        "en": [
+          "Shadow",
+          "Apply"
+        ],
+        "zh": [
+          "影子",
+          "应用"
+        ]
+      }
+    },
+    {
+      "group": "ATC · 자동회전",
+      "name": "AtcLaneCountGate",
+      "title": "ATC: 차로수 판단 후 차선변경(0)",
+      "descr": "0: 섀도(기록만)\n1: 적용\n순정내비 차로수(4B4)와 카메라 정보로 ATC 차선변경 가능 여부 판단. 차로 정보 불명·불일치·1차로 도로에서는 보류. 첫 차로에서 좌측, 마지막 차로에서 우측 이동 차단. 최소 차로폭은 일반도로 2.9m, 고속도로·IC·JC 3.4m. 회전 자체는 유지하며 차선변경만 제한. 순정·당근내비 공통. 실차 검증 전 적용 금지.",
+      "egroup": "ATC · Auto Turn",
+      "etitle": "ATC: Lane count check before a lane change(0)",
+      "edescr": "0: shadow (log only)\n1: apply\nAn ATC lane change (stock and carrot navigation) is first checked against the stock navigation lane count (0x4B4) and the camera's ego lane. Unknown or mismatched lanes and one-lane roads hold it; left from lane 1 and right from the last lane are blocked. A real lane is 2.9 m wide on general roads and 3.4 m on highway/IC/JC links. Turns stay; only the lane change is limited. Do not set 1 before real-vehicle validation.",
+      "cgroup": "ATC · 自动转弯",
+      "ctitle": "ATC: 车道数判断后变道(0)",
+      "cdescr": "0: 影子模式(仅记录)\n1: 应用\nATC 变道(原厂与胡萝卜导航通用)先用原厂导航车道数(0x4B4)与摄像头车道判断确认。车道未知、不一致或单车道道路时暂缓；在1车道向左、在最后车道向右则禁止。普通道路车道宽2.9m以上、高速公路/IC/JC 3.4m以上视为车道。转弯保留，仅限制变道。在实车验证前请勿设为1。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "섀도",
+          "적용"
+        ],
+        "en": [
+          "Shadow",
+          "Apply"
+        ],
+        "zh": [
+          "影子",
+          "应用"
+        ]
+      }
+    },
+    {
+      "group": "ATC · 순정내비",
+      "name": "VehicleNaviRouteDrive",
+      "title": "vNAVI 경로주행",
+      "descr": "순정 내비 회전 안내를 ATC와 주변 경로에 사용함.\n외부 내비 우선. 목적지 없는 예상 경로는 제외함.\n고속도로·IC·JC 진출·분기는 wip 분류의 '순정내비 고속도로 진출·분기' 설정을 따름.",
+      "related": ["VehicleNaviAtcSeparateSettings"],
+      "egroup": "ATC · Stock Navi",
+      "etitle": "vNAVI Route Driving",
+      "edescr": "Use supported stock navigation turns for ATC and nearby routing.\nExternal navigation takes priority. Excludes predicted routes without a destination.\nFreeway/IC/JC exits and forks follow 'Stock navi highway exit/fork' in the wip category.",
+      "cgroup": "ATC · 原车导航",
+      "ctitle": "vNAVI 路线驾驶",
+      "cdescr": "使用原车导航转向提示辅助 ATC 和附近路线规划。\n外部导航优先。无目的地的预测路线除外。\n高速/IC/JC 出口和分岔按 wip 分类中的“原车导航高速出口/分岔”设置处理。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle"
+    },
+    {
+      "group": "ATC · 순정내비",
+      "name": "VehicleNaviAtcSeparateSettings",
+      "title": "vNAVI 전용 ATC 설정 사용",
+      "descr": "끔: 당근내비 ATC 설정 사용\n켬: 순정 내비 전용 ATC 설정 사용",
+      "related": ["VehicleNaviRouteDrive", "VehicleNaviAtcMode"],
+      "egroup": "ATC · Stock Navi",
+      "etitle": "Use vNAVI ATC settings",
+      "edescr": "Off: Use Carrot navigation ATC settings\nOn: Use separate stock navigation ATC settings",
+      "cgroup": "ATC · 原车导航",
+      "ctitle": "使用 vNAVI 专用 ATC 设置",
+      "cdescr": "关闭: 沿用 Carrot 导航的 ATC 设置\n开启: 使用原车导航专用 ATC 设置",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle"
+    },
+    {
+      "group": "ATC · 순정내비",
+      "name": "VehicleNaviAtcMode",
+      "title": "ATC 동작 모드",
+      "descr": "0: 사용 안 함\n1: 차선변경·턴\n2: 차선변경·턴 + 속도 제어\n3: 속도 제어만",
+      "egroup": "ATC · Stock Navi",
+      "etitle": "ATC mode",
+      "edescr": "0: Off\n1: Lane changes and turns\n2: Lane changes, turns and speed control\n3: Speed control only",
+      "cgroup": "ATC · 原车导航",
+      "ctitle": "ATC 模式",
+      "cdescr": "0: 关闭\n1: 变道和转弯\n2: 变道、转弯和控速\n3: 仅控速",
+      "min": 0,
+      "max": 3,
+      "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "ATC · 순정내비",
+      "name": "VehicleNaviAtcTurnSpeed",
+      "title": "ATC 회전 속도",
+      "descr": "회전 시 목표속도를 설정함.\n0: 사용 안 함",
+      "egroup": "ATC · Stock Navi",
+      "etitle": "ATC turn speed",
+      "edescr": "Target speed during a turn.\n0: Off",
+      "cgroup": "ATC · 原车导航",
+      "ctitle": "ATC 转弯速度",
+      "cdescr": "转弯目标车速。\n0: 关闭",
+      "min": 0,
+      "max": 100,
+      "default": 20,
+      "unit": 5,
+      "display_unit": "speedKph"
+    },
+    {
+      "group": "ATC · 순정내비",
+      "name": "VehicleNaviAtcTurnEnd",
+      "title": "ATC 감속 유지 시간(초)",
+      "descr": "속도 × 설정 시간으로 ATC 감속 완료 거리를 정함.",
+      "egroup": "ATC · Stock Navi",
+      "etitle": "ATC speed-control time distance",
+      "edescr": "Braking completion distance equals speed × time.",
+      "cgroup": "ATC · 原车导航",
+      "ctitle": "ATC 减速距离时间",
+      "cdescr": "减速完成距离为车速 × 设定时间。",
+      "min": 0,
+      "max": 30,
+      "default": 6,
+      "unit": 1
+    },
+    {
+      "group": "ATC · 순정내비",
+      "name": "VehicleNaviAtcMapChange",
+      "title": "ATC 자동 지도 전환",
+      "descr": "ATC 작동 시 지도로 자동 전환함.",
+      "egroup": "ATC · Stock Navi",
+      "etitle": "ATC automatic map display",
+      "edescr": "Switch to the map automatically during ATC.",
+      "cgroup": "ATC · 原车导航",
+      "ctitle": "ATC 自动切换地图",
+      "cdescr": "ATC 工作时自动切换到地图。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle"
+    },
     {
       "group": "조향일반",
       "name": "PathOffset",
@@ -831,6 +1107,25 @@
       "cgroup": "转向",
       "ctitle": "NNFF 扭矩控制",
       "cdescr": "为支持的扭矩转向系统启用神经网络前馈。\n不适用于转角控制。下次行驶或重启后生效。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle",
+      "risk": "high",
+      "search_only": true
+    },
+    {
+      "group": "조향토크",
+      "name": "NNFFLite",
+      "title": "NNFF-Lite 토크 제어(0)",
+      "descr": "토크 조향에 가벼운 신경망 보정(NNFF-Lite)을 사용함.\nNNFF를 쓰는 동안에는 쓰지 않음. 다음 주행 또는 재부팅 후 적용함.",
+      "egroup": "LAT_TQ",
+      "etitle": "NNFF-Lite Torque Control(0)",
+      "edescr": "Light neural feedforward (NNFF-Lite) for torque steering.\nNot used while NNFF is in use. Applies on the next drive or reboot.",
+      "cgroup": "转向",
+      "ctitle": "NNFF-Lite 扭矩控制(0)",
+      "cdescr": "为扭矩转向使用轻量神经网络前馈(NNFF-Lite)。\n使用 NNFF 时不使用。下次行驶或重启后生效。",
       "min": 0,
       "max": 1,
       "default": 0,
@@ -1033,22 +1328,6 @@
       "unit": 100
     },
     {
-      "group": "레인모드",
-      "name": "LatMpcInputOffset",
-      "title": "*LATMPC.InputOffset(4)",
-      "descr": "높을수록 레인 모드에서 커브에 일찍 진입함.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.InputOffset(4)",
-      "edescr": "Higher values start turns earlier in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC输入偏移(4)",
-      "cdescr": "车道模式下，值越大越早入弯。",
-      "min": 0,
-      "max": 20,
-      "default": 4,
-      "unit": 1
-    },
-    {
       "group": "조향토크",
       "name": "CustomSteerMax",
       "title": "_CustomSteerMax(0)",
@@ -1240,43 +1519,6 @@
     },
     {
       "group": "크루즈",
-      "name": "CruiseCoastingPercent",
-      "title": "크루즈 코스팅 여유",
-      "descr": "0%: 기존 제어 유지\n설정속도를 넘을 때 감속을 완화함. 여유 한도에 가까워지면 복원함.\n앞차 추종·정지·외부 속도 제어 중에는 제외함.",
-      "egroup": "CRUISE",
-      "etitle": "Cruise Coasting Margin",
-      "edescr": "0%: Standard control\nEase deceleration above set speed until near the margin.\nExcludes following, stops and external speed control.",
-      "cgroup": "巡航设置",
-      "ctitle": "巡航滑行余量",
-      "cdescr": "0%: 原有控制\n超过设定车速时减弱减速，接近余量上限时恢复。\n跟车、停车和外部控速时不生效。",
-      "min": 0,
-      "max": 10,
-      "default": 0,
-      "unit": 1,
-      "display_unit": "percent"
-    },
-    {
-      "group": "크루즈",
-      "name": "CarrotCruiseMode",
-      "title": "당근크루즈모드",
-      "descr": "당근크루즈 활성 중 Parallax 적용 범위\n0: 기존 방식\n1: 가감속만\n2: 가감속과 조향\nSpringbock 선택 후 콤마와 Jetson 모두 재부팅 필요. 첫 준비 시 인터넷 필요. 준비 전과 오류 시 기존 방식으로 작동함. 실험용.",
-      "related": [
-        "CarrotCruiseDecel",
-        "CarrotCruiseAtcDecel"
-      ],
-      "egroup": "CRUISE",
-      "etitle": "Carrot Cruise Mode",
-      "edescr": "Parallax while Carrot Cruise is active\n0: Standard\n1: Acceleration and braking only\n2: Acceleration, braking and steering\nSelect Springbock and reboot both the comma and Jetson. Internet required for first setup. Standard control during warm-up or errors. Experimental.",
-      "cgroup": "巡航设置",
-      "ctitle": "胡萝卜巡航模式",
-      "cdescr": "胡萝卜巡航启用时应用 Parallax\n0: 原有方式\n1: 仅加减速\n2: 加减速和转向\n选择 Springbock 后重启 comma 和 Jetson。首次准备需联网。预热或出错时使用原有方式。实验功能。",
-      "min": 0,
-      "max": 2,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "크루즈",
       "name": "CarrotCruiseDecel",
       "title": "당근크루즈감속도x0.01(-1)",
       "descr": "당근크루즈 감속도를 설정함.\n-1: 당근크루즈 끔",
@@ -1324,6 +1566,23 @@
       "max": 300,
       "default": 0,
       "unit": 1
+    },
+    {
+      "group": "조향튜닝",
+      "name": "CustomSRLocalHigh",
+      "title": "CustomSR_국도(고속)x0.1(0)",
+      "descr": "고속도로를 제외한 도로의 고속 주행 조향비. 60~80km/h에서 CustomSR와 선형보간함. CustomSR을 설정했을 때만 적용함.\n0: CustomSR 값과 같게 적용함.",
+      "egroup": "LAT",
+      "etitle": "CustomSR_LocalHighx0.1(0)",
+      "edescr": "Steering ratio on non-freeway roads at high speed, blended with CustomSR between 60 and 80 km/h. Only used when CustomSR is set.\n0: same as CustomSR.",
+      "cgroup": "转向",
+      "ctitle": "自定义转向比_国道(高速)x0.1(0)",
+      "cdescr": "非高速公路高速行驶的转向比，60~80km/h 与 CustomSR 线性插值。仅在设置 CustomSR 时使用。\n0: 与 CustomSR 相同。",
+      "min": 0,
+      "max": 300,
+      "default": 0,
+      "unit": 1,
+      "related": ["CustomSR"]
     },
     {
       "group": "조향튜닝",
@@ -1583,6 +1842,39 @@
     },
     {
       "group": "주행튜닝",
+      "name": "JLeadFactor3",
+      "title": "앞차 가가속도 반응(0)",
+      "descr": "값이 클수록 앞차의 가속도 변화율에 민감하게 반응함.",
+      "egroup": "LONG",
+      "etitle": "Jerk Lead Factor(0)",
+      "edescr": "Higher values respond more sensitively to acceleration changes of the lead vehicle.",
+      "cgroup": "纵向控制",
+      "ctitle": "前车冲击因子(0)",
+      "cdescr": "值越高对前车加速度变化的反应越敏感。",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "unit": 10
+    },
+    {
+      "group": "주행튜닝",
+      "name": "RadarReactionFactor",
+      "title": "레이더 반응 계수(100%)",
+      "descr": "값이 낮을수록 앞차에 대한 반응이 빠름.",
+      "egroup": "LONG",
+      "etitle": "Radar Reaction Factor(100%)",
+      "edescr": "Lower values respond faster to the lead car.",
+      "cgroup": "纵向控制",
+      "ctitle": "雷达反应因子(100%)",
+      "cdescr": "值越低，对前车的反应越快。",
+      "min": 0,
+      "max": 200,
+      "default": 100,
+      "unit": 1,
+      "display_unit": "percent"
+    },
+    {
+      "group": "주행튜닝",
       "name": "VEgoStopping",
       "title": "정지출발민감도(50)x0.01",
       "descr": "계획 속도로 정지와 재출발을 판단함.\n낮을수록 정지 판단이 늦어지고 정지 상태가 빨리 풀릴 수 있음.",
@@ -1614,327 +1906,6 @@
       "default": 100,
       "unit": 5,
       "display_unit": "percent"
-    },
-    {
-      "group": "조향일반",
-      "name": "AutoTurnControl",
-      "title": "ATC: AutoTurnControl(0)",
-      "descr": "0: 사용 안 함\n1: 차선변경·턴\n2: 차선변경·턴 + 속도 제어\n3: 속도 제어만",
-      "related": ["AutoTurnControlRightLaneChange"],
-      "egroup": "LATSET",
-      "etitle": "ATC: AutoTurnControl",
-      "edescr": "0: Off\n1: Lane changes and turns\n2: Lane changes, turns and speed control\n3: Speed control only",
-      "cgroup": "转向设置",
-      "ctitle": "ATC: 自动转向控制",
-      "cdescr": "0: 关闭\n1: 变道和转弯\n2: 变道、转弯和控速\n3: 仅控速",
-      "min": 0,
-      "max": 3,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "조향일반",
-      "name": "ManualLaneChangeIndicator",
-      "title": "수동 차선변경 깜박이(시험)",
-      "descr": "5km/h 이상에서 운전자 조향과 차선 접근을 감지해 깜박이만 켬.\n우측은 차선 밖 도로 가장자리까지 2.5m 이상 필요.\n좌측은 중앙선에서도 켜질 수 있음.",
-      "related": ["AutoBlinkerControl"],
-      "egroup": "LATSET",
-      "etitle": "Manual lane-change indicator (trial)",
-      "edescr": "Signal only when steering toward a lane line at 5 km/h or more.\nRight signals require at least 2.5 m from the right lane line to the road edge.\nLeft signals may activate at the centerline.",
-      "cgroup": "转向设置",
-      "ctitle": "手动变道转向灯（试验）",
-      "cdescr": "车速达到 5 km/h 且驾驶员转向靠近车道线时，仅亮灯。\n右侧车道线到道路边缘至少需 2.5 米。\n靠近中央线时也可能亮左转向灯。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "조향일반",
-      "name": "ManualTurnIndicator",
-      "title": "수동 턴 자동깜박이(시험)",
-      "descr": "5~60km/h에서 수동 회전을 감지해 깜박이를 켬.\nATC와 별도로 작동함. 주차장·커브에서 오점등 가능.",
-      "related": ["AutoBlinkerControl"],
-      "egroup": "LATSET",
-      "etitle": "Manual turn indicator (trial)",
-      "edescr": "Signal for manual turns at 5–60 km/h, independently of ATC.\nMay trigger on curves or in parking lots.",
-      "cgroup": "转向设置",
-      "ctitle": "手动转弯转向灯（试验）",
-      "cdescr": "5–60 km/h 手动转弯时自动亮灯，独立于 ATC。\n弯道或停车场可能误亮。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "조향일반",
-      "name": "ModelDesireIndicator",
-      "title": "모델 desire 자동깜박이(시험)",
-      "descr": "자동 조향 중 모델이 예측한 방향으로 깜박이만 켬.\n턴은 10km/h, 차선변경은 30km/h 이상. 오점등 가능.",
-      "related": ["AutoBlinkerControl"],
-      "egroup": "LATSET",
-      "etitle": "Model desire indicator (trial)",
-      "edescr": "Signal predicted maneuvers during assisted steering.\nTurns from 10 km/h, lane changes from 30 km/h. False signals possible.",
-      "cgroup": "转向设置",
-      "ctitle": "模型意图转向灯（试验）",
-      "cdescr": "辅助转向时，按模型预测仅亮灯。\n转弯需达到 10 km/h，变道需达到 30 km/h。可能误亮。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "조향일반",
-      "name": "ModelPathIndicator",
-      "title": "모델 경로 자동깜박이(시험)",
-      "descr": "30km/h 이상에서 예측 경로가 차선을 넘고 조향 방향이 일치하면 깜박이만 켬.\n오점등 가능.",
-      "related": ["AutoBlinkerControl"],
-      "egroup": "LATSET",
-      "etitle": "Model path indicator (trial)",
-      "edescr": "Signal when the predicted path crosses a lane line in the steering direction at 30 km/h or more.\nSignals only. False activations possible.",
-      "cgroup": "转向设置",
-      "ctitle": "模型路径转向灯（试验）",
-      "cdescr": "车速达到 30 km/h，预测路径沿转向方向越线时仅亮灯。\n可能误亮。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "조향일반",
-      "name": "AutoTurnControlRightLaneChange",
-      "title": "우회전 전 자동 차선변경 거리(m)",
-      "descr": "0m: 사용 안 함\nATC 1·2에서 우회전·우측 분기 전에 작동함.\n고속도로·자동차전용도로: 설정 거리\n그 외: 최대 500m\n30km/h 이상에서 안전 조건 충족 시 차선변경함.\n깜박이는 설정에 따라 작동함.",
-      "related": ["AutoBlinkerControl", "LaneChangeNeedTorque"],
-      "egroup": "LATSET",
-      "etitle": "Right lane-change distance before a turn (m)",
-      "edescr": "0 m: Off\nATC 1 or 2, before a right turn or right fork.\nMotorways and expressways: Set distance\nOther or unknown roads: Up to 500 m\nLane changes require a start speed of at least 30 km/h and safety checks.\nSignals follow their own settings.",
-      "cgroup": "转向设置",
-      "ctitle": "右转前自动变道距离(米)",
-      "cdescr": "0 米: 关闭\nATC 模式 1、2 下，在右转或右侧分岔前生效。\n高速及快速路: 设定距离\n其他或未知道路: 最多 500 米\n开始时车速须达到 30 km/h 并满足安全条件才可变道。\n转向灯按其设置工作。",
-      "min": 0,
-      "max": 2000,
-      "default": 0,
-      "unit": 50,
-      "control": "slider",
-      "risk": "high",
-      "detail_parent": "AutoTurnControl",
-      "display_unit": "distanceM"
-    },
-    {
-      "group": "조향일반",
-      "name": "AutoTurnControlSpeedTurn",
-      "title": "ATC: 턴속도(20)",
-      "descr": "회전 시 목표속도를 설정함.\n0: 사용 안 함",
-      "egroup": "LATSET",
-      "etitle": "ATC: Turn Speed(20)",
-      "edescr": "Target speed during a turn.\n0: Off",
-      "cgroup": "转向设置",
-      "ctitle": "ATC: 转向速度(20)",
-      "cdescr": "转弯目标车速。\n0: 关闭",
-      "min": 0,
-      "max": 100,
-      "default": 20,
-      "unit": 5,
-      "display_unit": "speedKph"
-    },
-    {
-      "group": "조향일반",
-      "name": "UseHiPass",
-      "title": "하이패스 사용",
-      "descr": "끔: 톨게이트 제한속도에 맞춰 감속함.\n켬: 톨게이트에서 ATC 강제 감속을 생략함.",
-      "egroup": "LATSET",
-      "etitle": "Use Hi-Pass (skip tollgate ATC decel)",
-      "edescr": "Off: Slow to the toll gate speed limit\nOn: Skip forced ATC slowing at toll gates",
-      "cgroup": "转向设置",
-      "ctitle": "使用 ETC / Hi-Pass（跳过收费站 ATC 减速）",
-      "cdescr": "关闭: 按收费站限速减速\n开启: 取消收费站 ATC 强制减速",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "조향일반",
-      "name": "AutoTurnControlTurnEnd",
-      "title": "ATC: 시간거리(3)",
-      "descr": "속도 × 설정 시간으로 ATC 감속 완료 거리를 정함.",
-      "egroup": "LATSET",
-      "etitle": "ATC: Speed Ctrl left Time(3)",
-      "edescr": "Braking completion distance equals speed × time.",
-      "cgroup": "转向设置",
-      "ctitle": "ATC: 速度控制剩余时间(3)",
-      "cdescr": "减速完成距离为车速 × 设定时间。",
-      "min": 0,
-      "max": 30,
-      "default": 6,
-      "unit": 1
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviRouteDrive",
-      "title": "vNAVI 경로주행",
-      "descr": "순정 내비 회전 안내를 ATC와 주변 경로에 사용함.\n외부 내비 우선. 목적지 없는 예상 경로는 제외함.",
-      "related": ["VehicleNaviAtcSeparateSettings"],
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "vNAVI Route Driving",
-      "edescr": "Use supported stock navigation turns for ATC and nearby routing.\nExternal navigation takes priority. Excludes predicted routes without a destination.",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "vNAVI 路线驾驶",
-      "cdescr": "使用原车导航转向提示辅助 ATC 和附近路线规划。\n外部导航优先。无目的地的预测路线除外。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcSeparateSettings",
-      "title": "vNAVI 전용 ATC 설정 사용",
-      "descr": "끔: 당근내비 ATC 설정 사용\n켬: 순정 내비 전용 ATC 설정 사용",
-      "related": ["VehicleNaviRouteDrive", "VehicleNaviAtcMode"],
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "Use vNAVI ATC settings",
-      "edescr": "Off: Use Carrot navigation ATC settings\nOn: Use separate stock navigation ATC settings",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "使用 vNAVI 专用 ATC 设置",
-      "cdescr": "关闭: 沿用 Carrot 导航的 ATC 设置\n开启: 使用原车导航专用 ATC 设置",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcMode",
-      "title": "ATC 동작 모드",
-      "descr": "0: 사용 안 함\n1: 차선변경·턴\n2: 차선변경·턴 + 속도 제어\n3: 속도 제어만",
-      "related": ["VehicleNaviAtcRightLaneChange"],
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "ATC mode",
-      "edescr": "0: Off\n1: Lane changes and turns\n2: Lane changes, turns and speed control\n3: Speed control only",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "ATC 模式",
-      "cdescr": "0: 关闭\n1: 变道和转弯\n2: 变道、转弯和控速\n3: 仅控速",
-      "min": 0,
-      "max": 3,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcTurnSpeed",
-      "title": "ATC 회전 속도",
-      "descr": "회전 시 목표속도를 설정함.\n0: 사용 안 함",
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "ATC turn speed",
-      "edescr": "Target speed during a turn.\n0: Off",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "ATC 转弯速度",
-      "cdescr": "转弯目标车速。\n0: 关闭",
-      "min": 0,
-      "max": 100,
-      "default": 20,
-      "unit": 5,
-      "display_unit": "speedKph"
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcHighwaySpeed",
-      "title": "vNAVI ATC 고속도로·자동차전용도로 속도",
-      "descr": "고속도로·자동차전용도로의 회전·분기 목표속도를 설정함.\n0: 기존 속도 설정 사용",
-      "related": ["VehicleNaviAtcTurnSpeed"],
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "vNAVI ATC motorway/expressway speed",
-      "edescr": "Turn and fork speed on motorways and expressways.\n0: Use regular turn speed",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "vNAVI ATC 高速公路及快速路速度",
-      "cdescr": "高速及快速路的转弯和分岔目标车速。\n0: 沿用常规转弯速度",
-      "min": 0,
-      "max": 120,
-      "default": 0,
-      "unit": 5,
-      "display_unit": "speedKph"
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcTurnEnd",
-      "title": "ATC 감속 유지 시간(초)",
-      "descr": "속도 × 설정 시간으로 ATC 감속 완료 거리를 정함.",
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "ATC speed-control time distance",
-      "edescr": "Braking completion distance equals speed × time.",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "ATC 减速距离时间",
-      "cdescr": "减速完成距离为车速 × 设定时间。",
-      "min": 0,
-      "max": 30,
-      "default": 6,
-      "unit": 1
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcMapChange",
-      "title": "ATC 자동 지도 전환",
-      "descr": "ATC 작동 시 지도로 자동 전환함.",
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "ATC automatic map display",
-      "edescr": "Switch to the map automatically during ATC.",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "ATC 自动切换地图",
-      "cdescr": "ATC 工作时自动切换到地图。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "순정 내비 (vNAVI)",
-      "name": "VehicleNaviAtcRightLaneChange",
-      "title": "우회전 전 자동 차선변경 거리",
-      "descr": "0m: 사용 안 함\nATC 1·2에서 우회전·우측 분기 전에 작동함.\n고속도로·자동차전용도로: 설정 거리\n그 외: 최대 500m\n30km/h 이상에서 안전 조건 충족 시 차선변경함.\n깜박이는 설정에 따라 작동함.",
-      "related": ["AutoBlinkerControl", "LaneChangeNeedTorque"],
-      "egroup": "Stock Navi (vNAVI)",
-      "etitle": "Automatic lane-change distance before right turns",
-      "edescr": "0 m: Off\nATC 1 or 2, before a right turn or right fork.\nMotorways and expressways: Set distance\nOther or unknown roads: Up to 500 m\nLane changes require a start speed of at least 30 km/h and safety checks.\nSignals follow their own settings.",
-      "cgroup": "原车导航 (vNAVI)",
-      "ctitle": "右转前自动变道距离",
-      "cdescr": "0 米: 关闭\nATC 模式 1、2 下，在右转或右侧分岔前生效。\n高速及快速路: 设定距离\n其他或未知道路: 最多 500 米\n开始时车速须达到 30 km/h 并满足安全条件才可变道。\n转向灯按其设置工作。",
-      "min": 0,
-      "max": 2000,
-      "default": 0,
-      "unit": 50,
-      "control": "slider",
-      "risk": "high",
-      "display_unit": "distanceM"
-    },
-    {
-      "group": "조향일반",
-      "name": "AutoTurnMapChange",
-      "title": "ATC Helper 맵전환(0)",
-      "descr": "ATC 작동 시 지도로 자동 전환함.",
-      "egroup": "LATSET",
-      "etitle": "ATC Helper Map display(0)",
-      "edescr": "Switch to the map automatically during ATC.",
-      "cgroup": "转向设置",
-      "ctitle": "ATC 辅助地图显示(0)",
-      "cdescr": "ATC 工作时自动切换到地图。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1
     },
     {
       "group": "버튼설정",
@@ -2192,7 +2163,6 @@
       "name": "AutoCruiseControl",
       "title": "오토크루즈제어(HKG only)",
       "descr": "0: 사용 안 함\n1: 오토크루즈 + 소프트홀드\n2·3: 소프트홀드 오류 차량용",
-      "related": ["SoftHoldOnCancel"],
       "egroup": "AUTOCRUISE",
       "etitle": "Auto Cruise control(HKG only)",
       "edescr": "0: Off\n1: Auto cruise with Soft Hold\n2–3: Vehicles with Soft Hold errors",
@@ -2201,22 +2171,6 @@
       "cdescr": "0: 关闭\n1: 自动巡航和软驻车\n2–3: 适用于软驻车报错的车辆",
       "min": 0,
       "max": 3,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "오토크루즈",
-      "name": "SoftHoldOnCancel",
-      "title": "캔슬 상태 소프트홀드 허용(0)",
-      "descr": "끔: 크루즈 취소 시 소프트홀드 차단\n켬: 크루즈 취소 후에도 정차 시 소프트홀드 허용",
-      "egroup": "AUTOCRUISE",
-      "etitle": "Allow Soft Hold After Cancel(0)",
-      "edescr": "Off: Block Soft Hold after cancel\nOn: Allow Soft Hold at a stop after cancel",
-      "cgroup": "自动巡航",
-      "ctitle": "取消后允许软驻车(0)",
-      "cdescr": "关闭: 取消巡航后禁用软驻车\n开启: 取消巡航后停车仍可软驻车",
-      "min": 0,
-      "max": 1,
       "default": 0,
       "unit": 1
     },
@@ -2239,23 +2193,6 @@
     },
     {
       "group": "오토크루즈",
-      "name": "AutoGasCancelSpeed",
-      "title": "가속페달 해제 시 크루즈 해제 속도(30)",
-      "descr": "가속페달을 놓을 때 차속이 설정값보다 낮으면 크루즈를 해제함.",
-      "egroup": "AUTOCRUISE",
-      "etitle": "Auto Cruise: Gas Release Cancel Speed",
-      "edescr": "Cancel cruise below this speed when the accelerator is released.",
-      "cgroup": "自动巡航",
-      "ctitle": "自动巡航: 松开油门取消速度",
-      "cdescr": "松开油门时，车速低于设定值则取消巡航。",
-      "min": 0,
-      "max": 200,
-      "default": 30,
-      "unit": 5,
-      "display_unit": "speedSelected"
-    },
-    {
-      "group": "오토크루즈",
       "name": "AutoEngage",
       "title": "오토인게이지",
       "descr": "주행 시작 시 자동으로 켤 기능을 선택함.\n0: 사용 안 함\n1: 조향\n2: 조향 + 크루즈 대기",
@@ -2269,127 +2206,6 @@
       "max": 2,
       "default": 0,
       "unit": 1
-    },
-    {
-      "group": "시작",
-      "name": "AlwaysLateral",
-      "title": "상시 조향",
-      "descr": "크루즈가 꺼져 있어도 자동 조향을 허용함.\n이 설정을 꺼도 작동 중인 크루즈의 조향은 유지됨.\nTesla는 정차 중에도 조향할 수 있음.",
-      "egroup": "START",
-      "etitle": "Always Lateral",
-      "edescr": "Allow steering with cruise off. Disabling keeps steering during active cruise.\nTesla may steer at a standstill.",
-      "cgroup": "启动设置",
-      "ctitle": "全时横向控制",
-      "cdescr": "巡航关闭时仍允许辅助转向。关闭此项不影响巡航中的转向。\n特斯拉停车时也可能转向。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "시작",
-      "name": "TeslaAutoTurnSignals",
-      "title": "Tesla 자동 방향지시등",
-      "descr": "스토크와 차량 CAN이 있는 Model 3/Y에서 회전 시 자동 점등함.\n운전자 조작 우선. 재부팅 필요. 실차 검증 전 일반 도로 사용 금지.",
-      "egroup": "START",
-      "etitle": "Tesla Automatic Turn Signals",
-      "edescr": "Signal turns on Model 3/Y with vehicle CAN and a physical stalk.\nDriver input takes priority. Reboot required. No public-road use before validation.",
-      "cgroup": "启动设置",
-      "ctitle": "特斯拉自动转向灯",
-      "cdescr": "适用于带车辆 CAN 和实体拨杆的 Model 3/Y，转弯时自动亮灯。\n驾驶员操作优先。需重启。实车验证前禁止在公共道路使用。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1
-    },
-    {
-      "group": "시작",
-      "name": "TeslaAutoSpeedLimit",
-      "title": "Tesla 자동 속도 휠",
-      "descr": "차량 제한속도에 맞춰 크루즈 설정속도를 한 단계씩 조절함.\n수동 휠 조작 시 중지함. 추가 CAN·알파 종제어 필요.\n전체 재시작 필요. 실차 미검증.",
-      "egroup": "START",
-      "etitle": "Tesla Automatic Speed Wheel",
-      "edescr": "Adjust cruise one step at a time to the vehicle speed limit. Manual wheel input pauses adjustment.\nRequires extra CAN and alpha longitudinal control. Full restart required. Unverified on vehicle.",
-      "cgroup": "启动设置",
-      "ctitle": "特斯拉自动滚轮调速",
-      "cdescr": "按车辆限速逐档调整巡航车速。手动滚轮操作时暂停。\n需额外 CAN 和试验版纵向控制。需完全重启。未经实车验证。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "시작",
-      "name": "TeslaCanTrafficStop",
-      "title": "Tesla CAN 빨간불 정지",
-      "descr": "Model 3/Y 종제어 중 차량이 감지한 빨간불로 정지를 보조함.\n늦게 감지하면 멈추지 못할 수 있음. 재시작 필요. 폐쇄 시험장 전용.",
-      "egroup": "START",
-      "etitle": "Tesla CAN Red Light Stop",
-      "edescr": "Use Model 3/Y red-light data to assist stopping under openpilot speed control.\nLate detection may prevent stopping. Restart required. Closed-course testing only.",
-      "cgroup": "启动设置",
-      "ctitle": "特斯拉 CAN 红灯停车",
-      "cdescr": "Model 3/Y 使用 openpilot 纵向控制时，按车辆红灯数据辅助停车。\n识别过晚可能无法停下。需重启。仅限封闭场地测试。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "risk": "high"
-    },
-    {
-      "group": "시작",
-      "name": "TeslaManualLaneSignals",
-      "title": "Tesla 수동 차로변경 램프",
-      "descr": "30km/h 이상에서 수동 차선변경을 감지해 깜박이만 켬.\n차선 색상·진행 방향은 구분 못 함. 재부팅 필요. 폐쇄 시험장 전용.",
-      "related": ["TeslaAutoTurnSignals", "ShareData"],
-      "egroup": "START",
-      "etitle": "Tesla Manual Lane Lamps",
-      "edescr": "Signal manual lane changes from 30 km/h. No steering request.\nCannot identify line color or traffic direction. Reboot required. Closed-course testing only.",
-      "cgroup": "启动设置",
-      "ctitle": "特斯拉手动变道灯",
-      "cdescr": "车速达到 30 km/h 时，手动变道仅亮灯。\n无法判断车道线颜色或行驶方向。需重启。仅限封闭场地测试。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "risk": "high"
-    },
-    {
-      "group": "시작",
-      "name": "TeslaModelDesireSignals",
-      "title": "Tesla 모델 의도 램프",
-      "descr": "자동 조향 중 모델의 차선변경 예측에 따라 깜박이만 켬.\n30km/h 이상. 오점등 가능. 재부팅 필요. 폐쇄 시험장 전용.",
-      "related": ["TeslaAutoTurnSignals", "ShareData"],
-      "egroup": "START",
-      "etitle": "Tesla Model Desire Lamps",
-      "edescr": "Signal predicted lane changes during assisted steering from 30 km/h.\nFalse signals possible. Reboot required. Closed-course testing only.",
-      "cgroup": "启动设置",
-      "ctitle": "特斯拉模型意图灯",
-      "cdescr": "辅助转向且车速达到 30 km/h 时，按变道预测仅亮灯。\n可能误亮。需重启。仅限封闭场地测试。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "risk": "high"
-    },
-    {
-      "group": "시작",
-      "name": "TeslaModelPathSignals",
-      "title": "Tesla 모델 경로 램프",
-      "descr": "자동 조향 중 예측 경로가 차선을 넘으면 깜박이만 켬.\n30km/h 이상. 오점등 가능. 재부팅 필요. 폐쇄 시험장 전용.",
-      "related": ["TeslaAutoTurnSignals", "ShareData"],
-      "egroup": "START",
-      "etitle": "Tesla Model Path Lamps",
-      "edescr": "Signal predicted lane crossings during assisted steering from 30 km/h.\nFalse signals possible. Reboot required. Closed-course testing only.",
-      "cgroup": "启动设置",
-      "ctitle": "特斯拉模型路径灯",
-      "cdescr": "辅助转向且车速达到 30 km/h 时，按预测路径越线情况仅亮灯。\n可能误亮。需重启。仅限封闭场地测试。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "risk": "high"
     },
     {
       "group": "시작",
@@ -2414,31 +2230,119 @@
       "group": "시작",
       "name": "CanfdBlinkerKickMode",
       "title": "Panda/SPAS 송신 방식",
-      "descr": "0: 주차 ECU 응답과 순정 송신 중단을 확인한 뒤 송신함.\n1: 응답이 없으면 순정 신호 직후에 송신함(피기백).",
+      "descr": "0: 주차 ECU가 응답하고 순정 송신을 멈춘 뒤에만 송신함.\n1: 자동. 먼저 ECU에 요청하고, 거절하거나 응답이 없으면 순정 신호 직후에 송신함(피기백).\n2: ECU 요청 없이 순정 신호 직후에만 송신함(피기백).\n부팅하면 1로 돌아감.",
       "related": ["CanfdBlinkerKick"],
       "egroup": "START",
       "etitle": "Panda/SPAS Send Mode",
-      "edescr": "0: Require parking ECU response and stock transmission stop\n1: If no response, send just after the stock signal (piggyback)",
+      "edescr": "0: Send only after the parking ECU answers and stops its stock frames.\n1: Auto. Ask the ECU first; if it refuses or does not answer, send just after the stock signal (piggyback).\n2: No ECU request, piggyback only.\nResets to 1 at boot.",
       "cgroup": "启动设置",
       "ctitle": "Panda/SPAS 发送方式",
-      "cdescr": "0: 泊车 ECU 响应且原车停止发送后才发送\n1: 无响应时紧跟原车信号发送",
+      "cdescr": "0: 仅在泊车 ECU 应答并停止原车发送后发送。\n1: 自动。先向 ECU 请求，拒绝或无应答时紧跟原车信号发送(搭载)。\n2: 不向 ECU 请求，仅搭载发送。\n启动时恢复为1。",
       "min": 0,
-      "max": 1,
+      "max": 2,
       "default": 1,
       "unit": 1,
       "control": "select",
       "options": {
         "ko": [
           "ECU 응답 필수",
-          "피기백 허용"
+          "자동",
+          "피기백만"
         ],
         "en": [
           "ECU reply required",
-          "Allow piggyback"
+          "Auto",
+          "Piggyback only"
         ],
         "zh": [
           "必须有ECU应答",
-          "允许搭载发送"
+          "自动",
+          "仅搭载发送"
+        ]
+      }
+    },
+    {
+      "group": "시작",
+      "name": "CanfdBlinkerKickHoldMode",
+      "title": "SPAS 깜빡이 유지 방식(0)",
+      "descr": "0: 요청하는 동안 SPAS를 계속 송신함.\n1: 순정 0.7초 점멸 주기에 맞춰 점멸마다 짧게 송신함(SPAS 송신이 훨씬 적음). 램프 점등 정보가 없으면 0과 같이 동작함.\n부팅하면 0으로 돌아감.",
+      "egroup": "START",
+      "etitle": "SPAS Blinker Hold Mode(0)",
+      "edescr": "0: send SPAS for the whole request.\n1: a short SPAS kick for each flash on the stock 0.7 s rhythm (much less SPAS). Without lamp feedback it behaves like 0.\nResets to 0 at boot.",
+      "cgroup": "启动设置",
+      "ctitle": "SPAS 转向灯保持方式(0)",
+      "cdescr": "0: 请求期间持续发送 SPAS。\n1: 按原车0.7秒闪烁节奏每次闪烁短暂发送(SPAS 发送大幅减少)。没有灯光反馈时与0相同。\n启动时恢复为0。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "related": ["CanfdBlinkerKick"],
+      "options": {
+        "ko": [
+          "계속 송신",
+          "점멸마다 송신"
+        ],
+        "en": [
+          "Whole request",
+          "Per flash"
+        ],
+        "zh": [
+          "持续发送",
+          "每次闪烁发送"
+        ]
+      }
+    },
+    {
+      "group": "시작",
+      "name": "CanfdBlinkerKickSpas2Only",
+      "title": "SPAS2만 송신(1)",
+      "descr": "0: SPAS1과 SPAS2를 함께 송신함.\n1: SPAS2만 송신하고 SPAS1은 보내지 않음(깜빡이 제어 신호는 SPAS2에만 있음).\n부팅하면 1로 돌아감.",
+      "egroup": "START",
+      "etitle": "Send SPAS2 Only(1)",
+      "edescr": "0: send SPAS1 and SPAS2.\n1: send SPAS2 only, no SPAS1 (the blinker control signal is in SPAS2 only).\nResets to 1 at boot.",
+      "cgroup": "启动设置",
+      "ctitle": "仅发送 SPAS2(1)",
+      "cdescr": "0: 同时发送 SPAS1 和 SPAS2。\n1: 仅发送 SPAS2，不发送 SPAS1(转向灯控制信号只在 SPAS2 中)。\n启动时恢复为1。",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "unit": 1,
+      "control": "toggle",
+      "related": ["CanfdBlinkerKick"]
+    },
+    {
+      "group": "시작",
+      "name": "CanfdBlinkerKickTest",
+      "title": "SPAS 깜빡이 테스트(0)",
+      "descr": "1: 왼쪽, 2: 오른쪽 깜빡이를 5초간 켬.\nP 또는 D에서 정차, 시동 켬, 크루즈 꺼짐일 때만 동작하며 끝나면 0으로 돌아감. CanfdBlinkerKickStatus가 error:panda_rejected이면 panda 펌웨어가 갱신되지 않은 것.",
+      "egroup": "START",
+      "etitle": "SPAS Blinker Test(0)",
+      "edescr": "1: left, 2: right for 5 s.\nOnly while stopped in P or D with the car on and cruise off; resets to 0. error:panda_rejected in CanfdBlinkerKickStatus means the panda firmware is not updated.",
+      "cgroup": "启动设置",
+      "ctitle": "SPAS 转向灯测试(0)",
+      "cdescr": "1: 左, 2: 右，持续5秒。\n仅在 P 或 D 档停车、车辆启动且巡航关闭时工作，结束后恢复为0。CanfdBlinkerKickStatus 为 error:panda_rejected 表示 panda 固件未更新。",
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "related": ["CanfdBlinkerKick"],
+      "options": {
+        "ko": [
+          "끔",
+          "왼쪽",
+          "오른쪽"
+        ],
+        "en": [
+          "Off",
+          "Left",
+          "Right"
+        ],
+        "zh": [
+          "关闭",
+          "左",
+          "右"
         ]
       }
     },
@@ -2476,37 +2380,18 @@
     },
     {
       "group": "시작",
-      "name": "CcncClusterDisplay",
-      "title": "CCNC 계기판 순정형 표시",
-      "descr": "지원 차량의 CCNC 계기판에 차선·조향 상태·앞차 간격·경고를 순정 방식으로 표시함.\n표시 항목은 차종에 따라 다름.",
-      "related": ["CcncTrafficBackground"],
+      "name": "CanErrorCruiseResume",
+      "title": "CAN 오류 후 크루즈 복구(1)",
+      "descr": "CAN 오류로 해제된 크루즈를 통신 정상 확인 후 한 번 복구함.\n반복 오류나 운전자 조작이 있으면 수동으로 다시 켜야 함.",
       "egroup": "START",
-      "etitle": "CCNC cluster stock-style display",
-      "edescr": "Show lane lines, steering status, following gap and alerts in the stock CCNC style.\nAvailable items vary by vehicle.",
+      "etitle": "Cruise Recovery after CAN Error(1)",
+      "edescr": "Restores cruise once after a CAN error disengaged it, when communication is back to normal.\nRepeated errors or driver input need a manual resume.",
       "cgroup": "启动设置",
-      "ctitle": "CCNC 仪表原厂式显示",
-      "cdescr": "在 CCNC 仪表上以原车样式显示车道线、转向状态、车距和警告。\n显示内容因车型而异。",
+      "ctitle": "CAN 错误后恢复巡航(1)",
+      "cdescr": "因 CAN 错误解除的巡航在通信恢复正常后恢复一次。\n重复错误或驾驶员操作时需要手动恢复。",
       "min": 0,
       "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "시작",
-      "name": "CcncTrafficBackground",
-      "title": "CCNC 계기판 신호등 배경",
-      "descr": "신호등에 따라 CCNC 계기판 배경을 바꿈.\n빨강: 감지 중\n초록: 전환 후 2초",
-      "related": ["CcncClusterDisplay"],
-      "egroup": "START",
-      "etitle": "CCNC cluster traffic-light background",
-      "edescr": "Match the CCNC background to the traffic light.\nRed: While detected\nGreen: 2 seconds after the change",
-      "cgroup": "启动设置",
-      "ctitle": "CCNC 仪表信号灯背景",
-      "cdescr": "CCNC 仪表背景跟随信号灯变色。\n红色: 检测期间\n绿色: 变绿后 2 秒",
-      "min": 0,
-      "max": 1,
-      "default": 0,
+      "default": 1,
       "unit": 1,
       "control": "toggle"
     },
@@ -2591,59 +2476,6 @@
       "default": 1,
       "unit": 1,
       "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "시작",
-      "name": "DriverMonitoringEnabled",
-      "title": "운전자 감시 사용 (예외 설정)",
-      "descr": "DM 카메라가 없거나 고장 난 경우에만 끄는 예외 설정.\n끄면 운전자 감시·경고·강제 감속·재사용 제한이 해제됨.\n안전 위험과 지역 법규 위반 가능성 확인 필요.",
-      "related": ["DriverMonitoringMode"],
-      "egroup": "START",
-      "etitle": "Enable Driver Monitoring (Exception)",
-      "edescr": "Disable only for a missing or broken DM camera.\nDisables driver monitoring, warnings, forced slowing and lockouts.\nCheck safety requirements and local laws first.",
-      "cgroup": "启动设置",
-      "ctitle": "启用驾驶员监控（例外设置）",
-      "cdescr": "仅在驾驶员监控摄像头缺失或故障时关闭。\n将停用驾驶员监控、警告、强制减速和使用限制。\n须先确认安全要求及当地法规。",
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high",
-      "search_only": true
-    },
-    {
-      "group": "시작",
-      "name": "DriverMonitoringMode",
-      "title": "운전자 감시 모드",
-      "descr": "0: 기본 감시\n1: 실험 모드(졸음·휴대전화 등 경고가 늦어질 수 있음)\n법규 위반 가능성이 있어 실험 모드는 통제된 시험 환경에서만 사용함.",
-      "related": ["DriverMonitoringEnabled"],
-      "egroup": "START",
-      "etitle": "Driver Monitoring Mode",
-      "edescr": "0: Standard monitoring\n1: Experimental (may delay drowsiness and phone alerts)\nMode 1 may violate local laws. Controlled testing only.",
-      "cgroup": "启动设置",
-      "ctitle": "驾驶员监控模式",
-      "cdescr": "0: 标准监控\n1: 实验模式（疲劳、手机等警告可能延迟）\n模式 1 可能违反当地法规，仅限受控环境测试。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "기본",
-          "실험 모드 (시험 전용)"
-        ],
-        "en": [
-          "Standard",
-          "Experimental (testing only)"
-        ],
-        "zh": [
-          "标准",
-          "实验（仅供测试）"
-        ]
-      },
       "risk": "high"
     },
     {
@@ -2781,13 +2613,13 @@
       "group": "화면",
       "name": "ShowDebugUI",
       "title": "디버그정보 표시",
-      "descr": "0: 표시 안 함\n1·2: 디버그 정보 표시",
+      "descr": "0: 표시 안 함\n1: 우상단에 메모리·저장공간·CPU 표시함\n2: 하단에 내비 디버그 줄도 표시함",
       "egroup": "DISP",
       "etitle": "Show Debug Info",
-      "edescr": "0: Hide\n1–2: Show debug information",
+      "edescr": "0: Hide\n1: Memory, storage and CPU at the top right\n2: Also a navigation debug line at the bottom",
       "cgroup": "显示设置",
       "ctitle": "显示调试信息",
-      "cdescr": "0: 隐藏\n1–2: 显示调试信息",
+      "cdescr": "0: 隐藏\n1: 右上角显示内存、存储与 CPU\n2: 底部另显示导航调试行",
       "min": 0,
       "max": 2,
       "default": 1,
@@ -2890,22 +2722,6 @@
       "unit": 1
     },
     {
-      "group": "화면",
-      "name": "ShowRouteInfo",
-      "title": "경로AR표시(0)",
-      "descr": "APN 연결 시 주행 경로를 AR로 표시함.",
-      "egroup": "DISP",
-      "etitle": "Show Route Info",
-      "edescr": "Show the AR route when connected to APN.",
-      "cgroup": "显示设置",
-      "ctitle": "显示路线信息",
-      "cdescr": "连接 APN 时显示 AR 路线。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1
-    },
-    {
       "group": "화면패스",
       "name": "CarrotTireTrajectory",
       "title": "타이어 궤적",
@@ -2973,40 +2789,6 @@
       "control": "select"
     },
     {
-      "group": "화면패스",
-      "name": "ShowPathModeLane",
-      "title": "패스종류,레인모드(11)",
-      "descr": "0: 일반\n1·2·5·6: 사각형\n3·4·7·8: 화살표\n9~11: 부드러운 화살표\n12: 부드러운 화살표 2\n13·14·15: 각각 3줄·2줄·1줄",
-      "egroup": "DISP",
-      "etitle": "Show Path Mode:LaneMode(11)",
-      "edescr": "0: Standard\n1–2, 5–6: Blocks\n3–4, 7–8: Chevrons\n9–11: Smooth chevrons\n12: Smooth chevrons 2\n13–15: Three, two or one line",
-      "cgroup": "显示设置",
-      "ctitle": "显示路径模式: 车道模式 (11)",
-      "cdescr": "0: 普通\n1–2、5–6: 方块\n3–4、7–8: 箭头\n9–11: 平滑箭头\n12: 平滑箭头 2\n13–15: 依次为三线、双线、单线",
-      "min": 0,
-      "max": 15,
-      "default": 11,
-      "unit": 1,
-      "control": "select"
-    },
-    {
-      "group": "화면패스",
-      "name": "ShowPathColorLane",
-      "title": "패스색상,레인모드(3)",
-      "descr": "0~4: 빨강·주황·노랑·초록·파랑\n5~9: 남색·보라·고동색·흰색·검정\n10~19: 같은 색에 띠 추가\n20: 자동",
-      "egroup": "DISP",
-      "etitle": "Show Path Color:LaneMode(3)",
-      "edescr": "0–4: Red, orange, yellow, green, blue\n5–9: Navy, violet, brown, white, black\n10–19: Same colors with outline\n20: Auto",
-      "cgroup": "显示设置",
-      "ctitle": "显示路径颜色: 车道模式 (3)",
-      "cdescr": "0–4: 红、橙、黄、绿、蓝\n5–9: 深蓝、紫、棕、白、黑\n10–19: 同色加描边\n20: 自动",
-      "min": 0,
-      "max": 20,
-      "default": 3,
-      "unit": 1,
-      "control": "select"
-    },
-    {
       "group": "화면",
       "name": "ShowPlotMode",
       "title": "디버그플롯(0)",
@@ -3022,42 +2804,6 @@
       "default": 0,
       "unit": 1,
       "control": "select"
-    },
-    {
-      "group": "레인모드",
-      "name": "UseLaneLineSpeed",
-      "title": "레인모드: 속도(0)",
-      "descr": "설정속도 이상에서 레인 모드를 사용함.\n모델의 예측 속도가 크게 떨어지면 일시적으로 레인리스로 전환함.",
-      "related": ["UseLaneLineCurveSpeed"],
-      "egroup": "LANE",
-      "etitle": "Laneline: Speed(0)",
-      "edescr": "Use lane mode at or above this speed. Temporarily switch to laneless if predicted speed drops sharply.",
-      "cgroup": "转向",
-      "ctitle": "车道线: 速度 (0)",
-      "cdescr": "达到设定车速后启用车道模式。预测车速骤降时暂时切换至无车道线模式。",
-      "min": 0,
-      "max": 200,
-      "default": 0,
-      "unit": 1,
-      "display_unit": "speedSelected"
-    },
-    {
-      "group": "레인모드",
-      "name": "UseLaneLineCurveSpeed",
-      "title": "레인모드: 커브속도(0)",
-      "descr": "커브 속도가 설정값 이하면 레인 모드를 해제함.",
-      "related": ["UseLaneLineSpeed"],
-      "egroup": "LANE",
-      "etitle": "Laneline: Curve Speed(0)",
-      "edescr": "Disable lane mode at or below this curve speed.",
-      "cgroup": "转向",
-      "ctitle": "车道线: 弯道速度 (0)",
-      "cdescr": "弯道车速不高于设定值时退出车道模式。",
-      "min": 0,
-      "max": 200,
-      "default": 0,
-      "unit": 10,
-      "display_unit": "speedKph"
     },
     {
       "group": "레인모드",
@@ -3109,41 +2855,6 @@
       "default": 0,
       "unit": 1,
       "risk": "high"
-    },
-    {
-      "group": "조향일반",
-      "name": "BlinkerLatchedTurn",
-      "title": "깜빡이 레버로 회전/차선변경 구분 (km/h, 0=끔)",
-      "descr": "0: 사용 안 함\n설정속도 이하에서 원터치로 두 번 점등 후 레버를 고정하면 회전으로 판단함.\n그 외에는 차선변경으로 판단함. 현대 CAN-FD 지원 차량 전용.",
-      "egroup": "LAT",
-      "etitle": "Turn-signal lever selects turn / lane change (km/h, 0=off)",
-      "edescr": "0: Off\nUp to this speed, latch the stalk after two tap flashes to indicate a turn.\nOtherwise treated as a lane change. Supported Hyundai CAN-FD only.",
-      "cgroup": "转向",
-      "ctitle": "转向灯拨杆区分转弯/变道 (km/h, 0=关)",
-      "cdescr": "0: 关闭\n不超过设定车速时，轻拨闪两次后将拨杆推到底视为转弯。\n其他情况视为变道。仅适用于支持的现代 CAN-FD 车辆。",
-      "min": 0,
-      "max": 80,
-      "default": 0,
-      "unit": 5,
-      "display_unit": "speedKph",
-      "risk": "high"
-    },
-    {
-      "group": "조향일반",
-      "name": "LaneChangeLeverWait",
-      "title": "원터치 차선변경 요청 5회 대기",
-      "descr": "원터치 후 깜박이 5회(약 4초) 동안 차선변경 조건을 기다림.\n조건을 충족하지 못하면 취소함. 현대 CAN-FD 지원 차량 전용.",
-      "egroup": "LAT",
-      "etitle": "One-touch lane change request waits 5 flashes",
-      "edescr": "After a tap, wait up to five flashes (about 4 s) for lane-change conditions, then cancel.\nSupported Hyundai CAN-FD only.",
-      "cgroup": "转向",
-      "ctitle": "单触变道请求等待 5 次闪烁",
-      "cdescr": "轻拨后最多等待闪灯 5 次（约 4 秒）。变道条件仍不满足则取消。\n仅适用于支持的现代 CAN-FD 车辆。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
     },
     {
       "group": "조향일반",
@@ -3333,6 +3044,88 @@
       "unit": 1
     },
     {
+      "group": "조향일반",
+      "name": "HumanLikeLaneChanges",
+      "title": "차선변경 속도 미리 맞춤(0)",
+      "descr": "진행 중인 차선변경에서 이동할 차로의 앞차에 속도를 더 일찍 맞춤.\n조향, BSD와 기존 차선변경 시작 조건은 그대로 유지함. 재시작 없이 적용됨.",
+      "egroup": "LATSET",
+      "etitle": "Human-like Lane Change Speed(0)",
+      "edescr": "During an active lane change, matches speed to the destination lane's lead vehicle earlier.\nSteering, BSD and the existing lane-change start conditions are unchanged. Applies without a restart.",
+      "cgroup": "转向设置",
+      "ctitle": "变道提前匹配车速(0)",
+      "cdescr": "仅在变道进行中，更早匹配目标车道前车的速度。\n转向、盲点监测和现有变道开始条件保持不变。无需重启即可生效。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle"
+    },
+    {
+      "group": "조향일반",
+      "name": "AutoOvertake",
+      "title": "ATC: 자동 추월(0)",
+      "descr": "0: 사용 안 함\n1: 자동 추월·자동 복귀(기존 동작). 고속도로 일반 2차로 → 1차로 → 2차로. 2차로에 설정속도보다 5km/h 이상 느린 차가 있으면 복귀하지 않음.\n2: 토크 승인. 왼쪽에 일반 차로가 있는 일반 차로에서 추월을 요청하고, 일반 1차로에서만 복귀를 요청함. 앞차가 설정속도보다 10km/h 이상 느리고, 좌측 차로 100m 이내 가장 가까운 앞차가 그 앞차보다 10km/h 이상 빠르거나 없으면 추월을 요청함. 요청 중에는 계기판의 그 방향 차선만 깜빡이고 실제 깜빡이는 켜지 않음. 5초 안에 그 방향으로 순간 토크를 한 번 주면(계속 줄 필요 없음) 승인되어 깜빡이가 켜지고, 점등과 모든 안전조건을 다시 확인한 뒤 차선변경을 시작함. 요청이 표시되기 전부터 주던 토크는 승인되지 않음(놓았다가 다시 줘야 함). 승인은 5초 + 차선변경 지연 설정값 동안 유효함. 깜빡이가 켜지지 않거나 안전조건을 통과하지 못하거나 그 시간 안에 시작하지 못하면 승인을 취소하고 깜빡이를 끈 뒤 새 토크를 기다림. 승인 없이는 조향하지 않음(승인이 없으면 요청을 끝내고 30초 뒤 다시 요청함). 2차로 앞의 모든 차가 설정속도 -2km/h 이상이거나 2차로가 비었을 때만 복귀를 요청함.\n1·2 공통: 고속도로에서 LFA 길게 눌러 켜는 ATC가 켜져 있을 때만 동작함. BSD, 목표 차로 후방 차량(20m 표시 범위 밖에서 다가오는 차 포함), 후방 데이터 이상이 있으면 차선변경하지 않으며 토크로도 무시할 수 없음. 추월 중(왼쪽 깜빡이부터 1차로 주행까지)에는 가속 상한이 속도별 ACCEL 값의 최대 1.5배까지 올라감(차량 한계 2.5m/s² 이내, 복귀는 설정값 사용). 파란 선(버스전용차로)으로는 추월하지 않음.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Auto overtake(0)",
+      "edescr": "0: off, 1: automatic overtake and return (previous behavior): highway general lane 2 -> lane 1 -> lane 2; no return while a lane-2 car drives 5 km/h or more below the cruise set speed. 2: torque approval: overtake from any general lane with a general lane on its left, return only from general lane 1. The overtake is asked when the lead drives 10 km/h or more below the set speed and the nearest lane-1 car within 100 m is at least 10 km/h faster than the lead (or there is none). While it asks, only the cluster lane on that side blinks; the turn signal stays off. One momentary steer toward that side within 5 s (no need to hold it) approves: the turn signal then lights, and the lane change starts once the lamp is seen lit and every safety check passes again. Torque already applied before the request shows does not count (release and steer again). The approval stays valid for 5 s + the lane change delay setting. A lamp that does not light, a failed check or no start within that time resets the approval, turns the signal off and waits for a new steer. Nothing steers without it (no approval ends the request, asked again after 30 s). The return is asked only when every lane-2 car ahead drives at or above the set speed - 2 km/h, or lane 2 is empty. 1 and 2: highway only with the LFA long-press ATC master toggle ON. BSD, a rear car in the target lane (including one approaching beyond the 20 m display range) or missing rear data blocks the lane change; torque never overrides it. While overtaking (left signal to driving in lane 1) the acceleration limit may rise to 1.5 times the per-speed ACCEL values (within the car's 2.5 m/s^2 limit; the return uses the configured values). Never overtakes into a bus-only lane (blue line).",
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 自动超车(0)",
+      "cdescr": "0: 不使用, 1: 自动超车与自动返回(原有功能): 高速公路普通2车道 -> 1车道 -> 2车道; 2车道有比巡航设定速度慢5km/h以上的车辆时不返回。2: 扭矩确认: 在左侧有普通车道的任意普通车道请求超车, 仅在普通1车道请求返回。前车比设定速度慢10km/h以上, 且左侧车道100米内的前车比前车快10km/h以上(或无车)时请求超车。请求期间仅仪表盘该方向车道线闪烁, 不点亮实际转向灯。驾驶员在5秒内向该方向瞬间施加一次转向扭矩(无需保持)即确认, 随后点亮转向灯, 确认点亮并重新检查安全条件后开始变道。请求显示之前已施加的扭矩不算确认(需松开后重新施加)。确认有效时间为5秒+变道延迟设定值。转向灯未点亮、安全条件不满足或在有效时间内未开始变道时取消确认、关闭转向灯并等待新的扭矩。未确认不会转向(未确认则结束请求, 30秒后再请求)。仅当2车道前方所有车辆不低于设定速度-2km/h或2车道为空时请求返回。1/2共同: 仅在高速公路且LFA长按ATC开启时工作。BSD、目标车道后方车辆(包括从20米显示范围外接近的车辆)或后方数据异常时不变道, 扭矩不能绕过。超车期间(左转向灯至1车道行驶)加速度上限最高可达各速度段ACCEL设定值的1.5倍(不超过车辆2.5m/s²限制, 返回时使用原设定值)。左侧是蓝线时不驶入公交专用车道。",
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "사용 안 함",
+          "자동 추월·복귀",
+          "토크 승인"
+        ],
+        "en": [
+          "Off",
+          "Automatic",
+          "Torque approval"
+        ],
+        "zh": [
+          "不使用",
+          "自动超车",
+          "扭矩确认"
+        ]
+      }
+    },
+    {
+      "group": "조향일반",
+      "name": "BusLaneSchedule",
+      "title": "ATC: 버스전용차로 운영시간 적용(0)",
+      "descr": "0: 섀도(기록만). 버스전용차로를 일반 차로 번호에서 항상 제외.\n1: 운영 종료 확인 시 일반 차로 번호에 포함. 운영 여부가 불명확하면 차로 번호 확정 보류.\nGPS와 평일·주말·공휴일·명절 운영시간으로 경부고속도로 버스전용차로 운영 여부 판단. 운영 종료 후에도 파란색 차선으로 자동 차선변경하지 않음. 실차 검증 전 적용 금지.",
+      "egroup": "LATSET",
+      "etitle": "ATC: Bus-only lane schedule(0)",
+      "edescr": "0: shadow (log only); the overtake's general lane number always excludes the bus-only lane.\n1: counts the bus-only lane as a general lane only when it is confirmed closed; an unknown operation leaves the lane number unknown.\nJudges the Gyeongbu Expressway bus-only lane from GPS and its operating hours (weekdays, weekends, public holidays, Seollal/Chuseok). A closed bus-only lane is still never entered by an automatic lane change. Do not set 1 before validation.",
+      "cgroup": "转向设置",
+      "ctitle": "ATC: 公交专用车道运营时间(0)",
+      "cdescr": "0: 影子模式(仅记录)，自动超车的一般车道编号始终排除公交专用车道。\n1: 仅在确认运营结束时计入一般车道编号，运营状态未知时不确定车道编号。\n根据GPS与工作日、周末、公休日、春节/中秋运营时间判断京釜高速公交专用车道。即使运营结束也不会自动变道进入蓝线车道。验证前请勿设为1。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "섀도",
+          "적용"
+        ],
+        "en": [
+          "Shadow",
+          "Apply"
+        ],
+        "zh": [
+          "影子",
+          "应用"
+        ]
+      }
+    },
+    {
       "group": "시작",
       "name": "HapticFeedbackWhenSpeedCamera",
       "title": "핸들햅틱기능사용(0)",
@@ -3399,24 +3192,6 @@
     },
     {
       "group": "시작",
-      "name": "CommaPedalEnabled",
-      "title": "Comma Pedal사용",
-      "descr": "ACC 미장착 차량(CC_ONLY_CAR)에서 Comma Pedal로 가감속을 제어함.\nCruise ready가 켜지면 순정 크루즈 컨트롤이 우선함.",
-      "egroup": "START",
-      "etitle": "Comma Pedal longitudinal control",
-      "edescr": "Use Comma Pedal for longitudinal control on non-ACC vehicles (CC_ONLY_CAR).\nStock cruise takes priority when Cruise ready is on.",
-      "cgroup": "启动设置",
-      "ctitle": "Comma Pedal纵向控制",
-      "cdescr": "无 ACC 车辆（CC_ONLY_CAR）使用 Comma Pedal 控制加减速。\nCruise ready 开启时，原车巡航优先。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "시작",
       "name": "HardwareC3xLite",
       "title": "C3X Lite 하드웨어",
       "descr": "C3X Lite 전용. 스피커 대신 부저를 사용하고 오디오·로그 기록을 끔.\n변경 후 재부팅 필요.",
@@ -3452,24 +3227,6 @@
     },
     {
       "group": "시작",
-      "name": "HyundaiCanfdClusterDirectTx",
-      "title": "계기판 CAN 직접 송신",
-      "descr": "현대·기아·제네시스 CAN-FD CameraSCC 차량의 계기판 경고 확인용.\n계기판 메시지를 직접 송신함. 재부팅 필요.",
-      "egroup": "START",
-      "etitle": "Cluster CAN Direct Send",
-      "edescr": "Send cluster messages directly to diagnose intermittent warnings on Hyundai/Kia/Genesis CAN-FD CameraSCC vehicles.\nReboot required.",
-      "cgroup": "启动设置",
-      "ctitle": "仪表 CAN 直接发送",
-      "cdescr": "直接发送仪表消息，排查现代、起亚、捷尼赛思 CAN-FD CameraSCC 车辆的间歇性警告。\n需重启。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "시작",
       "name": "CanfdDebug",
       "title": "CANFD Debug(0)",
       "descr": "CAN-FD 진단용 설정.",
@@ -3502,38 +3259,6 @@
     },
     {
       "group": "레이더설정",
-      "name": "RadarTrackFlip",
-      "title": "레이더 좌우 반전",
-      "descr": "0: 정상\n1: 전방 레이더 좌우 위치·횡속도 반전\n실제 좌우가 뒤바뀐 차량에서만 사용함. 재시동 또는 재부팅 필요.",
-      "egroup": "RADAR",
-      "etitle": "Radar Left/Right Inversion",
-      "edescr": "0: Normal\n1: Reverse front radar lateral position and velocity\nUse only for confirmed left/right errors. Restart the vehicle or reboot the device.",
-      "cgroup": "雷达设置",
-      "ctitle": "雷达左右反转",
-      "cdescr": "0: 正常\n1: 反转前雷达横向位置和横向速度\n仅在确认左右颠倒时使用。需重启车辆或设备。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "정상",
-          "좌우 반전"
-        ],
-        "en": [
-          "Normal",
-          "Invert left/right"
-        ],
-        "zh": [
-          "正常",
-          "左右反转"
-        ]
-      },
-      "risk": "high"
-    },
-    {
-      "group": "레이더설정",
       "name": "EnableCornerRadar",
       "title": "코너레이더 사용(0)",
       "descr": "0: 사용 안 함\n1: 코너 레이더 사용\n2: 끼어드는 차량 감지",
@@ -3547,6 +3272,22 @@
       "max": 2,
       "default": 0,
       "unit": 1
+    },
+    {
+      "group": "레이더설정",
+      "name": "RadarLatFactor",
+      "title": "끼어들기 감지 감도(0)",
+      "descr": "높을수록 옆차선에서 들어오는 차량을 더 빨리 잡지만, 너무 높으면 옆차를 앞차로 볼 수 있음.",
+      "egroup": "RADAR",
+      "etitle": "Cut-in Detection Sensitivity(0)",
+      "edescr": "Higher values catch lane-entering vehicles earlier, but too high may mistake adjacent-lane vehicles for leads.",
+      "cgroup": "雷达设置",
+      "ctitle": "切入检测灵敏度(0)",
+      "cdescr": "值越高越早发现从旁边车道驶入的车辆，但太高可能把旁边车道车辆当作前车。",
+      "min": 0,
+      "max": 1000,
+      "default": 0,
+      "unit": 10
     },
     {
       "group": "시작",
@@ -3667,7 +3408,6 @@
       "name": "TFollowGap1",
       "title": "TF(1): 차량간격시간1x0.01s(110)",
       "descr": "갭 1단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(1): TimeFollow1x0.01s(110)",
       "edescr": "Base time gap for level 1. A value of 50 means 0.50 s.",
@@ -3684,7 +3424,6 @@
       "name": "TFollowGap2",
       "title": "TF(2): 차량간격시간2x0.01s(120)",
       "descr": "갭 2단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(2): TimeFollow2x0.01s(120)",
       "edescr": "Base time gap for level 2. A value of 50 means 0.50 s.",
@@ -3701,7 +3440,6 @@
       "name": "TFollowGap3",
       "title": "TF(3): 차량간격시간3x0.01s(140)",
       "descr": "갭 3단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(3): TimeFollow3x0.01s(140)",
       "edescr": "Base time gap for level 3. A value of 50 means 0.50 s.",
@@ -3718,7 +3456,6 @@
       "name": "TFollowGap4",
       "title": "TF(4): 차량간격시간4x0.01s(160)",
       "descr": "갭 4단계의 기본 차간 시간. 50은 0.50초에 해당함.",
-      "related": ["SpeedTFFactor"],
       "egroup": "FDIST",
       "etitle": "TF(4): TimeFollow4x0.01s(160)",
       "edescr": "Base time gap for level 4. A value of 50 means 0.50 s.",
@@ -3732,322 +3469,35 @@
     },
     {
       "group": "차량간격",
-      "name": "LeadAccelResponse",
-      "title": "추종응답성 · 공통",
-      "descr": "0: 추가 가속 없음\n1~5: 높을수록 앞차에 빠르게 반응함.\n에코는 최대 2, 안전은 최대 3으로 제한함.",
-      "related": ["MyDrivingMode"],
+      "name": "DynamicTFollow",
+      "title": "동적 차간거리 설정(0)",
+      "descr": "앞차의 움직임 변화에 따라 차간거리를 동적으로 조절함.",
       "egroup": "FDIST",
-      "etitle": "Following responsiveness · common",
-      "edescr": "0: No acceleration boost\n1–5: Higher values follow more quickly\nCapped at 2 in Eco and 3 in Safe mode.",
+      "etitle": "Dynamic TFollow(0)",
+      "edescr": "Dynamically adjusts the following distance based on changes in lead vehicle motion.",
       "cgroup": "跟车距离",
-      "ctitle": "跟车响应性 · 通用",
-      "cdescr": "0: 不增强加速\n1–5: 值越大，跟车响应越快\n经济模式最高 2，安全模式最高 3。",
+      "ctitle": "动态跟车时间(0)",
+      "cdescr": "根据前车运动变化动态调整跟车距离。",
       "min": 0,
-      "max": 5,
+      "max": 100,
       "default": 0,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
+      "unit": 1
     },
     {
       "group": "차량간격",
-      "name": "LeadAccelResponseTF1",
-      "title": "TF1 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 1단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
+      "name": "EnableSpeedTF",
+      "title": "속도별 차간거리 설정(0)",
+      "descr": "-1: 0/30/60/90km/h 단계\n-2: 0/40/80/120km/h 단계\n-3: 0/50/100/150km/h 단계\n1~50%: 100km/h 이하 TF 감소",
       "egroup": "FDIST",
-      "etitle": "TF1 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 1. Higher values respond faster.",
+      "etitle": "Speed-based TFollow(0)",
+      "edescr": "-1: 0/30/60/90 km/h steps\n-2: 0/40/80/120 km/h steps\n-3: 0/50/100/150 km/h steps\n1~50%: reduce TF below 100 km/h",
       "cgroup": "跟车距离",
-      "ctitle": "TF1 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 1 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF2",
-      "title": "TF2 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 2단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF2 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 2. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF2 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 2 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF3",
-      "title": "TF3 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 3단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF3 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 3. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF3 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 3 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "LeadAccelResponseTF4",
-      "title": "TF4 추종응답성",
-      "descr": "-1: 공통값 사용\n0~5: 갭 4단계에만 적용. 높을수록 앞차에 빠르게 반응함.",
-      "related": ["LeadAccelResponse"],
-      "egroup": "FDIST",
-      "etitle": "TF4 following responsiveness",
-      "edescr": "-1: Use shared response\n0–5: Override for gap 4. Higher values respond faster.",
-      "cgroup": "跟车距离",
-      "ctitle": "TF4 跟车响应性",
-      "cdescr": "-1: 使用通用值\n0–5: 仅对第 4 档生效。值越大，跟车响应越快。",
-      "min": -1,
-      "max": 5,
-      "default": -1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "공통값 사용",
-          "0 여유로운 추종",
-          "1 가장 완만함",
-          "2 완만한 추종",
-          "3 균형 추종",
-          "4 급한 추종",
-          "5 최대 추종(시험)"
-        ],
-        "en": [
-          "Use common",
-          "0 Relaxed recovery",
-          "1 Most gradual",
-          "2 Gentle follow",
-          "3 Balanced follow",
-          "4 Urgent follow",
-          "5 Maximum follow (test)"
-        ],
-        "zh": [
-          "使用通用值",
-          "0 从容跟随",
-          "1 最柔和",
-          "2 平缓跟随",
-          "3 均衡跟随",
-          "4 快速跟随",
-          "5 最大跟随（测试）"
-        ]
-      }
-    },
-    {
-      "group": "차량간격",
-      "name": "SpeedTFFactor",
-      "title": "속도별 TF 배율",
-      "descr": "100km/h에서의 차간 시간 배율. 정지 시 1배에서 속도에 따라 증가함.\n10: 1배\n20: 2배",
-      "egroup": "FDIST",
-      "etitle": "Speed TF multiplier",
-      "edescr": "Time gap multiplier at 100 km/h. Scales from 1× at rest.\n10: 1×\n20: 2×",
-      "cgroup": "跟车距离",
-      "ctitle": "速度 TF 倍率",
-      "cdescr": "100 km/h 时的跟车时距倍率。由静止时的 1 倍随车速增加。\n10: 1 倍\n20: 2 倍",
-      "min": 10,
-      "max": 30,
-      "default": 10,
-      "unit": 1,
-      "options": {
-        "ko": [
-          "1.0×",
-          "1.1×",
-          "1.2×",
-          "1.3×",
-          "1.4×",
-          "1.5×",
-          "1.6×",
-          "1.7×",
-          "1.8×",
-          "1.9×",
-          "2.0×",
-          "2.1×",
-          "2.2×",
-          "2.3×",
-          "2.4×",
-          "2.5×",
-          "2.6×",
-          "2.7×",
-          "2.8×",
-          "2.9×",
-          "3.0×"
-        ],
-        "en": [
-          "1.0×",
-          "1.1×",
-          "1.2×",
-          "1.3×",
-          "1.4×",
-          "1.5×",
-          "1.6×",
-          "1.7×",
-          "1.8×",
-          "1.9×",
-          "2.0×",
-          "2.1×",
-          "2.2×",
-          "2.3×",
-          "2.4×",
-          "2.5×",
-          "2.6×",
-          "2.7×",
-          "2.8×",
-          "2.9×",
-          "3.0×"
-        ],
-        "zh": [
-          "1.0×",
-          "1.1×",
-          "1.2×",
-          "1.3×",
-          "1.4×",
-          "1.5×",
-          "1.6×",
-          "1.7×",
-          "1.8×",
-          "1.9×",
-          "2.0×",
-          "2.1×",
-          "2.2×",
-          "2.3×",
-          "2.4×",
-          "2.5×",
-          "2.6×",
-          "2.7×",
-          "2.8×",
-          "2.9×",
-          "3.0×"
-        ]
-      }
+      "ctitle": "基于速度的跟车时间(0)",
+      "cdescr": "-1: 0/30/60/90km/h 分段\n-2: 0/40/80/120km/h 分段\n-3: 0/50/100/150km/h 分段\n1~50%: 100km/h 以下减小跟车时间",
+      "min": -3,
+      "max": 50,
+      "default": 0,
+      "unit": 1
     },
     {
       "group": "차량간격",
@@ -4100,112 +3550,6 @@
       "default": 30,
       "unit": 10,
       "display_unit": "speedKph"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviCurveControl",
-      "title": "차량 내비 커브 감속 제어",
-      "descr": "외부 내비 미연결 시 순정 내비 정보로 고속도로·램프 커브에서 미리 감속함.\n현대·기아·제네시스 지원 차량 전용.",
-      "related": ["VehicleNaviCurveMppControl", "VehicleNaviRampCurveControl"],
-      "egroup": "FDIST",
-      "etitle": "Stock Navigation Curve Deceleration",
-      "edescr": "Slow before highway and ramp curves using stock navigation when external navigation is disconnected.\nSupported Hyundai/Kia/Genesis vehicles only.",
-      "cgroup": "跟车距离",
-      "ctitle": "原车导航弯道减速控制",
-      "cdescr": "外部导航未连接时，按原车导航在高速和匝道弯道前减速。\n仅限支持的现代、起亚及捷尼赛思车辆。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviCurveMppControl",
-      "title": "목적지 없는 예상 경로(MPP) 커브 감속",
-      "descr": "끔: 목적지 안내 경로에서만 감속함.\n켬: 목적지 없는 예상 경로에서도 감속함.",
-      "related": ["VehicleNaviCurveControl"],
-      "egroup": "FDIST",
-      "etitle": "Allow Curve Control on Most Probable Path (MPP)",
-      "edescr": "Off: Guided routes only\nOn: Include predicted routes without a destination",
-      "cgroup": "跟车距离",
-      "ctitle": "允许在预测路径(MPP)上弯道减速",
-      "cdescr": "关闭: 仅导航路线\n开启: 包含未设目的地的预测路线",
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviRampCurveControl",
-      "title": "진출 램프 사전 커브 감속(조건부)",
-      "descr": "가까운 진출 방향과 깜박이 방향이 일치하면 램프 커브에서 미리 감속함.\n비상등은 제외함.",
-      "related": ["VehicleNaviCurveControl"],
-      "egroup": "FDIST",
-      "etitle": "Conditional Exit Ramp Curve Pre-Deceleration",
-      "edescr": "Slow for an exit ramp when the nearby exit and active turn signal match.\nExcludes hazard lights.",
-      "cgroup": "跟车距离",
-      "ctitle": "出口匝道弯道预减速（条件触发）",
-      "cdescr": "附近出口方向与转向灯一致时，提前为匝道弯道减速。\n双闪时不生效。",
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "unit": 1,
-      "control": "toggle"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviCurveSpeedFactor",
-      "title": "차량 내비 커브 목표속도 배율(100%)",
-      "descr": "낮을수록 순정 내비 커브 목표속도가 낮아짐.\n커브 최저속도도 함께 적용함.",
-      "related": ["AutoCurveSpeedLowerLimit"],
-      "egroup": "FDIST",
-      "etitle": "Stock Navi Curve Speed Factor (100%)",
-      "edescr": "Lower values reduce the stock navigation curve target. The minimum curve speed still applies.",
-      "cgroup": "跟车距离",
-      "ctitle": "原车导航弯道目标速度倍率 (100%)",
-      "cdescr": "值越小，原车导航弯道目标车速越低。仍受最低弯速限制。",
-      "min": 50,
-      "max": 300,
-      "default": 100,
-      "unit": 5,
-      "display_unit": "percent"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviCurveCtrlEnd",
-      "title": "차량 내비 커브 감속 완료 여유시간(3초)",
-      "descr": "커브에 도달하기 몇 초 전까지 감속을 마칠지 정함.\n높을수록 일찍 완료함.",
-      "egroup": "FDIST",
-      "etitle": "Stock Navi Curve Decel Lead Time (3 s)",
-      "edescr": "Seconds before the curve to finish slowing. Higher values finish earlier.",
-      "cgroup": "跟车距离",
-      "ctitle": "原车导航弯道减速提前完成时间 (3秒)",
-      "cdescr": "到达弯道前提前几秒完成减速。值越大，完成越早。",
-      "min": 0,
-      "max": 10,
-      "default": 3,
-      "unit": 1
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviJunctionAssist",
-      "title": "차량 내비 분기·합류부 주행 보조",
-      "descr": "외부 내비 미연결 시 순정 내비 분기·합류부 300m 이내에서 작동함.\n36km/h 초과 시 가속을 0.8m/s²로 제한함. 가속페달을 밟으면 해제함.",
-      "egroup": "FDIST",
-      "etitle": "Stock Navigation Merge & Diverge Assist",
-      "edescr": "With stock navigation only, limit acceleration to 0.8 m/s² above 36 km/h within 300 m of a fork or merge.\nPressing the accelerator releases the limit.",
-      "cgroup": "跟车距离",
-      "ctitle": "原车导航合流与分流驾驶辅助",
-      "cdescr": "仅使用原车导航时，距分岔或合流点 300 米内且车速超过 36 km/h，将加速度限制为 0.8 m/s²。\n踩油门解除。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle"
     },
     {
       "group": "주행튜닝",
@@ -4278,36 +3622,17 @@
       "group": "감속제어",
       "name": "SignalAssistMode",
       "title": "신호보조 모드 (시험)",
-      "descr": "0: 사용 안 함\n1: 신호 표시·알림 + 정차 중 적색 신호 출발 제한\n2: 1번 + 주행 중 적색 신호 감속 준비\n오인식·미감지 가능. 보조 감속만으로는 정지하지 않음.",
+      "descr": "0: 사용 안 함\n1: 신호 표시·알림 + 정차 중 적색 신호 출발 제한\n2: 1번 + 주행 중 적색 신호 감속 준비(두 앞차가 모두 50m 밖이거나 앞차가 없을 때 약 -0.5m/s²까지)\n3: 2번 + 당근내비 신호 우선 인식(내비 70%:콤마 30%, 경로안내·안심주행 공통). 내비 녹색은 정지선 거리 일치 등 안전조건을 모두 만족할 때만 모델의 적색 정지를 해제함.\n4: 당근내비 신호 우선 인식과 모델 정지 보정만 사용함(카메라 신호 관찰·표시, 출발 제한, 감속 준비는 끔).\n정차 중에는 내비 녹색만으로 출발하지 않음. 오인식·미감지 가능. 보조 감속만으로는 정지하지 않음.",
       "egroup": "SPEED",
       "etitle": "Signal Assistance Mode (Trial)",
-      "edescr": "0: Off\n1: Display, alerts and red-light hold at a stop\n2: Mode 1 plus gradual slowing for red lights\nMay miss or misread lights. Assisted slowing alone will not stop the car.",
+      "edescr": "0: Off\n1: Display, alerts and red-light hold at a stop\n2: Mode 1 plus gradual slowing for red lights (to about -0.5 m/s² when both leads are beyond 50 m or there is none)\n3: Mode 2 plus CarrotNavi signal priority (navi 70% : comma 30%, route guidance and safe driving alike). A navi green releases the model's red stop only when the stop-line distance and every other safety condition match.\n4: CarrotNavi signal priority and the model stop correction only (camera signal observer, display, start hold and slowing preparation off).\nA navi green alone never starts the car from a stop. May miss or misread lights. Assisted slowing alone will not stop the car.",
       "cgroup": "速度控制",
       "ctitle": "信号辅助模式（试验）",
-      "cdescr": "0: 关闭\n1: 显示、提醒和停车时红灯限制起步\n2: 模式 1 加行驶中红灯预减速\n可能误检或漏检，仅靠辅助减速无法停车。",
+      "cdescr": "0: 关闭\n1: 显示、提醒和停车时红灯限制起步\n2: 模式 1 加行驶中红灯预减速(两辆前车都在50米外或无前车时，最多约 -0.5m/s²)\n3: 模式 2 加 CarrotNavi 信号优先识别(导航 70% : comma 30%，路线引导与安心驾驶通用)。导航绿灯仅在停止线距离等安全条件全部满足时解除模型红灯停车。\n4: 仅使用 CarrotNavi 信号优先识别与模型停车修正(关闭摄像头信号观察与显示、起步限制和预减速)。\n停车时不会仅凭导航绿灯起步。可能误检或漏检，仅靠辅助减速无法停车。",
       "min": 0,
-      "max": 2,
+      "max": 4,
       "default": 0,
       "unit": 1,
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "ModelVSignalDecel",
-      "title": "모델 속도 감속 보조 (시험)",
-      "descr": "커브에서 적색 신호와 모델 감속 예측이 겹치면 최대 3초 감속 보조.\n폐쇄 코스 전용. openpilot 가감속 제어, 신호보조 2, 신호감지 켜기 필요.\n직접 끌 때까지 다음 주행에도 유지. 공도 진입 전 끄기.\n오감속 가능. 정지는 직접 제동 필요.",
-      "related": ["SignalAssistMode", "TrafficLightDetectMode"],
-      "egroup": "SPEED",
-      "etitle": "Model Speed Deceleration Assist (Trial)",
-      "edescr": "Helps slow for up to 3 seconds on bends when a red light and predicted slowing coincide.\nClosed courses only. Requires openpilot longitudinal control, Signal Assist 2 and traffic light detection.\nStays on across drives until switched off. Turn off before public roads.\nMay slow unnecessarily. Brake to stop.",
-      "cgroup": "速度控制",
-      "ctitle": "模型车速减速辅助（试验）",
-      "cdescr": "弯道上同时检测到红灯且模型预测减速时，辅助减速最多 3 秒。\n仅限封闭场地试用。需由 openpilot 控制加减速，并开启信号辅助模式 2 和红绿灯检测。\n下次行驶仍保持开启，直到手动关闭。驶入公共道路前请关闭。\n可能误减速，停车需自行制动。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
       "risk": "high"
     },
     {
@@ -4325,24 +3650,6 @@
       "max": 2,
       "default": 2,
       "unit": 1
-    },
-    {
-      "group": "감속제어",
-      "name": "AutoNaviRearCameraHoldDistance",
-      "title": "후면단속 통과 후 유지 거리(m)",
-      "descr": "외부 내비의 후면 단속 지점을 지나서도 설정 거리만큼 속도 제한을 유지함.\n0m: 추가 유지 안 함",
-      "egroup": "SPEED",
-      "etitle": "Rear Camera Post-pass Hold Distance (m)",
-      "edescr": "Keep the speed limit for this distance after a rear-facing camera reported by external navigation.\n0 m: No extra hold",
-      "cgroup": "速度控制",
-      "ctitle": "后向摄像头通过后保持距离(m)",
-      "cdescr": "外部导航提示后向抓拍时，通过后继续限速指定距离。\n0 米: 不延长",
-      "min": 0,
-      "max": 300,
-      "default": 100,
-      "unit": 10,
-      "risk": "high",
-      "display_unit": "distanceM"
     },
     {
       "group": "감속제어",
@@ -4381,253 +3688,20 @@
     {
       "group": "감속제어",
       "name": "VehicleNaviCanControl",
-      "title": "차량 내비 CAN 감속 적용 모드",
-      "descr": "외부 내비 미연결 시 순정 내비의 실제 거리를 사용함.\n0: 사용 안 함\n1: 카메라·방지턱 항상 적용\n2: 카메라는 항상, 방지턱은 경로 일치 시 적용\n3: 둘 다 경로 일치 시에만 적용\n검증된 차량에서만 사용함.",
-      "related": ["VehicleSpeedCameraControlMode", "AutoNaviSpeedCtrlMode"],
-      "egroup": "SPEED",
-      "etitle": "Vehicle Navigation CAN Deceleration Mode",
-      "edescr": "Use stock navigation distances only when external navigation is disconnected.\n0: Off\n1: All cameras and bumps\n2: All cameras, bumps on the calculated route only\n3: Both on the calculated route only\nUse only on verified vehicles.",
-      "cgroup": "速度控制",
-      "ctitle": "车辆导航 CAN 减速应用模式",
-      "cdescr": "外部导航未连接时，使用原车导航的实际距离。\n0: 关闭\n1: 所有摄像头和减速带\n2: 所有摄像头，仅路线内的减速带\n3: 两者均须匹配当前路线\n仅限已验证车辆使用。",
-      "min": 0,
-      "max": 3,
-      "default": 0,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "사용 안 함",
-          "카메라·방지턱 항상",
-          "카메라 항상·방지턱 경로",
-          "카메라·방지턱 경로"
-        ],
-        "en": [
-          "Disabled",
-          "Always camera & bump",
-          "Camera always, bump on route",
-          "Camera & bump on route"
-        ],
-        "zh": [
-          "禁用",
-          "摄像头和减速带始终应用",
-          "摄像头始终、减速带按路径",
-          "摄像头和减速带按路径"
-        ]
-      },
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviSchoolZoneControl",
-      "title": "차량 내비 어린이보호구역 30km/h 제한",
-      "descr": "외부 내비 미연결 시 순정 내비가 알린 30km/h 구역에서 목표속도를 30km/h 이하로 제한함.\n일반 30km/h 구역에도 적용될 수 있음. PV5 미지원.",
-      "egroup": "SPEED",
-      "etitle": "Stock Navigation 30 km/h Zone Limit",
-      "edescr": "With external navigation disconnected, cap speed at 30 km/h in zones flagged by stock navigation.\nMay include ordinary 30 km/h zones. Not yet supported on the PV5.",
-      "cgroup": "速度控制",
-      "ctitle": "原车导航 30 km/h 区域限速",
-      "cdescr": "外部导航未连接时，原车导航提示 30 km/h 限速区后将目标车速限制在 30 km/h 以内。\n可能包括普通限速区。暂不支持 PV5。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviDecelCancel",
-      "title": "차량 내비 감속 중지 요청",
-      "descr": "순정 내비 감속 중 + 버튼이나 액셀톡으로 현재 지점의 감속만 중지함.\n외부 내비 미연결·약 18km/h 이상에서 작동함.\n대상은 세부 설정에서 선택함. 신호·후면·구간단속은 제외함.",
-      "egroup": "SPEED",
-      "etitle": "Stock Navigation Deceleration Cancel Request",
-      "edescr": "During stock navigation slowing, press + or tap the accelerator to cancel only the current event.\nRequires no external navigation and about 18 km/h or more.\nChoose types in details. Excludes signal, rear and average-speed cameras.",
-      "cgroup": "速度控制",
-      "ctitle": "原车导航减速中止请求",
-      "cdescr": "原车导航减速时，按 + 或轻点油门仅取消当前地点的减速。\n外部导航未连接且车速约 18 km/h 以上时生效。\n在详细设置中选择类型。信号灯、后向和区间测速除外。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviDecelCancelBox",
-      "title": "감속 중지: 박스형 카메라",
-      "descr": "박스형 카메라 감속 중지를 허용함.",
-      "egroup": "SPEED",
-      "etitle": "Deceleration Cancel: Box Camera",
-      "edescr": "Allow cancellation of slowing for boxed cameras.",
-      "cgroup": "速度控制",
-      "ctitle": "减速中止：箱式摄像头",
-      "cdescr": "允许取消固定箱体式移动测速摄像头的减速。",
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high",
-      "detail_parent": "VehicleNaviDecelCancel",
-      "detail_section": "camera"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviDecelCancelMobileZone",
-      "title": "감속 중지: 이동식 단속 구간",
-      "descr": "이동식 단속 구간의 감속 중지를 허용함.\n내비 감속 모드 3에서만 적용함.",
+      "title": "차량 내비 CAN 방지턱 제어",
+      "descr": "차량 순정 내비게이션의 CAN 데이터에서 과속방지턱의 실제 거리를 읽어 자동 감속에 사용함.\n지원하지 않는 차량에서는 동작하지 않음.\n실험 기능이므로 검증된 차량에서만 사용함.",
       "related": ["AutoNaviSpeedCtrlMode"],
       "egroup": "SPEED",
-      "etitle": "Deceleration Cancel: Mobile Zone",
-      "edescr": "Allow cancellation in mobile enforcement zones. Requires navigation slowing mode 3.",
+      "etitle": "Vehicle Navigation CAN Camera & Bump Control",
+      "edescr": "Use exact speed-bump distances received from the stock navigation CAN for automatic deceleration. This has no effect on unsupported vehicles. This is experimental; enable it only on a validated vehicle.",
       "cgroup": "速度控制",
-      "ctitle": "减速中止：移动测速区间",
-      "cdescr": "允许取消流动测速区减速。仅在导航减速模式 3 下生效。",
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high",
-      "detail_parent": "VehicleNaviDecelCancel",
-      "detail_section": "camera"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviDecelCancelBump",
-      "title": "감속 중지: 과속방지턱",
-      "descr": "가장 가까운 방지턱 하나의 감속 중지를 허용함.",
-      "egroup": "SPEED",
-      "etitle": "Deceleration Cancel: Speed Bump",
-      "edescr": "Allow cancellation for the nearest speed bump only.",
-      "cgroup": "速度控制",
-      "ctitle": "减速中止：减速带",
-      "cdescr": "仅允许取消最近一个减速带的减速。",
-      "min": 0,
-      "max": 1,
-      "default": 1,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high",
-      "detail_parent": "VehicleNaviDecelCancel",
-      "detail_section": "bump"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviDecelCancelUnknown",
-      "title": "감속 중지: 과속카메라 종류 미탐지 건 [실험]",
-      "descr": "종류를 확인하지 못한 카메라의 감속 중지를 허용함.\n신호·과속 카메라가 포함될 수 있음. 30km/h 이하·구간단속은 제외함.",
-      "egroup": "SPEED",
-      "etitle": "Deceleration Cancel: Undetected Camera Kind [Experimental]",
-      "edescr": "Allow cancellation for unidentified cameras. These may include traffic lights or speed cameras.\nExcludes limits of 30 km/h or less and average-speed zones.",
-      "cgroup": "速度控制",
-      "ctitle": "减速中止：未识别类型的测速摄像头 [实验]",
-      "cdescr": "允许取消未知类型摄像头的减速，可能包括信号灯或测速摄像头。\n限速不超过 30 km/h 或区间测速时除外。",
+      "ctitle": "车辆导航 CAN 摄像头和减速带控制",
+      "cdescr": "使用原车导航 CAN 接收的减速带实际距离进行自动减速。不支持的车辆不会生效。此功能为实验功能，请仅在已验证车辆上启用。",
       "min": 0,
       "max": 1,
       "default": 0,
       "unit": 1,
-      "control": "toggle",
-      "risk": "high",
-      "detail_parent": "VehicleNaviDecelCancel",
-      "detail_section": "camera"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviDecelCancelEarlyWarning",
-      "title": "감속 중지: 경고 조기 시작 보정 [실험]",
-      "descr": "일찍 시작한 단속 경고의 검색 범위를 최대 1.35배로 넓힘.\n다른 경고와 잘못 연결돼 실제 카메라에서 감속하지 않을 수 있음.",
-      "related": ["VehicleNaviDecelCancelMobileZone"],
-      "egroup": "SPEED",
-      "etitle": "Deceleration Cancel: Early Warning Correction [Experimental]",
-      "edescr": "Extend the matching range for early warnings up to 1.35×.\nA wrong match may skip slowing for a real camera.",
-      "cgroup": "速度控制",
-      "ctitle": "减速中止：提前警告修正 [实验]",
-      "cdescr": "将提前警告的匹配范围扩大至最多 1.35 倍。\n误匹配可能导致经过真实摄像头时未减速。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
-      "risk": "high",
-      "detail_parent": "VehicleNaviDecelCancel",
-      "detail_section": "camera"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleNaviSectionAvgControl",
-      "title": "차량 내비 구간단속 평균속도 제어",
-      "descr": "외부 내비 미연결 시 구간 제한속도 × 안전계수로 목표 평균속도를 계산함.\n시간 여유가 있으면 크루즈 설정속도까지 허용함.",
-      "related": ["AutoNaviSpeedSafetyFactor"],
-      "egroup": "SPEED",
-      "etitle": "Stock Navigation Section Average-speed Control",
-      "edescr": "With stock navigation only, target the section limit × safety factor.\nAllow up to cruise set speed when the average leaves time to spare.",
-      "cgroup": "速度控制",
-      "ctitle": "原车导航区间测速平均速度控制",
-      "cdescr": "仅使用原车导航时，目标平均车速为区间限速 × 安全系数。\n时间有余量时最高可达巡航设定车速。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
-      "unit": 1,
-      "control": "toggle",
       "risk": "high"
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleSpeedCameraControlMode",
-      "title": "차량 수신 과속카메라 감속(항상 적용)",
-      "descr": "외부 내비 미연결 시 차량이 수신한 단속속도를 적용함.\n0: 사용 안 함\n1: 항상 감속\n2: 감속 시작 후 가속페달을 새로 밟으면 도달한 최고속도를 감속 하한으로 유지\n3: 가속페달을 밟는 동안만 감속 해제",
-      "related": ["VehicleSpeedCameraDistanceTime"],
-      "egroup": "SPEED",
-      "etitle": "Vehicle-received Speed Camera Deceleration(Always apply)",
-      "edescr": "Apply vehicle camera limits only when external navigation is disconnected.\n0: Off\n1: Always apply\n2: After slowing starts, a new pedal press sets the peak speed reached as the minimum\n3: Suspend while pressing the accelerator",
-      "cgroup": "速度控制",
-      "ctitle": "车辆接收测速摄像头减速（始终应用）",
-      "cdescr": "外部导航未连接时，按车辆收到的摄像头限速减速。\n0: 关闭\n1: 始终生效\n2: 减速开始后重新踩油门，以达到的最高车速作为减速下限\n3: 踩油门期间暂停减速",
-      "min": 0,
-      "max": 3,
-      "default": 1,
-      "unit": 1,
-      "control": "select",
-      "options": {
-        "ko": [
-          "사용 안 함",
-          "항상 적용",
-          "가속페달 감속 무시",
-          "가속페달 입력 중 해제"
-        ],
-        "en": [
-          "Disabled",
-          "Always apply",
-          "Accelerator decel override",
-          "Suspend while accelerating"
-        ],
-        "zh": [
-          "禁用",
-          "始终应用",
-          "加速踏板忽略减速",
-          "加速时暂停"
-        ]
-      }
-    },
-    {
-      "group": "감속제어",
-      "name": "VehicleSpeedCameraDistanceTime",
-      "title": "차량 과속카메라 가상거리 시간(6.0초)",
-      "descr": "순정 내비의 카메라 거리가 없을 때 가상거리를 계산함.\n가상거리(m) = 단속속도(km/h) × 설정 시간(초)\n60: 6초",
-      "related": ["VehicleSpeedCameraControlMode"],
-      "egroup": "SPEED",
-      "etitle": "Vehicle Speed Camera Virtual Distance Time (6.0 s)",
-      "edescr": "Estimate missing stock camera distance in meters as limit (km/h) × time (s).\n60: 6 s",
-      "cgroup": "速度控制",
-      "ctitle": "车辆测速摄像头虚拟距离时间（6.0秒）",
-      "cdescr": "原车导航缺少摄像头距离时，估算距离（米）为限速（km/h）× 时间（秒）。\n60: 6 秒",
-      "min": 10,
-      "max": 200,
-      "default": 60,
-      "unit": 1
     },
     {
       "group": "감속제어",
@@ -4687,24 +3761,6 @@
     },
     {
       "group": "감속제어",
-      "name": "AutoNaviSpeedBumpEndDistance",
-      "title": "방지턱 감속 조기 종료 거리(200cm)",
-      "descr": "0: 방지턱 지점까지 감속 유지\n그 외: 설정 거리만큼 일찍 감속 해제\n값이 너무 크면 방지턱을 넘기 전에 가속할 수 있음.",
-      "egroup": "SPEED",
-      "etitle": "Speed Bump Early Release Distance (200 cm)",
-      "edescr": "0: Maintain the limit until the bump\nOther values: Release this far before the bump\nToo large a value may cause acceleration before the bump.",
-      "cgroup": "速度控制",
-      "ctitle": "减速带减速提前解除距离（200厘米）",
-      "cdescr": "0: 保持限速至减速带\n其他值: 提前指定距离解除限速\n过大可能在通过减速带前加速。",
-      "min": 0,
-      "max": 5000,
-      "default": 200,
-      "unit": 10,
-      "display_unit": "distanceCm",
-      "risk": "high"
-    },
-    {
-      "group": "감속제어",
       "name": "AutoNaviSpeedDecelRate",
       "title": "과속카메라 감속율 x0.01m/s^2(120)",
       "descr": "카메라·방지턱 접근 시 낮을수록 멀리서, 높을수록 가까이서 감속을 시작함.\n120: 1.2m/s²",
@@ -4756,19 +3812,35 @@
       "group": "감속제어",
       "name": "MapTurnSpeedFactor",
       "title": "경로턴속도반영비율(100%)",
-      "descr": "낮을수록 내비 경로의 회전 목표속도가 낮아짐.\n가속페달을 놓으면 감속을 다시 적용함.",
+      "descr": "낮을수록 내비 경로의 회전 목표속도가 낮아짐.\n가속페달을 놓으면 감속을 다시 적용함.\n순정내비 경로 곡선 감속(wip)에도 같은 비율을 적용함.",
       "related": ["TurnSpeedControlMode"],
       "egroup": "SPEED",
       "etitle": "MapTurnSpeedFactor",
-      "edescr": "Lower values reduce target speed for route turns.\nSlowing resumes when the accelerator is released.",
+      "edescr": "Lower values reduce target speed for route turns.\nSlowing resumes when the accelerator is released.\nAlso scales the stock navi route curve slowdown (wip).",
       "cgroup": "速度控制",
       "ctitle": "地图转向速度因子",
-      "cdescr": "值越小，导航路线转弯目标车速越低。\n松开油门后恢复减速。",
+      "cdescr": "值越小，导航路线转弯目标车速越低。\n松开油门后恢复减速。\n同样用于原车导航路线弯道减速(wip)。",
       "min": 50,
       "max": 300,
       "default": 100,
       "unit": 10,
       "display_unit": "percent"
+    },
+    {
+      "group": "감속제어",
+      "name": "ModelTurnSpeedFactor",
+      "title": "모델 턴속도 반영시간(0)x0.1초",
+      "descr": "주행 모델이 예측한 이 시간 뒤의 속도로 회전 목표속도를 만듦. 클수록 더 먼 미래 속도를 반영함.\n0: 사용 안 함.",
+      "egroup": "SPEED",
+      "etitle": "Model Turn Speed Time(0)x0.1s",
+      "edescr": "Uses the driving model's predicted speed this far ahead as the turn speed. Larger values look further ahead.\n0: off.",
+      "cgroup": "速度控制",
+      "ctitle": "模型转向速度时间(0)x0.1s",
+      "cdescr": "将驾驶模型预测的该时间之后的速度作为转向速度。数值越大看得越远。\n0: 不使用。",
+      "min": 0,
+      "max": 80,
+      "default": 0,
+      "unit": 10
     },
     {
       "group": "감속제어",
@@ -5230,6 +4302,118 @@
           "Speed automatic"
         ]
       }
+    },
+    {
+      "group": "wip",
+      "name": "VehicleNaviHighwayFork",
+      "title": "순정내비 고속도로 진출·분기(1)",
+      "descr": "테스트 중인 기능. 순정내비 목적지 경로(순정내비 경로 ATC 켜짐)의 고속도로·IC·JC 진출과 분기를 기존 분기 ATC(왼쪽/오른쪽 분기)로 보냄.\n0: 사용 안 함\n1: 섀도(로그만 기록, 주행 변화 없음)\n2: 적용(분기 ATC 입력)\n분기점 약 2 km 앞에서 받은 CAN(ADASIS) 경로로 판단하며, 경로가 본선을 유지하는 분기점은 안내하지 않음. 적용 시 순정내비 HUD 상자에 분기 방향의 차선변경 아이콘과 거리를 표시함. 실차 검증 전(로그 분석만)이므로 폐쇄 시험장 확인 전 실제 도로에서 2 사용 금지.",
+      "egroup": "wip",
+      "etitle": "Stock navi highway exit/fork(1)",
+      "edescr": "Feature under test. Sends freeway/IC/JC exits and forks of the stock navigation destination route (Stock navi route ATC on) to the existing fork ATC (fork left/right).\n0: off\n1: shadow (log only, no driving change)\n2: apply (fork ATC input)\nJudged from the CAN (ADASIS) route received about 2 km before the junction; a junction where the route keeps the main road gives no hint. When applied, the stock navi HUD box shows the lane change arrow of the fork side and its distance. Not validated on the vehicle (log analysis only): do not use 2 on public roads before closed-course checks.",
+      "cgroup": "wip",
+      "ctitle": "原车导航高速出口/分岔(1)",
+      "cdescr": "测试中的功能。将原车导航目的地路线(原车导航路线 ATC 开启)中的高速/IC/JC 出口和分岔发送给现有分岔 ATC(左/右分岔)。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 应用(分岔 ATC 输入)\n根据分岔点前约 2 km 收到的 CAN(ADASIS) 路线判断；路线保持主路的分岔点不提示。应用时原车导航 HUD 框显示分岔方向的变道图标和距离。尚未实车验证(仅日志分析)：完成封闭场地确认前请勿在实际道路使用 2。",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "VehicleNaviRouteCurve",
+      "title": "순정내비 경로 곡선 감속(1)",
+      "descr": "테스트 중인 기능. 순정내비 목적지 경로의 곡률(CAN ADASIS 곡률 정보)로 커브 앞에서 미리 감속함. 감속 중 화면에 route로 표시함.\n0: 사용 안 함\n1: 섀도(로그만 기록, 주행 변화 없음)\n2: 고속도로·IC·JC에서 적용\n3: 모든 도로에서 적용\n목표 속도는 캐롯내비 경로 감속과 같은 반경별 속도표에 경로턴속도반영비율(MapTurnSpeedFactor)을 곱하고, 커브속도 최저속도(AutoCurveSpeedLowerLimit) 아래로는 내리지 않음. 감속율은 과속카메라 감속율(AutoNaviSpeedDecelRate)을 사용함. 커브에 들어선 뒤에는 순정내비가 알려주는 그 곡선 구간 길이만큼 목표 속도를 유지함(길이 정보가 없으면 100 m). 캐롯내비 목적지 안내 등 다른 내비가 안내 중이면 사용하지 않음. 진출로를 지나쳐 본선에 남으면 경로가 다시 잡힐 때까지 쉼. 곡률→반경 환산은 로그 분석 추정치(실차 검증 전)이므로 폐쇄 시험장 확인 전 실제 도로에서 2·3 사용 금지.",
+      "egroup": "wip",
+      "etitle": "Stock navi route curve slowdown(1)",
+      "edescr": "Feature under test. Slows down ahead of curves using the curvature of the stock navigation destination route (CAN ADASIS curvature profile). Shown as route while it limits the speed.\n0: off\n1: shadow (log only, no driving change)\n2: apply on freeways, IC and JC\n3: apply on all roads\nThe target speed is CarrotNavi's route radius-to-speed table times MapTurnSpeedFactor, never below AutoCurveSpeedLowerLimit; the deceleration uses AutoNaviSpeedDecelRate. Inside a curve the target holds for the curve length the stock navigation reports (100 m without a length). Not used while another navigation (such as CarrotNavi destination guidance) is guiding. After a missed exit, while the car stays on the main road, it pauses until the route is recalculated. The curvature-to-radius conversion is a log-analysis estimate (not validated on the vehicle): do not use 2 or 3 on public roads before closed-course checks.",
+      "cgroup": "wip",
+      "ctitle": "原车导航路线弯道减速(1)",
+      "cdescr": "测试中的功能。利用原车导航目的地路线的曲率(CAN ADASIS 曲率信息)在弯道前提前减速。限速时屏幕显示 route。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 在高速/IC/JC 应用\n3: 在所有道路应用\n目标速度为 CarrotNavi 路线减速使用的半径-速度表乘以 MapTurnSpeedFactor，且不低于 AutoCurveSpeedLowerLimit；减速度使用 AutoNaviSpeedDecelRate。进入弯道后，目标速度保持原车导航给出的该弯道长度(无长度信息时为 100 m)。其他导航(如 CarrotNavi 目的地引导)正在引导时不使用。错过出口仍留在主路时，暂停直到路线重新计算。曲率到半径的换算是日志分析估计值(尚未实车验证)：完成封闭场地确认前请勿在实际道路使用 2 或 3。",
+      "min": 0,
+      "max": 3,
+      "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "VehicleNaviRouteCurveTime",
+      "title": "순정내비 곡선 목표속도 도달시간(2초)",
+      "descr": "순정내비 경로 곡선 감속에서 커브 시작 몇 초 전에 목표 속도에 도달할지 설정함(초). 크게 하면 더 일찍 감속함. 0이면 커브 시작 지점에서 목표 속도가 됨.",
+      "egroup": "wip",
+      "etitle": "Stock navi curve arrival time(2s)",
+      "edescr": "For the stock navi route curve slowdown: how many seconds before the curve starts the target speed is reached. Larger values slow down earlier; 0 reaches the target at the start of the curve.",
+      "cgroup": "wip",
+      "ctitle": "原车导航弯道目标速度到达时间(2秒)",
+      "cdescr": "原车导航路线弯道减速中，在弯道开始前几秒达到目标速度(秒)。数值越大减速越早；0 表示在弯道起点达到目标速度。",
+      "min": 0,
+      "max": 10,
+      "default": 2,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "VehicleNaviRouteCurveReserve",
+      "title": "순정내비 곡선 감속 반응 보정(0)",
+      "descr": "테스트 중인 기능. 순정내비 경로 곡선 감속(VehicleNaviRouteCurve 2·3)에서, 현재 속도와 커브 목표 속도의 차이가 클수록 감속을 더 일찍 시작함.\n0: 사용 안 함\n1: 사용(고속도로·IC·JC와 일반 도로 모두)\n차량이 감속을 붙이는 데 걸리는 시간(일정 속도 주행 중 약 3초)만큼 계획보다 늦고, 그만큼 커브 직전에 세게 감속함. 이 보정은 그 시간의 절반만큼 감속을 앞당김. 속도 차이가 18 km/h 이상이면 약 1.6초(가속 중이면 더 길게, 이미 감속 중이면 더 짧게), 10 km/h면 약 0.5초, 5 km/h면 약 0.1초. 커브 목표 속도와 목표속도 도달시간(VehicleNaviRouteCurveTime)은 그대로이고, 감속 시작만 앞당김. 감속이 붙는 시간은 주행 로그 분석으로 정한 추정치(실차 검증 전).",
+      "egroup": "wip",
+      "etitle": "Stock navi curve response reserve(0)",
+      "edescr": "Feature under test. For the stock navi route curve slowdown (VehicleNaviRouteCurve 2 or 3): the larger the gap between the current speed and the curve's target speed, the earlier the slowdown starts.\n0: off\n1: on (freeways, IC, JC and other roads alike)\nThe car needs time to build its deceleration up (about 3 s from cruising), so it falls behind the plan and brakes harder just before the curve. This starts the slowdown earlier by half that time: about 1.6 s for a gap of 18 km/h or more (longer while accelerating, shorter while already braking), about 0.5 s for 10 km/h and about 0.1 s for 5 km/h. The curve target speed and the arrival time (VehicleNaviRouteCurveTime) are unchanged; only the start moves earlier. The build-up time is a log-analysis estimate (not validated on the vehicle).",
+      "cgroup": "wip",
+      "ctitle": "原车导航弯道减速响应补偿(0)",
+      "cdescr": "测试中的功能。在原车导航路线弯道减速(VehicleNaviRouteCurve 2 或 3)中，当前速度与弯道目标速度相差越大，越早开始减速。\n0: 不使用\n1: 使用(高速/IC/JC 与普通道路均适用)\n车辆建立减速需要时间(匀速行驶时约 3 秒)，因此会落后于计划，并在弯道前更用力地减速。此补偿将减速提前该时间的一半：速度差 18 km/h 以上约 1.6 秒(加速中更长，已在减速时更短)，10 km/h 约 0.5 秒，5 km/h 约 0.1 秒。弯道目标速度和目标速度到达时间(VehicleNaviRouteCurveTime)不变，只提前开始减速。建立减速的时间为日志分析估计值(尚未实车验证)。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "AutoModeOption",
+      "title": "오토모드 설정(1)",
+      "descr": "드라이브모드 5(오토모드)가 설정속도를 바꿀 때 쓰는 제한속도를 고름.\n1: 기존처럼(본선은 4A3, IC·JC와 도로 구분이 없는 길에서 설정속도 90 미만이면 4BE가 섞인 제한속도)\n2: 기존처럼 작동하되 제한속도는 4A3 신호만 사용(IC·JC나 4BE 카메라 구간에서도 4BE 값으로 설정속도를 바꾸지 않고, 4A3 제한속도가 없으면 자동으로 바꾸지 않음)\n3: 기존처럼 작동하되 IC·JC에서도 4A3만 사용(도로 구분이 없는 길은 1과 같음)\n화면의 LIMIT 표시는 이 설정과 별개로 4A3와 4BE를 함께 써서 도로에 맞는 제한속도를 보여줌.",
+      "egroup": "wip",
+      "etitle": "Auto mode option(1)",
+      "edescr": "Selects the speed limit drive mode 5 (auto mode) sets the cruise speed from.\n1: as before (4A3 on the mainline; the 4BE-mixed limit on IC/JC, and on roads without a class when the set speed is below 90)\n2: as before, but only the 4A3 speed limit is used (no 4BE value on IC/JC or at 4BE cameras; without a 4A3 limit the set speed is not changed automatically)\n3: as before, but IC/JC use 4A3 too (roads without a class as in 1)\nThe LIMIT shown on screen does not depend on this setting: it uses both 4A3 and 4BE to show the limit of the road.",
+      "cgroup": "wip",
+      "ctitle": "自动模式设置(1)",
+      "cdescr": "选择驾驶模式 5(自动模式)设定巡航速度时使用的限速。\n1: 与以前相同(主路使用 4A3；IC/JC 以及无道路等级且设定速度低于 90 时使用混合 4BE 的限速)\n2: 其余与以前相同，但限速只使用 4A3 信号(IC/JC 或 4BE 测速区间也不使用 4BE 值；没有 4A3 限速时不自动改变设定速度)\n3: 其余与以前相同，但 IC/JC 也只使用 4A3(无道路等级的道路同 1)\n屏幕上的 LIMIT 显示与此设置无关：同时使用 4A3 和 4BE 显示该道路的限速。",
+      "min": 1,
+      "max": 3,
+      "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "LowSpeedNoseIn",
+      "title": "저속 코 들이밀기 감지(1)",
+      "descr": "테스트 중인 기능. 저속 정체 구간에서 옆 차가 차 앞부분(코)만 내 차로로 슬금슬금 들이밀 때, 기존 끼어들기 인식보다 먼저 알아차리기 위한 감지기.\n0: 사용 안 함\n1: 섀도(로그만 기록, 주행 변화 없음)\n2: 적용(감지한 차를 두 번째 선행차로 넣어 감속·정지)\n감지: 자차 20 km/h 이하(핸들 ±40° 이내)에서 다음을 모두 만족하면 기록함: 전방 레이더가 1~8 m 앞, 선행차보다 1.5 m 이상 가까운 곳, 자차 중심에서 옆으로 1.5 m 안쪽에서 0.5초 이상 이어서 본 물체이고, 최근 2.5초 안에 움직인 적이 있으며(0.5 m/s 이상), 같은 쪽 옆 1.8~3.2 m에 그 차의 옆면으로 보이는 다른 레이더 점이 있고, 거리÷접근속도가 2초 이상. 20~30 km/h 후보는 참고용으로 따로 기록함.\n적용(2): 위 조건에 더해 최근 2.5초 동안 0.2 m 이상 안쪽으로 들어온 차만 잡고, 그 차가 옆으로 1.8 m 밖으로 나가거나, 10 m보다 멀어지거나, 0.5 m 이내로 옆에 붙거나, 레이더에서 사라지거나, 자차가 30 km/h를 넘을 때까지 두 번째 선행차(leadTwo)로 유지함(더 가까운 코가 나타나면 그 차로 바꿈). 선행차와 같은 차이거나 기존 두 번째 선행차가 더 가까우면 넣지 않음. 정지 중이면 그 차가 비킬 때까지 출발하지 않고, 주행 중이면 감속함. 로그 분석상 20 km/h 이하에서 약 0.9회/시간 확인되지 않은 감지가 있었으므로(불필요한 감속·정지 가능) 언제든 직접 가속·제동할 준비가 필요함. 실차 검증 전(로그 분석만).\n코너 레이더를 쓰는 차(DPath 레이더)에서만 동작하며, 설정 변경은 다음 주행부터 적용됨.",
+      "egroup": "wip",
+      "etitle": "Low-speed nose-in detection(1)",
+      "edescr": "Feature under test. A detector for a car beside us that creeps only its front (nose) into our lane in slow traffic, to notice it earlier than the existing cut-in recognition.\n0: off\n1: shadow (log only, no driving change)\n2: apply (the detected car becomes the second lead, so we slow down or stay stopped)\nDetection: at or below 20 km/h (steering within ±40°) it logs when all of these hold: a front radar object 1-8 m ahead, at least 1.5 m closer than the lead and within 1.5 m of our centre line, seen for at least 0.5 s; it moved (0.5 m/s or more) in the last 2.5 s; another radar return 1.8-3.2 m to the same side looks like that car's body side; and distance / closing speed is at least 2 s. Candidates between 20 and 30 km/h are logged separately for reference.\nApply (2): additionally the car must have moved at least 0.2 m inwards in the last 2.5 s. It is then kept as the second lead (leadTwo) until it is more than 1.8 m to the side, farther than 10 m, within 0.5 m alongside, lost by the radar, or we exceed 30 km/h (a closer nose takes its place). It is not added when it is the lead itself or the existing second lead is closer. When stopped we stay stopped until it clears; when moving we slow down. The logs had about 0.9 unconfirmed detections per hour at or below 20 km/h (possible needless slowing or stopping): be ready to accelerate or brake yourself. Not validated on the vehicle (log analysis only).\nWorks only on cars using the corner radar (DPath radar); a change applies from the next drive.",
+      "cgroup": "wip",
+      "ctitle": "低速车头挤入检测(1)",
+      "cdescr": "测试中的功能。用于在低速拥堵时，旁边车辆只把车头慢慢挤入本车道的情况，比现有加塞识别更早发现。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 应用(将检测到的车辆作为第二前车，从而减速或保持停车)\n检测：本车 20 km/h 以下(方向盘 ±40° 以内)时，以下条件全部满足则记录：前雷达在前方 1~8 m、比前车近 1.5 m 以上、距本车中心线 1.5 m 以内连续看到 0.5 秒以上的物体；最近 2.5 秒内移动过(0.5 m/s 以上)；同侧 1.8~3.2 m 处有疑似该车侧面的另一个雷达点；距离÷接近速度不少于 2 秒。20~30 km/h 的候选仅作参考另行记录。\n应用(2)：另外要求该车在最近 2.5 秒内向内移动至少 0.2 m。之后将其保持为第二前车(leadTwo)，直到它横向超出 1.8 m、远于 10 m、在 0.5 m 以内并排、雷达丢失，或本车超过 30 km/h(出现更近的车头时改为该车)。若它就是前车本身，或现有第二前车更近，则不加入。停车时会保持停车直到它让开；行驶时会减速。日志分析中 20 km/h 以下约每小时 0.9 次未确认的检测(可能不必要地减速或停车)：请随时准备自行加速或制动。尚未实车验证(仅日志分析)。\n仅在使用角雷达的车辆(DPath 雷达)上工作，设置更改从下一次驾驶开始生效。",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "FarLeadAccelSuppress",
+      "title": "전방 예측 가속 억제(0)",
+      "descr": "0: 사용 안 함\n1: 전방 차량 100m·접근 20초 이내, 가속 상한 0.2m/s²\n2: 전방 차량 120m·접근 40초 이내, 가속 상한 0m/s²\n3: 2번의 앞차 판단과 ATC·내비 커브 정보를 이용해 가속 여유를 계산함. 방향지시등·차로 변경·추월 시 앞차만 제외함.\n가속 상한만 조절하며 직접 제동하지 않음. 실차 검증 전.",
+      "egroup": "wip",
+      "etitle": "Predictive acceleration limit(0)",
+      "edescr": "0: Off\n1: Slower lead within 100 m and 20 s, cap 0.2 m/s²\n2: Slower lead within 120 m and 40 s, cap 0 m/s²\n3: Vary the ceiling using mode 2 lead criteria, ATC and map curves. Blinkers, lane changes and overtaking exclude only the lead.\nNo brake request. Not yet vehicle tested.",
+      "cgroup": "wip",
+      "ctitle": "预测加速限制(0)",
+      "cdescr": "0: 关闭\n1: 前车100米内、接近时间20秒内，加速上限0.2 m/s²\n2: 前车120米内、接近时间40秒内，加速上限0 m/s²\n3: 根据模式2的前车条件、ATC、导航弯道动态限制加速。转向灯、变道及超车仅排除前车。\n不会主动制动，尚未实车验证。",
+      "min": 0,
+      "max": 3,
+      "default": 0,
+      "unit": 1
     }
   ]
 }

@@ -1,13 +1,13 @@
 import copy
-import math
+import math  # <--- 이 부분이 있는지 확인하고 없으면 추가
 import numpy as np
-from opendbc.car.hyundai.scalar import clip_float
 from opendbc.car import CanBusBase, DT_CTRL
-from opendbc.car.carlog import carlog
 from opendbc.car.crc import CRC16_XMODEM
-from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiExtFlags
-from opendbc.car.hyundai.stopping import MOVING_SPEED, STOP_LOWER_BAND
-from opendbc.car.hyundai.stop_object import apply_signal_stop_object
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
+from opendbc.car.hyundai.front_bsd_warning import lfa_warning_fields
+from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
+from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
+from opendbc.car.hyundai.stop_object import SignalStopObject
 from openpilot.common.params import Params
 from openpilot.common.filter_simple import FirstOrderFilter
 from opendbc.car.common.conversions import Conversions as CV
@@ -17,11 +17,13 @@ LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 TurnDirection = log.Desire
 
+RADAR_CUTIN_DISPLAY_MAX_AGE_S = 0.25
 ACC_CONTROL_DT = 1.0 / 50.0
 
 
 def longitudinal_interlock_active(CS) -> bool:
-  return CS.out.brakeHoldActive or CS.out.parkingBrake
+  """OEM AutoHold or the parking brake: openpilot longitudinal sends no SCC request or automatic button."""
+  return bool(CS.out.brakeHoldActive or CS.out.parkingBrake)
 
 
 def apply_accel_jerk_limit(a_raw: float, a_value_last: float, jerk_u: float, jerk_l: float,
@@ -29,53 +31,30 @@ def apply_accel_jerk_limit(a_raw: float, a_value_last: float, jerk_u: float, jer
   """Ramp aReqValue toward aReqRaw using the asymmetric stock SCC jerk limits."""
   upper_step = max(0.0, float(jerk_u)) * dt
   lower_step = max(0.0, float(jerk_l)) * dt
-  return clip_float(a_raw, a_value_last - lower_step, a_value_last + upper_step)
+  return min(max(a_raw, a_value_last - lower_step), a_value_last + upper_step)
 
 
-def apply_canfd_stopping(values, CS, controller, accel, previous_value, jerk_u, jerk_l):
-  """Apply the zero-aReq stopping sequence after the normal SCC interlocks."""
-  if controller is None:
-    return
+def radar_cutin_detected(radar_state, *, valid, received_s, now_s):
+  """Confirmed CUT-IN indication for the legacy and trajectory radar paths."""
+  if (not valid or radar_state is None
+      or not math.isfinite(now_s) or not math.isfinite(received_s) or received_s <= 0.0
+      or not 0.0 <= now_s - received_s <= RADAR_CUTIN_DISPLAY_MAX_AGE_S):
+    return False
+  errors = getattr(radar_state, "radarErrors", None)
+  if any(getattr(errors, name, False) for name in
+         ("canError", "radarFault", "wrongConfig", "radarUnavailableTemporary")):
+    return False
 
-  wheels = CS.out.wheelSpeeds
-  speeds = [CS.out.vEgo, CS.out.vEgoRaw, wheels.fl, wheels.fr, wheels.rl, wheels.rr]
-  finite = all(math.isfinite(v) for v in (*speeds, CS.out.aEgo, accel, values["aReqValue"], previous_value, jerk_u, jerk_l))
-  speed = max(abs(v) for v in speeds) if finite else 0.0
-  soft_hold = CS.softHoldActive > 0 and CS.out.cruiseState.available
-  # Only an armed, stationary soft hold may remain active while the driver brakes.
-  # Ordinary braking and pedal input while moving keep their existing interlock.
-  brake_blocked = CS.out.brakePressed and not (soft_hold and speed <= MOVING_SPEED)
-  blocked = (not finite or not CS.out.canValid or brake_blocked or CS.out.gasPressed
-             or str(CS.out.gearShifter) != "drive" or longitudinal_interlock_active(CS))
-  previous_phase = controller.phase
-  command = controller.update(
-    active=values["ACCMode"] == 1 and not blocked, requested=bool(values["StopReq"]), speed=speed,
-    held=CS.canfdSccHoldActive, accel=accel, previous_value=previous_value,
-    jerk_u=max(0.0, min(jerk_u, 5.0)), jerk_l=max(1.0, min(jerk_l, 5.0)),
-  )
-  if blocked or values["ACCMode"] != 1:
-    values.update(StopReq=0, aReqRaw=0.0, aReqValue=0.0, AccelLimitBandLower=0.0)
-    if not finite:
-      values.update(ACCMode=0, JerkUpperLimit=1.0, JerkLowerLimit=1.0)
-  elif command is not None:
-    values.update(StopReq=command.stop_req, aReqRaw=command.raw, aReqValue=command.value,
-                  AccelLimitBandUpper=0.0, AccelLimitBandLower=command.lower)
-  else:
-    # Establish the fixed band during ordinary active ACC, before any stop
-    # request. Approach/held packets retain it instead of adding a band edge
-    # alongside StopReq. This is a timing trial, not an OEM hold guarantee.
-    values["AccelLimitBandLower"] = STOP_LOWER_BAND
+  def measured_lead(lead):
+    return (lead is not None and lead.status and lead.radar
+            and math.isfinite(lead.dRel) and lead.dRel > 0.2 and math.isfinite(lead.vRel))
 
-  # Apply only to the final packet, after approach and interlocks select StopReq.
-  # The first StopReq frame already carries zero Raw/Value; Upper may rise next.
-  values["JerkUpperLimit"] = controller.limit_scc_jerk_upper(values["StopReq"], values["JerkUpperLimit"])
-
-  if controller.phase != previous_phase:
-    carlog.warning({"event": "carrot_stopping", "from": str(previous_phase), "phase": str(controller.phase),
-                    "reason": controller.reason, "speed": speed, "aEgo": CS.out.aEgo,
-                    "held": CS.canfdSccHoldActive,
-                    "soft_hold": soft_hold,
-                    "StopReq": values["StopReq"], "aReqRaw": values["aReqRaw"], "aReqValue": values["aReqValue"]})
+  lead_one = getattr(radar_state, "leadOne", None)
+  legacy_cutin = measured_lead(lead_one) and lead_one.radarTrackId == -1
+  # A corner may have a positive ID and never replace the front leadOne.
+  # leadsCutIn contains confirmed entries, including those not yet in leadTwo.
+  # Ordinary observations and the separate early leadCutInRisk are not entries.
+  return bool(legacy_cutin or any(measured_lead(lead) for lead in getattr(radar_state, "leadsCutIn", ())))
 
 
 def hyundai_crc8(data: bytes) -> int:
@@ -152,7 +131,55 @@ class CanBus(CanBusBase):
 
 
 
-def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control):
+def read_atc_lane_blink(sm, now_s):
+  # uiDebug is on-demand. Its alive flag alone cannot detect a frozen UI.
+  if not sm.seen["uiDebug"] or not sm.valid["uiDebug"]:
+    return None
+  if not 0 <= now_s - sm.recv_time["uiDebug"] <= 0.2:
+    return None
+  hud = sm["uiDebug"]
+  direction = getattr(hud, "atcLaneDirection", 0)
+  if direction not in (1, 2):
+    return None
+  return direction, hud.atcIconVisible
+
+
+def cluster_lane_display_value(CC, CS, frame):
+  """Only the requested lane can turn white, independent of cruise engagement."""
+
+  carstate = CS.out
+  direction = 0
+  # A tap or latched stalk takes priority over a conflicting model/HUD request.
+  if carstate.blinkerLever in (1, 2):
+    stalk = getattr(CS, "blinker_stalks", None) or {}
+    stalk_left = bool(stalk.get("LEFT_BLINKER_TAP") or stalk.get("LEFT_BLINKER"))
+    stalk_right = bool(stalk.get("RIGHT_BLINKER_TAP") or stalk.get("RIGHT_BLINKER"))
+    if stalk_left and stalk_right:
+      return 0
+    if stalk_left != stalk_right:
+      direction = 1 if stalk_left else 2
+
+  if not direction and getattr(CS, "MD_valid", False):
+    direction = int(getattr(CS.MD.meta, "clusterLaneIntentDirection", 0))
+  hud = getattr(CS, "atc_lane_blink", None)
+  if hud is not None and direction in (0, hud[0]):
+    return hud[0] if hud[1] else 0
+  if direction not in (1, 2):
+    return 0
+
+  # Fixed nominal indicator cadence, independent of physical lamp feedback:
+  # Reuse the stock EV6 flasher period measured in the blinker-kick logs.
+  # At 100 Hz: 35 frames grey, 35 frames white (0.70 s total).
+  period_frames = round(LAMP_PERIOD / DT_CTRL)
+  return 0 if frame % period_frames < period_frames // 2 else direction
+
+
+def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, apply_steer, CS, apply_angle, max_torque, angle_control, front_bsd_direction=0):
+  # Start command replacement and MDPS feedback forwarding together. Before
+  # actual samples are ready, leave the existing Panda stock forwarding in
+  # place rather than replacing an active LFA with an unpaired idle command.
+  if not CS.camera_scc_steering_ready:
+    return []
 
   emergency_steering = False
   if CS.adrv_0x161 is not None:
@@ -163,7 +190,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
   ret = []
   if CS.mdps is not None:
     values = copy.copy(CS.mdps)
-    # Seed once from RX; subsequent counters follow actual transmissions, not RX timing.
+    # carrot-wip 1ab344814: seed once from RX; subsequent counters follow actual transmissions, not RX timing.
     rx_counter = values.pop("COUNTER", None)
     if angle_control:
       if CS.lfa_alt is not None:
@@ -207,7 +234,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
       rx_counter = values.pop("COUNTER", None)
       if not emergency_steering:
         values["LKA_MODE"] = 0
-        values["LKA_ICON"] = 2 if CC.latActive else 1
+        values["LKA_ICON"] = 2 if CC.hudControl.leadVisible else 0
         values["TORQUE_REQUEST"] = -1024  # apply_steer,
         values["VALUE63"] = 0 # LKA_ASSIST
         values["STEER_REQ"] = 0  # 1 if lat_active else 0,
@@ -223,12 +250,15 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
   elif CS.lfa is not None:
     values = {}
     values["LKA_MODE"] = 2
-    values["LKA_ICON"] = 2 if lat_active else 1
+    values["LKA_ICON"] = 2 if CC.hudControl.leadVisible else 0
     values["TORQUE_REQUEST"] = apply_steer
     values["STEER_REQ"] = 1 if lat_active else 0
     values["VALUE64"] = 0  # STEER_MODE, NEW_SIGNAL_2
     values["HAS_LANE_SAFETY"] = 0
-    values["LKA_ACTIVE"] = 0 # NEW_SIGNAL_1
+    # Cluster display: keep both lanes grey except for the intended side during a blink.
+    values["LKA_ACTIVE"] = cluster_lane_display_value(CC, CS, frame)
+    if front_bsd_direction:
+      values.update(lfa_warning_fields(front_bsd_direction))
 
     values["DampingGain"] = 0 if lat_active else 100
     #values["VALUE63"] = 0
@@ -245,7 +275,7 @@ def create_steering_messages(packer, CP, CAN, enabled, lat_active, apply_steer, 
   if angle_control:
     values = {
       "LKA_MODE": 0,
-      "LKA_ICON": 2 if enabled else 1,
+      "LKA_ICON": 0,
       "TORQUE_REQUEST": 0,  # apply_steer,
       "VALUE63": 0, # LKA_ASSIST
       "STEER_REQ": 0,  # 1 if lat_active else 0,
@@ -267,7 +297,7 @@ def create_steering_messages(packer, CP, CAN, enabled, lat_active, apply_steer, 
   else:
     values = {
       "LKA_MODE": 2,
-      "LKA_ICON": 2 if enabled else 1,
+      "LKA_ICON": 0,
       "TORQUE_REQUEST": apply_steer,
       "DampingGain": 100, #3 if enabled else 100,
       "STEER_REQ": 1 if lat_active else 0,
@@ -303,8 +333,9 @@ def create_suppress_lfa(packer, CAN, CS):
   values["COUNTER"] = lfa_block_msg["COUNTER"]
   values["SET_ME_0"] = 0
   values["SET_ME_0_2"] = 0
-  values["LEFT_LANE_LINE"] = 0
-  values["RIGHT_LANE_LINE"] = 0
+  values["LEFT_LANE_LINE"] = 3
+  values["RIGHT_LANE_LINE"] = 3
+
   return [packer.make_can_msg(suppress_msg, CAN.ACAN, values)]
 
 def create_buttons(packer, CP, CAN, cnt, btn):
@@ -348,55 +379,34 @@ def create_acc_cancel(packer, CP, CAN, cruise_info_copy):
   })
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
-def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, *, suppress_camera_auto_disengage=False, dm_alert=0):
-
+def create_lfahda_cluster(packer, CS, CAN, long_active, lat_active, hud_control):
 
   if CS.lfahda_cluster is not None:
     values = copy.copy(CS.lfahda_cluster)
     rx_counter = values.pop("COUNTER", None)
   else:
     return []
-    values = {}
-    rx_counter = None
-    values["LFA_OptUsmSta"] = 2
-    values["HDA_OptUsmSta"] = 2
+
   values["HDA_CntrlModSta"] = 2 if long_active else 0
-  values["HDA_LFA_SymSta"] = 2 if lat_active else 0
-  # The scoped GV70/Sorento HEV stock cameras can request this popup with lateral control,
-  # including while longitudinal control is active. Suppress only the observed
-  # signature in the outgoing cluster copy;
-  # retain raw camera evidence and all fault / hands-off popup identities.
-  lfa = CS.lfa if suppress_camera_auto_disengage else None
-  mdps = CS.mdps if suppress_camera_auto_disengage else None
-  scc = CS.scc_control if suppress_camera_auto_disengage else None
-  if (suppress_camera_auto_disengage and lat_active
-      and values.get("HDA_InfoPUDis") == 3 and values.get("HDA_InfoPUDis1") == 0
-      and values.get("HDA_LFA_WrnSnd") == 0
-      and lfa is not None and lfa.get("FCA_SYSWARN") == 1 and lfa.get("VALUE63") == 15
-      and mdps is not None and mdps.get("LKA_FAULT") == 0 and mdps.get("LFA2_FAULT") == 0
-      and scc is not None and scc.get("SysFailState") == 0):
-    values["HDA_InfoPUDis"] = 0
-  if dm_alert in (1, 2, 3) and values.get("HDA_InfoPUDis") == 0 and values.get("HDA_InfoPUDis1") == 0:
-    values["HDA_InfoPUDis"] = 5  # DBC: hands-off popup, without the sound of value 6
+
+  # ▼▼▼ [수정된 부분] 1차로(좌측 로드엣지) + 80km/h 이상 + 후방 좌/우 중 하나라도 ±1.5m 이내 시 2점등 ▼▼▼
+  nav_link_class = getattr(CS.out, 'navLinkClass', 0)
+  left_lane_type = getattr(CS.out, 'leftLaneLine', 0) % 10
+  v_ego_kph = getattr(CS.out, 'vEgo', 0) * CV.MS_TO_KPH
+
+  lr_lat = getattr(CS.out, 'leftRearLatDist', 99.0)
+  rr_lat = getattr(CS.out, 'rightRearLatDist', 99.0)
+
+  # Linkclass가 1이고, 좌측이 로드엣지(3)이고, 80km/h 이상이며,
+  # 좌/우측 후방 레이더 중 "둘다" 가로 거리가 -1.8m ~ 1.8m 사이일 때
+  if nav_link_class == 1 and left_lane_type == 3 and v_ego_kph >= 80.0 and \
+     ((-1.8 <= lr_lat <= 1.8) or (-1.8 <= rr_lat <= 1.8)):
+    values["HDA_LFA_SymSta"] = 2
+  else:
+    values["HDA_LFA_SymSta"] = 1 if lat_active else 0
+  # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
   return [packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values, rx_counter=rx_counter)]
-
-def _apply_driver_monitoring_alert(values, hud_control, stock):
-  level = getattr(hud_control, "driverMonitoringAlert", 0)
-  if level not in (1, 2, 3):
-    return
-  # Use the documented hands-on warning, red at terminal DM. Apply after the
-  # legacy stock-warning filter, on a fresh copy each tick.
-  # Keep OEM popup/sound precedence. The reported stock terminal-warning pair
-  # is ALERTS_2=2 with SOUNDS_2=3 (DBC: constant chime).
-  if stock["ALERTS_2"] in (7, 8, 9, 10, 14, 21):
-    values["ALERTS_2"] = stock["ALERTS_2"]
-    for i in range(1, 5):
-      values[f"SOUNDS_{i}"] = stock[f"SOUNDS_{i}"]
-  if values["ALERTS_2"] == 0:
-    values["ALERTS_2"] = 2 if level == 3 else 1
-    if level == 3 and all(values[f"SOUNDS_{i}"] == 0 for i in range(1, 5)):
-      values["SOUNDS_2"] = 3
-
 
 def create_lfa_icon_non_camera_scc(packer, CS, CAN, CC):
   ret = []
@@ -426,22 +436,17 @@ def create_lfa_icon_non_camera_scc(packer, CS, CAN, CC):
     if values["ALERTS_5"] in [1, 2, 3, 4, 5]:
       values["ALERTS_5"] = 0
 
-    _apply_driver_monitoring_alert(values, getattr(CC, "hudControl", None), CS.adrv_0x161)
     ret.append(packer.make_can_msg("ADRV_0x161", CAN.ECAN, values, rx_counter=rx_counter))
   return ret
 
 def _display_lead(radar_state):
-  # Vehicle displays show the nearest valid control lead, including leadTwo.
-  # Equal distances retain leadOne; this does not change radar/control roles.
   leads = (getattr(radar_state, name, None) for name in ("leadOne", "leadTwo"))
   return min((lead for lead in leads
               if lead is not None and lead.status and lead.dRel > 0
               and all(math.isfinite(v) for v in (lead.dRel, lead.yRel, lead.vRel))),
              key=lambda lead: lead.dRel, default=None)
 
-
 def _display_lead_lateral(lead, model_v2):
-  # Model position and the cluster use right-positive y; radar yRel is left-positive.
   lateral = -lead.yRel
   position = getattr(model_v2, "position", None)
   if position is not None:
@@ -449,12 +454,12 @@ def _display_lead_lateral(lead, model_v2):
     if (len(x) >= 2 and len(x) == len(y)
         and all(math.isfinite(v) for v in x) and all(math.isfinite(v) for v in y)
         and all(x[i] > x[i - 1] for i in range(1, len(x)))):
+      # 레이더의 yRel과 모델의 예상 경로(x, y)를 퓨전하여 정확한 곡률 보정 좌표를 구함
       lateral -= float(np.interp(lead.dRel, x, y))
   return lateral
 
-
 class DisplayLeadLateralFilter:
-  """HUD-only path-relative lateral smoothing, updated once per control tick."""
+  """carrot-wip 8ff0609d4: HUD-only path-relative lateral smoothing, updated once per control tick."""
   def __init__(self):
     self.filter = FirstOrderFilter(0.0, 0.4, DT_CTRL, initialized=False)
     self.target = None
@@ -478,36 +483,79 @@ class DisplayLeadLateralFilter:
 
 def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
   lead = _display_lead(radar_state)
-  # Match the stock no-object encoding; never retain an old camera target.
   values.update(ACC_ObjDist=204.6, ACC_ObjLatPos=0.0, ACC_ObjRelSpd=239.4, HUD_LEAD_INFO=0)
   if lead is not None:
-    values["ACC_ObjDist"] = clip_float(lead.dRel, 0.1, 204.5)
-    # Show the offset from the model path at the lead distance. Bound to
-    # the signed 9-bit signal's representable range (0.1 scale, -20 offset).
-    lateral = _display_lead_lateral(lead, model_v2) if hud_lateral is None else hud_lateral
-    values["ACC_ObjLatPos"] = clip_float(lateral, -45.6, 5.5)
-    values["ACC_ObjRelSpd"] = clip_float(lead.vRel, -170.0, 239.3)
-    # Keep the OEM HUD/cluster lead white around standstill; relative-speed
-    # noise near zero must not alternate white (2) and receding gray (1).
-    values["HUD_LEAD_INFO"] = 1 if lead.vRel > 0.3 else 2
+    # ▼▼▼ 세로(앞뒤 거리) 떨림 보정을 위한 EMA 필터 적용 ▼▼▼
+    target_dist = lead.dRel
+    if not hasattr(_apply_scc_lead, '_filt_dist'):
+      _apply_scc_lead._filt_dist = target_dist
 
+    # 거리는 반응성이 중요하므로 가로(0.05)보다 높은 0.15 ~ 0.25 사이를 추천합니다.
+    alpha_dist = 0.2
+    _apply_scc_lead._filt_dist = (alpha_dist * target_dist) + ((1.0 - alpha_dist) * _apply_scc_lead._filt_dist)
+
+    values["ACC_ObjDist"] = float(np.clip(_apply_scc_lead._filt_dist, 0.1, 204.5))
+    # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+    target_lateral = _display_lead_lateral(lead, model_v2) if hud_lateral is None else hud_lateral
+
+    # ▼▼▼ [회원님 아이디어] 시각적 오차(탈선 현상)를 줄이기 위한 n% 공간 압축 (Scaling) ▼▼▼
+    # 비율을 곱해서 움직임은 부드럽게 유지하되 튀어나가는 폭을 줄임
+    target_lateral = target_lateral * 0.8
+    # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+    if hud_lateral is not None:
+      # ms-xy1.0: carrot-wip 8ff0609d4. The controller's DisplayLeadLateralFilter already smoothed this value
+      # (0.4 s, reset on a new target or range jump), so it replaces the EMA below instead of filtering twice.
+      lateral_out = target_lateral
+    else:
+      if not hasattr(_apply_scc_lead, '_filt_lateral'):
+        _apply_scc_lead._filt_lateral = target_lateral
+
+      # alpha 값 (0.0 ~ 1.0): 작을수록 묵직하고 부드러워짐(대신 반응이 살짝 느림).
+      # 기본 0.15 추천. 여전히 흔들리면 0.05~0.10으로 낮추시면 됩니다.
+      alpha = 0.1
+      _apply_scc_lead._filt_lateral = (alpha * target_lateral) + ((1.0 - alpha) * _apply_scc_lead._filt_lateral)
+      lateral_out = _apply_scc_lead._filt_lateral
+    # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+    values["ACC_ObjLatPos"] = float(np.clip(lateral_out, -45.6, 5.5))
+    values["ACC_ObjRelSpd"] = float(np.clip(lead.vRel, -170.0, 239.3))
+    values["HUD_LEAD_INFO"] = 1 if lead.vRel > 0.3 else 2
+  else:
+    # 앞차가 없어지면 필터 기록 초기화
+    if hasattr(_apply_scc_lead, '_filt_lateral'):
+      del _apply_scc_lead._filt_lateral
+    if hasattr(_apply_scc_lead, '_filt_dist'):
+      del _apply_scc_lead._filt_dist
 
 def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopping, gas_override, set_speed, hud_control, hyundai_jerk, CS,
-                            stop_controller=None, hud_lateral=None):
-
-  if stop_controller is not None:
-    stop_controller.stop_object_active = False
+                            stop_object: SignalStopObject | None = None, hud_lateral=None):
+  """Returns (SCC_CONTROL frame or None, the aReqValue sent): aReqValue ramps from the previous frame's value."""
+  if stop_object is not None:
+    stop_object.active = False
   if CS.scc_control is None:
-    if stop_controller is not None:
-      stop_controller.reset()
     return None, accel_value_last
   interlock_active = longitudinal_interlock_active(CS)
-  soft_hold_active = CS.softHoldActive > 0 and CS.out.cruiseState.available
-  acc_control_enabled = (enabled or soft_hold_active) and CS.out.cruiseState.available and CS.paddle_button_prev == 0 and getattr(CS, "paddle_hold_frames", 0) == 0 and not interlock_active
-  enabled = acc_control_enabled
+
+  # ▼▼▼ 1. 패들 타이머(롱클릭 감지) 로직 추가 ▼▼▼
+  if not hasattr(CS, 'paddle_timer'):
+    CS.paddle_timer = 0
+
+  if CS.paddle_button_prev != 0:  # 패들이 눌려있는 동안 타이머 증가
+    CS.paddle_timer += 1
+  else:                           # 손을 떼면 즉시 초기화
+    CS.paddle_timer = 0
+
+  # 약 0.5초~0.8초(40프레임) 이상 유지 시 롱클릭으로 간주
+  is_paddle_long_pressed = (CS.paddle_timer > 30)
+  # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+  # ▼▼▼ 2. 롱클릭일 때만 크루즈(방어막)를 해제하여 순정 회생제동이 작동하게 함 ▼▼▼
+  # AutoHold / parking brake interlock: no SCC request while the OEM hold or the parking brake holds the car.
+  enabled = (enabled or CS.softHoldActive > 0) and not is_paddle_long_pressed and not interlock_active
 
   acc_mode = 0 if not enabled else (2 if gas_override else 1)
-  previous_value = accel_value_last
 
   if hyundai_jerk.carrot_cruise == 1:
     acc_mode = 4 if enabled else 0
@@ -517,7 +565,8 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopp
   elif hyundai_jerk.carrot_cruise == 2:
     accel = accel_value_last = hyundai_jerk.carrot_cruise_accel
 
-  jerk_u = 2.0 if stopping or soft_hold_active else hyundai_jerk.jerk_u
+  # Jerk filter: aReqValue ramps toward aReqRaw with the SCC jerk limits sent in the same frame.
+  jerk_u = 2.0 if stopping or CS.softHoldActive else hyundai_jerk.jerk_u
   jerk_l = hyundai_jerk.jerk_l
   if not enabled or gas_override:
     a_val, a_raw = 0, 0
@@ -529,64 +578,57 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopp
   rx_counter = values.pop("COUNTER", None)
   values["ACCMode"] = acc_mode
   values["MainMode_ACC"] = 1
-  values["StopReq"] = 1 if acc_control_enabled and (stopping or soft_hold_active) else 0  # 1: Stop control is required, 2: Not used, 3: Error Indicator
+  # 1: Stop control is required, 2: Not used, 3: Error Indicator
+  values["StopReq"] = 1 if not interlock_active and (stopping or CS.softHoldActive > 0) else 0
   values["aReqValue"] = a_val
   values["aReqRaw"] = a_raw
   values["VSetDis"] = set_speed
-  #values["JerkLowerLimit"] = jerk if enabled else 1
-  #values["JerkUpperLimit"] = 3.0
   values["JerkLowerLimit"] = jerk_l if enabled else 1
   values["JerkUpperLimit"] = jerk_u
-  values["DISTANCE_SETTING"] = hud_control.leadDistanceBars # + 5
-  #values["DISTANCE_SETTING"] = hud_control.leadDistanceBars  + 5
+  values["DISTANCE_SETTING"] = hud_control.leadDistanceBars
 
-  #values["ObjValid"] = 0
-  #values["OBJ_STATUS"] =  2
-  #values["NSCCOper"] = 1 if enabled else 0 # 0: off, 1: Ready, 2: Act, 3: Error Indicator
-  #values["NSCCOnOff"] = 2  # 0: Default, 1: Off, 2: On, 3: Invalid
-  #values["SET_ME_3"] = 0x3  # objRelsped와 충돌
   values["DriveMode"] = 0 # 0: Default, 1: Comfort Mode, 2:Normal mode, 3:Dynamic mode, reserved
 
-  _apply_scc_lead(values, getattr(CS, "radarState", None), getattr(CS, "modelV2", None), hud_lateral)
+  # ▼▼▼ Raw 레이더 & 모델 경로 데이터 퓨전 로직 호출 ▼▼▼
+  # c3-wip 구조에 맞춰 모델 데이터는 CS.MD, 레이더는 CS.radarState로 가져옵니다.
+  _apply_scc_lead(values, getattr(CS, "radarState", None), getattr(CS, "MD", None), hud_lateral)
+  # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
   values["DriverAlert"] = 0   # 1: SCC Disengaged, 2: No SCC Engage condition, 3: SCC Disenganed when the vehicle stops
 
-  values["TARGET_DISTANCE"] = CS.out.vEgo + 4.0 if math.isfinite(CS.out.vEgo) else 4.0
+  # 타겟 거리는 회원님의 기존 로직(실거리 + 90m 제한) 유지
+  if hud_control.leadVisible:
+    values["TARGET_DISTANCE"] = min(hud_control.leadDistance, 90.0)
+  else:
+    values["TARGET_DISTANCE"] = 0
 
-  if stop_controller is not None:
-    values["InfoDisplay"] = 0
-  elif values["InfoDisplay"] != 5:
+  soft_hold_info = 1 if CS.softHoldActive > 1 and enabled else 0
+
+  if values["InfoDisplay"] != 5: #5: Front Car Departure Notice
+    # 1: SCC mode, 2: conventional cruise, 3: object disappeared at low speed, 4: resume available
+    # 5: front vehicle departure notice, 6: reserved, 7: invalid
     values["InfoDisplay"] = 4 if not interlock_active and stopping and CS.out.aEgo > -0.3 else 0
 
   values["TakeOverReq"] = 0    # 1: Takeover request, 2: Not used, 3: Error indicator , 이것이 켜지면 가속을 안하는듯함.
-  #values["NEW_SIGNAL_4"] = 9 if hud_control.leadVisible else 0
-  # AccelLimitBandUpper, Lower
-  values["SysFailState"] = 0    # 1: Performance degredation, 2: system temporairy unavailble, 3: SCC Service required , 눈이 묻어 레이더오류시... 2가 됨. 이때 가속을 안함...
+  # 1: performance degradation, 2: temporarily unavailable, 3: SCC service required
+  # 눈으로 레이더가 가려져 2가 되면 가속하지 않습니다.
+  values["SysFailState"] = 0
 
   values["AccelLimitBandUpper"] = 0.0   # 이값이 1.26일때 가속을 안하는 증상이 보임..
   values["AccelLimitBandLower"] = 0.0
 
-  values["ZEROS_7"] = 0 if stop_controller is not None else 1
-  apply_canfd_stopping(values, CS, stop_controller, accel, previous_value, jerk_u, jerk_l)
+  values["ZEROS_7"] = 1
 
-  # OEM SCC_ObjSta=2 denotes an object controllable longitudinally. During a
-  # final stop request, also promote a receding real lead from state 1. Keep
-  # its measured kinematics and the existing no-lead state fallback.
-  if stop_controller is not None and values["ACCMode"] == 1 and values["StopReq"] == 1 and values["HUD_LEAD_INFO"] in (0, 1):
-    values["HUD_LEAD_INFO"] = 2
-
-  if stop_controller is not None:
-    stop_controller.stop_object_active = apply_signal_stop_object(values, CS, hud_control, stopping_controller=stop_controller)
+  # Camera SCC stop object: a stationary object on the final, already-interlocked frame (stop_object.py).
+  if stop_object is not None:
+    stop_object.apply(values, CS, hud_control)
 
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values), values["aReqValue"]
 
-def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control, jerk_u, jerk_l, CS,
-                       stop_controller=None, accel_value_last=None):
+def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control, jerk_u, jerk_l, CS):
 
   interlock_active = longitudinal_interlock_active(CS)
-  soft_hold_active = CS.softHoldActive > 0 and CS.out.cruiseState.available
-  acc_control_enabled = (enabled or soft_hold_active) and CS.out.cruiseState.available and not interlock_active
-  enabled = acc_control_enabled
+  enabled = (enabled or CS.softHoldActive > 0) and not interlock_active
   jerk = 5
   jn = jerk / 50
   if not enabled or gas_override:
@@ -598,7 +640,7 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
   values = {
     "ACCMode": 0 if not enabled else (2 if gas_override else 1),
     "MainMode_ACC": 1,
-    "StopReq": 1 if acc_control_enabled and (stopping or soft_hold_active) else 0,
+    "StopReq": 1 if not interlock_active and (stopping or CS.softHoldActive > 0) else 0,
     "aReqValue": a_val,
     "aReqRaw": a_raw,
     "VSetDis": set_speed,
@@ -616,16 +658,10 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
     #"SET_ME_3": 0x3,
     "ACC_ObjLatPos": 0x64,
     "DISTANCE_SETTING": hud_control.leadDistanceBars, # + 5,
-    "InfoDisplay": 0 if stop_controller is not None else (
-      4 if not interlock_active and stopping and CS.out.cruiseState.standstill else 0),
-    "ZEROS_7": 0,
+    "InfoDisplay": 4 if not interlock_active and stopping and CS.out.cruiseState.standstill else 0,
   }
 
-  # accel_last is the legacy raw target, not necessarily the previous SCC
-  # output. Keep ordinary packet limiting; anchor recovery to the returned value.
-  previous_value = accel_last if accel_value_last is None else accel_value_last
-  apply_canfd_stopping(values, CS, stop_controller, accel, previous_value, jerk_u, jerk_l)
-  return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values), values["aReqValue"]
+  return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
 
 def create_spas_messages(packer, CAN, frame, left_blink, right_blink):
@@ -669,7 +705,7 @@ def create_tcs_messages(packer, CAN, CS):
   ret = []
   if CS.tcs is not None:
     values = copy.copy(CS.tcs)
-    # Keep an independent TX sequence even when the latest RX snapshot repeats or skips.
+    # carrot-wip 1ab344814: keep an independent TX sequence even when the latest RX snapshot repeats or skips.
     rx_counter = values.pop("COUNTER", None)
     values["DriverBraking"] = 0
     values["NEW_SIGNAL_20"] = 0
@@ -681,26 +717,17 @@ def create_tcs_messages(packer, CAN, CS):
     ret.append(packer.make_can_msg("TCS", CAN.CAM, values, rx_counter=rx_counter))
   return ret
 
-def forward_button_message(packer, CAN, frame, CS, cruise_button, MainMode_ACC_trigger, LFA_trigger):
-  ret = []
-  if frame % 2 == 0:
-    if CS.cruise_buttons_msg is not None:
-      values = copy.copy(CS.cruise_buttons_msg)
-      # A held MAIN is reported on this bit and switches some clusters to LIMIT mode.
-      values["NORMAL_CRUISE_MAIN_BTN"] = 0
-      #rx_counter = values.pop("COUNTER", None)
-      cruise_button_driver = values["CRUISE_BUTTONS"]
-      if cruise_button_driver == 0:
-        values["CRUISE_BUTTONS"] = cruise_button
-      if MainMode_ACC_trigger > 0:
-        #values["ADAPTIVE_CRUISE_MAIN_BTN"] = 1
-        pass
-      elif LFA_trigger > 0:
-        values["LFA_BTN"] = 1
+def forward_button_message(packer, CAN, CS, cruise_buttons_msg, cruise_button, MainMode_ACC_trigger, LFA_trigger):
+  if cruise_buttons_msg is None:
+    return []
 
-      #ret.append(packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values, rx_counter = rx_counter))
-      ret.append(packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values))
-  return ret
+  values = copy.copy(cruise_buttons_msg)
+  if values["CRUISE_BUTTONS"] == 0:
+    values["CRUISE_BUTTONS"] = cruise_button
+  if MainMode_ACC_trigger <= 0 and LFA_trigger > 0:
+    values["LFA_BTN"] = 1
+
+  return [packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values)]
 
 def create_adrv_messages(CP, packer, CAN, frame):
   # messages needed to car happy after disabling
@@ -772,6 +799,11 @@ def hkg_can_fd_checksum(address: int, sig, d: bytearray) -> int:
   return crc
 
 
+
+
+def _clip_int(x, lo, hi):
+  return lo if x < lo else hi if x > hi else int(x)
+
 def _get_desire_and_lane_changing(md):
   desire = 0
   lane_changing = 0
@@ -779,301 +811,168 @@ def _get_desire_and_lane_changing(md):
     desire = md.meta.desire.raw
     ds = md.meta.desireState
     if len(ds) > 4:
-      if ds[1] > 0.9: lane_changing = 1
-      if ds[2] > 0.9: lane_changing = 2
-      if ds[3] > 0.9: lane_changing = 3
-      if ds[4] > 0.9: lane_changing = 4
+      #if ds[1] > 0.9: lane_changing = 1
+      #if ds[2] > 0.9: lane_changing = 2
+      if ds[3] > 0.9:
+        lane_changing = 3
+      if ds[4] > 0.9:
+        lane_changing = 4
+    # The OEM hold needs a continuous lane-change state, not a brief >0.9
+    # network probability spike. The FSM is authoritative once STARTING.
+    # Without this handoff the third stock flash can end while the car moves.
+    state = getattr(md.meta.laneChangeState, "raw", md.meta.laneChangeState)
+    direction = getattr(md.meta.laneChangeDirection, "raw", md.meta.laneChangeDirection)
+    if state in (2, 3) and direction in (1, 2):
+      lane_changing = 3 if direction == 1 else 4
   return desire, lane_changing
 
-BLINK_HOLD_CROSS_NEAR_M = 1.0     # the target-side line came this close to the car centre ...
-BLINK_HOLD_CROSS_JUMP_M = 1.5     # ... then moved this far away again: the model relabelled it, the centre is across
-BLINK_HOLD_RELEASE_PROGRESS = 0.6  # release once the car centre has moved this fraction of a lane width into the new lane
-
-
-def _blink_hold_side(md, desire, state):
-  """Turn-signal hold for ADRV_0x1ea: 3 (left), 4 (right) or 0.
-
-  DesireHelper's request (modelV2.meta.laneChangeBlinkerHold) wins: it holds the lamp while a lever-requested
-  change waits (LaneChangeLeverWait) and while a next change asked for during this one is queued. Otherwise the
-  current change decides (_blink_hold_change).
-  """
-  change_hold = _blink_hold_change(md, desire, state)
-  meta = getattr(md, "meta", None) if md is not None else None
-  requested = str(getattr(meta, "laneChangeBlinkerHold", "none"))
-  return 3 if requested == "left" else 4 if requested == "right" else change_hold
-
-
-def _blink_hold_change(md, desire, state):
-  """Hold for the current lane change: 3 (left), 4 (right) or 0.
-
-  Held for the whole confirmed lane change (desire 3/4 = starting + finishing, same as the green
-  cluster lane) instead of the model's desireState > 0.9, which falls ~2 s before the change ends and
-  let the lamp stop mid-change (2026-09-19 drive: hold covered 49-65 % of the change). Released once the
-  model's lane lines show the car centre 60 % of a lane width over (the crossed line, now on the other
-  side, 0.1 lane width away), so the lamp does not keep flashing ~2 s after the car is already in the new
-  lane. Without a detectable crossing the hold lasts to the end of the desire.
-  """
-  if desire not in (3, 4):
-    state.update(crossed=False, released=False, y_min=None)
-    return 0
-  if state.get("released"):
-    return 0
-  lines = getattr(md, "laneLines", None) if md is not None else None
-  if lines is not None and len(lines) >= 3 and len(lines[1].y) and len(lines[2].y):
-    target, other = (1, 2) if desire == 3 else (2, 1)
-    y_target, y_other = float(lines[target].y[0]), float(lines[other].y[0])
-    # The relabel is spread over 2-3 model frames (e.g. -0.28 -> -1.36 -> -3.46 m), so compare with the
-    # closest approach instead of the previous frame.
-    y_min = abs(y_target) if state.get("y_min") is None else min(state["y_min"], abs(y_target))
-    state["y_min"] = y_min
-    if not state.get("crossed") and y_min < BLINK_HOLD_CROSS_NEAR_M and abs(y_target) - y_min > BLINK_HOLD_CROSS_JUMP_M:
-      state["crossed"] = True
-    lane_width = abs(y_target) + abs(y_other)
-    if state.get("crossed") and abs(y_other) >= (BLINK_HOLD_RELEASE_PROGRESS - 0.5) * lane_width:
-      state["released"] = True
-      return 0
-  return desire
-
-
 def _apply_lane_desire(values, desire):
-  #values['LANE_CHANGING'] = 0
+  values['LANE_CHANGING'] = 0
 
-  if desire == 1:  # 좌회전
-    values['LANE_CHANGING'] = 1
-    values["LANELINE_CURVATURE"] = 15
-    values["LANELINE_CURVATURE_DIRECTION"] = 0
+  #if desire == 1:  # 좌회전
+    #values['LANE_CHANGING'] = 1
+    #values["LANELINE_CURVATURE"] = 15
+    #values["LANELINE_CURVATURE_DIRECTION"] = 0
 
-  elif desire == 2:  # 우회전
-    values['LANE_CHANGING'] = 2
-    values["LANELINE_CURVATURE"] = 15
-    values["LANELINE_CURVATURE_DIRECTION"] = 1
+  #elif desire == 2:  # 우회전
+    #values['LANE_CHANGING'] = 2
+    #values["LANELINE_CURVATURE"] = 15
+    #values["LANELINE_CURVATURE_DIRECTION"] = 1
 
-  elif desire == 3:  # 좌차선변경
+  if desire == 3:  # 좌차선변경
     values['LANE_CHANGING'] = 3
 
   elif desire == 4:  # 우차선변경
     values['LANE_CHANGING'] = 4
 
-def _suppress_trailer_mode_warning(values, CS):
-  # Logs from IONIQ 9 show ALERTS_5=6 is the periodic
-  # "driver assistance limited in trailer mode" popup.
-  if CS.trailer_connected and values.get("ALERTS_5") == 6:
-    values["ALERTS_5"] = 0
+def _apply_radar_blink(values, radar_pairs, frame, CS, *,
+                      disp_dist=20.0, min_dist=14.0, max_dist=20.0,
+                      max_interval=100, t=1.0):
+  """
+  거리 > min_dist 일 때만 깜빡임.
+  거리 멀수록 interval 커짐(느리게).
+  거리 > max_dist (30m) 일 때는 아예 표시하지 않음 (0).
+  """
+  for det_key, dist_key in radar_pairs:
+    dist = values[dist_key]
 
+    if dist > max_dist:
+      values[det_key] = 0
+      continue
 
-def _hide_replaced_adas_service_warning(values):
-  # Openpilot replaces the stock lane-change/highway-driving control path, so
-  # the camera can latch their service-required flags during low-speed turns.
-  # Preserve blocked-sensor warnings and unrelated DAS faults. The original
-  # camera-side message remains available in logcan for diagnosis.
-  service_warning_hidden = False
-  for fault in ("FAULT_LCA", "FAULT_HDA"):
-    if values.get(fault) == 1:
-      values[fault] = 0
-      service_warning_hidden = True
+    if dist <= min_dist:
+      continue
 
-  if service_warning_hidden and values.get("FAULT_DAS") == 1:
-    values["FAULT_DAS"] = 0
+    d = min(dist, disp_dist)
+    interval = int((1 + (max_interval - 1) * (d / disp_dist)) * t)
+    interval = _clip_int(interval, 1, max_interval)
 
+    blink = (frame // interval) & 1
 
-# --- CcncClusterDisplay / CcncTrafficBackground (CCNC cluster frames 0x161 / 0x162) ---
-# Purpose: make the stock CCNC cluster show openpilot's state the way the stock HDA2 display does. Both keys default to
-# 0, which turns off only the items gated on them. Not gated, so applied at 0 too: the HDP gap bars / spacing / gap
-# popup, the corner box -> grey car normalization and the standstill steering icons in create_ccnc_messages.
-# Scope: create_ccnc_messages runs on CAN-FD with CAMERA_SCC and openpilot longitudinal (HyundaiCameraSCC 1 or 2; 3 has
-# no openpilot longitudinal); 0x161 items need the camera's 0x161 seen, the HDP icon its 0x162.
-# Evidence: cluster tests on an Ioniq 5 PE (one raw field or bit swept while parked and filmed, 2026-10-18..29;
-# "cluster test N" below is that field's slot number) and the rlogs dated next to each value.
+    # 원래의 안정적인 0 / 1 깜빡임 패턴으로 완벽 원복
+    values[det_key] = 1 - blink
+    values[dist_key] = min_dist
 
-LANE_LINE_UNSEEN = 14  # 0x161 LANELINE_*: draws nothing on the Ioniq 5 PE cluster (not a DBC value)
-# model laneLineProbs at low speed (10-18 rlogs, night): parking lots 0.01~0.04, city stops 0.13~0.22, highway ~1.0
-LANE_HIDE_PROB, LANE_SHOW_PROB, LANE_HIDE_FRAMES = 0.08, 0.12, 100  # hide after 1 s below 0.08, show again from 0.12
+def _make_ccnc_values(values, CS, lat_active, frame, hud_control,
+                     lane_line=True, corner_radar=True,
+                     desire=0,
+                     blink_pairs=None,
+                     blink_t=1.0):
+  if lane_line:
+    md = getattr(CS, 'MD', None)
 
+    lane_reliable = (md is not None and
+                     len(md.laneLineProbs) > 2 and
+                     (md.laneLineProbs[1] > 0.5 or md.laneLineProbs[2] > 0.5) and
+                     len(md.position.x) > 20 and len(md.position.y) > 20)
 
-def _lane_unseen(state, side, prob, frame):
-  hidden, low_since = state.get(side, (False, None))
-  if prob >= LANE_SHOW_PROB:
-    hidden, low_since = False, None
-  elif prob < LANE_HIDE_PROB:
-    low_since = frame if low_since is None else low_since
-    hidden = hidden or frame - low_since >= LANE_HIDE_FRAMES
-  else:
-    low_since = None  # in between: keep the current state
-  state[side] = (hidden, low_since)
-  return hidden
+    if lane_reliable:
+      y_40m = float(np.interp(40.0, list(md.position.x), list(md.position.y)))
+      target_curve = -y_40m * 6.0
+    else:
+      target_curve = CS.out.steeringAngleDeg / 1.4
 
+    if not hasattr(_make_ccnc_values, '_filt_curve'):
+      _make_ccnc_values._filt_curve = target_curve
 
-# 0x162 bit 188 (no DBC name; cluster test 9, 10-29): the HDP icon. Stock never sets it.
-HDP_ICON_BIT = 188
-# 0x161 ALERTS_5 popups on engage / disengage (cluster test 22, 10-29): 19 "always be ready to drive", 21 "HDP released"
-ENGAGE_POPUP, DISENGAGE_POPUP = 19, 21
-ENGAGE_POPUP_FRAMES = int(2.0 / DT_CTRL)
-# openpilot alert -> cluster text (0x161 ALERTS_4 = cluster test 21, ALERTS_5 = 22; 10-29 videos), keyed by event name.
-# Cruise released and the R-gear disengage are not mirrored on purpose: the cluster already shows its own text for them.
-CLUSTER_ALERT_TEXTS = {
-  "speedTooHigh": ("ALERTS_4", 83),                # driving speed is high
-  "steerUnavailable": ("ALERTS_5", 9),             # lane keeping assist: not in operating conditions
-  "accFaulted": ("ALERTS_5", 4),                   # smart cruise control: not in operating conditions
-  "steerSaturated": ("ALERTS_3", 18),              # check surroundings, with the comma "take control" alert
-  **dict.fromkeys(("controlsMismatch", "canError", "canBusMissing", "vehicleSensorsInvalid", "relayMalfunction",
-                   "locationdPermanentError", "paramsdPermanentError"), ("ALERTS_4", 147)),  # abnormal operation detected
-}
+    alpha = 0.4
+    _make_ccnc_values._filt_curve = (alpha * target_curve) + ((1.0 - alpha) * _make_ccnc_values._filt_curve)
 
+    curvature = int(round(_make_ccnc_values._filt_curve))
 
-# Stock pairs CHECK_SURROUNDINGS with SOUNDS_4 2 (DOUBLE CHIME) for ~1 s (BSM lane change refusal, 11-08 log): ours does too
-CHIME_TEXT = ("ALERTS_3", 18)
-CHIME_FRAMES = int(1.0 / DT_CTRL)
+    mag = min(abs(curvature), 15)
+    curv = mag + (-1 if curvature < 0 else 0)
+    direction = 1 if curvature < 0 else 0
 
+    values["LANELINE_CURVATURE"] = curv if lat_active else 0
+    values["LANELINE_CURVATURE_DIRECTION"] = direction if lat_active else 0
+    if desire:
+      _apply_lane_desire(values, desire)
 
-def _cluster_alert_text(alert_type):
-  name = alert_type.split("/")[0]
-  return CLUSTER_ALERT_TEXTS.get(name)
+  if corner_radar:
+    radar_all = [
+      ('LF_DETECT', 'LF_DETECT_DISTANCE'),
+      ('RF_DETECT', 'RF_DETECT_DISTANCE'),
+      ('LR_DETECT', 'LR_DETECT_DISTANCE'),
+      ('RR_DETECT', 'RR_DETECT_DISTANCE'),
+    ]
+    for det_key, dist_key in radar_all:
+      if values.get(det_key, 0) >= 4 and values.get(dist_key, 0) != 0:
+        # 기존의 고정값 1 할당으로 원복 (ccNC 계기판 오류 방지)
+        values[det_key] = 1
 
+    if blink_pairs:
+      _apply_radar_blink(values, blink_pairs, frame, CS, t=blink_t)
 
-def _set_raw_bits(msg, bits, value):
-  # set 0x162 bits the DBC does not name, then refresh the CAN-FD checksum
-  addr, dat, bus = msg
-  d = bytearray(dat)
-  for i, b in enumerate(bits):
-    d[b // 8] = (d[b // 8] & ~(1 << (b % 8))) | (((value >> i) & 1) << (b % 8))
-  d[0:2] = hkg_can_fd_checksum(addr, None, d).to_bytes(2, 'little')
-  return addr, bytes(d), bus
+    # ▼▼▼ [최종 하이브리드] 후방은 순정 BSD 연동 무조건 +1, 전방은 가변거리 이내 진입 시 +1 ▼▼▼
+    left_bsd = getattr(CS.out, 'leftBlindspot', False)
+    right_bsd = getattr(CS.out, 'rightBlindspot', False)
 
+    # 1. 속도 조건 (1km/h 이상)
+    v_ego_kph = getattr(CS.out, 'vEgo', 0) * CV.MS_TO_KPH
+    is_speed_valid = (v_ego_kph >= 1.0)
 
-# Every CAN-FD car shares one DBC, so a value its VAL_ table names goes to every CCNC cluster. Values it does not name
-# (ALERTS_5 9, 0x162 bit 188) go only to clusters seen to draw them: Ioniq 5 PE (cluster tests 10-29), GN7 / EV4
-# (owner report 11-12).
-NON_DBC_CLUSTER_VALUE_CARS = (CAR.HYUNDAI_IONIQ_5_PE, CAR.HYUNDAI_AZERA_7TH_GEN, CAR.KIA_EV4)
-# The dashed codes 8/10 only on the clusters above (an allow list; Ioniq 5 PE seen 10-18, GN7 / EV4 by the same 11-12
-# owner report). IONIQ 9 / EV9 drew no line for them (owner reports 10-28~30); others stay solid.
-DASHED_LANE_CARS = NON_DBC_CLUSTER_VALUE_CARS
-# IONIQ 9 / EV9 drew no line for a non-DBC lane code (owner reports above), so they also keep carrot-wip's lane values
-# instead of the unseen code 14 (decision 11-15). Every other CCNC car gets 14.
-LANE_UNSEEN_WIP_CARS = (CAR.HYUNDAI_IONIQ_9, CAR.KIA_EV9)
+    # 2. 차선 인식 확인 (갓길 제외)
+    left_raw = getattr(CS.out, 'leftLaneLine', 0)
+    right_raw = getattr(CS.out, 'rightLaneLine', 0)
+    left_possible = (left_raw != 0)
+    right_possible = (right_raw != 0)
 
+    # 3. 위험 발동 조건 (속도 + 차선 + BSD)
+    left_danger = is_speed_valid and left_possible and left_bsd
+    right_danger = is_speed_valid and right_possible and right_bsd
 
-def _dbc_listed(field, value):
-  if not hasattr(_dbc_listed, "values"):
-    from opendbc.can import CANDefine  # here: opendbc.can imports back into opendbc.car at module load
-    _dbc_listed.values = CANDefine("hyundai_canfd_generated").dv["ADRV_0x161"]  # all CAN-FD platforms (values.py)
-  return value in _dbc_listed.values.get(field, {})
+    # 방향별 위험 상태 매핑
+    danger_mapping = {
+      'LF_DETECT': left_danger, 'LR_DETECT': left_danger,
+      'RF_DETECT': right_danger, 'RR_DETECT': right_danger
+    }
 
+    # 💡 CarState에서 계산한 실시간 전방 가변거리 불러오기 (기본값 5.0m)
+    bsd_limits = getattr(CS, 'bsd_limits', {'LF_DETECT': 5.0, 'RF_DETECT': 5.0})
 
-def _dashed_lane_line(color, lane_line, car=None):
-  # 0x161 dashed codes seen on the Ioniq 5 PE cluster: 8 white, 10 green (no orange dashed)
-  if car in DASHED_LANE_CARS and lane_line // 10 > 0 and lane_line % 10 in (0, 5):  # camera: dashed / DLM inner dashed (color 0 = no lane info)
-    return {2: 8, 6: 10}.get(color, color)
-  return color
+    for det_key, dist_key in radar_all:
+      dist = values.get(dist_key, 0)
+      if dist == 0:
+        continue
 
+      if danger_mapping[det_key]:
+        current_val = values.get(det_key, 0)
 
-def _pv5_stock_lane_lines(CP, CS, camera_bus, now_nanos):
-  """Display only: use the original, validated camera template for at most 250 ms."""
-  if (getattr(CP, "carFingerprint", None) != CAR.KIA_PV5 or getattr(CP, "notCar", False)
-      or not CS.out.canValid or now_nanos is None):
-    return None
-  parser = getattr(CS, "cp_cam", None)
-  if parser is None or parser.bus != camera_bus:
-    return None
-  state = parser.message_states.get(0x161)
-  if (state is None or not state.timestamps or state.ignore_checksum or state.ignore_counter
-      or len(parser.dat.get(0x161, b"")) != 32 or CS.adrv_0x161 is not parser.vl.get(0x161)):
-    return None
-  stamp = state.timestamps[-1]
-  # Do not use an older packet delivered after a newer one, or an ambiguous
-  # same-time batch. A rejected CRC never refreshes this last-good timestamp.
-  if (stamp <= 0 or not 0 <= now_nanos - stamp <= 250_000_000 or parser._last_update_nanos < stamp
-      or stamp != max(state.timestamps) or state.timestamps.count(stamp) != 1):
-    return None
-  # 0/1/2/4/6 are DBC display states; 8 is present in original PV5 captures.
-  # Do not infer road paint color or feed these display codes to lane control.
-  return tuple(value if value in (0, 1, 2, 4, 6, 8) else None
-               for value in (CS.adrv_0x161["LANELINE_LEFT"], CS.adrv_0x161["LANELINE_RIGHT"]))
+        # 💡 [후방 레이더: LR, RR] 거리 불문, 순정 BSD가 켜지고 차가 잡히면 무조건 빨간색(+1)
+        if det_key in ('LR_DETECT', 'RR_DETECT'):
+          if current_val in [0, 1]:
+            values[det_key] = current_val + 1
 
+        # 💡 [전방 레이더: LF, RF] 상대 속도에 따라 늘어나고 줄어드는 가변 거리(2~10m) 이내일 때만 빨간색(+1)
+        elif det_key in ('LF_DETECT', 'RF_DETECT'):
+          front_limit = bsd_limits.get(det_key, 5.0)
+          if dist <= front_limit:
+            if current_val in [0, 1]:
+              values[det_key] = current_val + 1
+    # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-# CcncTrafficBackground: red light -> steady red 5, green light -> steady green 8 (Ioniq 5 PE, 10-20; not DBC values)
-TRAFFIC_BACKGROUND = {1: 5, 2: 8}
-
-
-def _traffic_display_state(traffic_state, frame):
-  # Like the C4 traffic light ball: red while red, green only for 2 s after it turns green
-  # (model-based green is on for most normal driving).
-  if traffic_state == 2 and _traffic_display_state.last != 2:
-    _traffic_display_state.green_until = frame + 200
-  _traffic_display_state.last = traffic_state
-  return 0 if traffic_state == 2 and frame >= _traffic_display_state.green_until else traffic_state
-_traffic_display_state.last, _traffic_display_state.green_until = 0, 0
-
-
-# CcncClusterDisplay: hudControl.latHudState -> 0x161 LANE_HIGHLIGHT (cluster test 24, 10-24):
-# laneless green, lane mode sky blue, steer warn yellow, saturated red
-LANE_HIGHLIGHT_BY_LAT = {1: 1, 2: 3, 3: 4, 4: 5}
-
-
-def _select_cluster_background(cruise_enabled, lat_active, paddle_pressed, paddle_mode, turning=False, traffic_state=0):
-  # A detected traffic light takes over the background until detection ends (traffic_state is 0 unless
-  # CcncTrafficBackground is on).
-  if traffic_state in TRAFFIC_BACKGROUND:
-    return TRAFFIC_BACKGROUND[traffic_state]
-  # Reuse the existing flashing-red background to identify an active model turn.
-  if (lat_active and turning) or (paddle_mode > 0 and paddle_pressed):
-    return 6
-  return 1 if cruise_enabled else 3 if lat_active else 7
-
-
-def _apply_cluster_lane_lines(values, CS, lat_active, desire):
-  curvature = round(CS.out.steeringAngleDeg / 3)
-  mag = min(abs(curvature), 15)
-  curv = mag + (-1 if curvature < 0 else 0)
-  direction = 1 if curvature < 0 else 0
-  values["LANELINE_CURVATURE"] = curv if lat_active else 0
-  values["LANELINE_CURVATURE_DIRECTION"] = direction if lat_active else 0
-  if desire:
-    _apply_lane_desire(values, desire)
-
-
-def _normalize_cluster_corner_objects(values, *, ccnc=False):
-  # EV5 can report 0x162 corner geometry with DETECT=0 while 0x1ea marks it visible.
-  # Use nonzero corner distance to show a gray car, including those hidden types.
-  # 0x1ea uses different enums; retain its legacy hidden-to-visible normalization.
-  # Neither message blinks or clamps the received distance.
-  for side in ("LF", "RF", "LR", "RR"):
-    key = f"{side}_DETECT"
-    if values[f"{side}_DETECT_DISTANCE"] != 0 and (ccnc or values[key] >= 4):
-      values[key] = 3 if ccnc else 1
-    elif ccnc and values[key] in (1, 2):  # 10-24 rlogs: stock flicks a box with distance 0 between car frames
-      values[key] = 3
-
-
-def _convert_ccnc_front_box_to_car(values):
-  # Preserve the current front-lead presentation independently of corner objects.
-  if values["FF_DETECT"] in (1, 2):
-    values["FF_DETECT"] += 2
-
-
-def _apply_ccnc_lead(values, radar_state, enabled, model_v2=None, hud_lateral=None):
-  lead = _display_lead(radar_state)
-  if lead is None:
-    values.update(FF_DETECT=0, FF_DISTANCE=204.6, FF_LATERAL=0.0)
-    return
-
-  # The DBC exposes FF_LATERAL as unsigned, but OEM negative positions are
-  # encoded in 7-bit two's complement (e.g. 11.6 represents -1.2 m).
-  stock_lateral = values["FF_LATERAL"]
-  if stock_lateral >= 6.4:
-    stock_lateral -= 12.8
-  lateral = _display_lead_lateral(lead, model_v2)
-  same_object = (values["FF_DETECT"] != 0
-                 and abs(values["FF_DISTANCE"] - lead.dRel) <= 3.0
-                 and abs(stock_lateral - lateral) <= 1.0)
-  # Radar leads have no object class. Retain the OEM class only for a matching
-  # target; otherwise use the existing generic gray/white car presentation.
-  if not same_object:
-    values["FF_DETECT"] = 4 if enabled else 3
-  values["FF_DISTANCE"] = clip_float(lead.dRel, 0.1, 204.5)
-  # Match the OEM object using current geometry, independently of display lag.
-  values["FF_LATERAL"] = clip_float(lateral if hud_lateral is None else hud_lateral, -6.4, 6.3)
-
-
+# 💡 파라미터에 corner_radar_cutin 추가
 class CameraSetSpeedSync:
   """Keep the camera's stock SCC set speed (SCC_CONTROL VSetDis) equal to the driver's cruise set speed.
 
@@ -1091,8 +990,7 @@ class CameraSetSpeedSync:
     - The target is the driver's cruise set speed (CarState.vCruiseCluster), not hudControl.setSpeed: the latter is
       the displayed speed, which follows the planned speed at a red light and temporary curve/navigation speeds.
     - Called only through CameraSync (see its gates); always on for camera-SCC CAN-FD with openpilot longitudinal on
-      the CRUISE_BUTTONS / CRUISE_BUTTONS_ALT path. 0x10B ALT2 cars use create_alt2_adas_button_request, which has
-      no sync.
+      the CRUISE_BUTTONS / CRUISE_BUTTONS_ALT path that create_ccnc_messages forwards to the camera.
 
   Rules (each one prevents a specific, observed or code-proven failure):
     - target outside MIN..MAX (stock set range) = no press: an unreachable target would otherwise be pressed forever,
@@ -1186,7 +1084,7 @@ class CameraSync:
 
   Used only from the engaged branch of create_ccnc_messages after the keep-alive branches, i.e. while the camera's stock
   SCC already cruises. Every gate below only removes presses; none adds one. When a gate is not met the frame carries
-  the driver's own buttons unchanged, exactly as carrot-wip does.
+  the driver's own buttons unchanged.
     - no driver button press in the last SYNC_DRIVER_HOLD_FRAMES (note_driver is called on every button frame).
     - CS.ACCMode == 1 only (the camera's stock SCC state): 2 = gas override, where a press sets VSetDis to the current
       speed; 3 = not a plain active state, so it is not touched; 0/4 are handled by the keep-alive branch before.
@@ -1226,70 +1124,33 @@ class CameraSync:
     return button
 
 
-def create_alt2_adas_button_request(packer, CAN, frame, CC, CS, stopping, *, keep_stock_scc_main=False):
-  # This is a button request for Panda, not a replacement vehicle frame.
-  # Panda overlays it on fresh 0x10B input, retaining all unknown fields,
-  # the received counter, and the vehicle's original transmission cadence.
-  source = CS.cruise_buttons_alt2
-  lfa_button = 0
-  cruise_button = 0
-  driver_pressed = source["LFA_BTN"] != 0 or source["CRUISE_BUTTONS"] != 0
-  if not driver_pressed:
-    lfa_off = CS.lfahda_cluster is not None and CS.lfahda_cluster["HDA_LFA_SymSta"] == 0
-    if lfa_off and 0 < frame % 200 < 12:
-      lfa_button = 1
-
-    if (CC.enabled or keep_stock_scc_main) and not longitudinal_interlock_active(CS) and not lfa_button:
-      # Leave a release interval after the LFA pulse before requesting SCC.
-      scc_pulse = 20 < frame % 200 <= 26 and CS.out.vEgo > 3.
-      if not CS.MainMode_ACC:
-        cruise_button = 8 if scc_pulse else 0
-      elif CC.enabled and CS.ACCMode in (0, 4):
-        cruise_button = 2 if scc_pulse else 0
-      elif CC.enabled and CS.scc_control is not None and CS.scc_control["InfoDisplay"] == 4 and not stopping:
-        cruise_button = 2 if 10 < frame % 30 <= 16 else 0
-      # Do not toggle MAIN merely because HDA is off: SCC is already active.
-
-  address, data, bus = packer.make_can_msg("CRUISE_BUTTONS_ALT2", CAN.CAM,
-                                          {"LFA_BTN": lfa_button, "CRUISE_BUTTONS": cruise_button})
-  # The sparse receive DBC intentionally leaves the integrity fields unnamed.
-  data = bytearray(data)
-  data[:2] = hkg_can_fd_checksum(address, None, data).to_bytes(2, "little")
-  return address, bytes(data), bus
-
-
 def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
                          disp_angle, left_lane_warning, right_lane_warning,
-                         enable_corner_radar, stopping, canfd_debug, paddle_mode, hud_lateral=None, now_nanos=None):
+                         corner_radar_cutin, enable_corner_radar, stopping, canfd_debug, *, cruise_buttons_msg=None):
   ret = []
-  interlock_active = longitudinal_interlock_active(CS)
-  display_lead = _display_lead(getattr(CS, "radarState", None))
-  lead_visible = display_lead is not None
-  lead_distance = clip_float(display_lead.dRel, 0.1, 204.5) if lead_visible else 0.0
 
-  md = CS.modelV2
+  md = CS.MD
   if not hasattr(create_ccnc_messages, '_lane_line_check') or frame % 100 == 0:
-    params = Params()
-    create_ccnc_messages._lane_line_check = params.get_int("LaneLineCheck")
-    # opt-in cluster display keys; 0 turns off only their own items (see the CcncClusterDisplay section above)
-    create_ccnc_messages._cluster_display = params.get_int("CcncClusterDisplay") > 0
-    create_ccnc_messages._traffic_background = params.get_int("CcncTrafficBackground") > 0
+    create_ccnc_messages._lane_line_check = Params().get_int("LaneLineCheck")
   if not hasattr(create_ccnc_messages, '_camera_sync'):
     create_ccnc_messages._camera_sync = CameraSync()
   lane_line_check = create_ccnc_messages._lane_line_check
-  cluster_display = create_ccnc_messages._cluster_display
-  car = getattr(CP, "carFingerprint", None)
-  desire, _ = _get_desire_and_lane_changing(md)
+  desire, lane_changing = _get_desire_and_lane_changing(md)
+  # The ADRV blink hold has its own end (lane_change_blink_hold.py): it follows the model's >0.9 lane change desire,
+  # with the FSM only bridging the start. lane_changing above still marks the whole lane change for the warnings.
+  if not hasattr(create_ccnc_messages, '_blink_hold'):
+    create_ccnc_messages._blink_hold = LaneChangeBlinkHold()
+  blink_hold_changing = create_ccnc_messages._blink_hold.update(md)
 
   if CP.flags & HyundaiFlags.CAMERA_SCC.value:
-    # The camera's SCC output is replaced only with openpilot longitudinal control.
-    # Keep its MAIN available for OEM display objects independently of engagement.
+    # 💡 [추가] 순정 MAIN 활성화 발동 조건 체크 (GitHub 변경점 반영)
     keep_stock_scc_main = (
       getattr(CP, "openpilotLongitudinalControl", False) and enable_corner_radar > 0
       and CS.scc_control is not None and CS.lfahda_cluster is not None
       and CS.out.canValid and CS.out.gearShifter == "drive"
-      and math.isfinite(CS.out.vEgo) and CS.out.vEgo > 3. and not CS.out.brakePressed and not interlock_active
+      and math.isfinite(CS.out.vEgo) and CS.out.vEgo > 3. and not CS.out.brakePressed and not longitudinal_interlock_active(CS)
     )
+
     HDA_CntrlModSta = 0
     HDA_LFA_SymSta = 0
     if CS.lfahda_cluster is not None:
@@ -1297,45 +1158,46 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
       HDA_LFA_SymSta = CS.lfahda_cluster["HDA_LFA_SymSta"]
 
     if frame % 2 == 0:
-      #if CS.adrv_0x160 is not None:
-      #  values = copy.copy(CS.adrv_0x160)
-      #  ret.append(packer.make_can_msg("ADRV_0x160", CAN.ECAN, values))
+      if cruise_buttons_msg is not None:
+        values = copy.copy(cruise_buttons_msg)
 
-      if getattr(CS, "cruise_buttons_alt2", None) is not None:
-        ret.append(create_alt2_adas_button_request(packer, CAN, frame, CC, CS, stopping,
-                                                  keep_stock_scc_main=keep_stock_scc_main))
-      elif CS.cruise_buttons_msg is not None:
-        values = copy.copy(CS.cruise_buttons_msg)
-        # Keep the physical long press on ECAN for CarState, but don't forward it to CAM.
-        values["NORMAL_CRUISE_MAIN_BTN"] = 0
-
-        driver_pressed = (CS.cruise_buttons_msg["LFA_BTN"] != 0 or CS.cruise_buttons_msg["CRUISE_BUTTONS"] != 0
-                          or CS.cruise_buttons_msg.get("ADAPTIVE_CRUISE_MAIN_BTN", 0) != 0
-                          or CS.cruise_buttons_msg.get("NORMAL_CRUISE_MAIN_BTN", 0) != 0)
+        # 💡 물리적 버튼 입력 감지 (운전자 조작 우선권 보장)
+        driver_pressed = (values.get("LFA_BTN", 0) != 0 or values.get("CRUISE_BUTTONS", 0) != 0
+                          or values.get("ADAPTIVE_CRUISE_MAIN_BTN", 0) != 0
+                          or values.get("NORMAL_CRUISE_MAIN_BTN", 0) != 0)
         create_ccnc_messages._camera_sync.note_driver(frame, driver_pressed)
-        if (keep_stock_scc_main and not CC.enabled and not CS.MainMode_ACC and not driver_pressed
-            and 10 < frame % 200 <= 16):
-          values["ADAPTIVE_CRUISE_MAIN_BTN"] = 1
 
-        if  HDA_LFA_SymSta == 0 and 0 < frame % 200 < 12:
+        # ▼▼▼ [유지] 운전자가 누른 LFA 버튼 신호를 차량이 모르게 0으로 숨김 (코너 레이더 리셋 방지) ▼▼▼
+        if "LFA_BTN" in values and values["LFA_BTN"] == 1:
+            values["LFA_BTN"] = 0
+        # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+        if HDA_LFA_SymSta == 0 and 0 < frame % 200 < 12:
           values["LFA_BTN"] = 1
 
-        if CC.enabled and not interlock_active:
+        # 💡 [핵심 수정] CC.enabled(제어 중)이거나 keep_stock_scc_main(대기 중 유지)일 때 MAIN을 켬
+        # AutoHold / parking brake interlock: no automatic MAIN / SET / sync press while the car is held.
+        if (CC.enabled or keep_stock_scc_main) and not longitudinal_interlock_active(CS):
           if not CS.MainMode_ACC:
-            if 10 < frame % 200 <= 16 and CS.out.vEgo > 3.:
+            # 운전자가 직접 버튼을 누르지 않은 상태에서만 가짜 MAIN 신호 송신
+            if not driver_pressed and 10 < frame % 200 <= 16 and CS.out.vEgo > 3.:
               values["ADAPTIVE_CRUISE_MAIN_BTN"] = 1
-          elif CS.ACCMode in [0, 4]:
+          # 💡 CC.enabled 안전장치: 속도 설정(SET)이나 재출발 조작은 실제 제어 중일 때만 허용
+          elif CC.enabled and CS.ACCMode in [0, 4]:
             if 10 < frame % 200 <= 16 and CS.out.vEgo > 3.:
               values["CRUISE_BUTTONS"] = 2
-          elif CS.scc_control is not None and CS.scc_control["InfoDisplay"] == 4:
+          elif CC.enabled and CS.scc_control is not None and CS.scc_control["InfoDisplay"] == 4:
             if 10 < frame % 30 <= 16 and not stopping:
               values["CRUISE_BUTTONS"] = 2
-          elif sync_button := create_ccnc_messages._camera_sync.button(CS, hud_control, frame):
+          # Camera SCC set speed / gap sync: the camera's stock VSetDis and gap follow openpilot's, so a device
+          # drop-out hands the car the same speed and gap (CameraSync).
+          elif CC.enabled and (sync_button := create_ccnc_messages._camera_sync.button(CS, hud_control, frame)):
             values["CRUISE_BUTTONS"] = sync_button
-          else:
-            if CS.adrv_0x1ea is not None and CS.adrv_0x1ea["HDA_MODE2"] == 0: # if corner radar is disabled, send main btn
-              if 10 < frame % 1000 <= 16 and CS.out.vEgo > 3:
-                values["ADAPTIVE_CRUISE_MAIN_BTN"] = 1
+          # 아래 주석처리, 고속도로 크루즈시 옆두부 10초 주기로 꺼졌다 켜짐
+          #else:
+            #if CS.adrv_0x1ea is not None and CS.adrv_0x1ea["HDA_MODE2"] == 0: # if corner radar is disabled, send main btn
+              #if 10 < frame % 1000 <= 16 and CS.out.vEgo > 3:
+                #values["ADAPTIVE_CRUISE_MAIN_BTN"] = 1
 
         ret.append(packer.make_can_msg(CS.cruise_btns_msg_canfd, CAN.CAM, values))
 
@@ -1347,11 +1209,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         main_enabled = CS.out.cruiseState.available
         cruise_enabled = CC.enabled
         lat_enabled = CS.out.latEnabled
-        # steering pauses at standstill; keep the cluster's steering/lane-change icons as if it were active
-        lat_icon = lat_active or (cruise_enabled and lat_enabled and CS.out.standstill)
         nav_active = hud_control.activeCarrot > 1
-        vehicle_navi_available = CS.out.vehicleNaviAvailable
-        nav_icon_available = nav_active or vehicle_navi_available
 
         # hdpuse carrot
         hdp_use = int(Params().get("HDPuse"))
@@ -1369,42 +1227,21 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
 
         set_speed_in_units = hud_control.setSpeed * (CV.MS_TO_KPH if CS.is_metric else CV.MS_TO_MPH)
         values["vSetDis"] = int(set_speed_in_units + 0.5)
-
-        values["DISTANCE"] = hud_control.leadDistanceBars  # real gap bars under the HDP colors too
-        if cluster_display:
-          values["DISTANCE_LEAD"] = (2 if cruise_enabled else 1) if lead_visible else 0
-        else:
-          values["DISTANCE_LEAD"] = 2 if cruise_enabled and lead_visible else 1 if main_enabled and lead_visible else 0
+        values["DISTANCE"] = 4 if hdp_active else hud_control.leadDistanceBars
+        values["DISTANCE_LEAD"] = 2 if cruise_enabled and hud_control.leadVisible else 1 if main_enabled and hud_control.leadVisible else 0
         values["DISTANCE_CAR"] = 3 if hdp_active else 2 if cruise_enabled else 1 if main_enabled else 0
         values["DISTANCE_SPACING"] = 5 if hdp_active else 1 if cruise_enabled else 0
-        if hdp_active and hud_control.leadDistanceBars != 4:
-          values["DISTANCE_SPACING"] = 3  # HDP spacing style for gaps 1-3 (cluster test 19-3, 10-20)
+        values["TARGET"] = 1 if main_enabled else 0
+        values["TARGET_DISTANCE"] = int(hud_control.leadDistance)
 
-        if cluster_display:
-          values["TARGET"] = (1 if cruise_enabled else 3) if lead_visible else 0  # blue when engaged, white otherwise
-          # The ring marks the target gap like stock (10-24 rlog: stock sends ~1.0/1.3/1.4/2.1 s x v by gap step, not
-          # the lead distance). Engaged: the gap openpilot keeps; otherwise the stock value stays.
-          desired_distance = getattr(hud_control, "desiredDistance", 0.)
-          if cruise_enabled and desired_distance > 0:
-            values["TARGET_DISTANCE"] = clip_float(desired_distance, 0.1, 204.5)
-        else:
-          values["TARGET"] = 1 if lead_visible and cruise_enabled else 0
-          values["TARGET_DISTANCE"] = lead_distance
-
-        traffic_state = 0
-        if create_ccnc_messages._traffic_background:
-          traffic_state = _traffic_display_state(getattr(hud_control, "trafficState", 0), frame)
-        values["BACKGROUND"] = _select_cluster_background(
-          cruise_enabled, lat_active, CS.paddle_button_prev > 0, paddle_mode, turning=desire in (1, 2),
-          traffic_state=traffic_state,
-        )
+        values["BACKGROUND"] = 6 if CS.paddle_button_prev > 0 else 1 if cruise_enabled else 3 if lat_active else 7
         values["CENTERLINE"] = 1 if HDA_CntrlModSta > 0 else 0
         values["CAR_CIRCLE"] = 2 if hdp_active else 1 if cruise_enabled else 0
 
-        values["NAV_ICON"] = 2 if nav_icon_available and cruise_enabled else 1 if main_enabled and nav_icon_available else 0
+        values["NAV_ICON"] = 2 if nav_active else 0
         values["HDA_ICON"] = 5 if hdp_active else 2 if cruise_enabled else 1 if main_enabled else 0
-        values["LFA_ICON"] = 5 if hdp_active else 2 if lat_icon else 1 if lat_enabled else 0
-        values["LKA_ICON"] = 4 if lat_icon else 3 if lat_enabled else 0
+        values["LFA_ICON"] = 5 if hdp_active else 2 if lat_active else 1 if lat_enabled else 0
+        values["LKA_ICON"] = 4 if lat_active else 3 if lat_enabled else 0
         values["FCA_ALT_ICON"] = 0
 
         if values["ALERTS_2"] in [1, 2, 5, 6, 10, 21, 22]:
@@ -1416,7 +1253,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
           values["SOUNDS_2"] = 0
           values["SOUNDS_4"] = 0
 
-        if values["ALERTS_3"] in [3, 4, 11, 12, 13, 14, 17, 19, 20, 26, 27, 28, 7, 8, 9, 10]: # hide gap distance msg.(11,12,13,14), lanechange(19,20,27, 28)
+        if values["ALERTS_3"] in [3, 4, 11, 12, 13, 14, 17, 19, 26, 7, 8, 9, 10]: # hide gap distance msg.(11,12,13,14)
           values["ALERTS_3"] = 0
           values["SOUNDS_3"] = 0
 
@@ -1426,116 +1263,25 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         if values["ALERTS_5"] in [11] and CS.softHoldActive == 0:
           values["ALERTS_5"] = 0
 
-        if cluster_display:
-          # ALERTS_5 19/21 are DBC values: every CCNC cluster (IONIQ 9's 6 = trailer is the same DBC value, not another table)
-          if cruise_enabled != getattr(create_ccnc_messages, '_was_enabled', cruise_enabled):
-            create_ccnc_messages._engage_popup = (ENGAGE_POPUP if cruise_enabled else DISENGAGE_POPUP, frame + ENGAGE_POPUP_FRAMES)
-          create_ccnc_messages._was_enabled = cruise_enabled
-          popup, popup_until = getattr(create_ccnc_messages, '_engage_popup', (0, 0))
-          if frame < popup_until and values["ALERTS_5"] == 0:
-            values["ALERTS_5"] = popup
-          # the alert's own text beats the generic disengage popup; a stock text still wins
-          text = _cluster_alert_text(getattr(hud_control, "alertType", "") or "")
-          if text and not (car in NON_DBC_CLUSTER_VALUE_CARS or _dbc_listed(*text)):
-            text = None
-          shown = None
-          if text and (values[text[0]] == 0 or (text[0] == "ALERTS_5" and values["ALERTS_5"] == popup and frame < popup_until)):
-            values[text[0]] = text[1]
-            shown = text
-          if shown == CHIME_TEXT and getattr(create_ccnc_messages, '_chime_shown', None) != shown:
-            create_ccnc_messages._chime_until = frame + CHIME_FRAMES
-          create_ccnc_messages._chime_shown = shown
-          # after the stock-sound filter; a stock sound or emergency (ALERTS_1) wins
-          if (shown == CHIME_TEXT and frame < getattr(create_ccnc_messages, '_chime_until', 0)
-              and values["SOUNDS_4"] == 0 and values["ALERTS_1"] == 0):
-            values["SOUNDS_4"] = 2  # DOUBLE CHIME
-
-        # carrot: with HDP on, a gap change shows the stock "distance N" popup (ALERTS_3 7~10) for 2 s; an alert text beats it
-        gap_bars = hud_control.leadDistanceBars
-        if hdp_active and gap_bars != getattr(create_ccnc_messages, '_gap_bars', gap_bars):
-          create_ccnc_messages._gap_popup_until = frame + 200
-        create_ccnc_messages._gap_bars = gap_bars
-        if frame < getattr(create_ccnc_messages, '_gap_popup_until', 0) and values["ALERTS_3"] == 0 and 1 <= gap_bars <= 4:
-          values["ALERTS_3"] = 6 + gap_bars
-
         # curvature 표시(0x161쪽 기존 로직 유지)
-        _suppress_trailer_mode_warning(values, CS)
-
         curvature = round(CS.out.steeringAngleDeg / 3)
         values["LANELINE_CURVATURE"] = (min(abs(curvature), 15) + (-1 if curvature < 0 else 0)) if lat_active else 0
         values["LANELINE_CURVATURE_DIRECTION"] = 1 if curvature < 0 and lat_active else 0
 
-        trailer_lane_change_blocked = CS.trailer_connected
-        stock_lane_lines = _pv5_stock_lane_lines(CP, CS, CAN.CAM, now_nanos)
-        # CcncClusterDisplay: an unseen line is drawn as nothing (14), a dashed camera line as dashed (8/10)
-        lane_display = cluster_display and car not in LANE_UNSEEN_WIP_CARS
-        if lane_display:
-          lane_probs = md.laneLineProbs if md is not None and len(md.laneLineProbs) >= 3 else None
-          unseen = create_ccnc_messages.__dict__.setdefault('_lane_unseen', {})
-          # hide only when both miss (10-24 rlogs): the model drops all lines for 2~3 s mid lane change, the camera drops them in 26% of stops
-          left_seen = hud_control.leftLaneVisible and (
-            not (lane_probs is not None and _lane_unseen(unseen, 'L', lane_probs[1], frame)) or CS.out.leftLaneLine // 10 > 0)
-          right_seen = hud_control.rightLaneVisible and (
-            not (lane_probs is not None and _lane_unseen(unseen, 'R', lane_probs[2], frame)) or CS.out.rightLaneLine // 10 > 0)
-        if trailer_lane_change_blocked:
-          values["LANELINE_LEFT"] = 2 if hud_control.leftLaneVisible else 0
-          values["LANELINE_RIGHT"] = 2 if hud_control.rightLaneVisible else 0
-        else:
-          lane_color = 6 if md is not None and md.meta.laneChangeAvailableLeft else 2
-          if lane_line_check >= 1:
-            lane_line_warn_left = CS.out.leftLaneLine % 10 not in (0, 5)
-          else:
-            lane_line_warn_left = CS.out.leftLaneLine // 10 == 2
-          lane_color = 4 if lane_line_warn_left or CS.out.leftBlindspot else lane_color
-          if hud_control.leftLaneDepart:
-            values["LANELINE_LEFT"] = 4 if (frame // 50) % 2 == 0 else 1
-          elif stock_lane_lines is not None and stock_lane_lines[0] is not None and (lane_color == 2 or stock_lane_lines[0] == 4):
-            # Existing departure/BSD/boundary and availability colors win;
-            # stock orange also takes priority over the green availability cue.
-            values["LANELINE_LEFT"] = stock_lane_lines[0]
-          elif lane_display:
-            values["LANELINE_LEFT"] = _dashed_lane_line(lane_color, CS.out.leftLaneLine, car) if left_seen or lane_color == 4 else LANE_LINE_UNSEEN  # orange stays
-          else:
-            values["LANELINE_LEFT"] = lane_color if hud_control.leftLaneVisible else 0
-
-          lane_color = 6 if md is not None and md.meta.laneChangeAvailableRight else 2
-          if lane_line_check >= 1:
-            lane_line_warn_right = CS.out.rightLaneLine % 10 not in (0, 5)
-          else:
-            lane_line_warn_right = CS.out.rightLaneLine // 10 == 2
-          lane_color = 4 if lane_line_warn_right or CS.out.rightBlindspot else lane_color
-          if hud_control.rightLaneDepart:
-            values["LANELINE_RIGHT"] = 4 if (frame // 50) % 2 == 0 else 1
-          elif stock_lane_lines is not None and stock_lane_lines[1] is not None and (lane_color == 2 or stock_lane_lines[1] == 4):
-            values["LANELINE_RIGHT"] = stock_lane_lines[1]
-          elif lane_display:
-            values["LANELINE_RIGHT"] = _dashed_lane_line(lane_color, CS.out.rightLaneLine, car) if right_seen or lane_color == 4 else LANE_LINE_UNSEEN
-          else:
-            values["LANELINE_RIGHT"] = lane_color if hud_control.rightLaneVisible else 0
+        # 위험 경고 로직 전부 삭제, 보이면 무조건 2, 안 보이면 0
+        # 아래코드 작동 안함, 차선색 표현에 한계가 있는듯
+        values["LANELINE_LEFT"] = 1
+        values["LANELINE_RIGHT"] = 1
 
         values["LCA_LEFT_ARROW"] = 2 if CS.out.leftBlinker else 0
         values["LCA_RIGHT_ARROW"] = 2 if CS.out.rightBlinker else 0
 
-        if trailer_lane_change_blocked:
-          values["LCA_LEFT_ICON"] = 1 if lat_icon else 0
-          values["LCA_RIGHT_ICON"] = 1 if lat_icon else 0
-        else:
-          values["LCA_LEFT_ICON"] = (1 if CS.out.leftBlindspot else 2) if lat_icon else 0
-          values["LCA_RIGHT_ICON"] = (1 if CS.out.rightBlindspot else 2) if lat_icon else 0
+        values["LCA_LEFT_ICON"] = 1 if CS.out.leftBlindspot else 2
+        values["LCA_RIGHT_ICON"] = 1 if CS.out.rightBlindspot else 2
 
-        values["LANE_LEFT"] = 0 if trailer_lane_change_blocked else 1 if desire in (1, 3) else 0
-        values["LANE_RIGHT"] = 0 if trailer_lane_change_blocked else 1 if desire in (2, 4) else 0
+        values["LANE_LEFT"] = 1 if desire in (1, 3) else 0
+        values["LANE_RIGHT"] = 1 if desire in (2, 4) else 0
 
-        _apply_driver_monitoring_alert(values, hud_control, CS.adrv_0x161)
-        if cluster_display:
-          lat_hud = getattr(hud_control, "latHudState", 0)
-          if lat_hud and desire in (3, 4):
-            lat_hud = 1  # lane change first: stock lights the lane green only while changing lanes (10-24 logs)
-          if LANE_LINE_UNSEEN in (values["LANELINE_LEFT"], values["LANELINE_RIGHT"]):
-            lat_hud = 0  # a hidden lane line: no highlight, the stock value stays
-          if lat_hud in LANE_HIGHLIGHT_BY_LAT:
-            values["LANE_HIGHLIGHT"] = LANE_HIGHLIGHT_BY_LAT[lat_hud]
-            values["LANE_HIGHLIGHT_DISTANCE"] = 0.  # 0: only the patch around the car (user choice 10-24; stock lane change uses 150 m)
         ret.append(packer.make_can_msg("ADRV_0x161", CAN.ECAN, values, rx_counter = rx_counter))
 
       if CS.adrv_0x200 is not None:
@@ -1547,44 +1293,140 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
       if CS.adrv_0x1ea is not None:
         values = copy.copy(CS.adrv_0x1ea)
         rx_counter = values.pop("COUNTER", None)
-        # blinker hold: the confirmed lane change until the body is across (see _blink_hold_side)
-        hold_desire = 0 if getattr(CS.out, "cruiseCancelState", False) else desire
-        hold = _blink_hold_side(md, hold_desire, create_ccnc_messages.__dict__.setdefault("_blink_hold", {}))
-        external_hold = getattr(hud_control, "physicalBlinkerHold", 0)
-        if external_hold in (1, 2, 3):
-          hold = {1:0, 2:3, 3:4}[external_hold]
-        values['LEFT_BLINK_HOLD'] = 1 if hold == 3 else 0
-        values['RIGHT_BLINK_HOLD'] = 1 if hold == 4 else 0
 
-        _apply_cluster_lane_lines(values, CS, lat_active, desire)
-        _normalize_cluster_corner_objects(values)
+        # ==========================================================
+        # ▼ [차선 변경 불가 알림] 실선 감지(10번) & BSD 장애물 감지(1번)
+        # ==========================================================
+        alc_msg = 0
+        v_ego_kph = CS.out.vEgo * CV.MS_TO_KPH
+
+        # 1. 차선 변경 시작 여부 판단 (오픈파일럿 제어 or 모델 예측)
+        is_changing_lane = (desire in (3, 4)) or (lane_changing in (3, 4))
+
+        # 2. 실선 감지 (계기판 주황색 라인 연동)
+        left_raw = getattr(CS.out, 'leftLaneLine', 0)
+        right_raw = getattr(CS.out, 'rightLaneLine', 0)
+
+        if lane_line_check >= 1:
+            left_solid = (left_raw % 10) not in (0, 5)
+            right_solid = (right_raw % 10) not in (0, 5)
+        else:
+            left_solid = left_raw >= 20
+            right_solid = right_raw >= 20
+
+        # 3. 전측방/후측방 종합 위험 판단 (BSD 감지)
+        danger_left = CS.out.leftBlindspot or left_lane_warning
+        danger_right = CS.out.rightBlindspot or right_lane_warning
+
+        is_only_left_blinker = CS.out.leftBlinker and not CS.out.rightBlinker
+        is_only_right_blinker = CS.out.rightBlinker and not CS.out.leftBlinker
+
+        # ==========================================================
+        # ▼ [깜빡이 세션 관리] (핵심 수정)
+        # 차선 변경이 한 번이라도 시작되면, 깜빡이가 꺼질 때까지 경고를 영구 차단!
+        # ==========================================================
+        if not hasattr(create_ccnc_messages, '_blinker_timer'):
+            create_ccnc_messages._blinker_timer = 0
+            create_ccnc_messages._lever_max_level = 0
+            create_ccnc_messages._lane_changed_this_session = False
+
+        current_lever = getattr(CS.out, 'blinkerLever', 0)
+
+        if is_only_left_blinker or is_only_right_blinker:
+            if is_changing_lane:
+                # 💡 차선 변경이 시작됨 -> 이번 깜빡이 세션에서는 경고 완전 차단 기록
+                create_ccnc_messages._lane_changed_this_session = True
+                create_ccnc_messages._blinker_timer = 0
+            elif not create_ccnc_messages._lane_changed_this_session:
+                # 💡 차선 변경 시작 전일 때만 타이머 증가
+                create_ccnc_messages._blinker_timer += 5
+                if current_lever > create_ccnc_messages._lever_max_level:
+                    create_ccnc_messages._lever_max_level = current_lever
+        else:
+            # 💡 깜빡이가 꺼지면 다음 차선 변경을 위해 모든 상태 초기화
+            create_ccnc_messages._blinker_timer = 0
+            create_ccnc_messages._lever_max_level = 0
+            create_ccnc_messages._lane_changed_this_session = False
+
+        # 💡 타이머가 30프레임(0.3초) 이상이고, 1단계(살짝 누름)이며,
+        # "아직 차선 변경을 안 했을 때"만 경고가 유효함!
+        blinker_valid = (create_ccnc_messages._blinker_timer >= 30) and \
+                        (create_ccnc_messages._lever_max_level == 1) and \
+                        not create_ccnc_messages._lane_changed_this_session
+
+        # 4. 팝업 및 경고 조건 판단 (25km/h 이상, 조건 충족 시에만)
+        if v_ego_kph >= 25.0 and blinker_valid:
+            if is_only_left_blinker:
+                if danger_left:
+                    alc_msg = 1   # BSD/장애물 감지
+                elif left_solid:
+                    alc_msg = 10  # 실선 감지
+            elif is_only_right_blinker:
+                if danger_right:
+                    alc_msg = 1   # BSD/장애물 감지
+                elif right_solid:
+                    alc_msg = 10  # 실선 감지
+
+        values['AUTOLANECHANGE_MSG'] = alc_msg
+
+        # Hand off the pending one-touch extension to FSM-based lane-change
+        # hold with no probability threshold gap. Stale model and disengaged
+        # lateral control must never sustain a software hold request.
+        blocked_hold = getattr(CS, 'blocked_blinker_hold', 0)
+        normal_hold = blink_hold_changing if lat_active and getattr(CS, 'MD_valid', True) else 0
+        values['LEFT_BLINK_HOLD'] = 1 if normal_hold == 3 or (normal_hold == 0 and blocked_hold == 1) else 0
+        values['RIGHT_BLINK_HOLD'] = 1 if normal_hold == 4 or (normal_hold == 0 and blocked_hold == 2) else 0
+
+        # BSD 위험 경고(HDA_MODE2=2) 역시 차선 변경 전 경고 유효 상태에서만 띄움
+        bsd_warning_active = blinker_valid and (
+                             (is_only_left_blinker and danger_left) or
+                             (is_only_right_blinker and danger_right)
+                             )
+
+        if corner_radar_cutin:
+          values['HDA_MODE2'] = 4
+        else:
+          values['HDA_MODE2'] = 1
+
+        _make_ccnc_values(
+          values, CS, lat_active, frame, hud_control,
+          lane_line=True,
+          corner_radar=True,
+          desire=desire,
+          blink_pairs=[('LR_DETECT', 'LR_DETECT_DISTANCE'),
+                       ('RR_DETECT', 'RR_DETECT_DISTANCE')],
+          blink_t=1.0
+        )
 
         ret.append(packer.make_can_msg("ADRV_0x1ea", CAN.ECAN, values, rx_counter = rx_counter))
 
       if CS.ccnc_0x162 is not None:
         values = copy.copy(CS.ccnc_0x162)
-        # Seed once from RX; the packer owns the per-message TX counter after that.
-        # RX-paced Panda forwarding replaces it with the original RX counter.
-        rx_counter = values.pop("COUNTER", None)
 
-        _normalize_cluster_corner_objects(values, ccnc=True)
-        _convert_ccnc_front_box_to_car(values)
-        _apply_ccnc_lead(values, getattr(CS, "radarState", None), CC.enabled, getattr(CS, "modelV2", None), hud_lateral)
+        if hud_control.leadDistance > 0:
+          values["FF_DISTANCE"] = hud_control.leadDistance
+          ff_type = 3 if hud_control.leadRadar == 1 else 3 #13을 3으로 수정, 13이 꼬깔콘 인듯
+          values["FF_DETECT"] = ff_type if hud_control.leadRelSpeed > -0.1 else ff_type + 1
+
+        _make_ccnc_values(
+          values, CS, lat_active, frame, hud_control,
+          lane_line=False,
+          corner_radar=True,
+          desire=0,
+          # 필요하면 162도 깜빡임 적용(원래 코드처럼 LR/RR만)
+          blink_pairs=[('LR_DETECT', 'LR_DETECT_DISTANCE'),
+                       ('RR_DETECT', 'RR_DETECT_DISTANCE')],
+          blink_t=1.0
+        )
 
         if (left_lane_warning and not CS.out.leftBlinker) or (right_lane_warning and not CS.out.rightBlinker):
           values["VIBRATE"] = 1
-
-        _hide_replaced_adas_service_warning(values)
 
         if canfd_debug > 0:
           values["FAULT_LSS"] = 0
           values["FAULT_DAS"] = 0
 
-        msg = packer.make_can_msg("CCNC_0x162", CAN.ECAN, values, rx_counter=rx_counter)
-        # CcncClusterDisplay: HDP icon while cruise or steering is engaged; bit 188 has no DBC name: checked clusters only
-        if cluster_display and car in NON_DBC_CLUSTER_VALUE_CARS and (CC.enabled or lat_active):
-          msg = _set_raw_bits(msg, (HDP_ICON_BIT,), 1)
-        ret.append(msg)
+        ret.append(packer.make_can_msg("CCNC_0x162", CAN.ECAN, values))
 
     # --- NEW_MSG_4B9 (corner radar keep-alive?) ---
     if enable_corner_radar > 0:

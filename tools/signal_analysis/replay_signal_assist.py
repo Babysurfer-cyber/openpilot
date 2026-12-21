@@ -19,9 +19,12 @@ import time
 
 import numpy as np
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO))
+ROOT = Path(__file__).resolve().parents[2]
+# ms-xy1.0: the openpilot package directory holds common/ and selfdrive/, as the ms-xy repository root does
+REPO = ROOT / 'openpilot'
+sys.path.insert(0, str(ROOT))
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
+from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import LaneChangeGapPlan, LaneChangeGapTracker
 
 
 def load_file(path, name):
@@ -46,25 +49,32 @@ class Events:
 
 
 def planner_class(source):
-  helpers = load_file(REPO / 'openpilot/selfdrive/carrot/t_follow.py', 'replay_tf')
-  stop = load_file(REPO / 'openpilot/selfdrive/carrot/traffic_stop.py', 'replay_stop')
-  filters = load_file(REPO / 'openpilot/common/filter_simple.py', 'replay_filters')
-  driving = Enum('DrivingMode', dict(Eco=1, Safe=2, Normal=3, High=4))
-  ns = dict(time=time, np=np, Enum=Enum, DT_MDL=.05, CV=NS(MS_TO_KPH=3.6, KPH_TO_MS=1/3.6),
-            DrivingMode=driving, DrivingModeDetector=NS, LaneChangeGapPlan=NS, LaneChangeGapTracker=NS,
+  """Load the actual target planner, isolating only process/native services."""
+  import os
+  filters = load_file(REPO / 'common/filter_simple.py', 'replay_filters')
+  ns = dict(time=time, os=os, np=np, Enum=Enum, DT_MDL=.05,
+            CV=NS(MS_TO_KPH=3.6, KPH_TO_MS=1/3.6),
             Params=lambda: NS(get_int=lambda name: 2 if name == 'MyDrivingMode' else 0),
             Events=Events, EventName=EventNames(), log=NS(LongitudinalPersonality=NS(standard=1)),
-            get_carrot_man=lambda sm: None, get_mode_lead_response=lambda requested, mode: requested,
-            RADAR_TO_CAMERA=1.52, MyMovingAverage=filters.MyMovingAverage,
-            TrafficStopModelLeadMatcher=stop.TrafficStopModelLeadMatcher,
-            is_traffic_stop_entry_allowed=stop.is_traffic_stop_entry_allowed)
-  ns.update({n: getattr(helpers, n) for n in dir(helpers) if not n.startswith('_')})
+            MyMovingAverage=filters.MyMovingAverage,
+            LaneChangeGapPlan=LaneChangeGapPlan, LaneChangeGapTracker=LaneChangeGapTracker)
   nodes = [n for n in ast.parse(source).body if isinstance(n, (ast.ClassDef, ast.FunctionDef))]
-  exec(compile(ast.Module(nodes, type_ignores=[]), 'carrot_source_replay', 'exec'), ns)
+  exec(compile(ast.Module(nodes, type_ignores=[]), '<carrot_source_replay>', 'exec'), ns)
   cls = ns['CarrotPlanner']
   cls._params_update = lambda self: None
-  cls._update_driving_mode = lambda self, sm: None
   cls._update_model_desire = lambda self, sm: None
+  nav_update = cls._update_carrot_man
+  ns['get_carrot_man'] = lambda sm: None
+  def replay_nav(self, sm, speed, cruise):
+    packet = ns['get_carrot_man'](sm)
+    if packet is None:
+      return cruise, False
+    class NavSM(dict):
+      alive = {'carrotMan': True}
+    nav_sm = NavSM(sm, carrotMan=packet)
+    return nav_update(self, nav_sm, speed, cruise)
+  cls._update_carrot_man = replay_nav
+  ns['DrivingModeDetector'].update_data = lambda *args, **kwargs: None
   return cls, ns
 
 
@@ -77,13 +87,16 @@ def nested(x):
 
 
 def run(root, out, reference, cadence, latency):
-  source = (REPO / 'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8')
+  source = (REPO / 'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8')
   cls, ns = planner_class(source)
   old_cls, old_ns = planner_class(reference)
   planners = [old_cls(), cls(), cls(SignalAssist())]
   plans = [json.loads(s) for s in (root / 'aligned.jsonl').read_text().splitlines()]
   labels = json.loads((root / 'reviewed_intervals.json').read_text())['intervals']
-  trace = []; previous_model = None; disabled_equal = 0; compared = 0
+  trace = []
+  previous_model = None
+  disabled_equal = 0
+  compared = 0
   logged_matches = collections.Counter()
   for segment in dict.fromkeys(r['segment'] for r in plans):
     num = int(segment.rsplit('--', 1)[1])
@@ -99,11 +112,11 @@ def run(root, out, reference, cadence, latency):
     models = {t: (valid, m) for t, valid, m in d['modelV2']}
     log_plans = {t: p for t, valid, p in d['longitudinalPlan']}
 
-    def before(k, t):
-      idx = bisect.bisect_right(ts[k], t) - 1
+    def before(k, t, timestamps=ts, messages=d):
+      idx = bisect.bisect_right(timestamps[k], t) - 1
       if idx < 0:
         return None
-      return d[k][idx]
+      return messages[k][idx]
 
     for r in [r for r in plans if r['segment'] == segment]:
       t = r['t']
@@ -114,8 +127,10 @@ def run(root, out, reference, cadence, latency):
       if any(v is None for v in inputs.values()):
         continue
       mv, m = models[r['model_t']]
-      cs = nested(inputs['carState'][2]); sd = nested(inputs['selfdriveState'][2])
-      radar = nested(inputs['radarState'][2]); control = nested(inputs['carControl'][2])
+      cs = nested(inputs['carState'][2])
+      sd = nested(inputs['selfdriveState'][2])
+      radar = nested(inputs['radarState'][2])
+      control = nested(inputs['carControl'][2])
       sd.personality = getattr(sd, 'personality', 1)
       if isinstance(sd.personality, str):
         sd.personality = {'aggressive': 0, 'standard': 1, 'relaxed': 2, 'moreRelaxed': 3}[sd.personality]
@@ -132,7 +147,7 @@ def run(root, out, reference, cadence, latency):
         kwargs = dict(signal_observation=obs, signal_context=context) if i == 2 else {}
         p.update(sm, cs.vCruise, 'acc', **kwargs)
       outputs = [(p.xState.value, p.trafficState.value, p.v_cruise, p.stop_dist, p.actual_stop_distance,
-                  p.fakeCruiseDistance, p.comfort_brake, p.trafficStopModelLeadOffset) for p in planners]
+                  p.fakeCruiseDistance, p.comfort_brake, getattr(p, 'trafficStopModelLeadOffset', 0.0)) for p in planners]
       compared += 1
       assert outputs[0] == outputs[1], (segment, r['seconds'], outputs[:2])
       disabled_equal += 1
@@ -165,7 +180,9 @@ def run(root, out, reference, cadence, latency):
                  moving_changed_stop_frames=sum(r['base_state'] not in (3, 5) and r['state'] in (3, 5) for r in moving),
                  moving_min_distance=min((r['stop'] for r in moving), default=None),
                  reason_counts=dict(collections.Counter(r['reason'] for r in trace)),
-                 limits='Recorded-input Carrot state machine only. No actuator/MPC/changed camera response. Defaults for saved Params; recorded mode, no carrotMan navigation. Forward ROI is not ego-lane proof. Reused reviewed video.')
+                 limits=('Recorded-input Carrot state machine only. No actuator/MPC/changed camera response. '
+                         + 'Defaults for saved Params; recorded mode, no carrotMan navigation. '
+                         + 'Forward ROI is not ego-lane proof. Reused reviewed video.'))
   stem = f'{cadence}_{round(latency*1000)}'
   (out / (stem+'.json')).write_text(json.dumps(summary, indent=2))
   (out / (stem+'.jsonl')).write_text(''.join(json.dumps(r)+'\n' for r in trace))

@@ -312,3 +312,10 @@ def test_korean_styled_text_measures_and_draws_with_same_font(text_draw_module, 
                             font="normal-font", border_width=0, shadow_offset=0)
   assert measured == [("korean-font", "AB 한글")]
   assert draws == [("korean-font", 60)]
+
+
+@pytest.mark.parametrize("align,expected", [("left_bottom", (100, 206 - 10)), ("right_bottom", (100 - 20, 206 - 10))])
+def test_bottom_aligned_text_positions(text_draw_module, align, expected):
+  module, _ = text_draw_module
+  draw_x, draw_y, size = module.get_text_draw_pos("font", "ab", 100, 200, 10, align)
+  assert (draw_x, draw_y) == expected and (size.x, size.y) == (20, 10)

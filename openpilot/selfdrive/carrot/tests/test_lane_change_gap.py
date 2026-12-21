@@ -10,7 +10,6 @@ import pytest
 from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import (
   GapLead, LaneChangeGapPlan, LaneChangeGapTracker,
 )
-from openpilot.selfdrive.carrot.t_follow import ramp_mode_t_follow_factor, ramp_t_follow
 
 
 def lead(distance=35.0, speed=15.0, lateral=0.0, track=1, accel=0.0):
@@ -150,14 +149,14 @@ def test_repeated_or_stale_frames_cannot_accumulate_evidence():
 
 @pytest.mark.parametrize('changing,ratio', [(True, .2), (True, .8), (True, 1.), (False, 1.)])
 def test_production_tf_update_cycle_has_no_repeated_reduction(changing, ratio):
-  # Load the real methods without importing Params/hardware/UI native modules.
+  # ms-xy1.0: the ms-xy TF path is get_T_FOLLOW -> dynamic_t_follow, both through
+  # apply_t_follow. Load the real methods without Params/hardware imports.
   path = Path(__file__).resolve().parents[1] / 'carrot_functions.py'
   tree = ast.parse(path.read_text(encoding='utf-8'))
   cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'CarrotPlanner')
-  methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in ('get_T_FOLLOW',)]
-  namespace = {'LEAD_ACCEL_DEADBAND': .1, 'LEAD_ACCEL_CONFIGURED_TF_MIN': 4, 'np': np, 'DT_MDL': .05,
-               'ramp_t_follow': ramp_t_follow, 'ramp_mode_t_follow_factor': ramp_mode_t_follow_factor,
-               'log': NS(LongitudinalPersonality=NS(standard=1))}
+  names = ('get_T_FOLLOW', 'dynamic_t_follow', 'apply_t_follow')
+  methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names]
+  namespace = {'np': np, 'DT_MDL': .05, 'log': NS(LongitudinalPersonality=NS(standard=1))}
   exec(compile(ast.Module(body=methods, type_ignores=[]), str(path), 'exec'), namespace)
   planner_type = type('ActualTFMethods', (), {n.name: namespace[n.name] for n in methods})
   p = planner_type()
@@ -165,18 +164,17 @@ def test_production_tf_update_cycle_has_no_repeated_reduction(changing, ratio):
   p._apply_speed_t_follow_scale = lambda tf, v: tf
   p._apply_decel_hold_and_boost_t_follow = lambda tf, a: tf
   p._clip_t_follow = lambda tf: tf
-  p.myTFollowFactor = 1.
-  p._tf_decel_extra = 0.
-  p._tf_mode_factor = None
-  p._tf_base_last = 1.3
+  p.mySafeFactor = 1.
   p.t_follow_last = 1.3
   p.lane_change_active = changing
-  p.dynamicTFollowLC, p.leadAccelResponse, p.jerk_factor = ratio, 0, .7
+  p.dynamicTFollowLC, p.dynamicTFollow, p.jerk_factor = ratio, 0., .7
   p.desireState, p.desireStateCount = 1., 1
+  lead_ = NS(status=True, jLead=0.)
   for _ in range(100):
-    tf = p.get_T_FOLLOW()
+    tf = p.dynamic_t_follow(p.get_T_FOLLOW(), lead_, 30., 0.)
     assert tf == pytest.approx(1.3)
     assert p.t_follow_last == pytest.approx(1.3)
+    assert p.jerk_factor_apply == pytest.approx(.7)
 
 
 @pytest.mark.parametrize('replace_primary', [True, False])

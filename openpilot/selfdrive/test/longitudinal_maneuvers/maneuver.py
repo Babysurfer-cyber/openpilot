@@ -60,8 +60,7 @@ class Maneuver:
                             log['distance_lead'],
                             log['speed'],
                             speed_lead,
-                            log['acceleration'],
-                            log['d_rel']]))
+                            log['acceleration']]))
 
       if d_rel < .4 and (self.only_radar or prob_lead > 0.5):
         print("Crashed!!!!")
@@ -81,4 +80,9 @@ class Maneuver:
 
 
     print("maneuver end", valid)
+    # Evaluate the configured Carrot policy at the scenario's steady lead
+    # speed and zero acceleration, independently of the MPC's solved gap or
+    # its mutable t_follow output. The checking tolerance remains unchanged.
+    self.following_policy = (plant.carrot.comfort_brake, plant.carrot.stop_distance,
+                             plant.carrot.get_T_FOLLOW(self.personality, float(speed_lead), 0.0))
     return valid, np.array(logs)

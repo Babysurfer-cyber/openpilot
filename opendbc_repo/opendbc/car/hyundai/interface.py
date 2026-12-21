@@ -2,17 +2,14 @@ from opendbc.car import Bus, get_safety_config, structs
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, CANFD_RADAR_SCC_CAR, \
                                                    CANFD_UNSUPPORTED_LONGITUDINAL_CAR, \
-                                                   UNSUPPORTED_LONGITUDINAL_CAR, HyundaiSafetyFlags, HyundaiExtFlags, \
-                                                   CANFD_HYBRID_STATUS_ADDR, CANFD_HYBRID_STATUS_DLC, \
-                                                   EV_MODE_STATUS_ADDR, EV_MODE_STATUS_DLC, bosch_mrrevo14f_bus
+                                                   UNSUPPORTED_LONGITUDINAL_CAR, HyundaiSafetyFlags, HyundaiExtFlags
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.disable_ecu import disable_ecu
 from opendbc.car.hyundai.carcontroller import CarController
 from opendbc.car.hyundai.carstate import CarState
 from opendbc.car.hyundai.radar_interface import RadarInterface
-from opendbc.car.hyundai.values import PEDAL_INTERCEPTOR_PARAMS, get_pedal_interceptor_params
-from opendbc.car.pedal_interceptor import PEDAL_INTERCEPTOR_SENSOR_ADDR, PEDAL_INTERCEPTOR_BUS
+from opendbc.car.hyundai.blinker_kick import KICK_PARAM, kick_unavailable
 
 from openpilot.common.params import Params
 
@@ -35,47 +32,27 @@ class CarInterface(CarInterfaceBase):
 
     params = Params()
     camera_scc = params.get_int("HyundaiCameraSCC")
-    hda2 = params.get_int("CanfdHDA2") > 0
     if camera_scc > 0:
       ret.flags |= HyundaiFlags.CAMERA_SCC.value
       print("$$$CAMERA_SCC toggled...")
-    elif hda2 and ret.flags & HyundaiFlags.CANFD:
-      # A stock HDA2 harness reads SCC on ECAN. A platform's HDA1 camera
-      # default must not override the explicitly selected harness topology.
-      ret.flags &= ~HyundaiFlags.CAMERA_SCC.value
 
     ret.brand = "hyundai"
 
-    if candidate == CAR.KIA_SORENTO:
-      ret.extFlags |= HyundaiExtFlags.RADAR_GROUP4.value
-
+    cam_can = CanBus(None, fingerprint).CAM if camera_scc == 0 else 1
+    hda2 = False #0x50 in fingerprint[cam_can] or 0x110 in fingerprint[cam_can]
+    hda2 = hda2 or params.get_int("CanfdHDA2") > 0
     CAN = CanBus(None, fingerprint, hda2)
-
-    # Prefer the current camera wiring, while supporting recorded src=1 wiring.
-    bosch_bus = bosch_mrrevo14f_bus(candidate, ret.flags, fingerprint, (CAN.CAM, CAN.ACAN))
-    if bosch_bus is not None:
-      ret.extFlags |= HyundaiExtFlags.BOSCH_RADAR.value
-      if bosch_bus == CAN.ACAN:
-        ret.extFlags |= HyundaiExtFlags.BOSCH_RADAR_BUS1.value
 
     if ret.flags & HyundaiFlags.CANFD:
       # Shared configuration for CAN-FD cars
       ret.alphaLongitudinalAvailable = True #candidate not in (CANFD_UNSUPPORTED_LONGITUDINAL_CAR | CANFD_RADAR_SCC_CAR)
-      ret.enableBsm = any(fingerprint[bus].get(addr) == size
-                          for bus in (CAN.ECAN, CAN.CAM) for addr, size in ((0x1BA, 24), (0x1E5, 16)))
+      #ret.enableBsm = 0x1e5 in fingerprint[CAN.ECAN]
+      ret.enableBsm = 0x1ba in fingerprint[CAN.ECAN] or 0x1ba in fingerprint[CAN.CAM]
 
       if 0x105 in fingerprint[CAN.ECAN]:
         ret.flags |= HyundaiFlags.HYBRID.value
 
-      # Keep drivetrain/safety classification unchanged: this capability is display-only and requires both exact ECAN frames.
-      has_ev_mode_status = fingerprint[CAN.ECAN].get(CANFD_HYBRID_STATUS_ADDR) == CANFD_HYBRID_STATUS_DLC and \
-                           fingerprint[CAN.ECAN].get(EV_MODE_STATUS_ADDR) == EV_MODE_STATUS_DLC
-      if has_ev_mode_status:
-        ret.extFlags |= HyundaiExtFlags.EV_MODE_STATUS_230.value
-
-      # Tucson can broadcast LFA_ALT while using LFA torque steering.
-      # Keep its torque controller instead of inferring angle support from 0xCB alone.
-      if candidate != CAR.HYUNDAI_TUCSON_4TH_GEN and 0xCB in fingerprint[CAN.CAM]:  # LFA_ALT
+      if 203 in fingerprint[CAN.CAM]: # LFA_ALT
         print("##### Anglecontrol detected (LFA_ALT)")
         ret.flags |= HyundaiFlags.ANGLE_CONTROL.value
 
@@ -84,18 +61,14 @@ class CarInterface(CarInterfaceBase):
       if 0x210 in fingerprint[CAN.ACAN]:
         print("##### Radar Group 1 detected (0x210)")
         ret.extFlags |= HyundaiExtFlags.RADAR_GROUP1.value
-      elif 0x400 in fingerprint[CAN.ACAN] and 0x41D in fingerprint[CAN.ACAN]:
-        print("##### Radar Group 3 detected (0x400-0x41D)")
-        ret.extFlags |= HyundaiExtFlags.RADAR_GROUP3.value
-      if all(fingerprint[CAN.ACAN].get(addr) == 32 for addr in range(0x235, 0x249)):
-        ret.extFlags |= HyundaiExtFlags.CORNER_RADAR_OBJECTS_235.value
-        print("##### Corner radar objects 0x235 group detected")
+
       if all(fingerprint[CAN.ACAN].get(addr) == 32 for addr in range(0x180, 0x185)):
         ret.extFlags |= HyundaiExtFlags.CORNER_RADAR_OBJECTS_180.value
         print("##### Corner radar objects 0x180 group detected")
-      # The 0x430/0x440 layout is not validated as object data. Keep these
-      # frames available in raw logs for offline analysis, but do not advertise
-      # them as live corner-radar tracks.
+
+      if all(fingerprint[CAN.ACAN].get(addr) == 32 for addr in range(0x235, 0x249)):
+        ret.extFlags |= HyundaiExtFlags.CORNER_RADAR_OBJECTS_235.value
+        print("##### Corner radar objects 0x235 group detected")
 
       # detect HDA2 with ADAS Driving ECU
       if hda2:
@@ -148,22 +121,6 @@ class CarInterface(CarInterfaceBase):
       if CAN.ECAN >= 4:
         cfgs.insert(0, get_safety_config(structs.CarParams.SafetyModel.noOutput))
       ret.safetyConfigs = cfgs
-      from opendbc.car.hyundai.spas import kick_compatible
-      from opendbc.car.hyundai.stalks import stalk_address, ALT_STALK
-      # Select by the observed protocol and harness, never the model name.
-      # Runtime CRC/counter/driver checks still precede each new Kick request.
-      kick = kick_compatible(fingerprint, CAN.ECAN, ret.flags & HyundaiFlags.CAMERA_SCC) and params.get_bool("CanfdBlinkerKick")
-      if ret.flags & HyundaiFlags.CAMERA_SCC and fingerprint[CAN.CAM].get(0x1EA) == 32:
-        ret.extFlags |= HyundaiExtFlags.CANFD_INDICATOR_HOLD.value
-      # Retired selection blocks external fallback until a supported Kick is explicitly selected.
-      if not docs and kick and params.get_bool("CanfdBlinkerControl"):
-        params.put_bool("CanfdBlinkerControl", False)
-      if kick:
-        # panda admits the Kick ids only with this flag; read at fingerprint time, so it applies from the next onroad start
-        ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_BLINKER_KICK.value
-        if stalk_address(fingerprint, CAN.ECAN) == ALT_STALK:
-          ret.extFlags |= HyundaiExtFlags.CANFD_ALT_BLINKER_STALKS.value
-
 
       if ret.flags & HyundaiFlags.CANFD_HDA2:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_LKA_STEERING.value
@@ -173,9 +130,17 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
       if ret.flags & HyundaiFlags.CANFD_CAMERA_SCC:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
-        if params.get_bool("HyundaiCanfdClusterDirectTx"):
-          ret.flags |= HyundaiFlags.CANFD_CLUSTER_DIRECT_TX.value
-          ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_CLUSTER_DIRECT_TX.value
+
+      # CanfdBlinkerKick: ATC turn signal through the parking ECU's SPAS2 BLINKER_CONTROL. Panda admits 0x7B1 UDS and
+      # SPAS1/SPAS2 only with this flag, on the ECAN it derives from HDA2/CAMERA_SCC (must match CanBus here).
+      if params.get_int(KICK_PARAM) > 0:
+        panda_ecan = 1 if (ret.flags & HyundaiFlags.CANFD_HDA2 and not ret.flags & HyundaiFlags.CANFD_CAMERA_SCC) else 0
+        withheld = kick_unavailable(fingerprint, CAN.ECAN, panda_ecan)
+        if not withheld:
+          ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_BLINKER_KICK.value
+          print(f"$$$CANFD BLINKER_KICK enabled (ECAN={CAN.ECAN}, ACAN={CAN.ACAN})")
+        else:
+          print(f"$$$CANFD BLINKER_KICK not enabled: {withheld}")
 
     else:
       # Shared configuration for non CAN-FD cars
@@ -275,25 +240,6 @@ class CarInterface(CarInterfaceBase):
     elif ret.flags & HyundaiFlags.FCEV:
       ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.FCEV_GAS.value
 
-    # Only explicitly configured, ACC-less classic-CAN adapters use the new
-    # protocol. The toggle leaves all existing vehicle paths unchanged otherwise.
-    pedal_interceptor_params = PEDAL_INTERCEPTOR_PARAMS.get(candidate)
-    if (ret.flags & HyundaiFlags.CC_ONLY_CAR and pedal_interceptor_params is not None and
-        params.get_bool("CommaPedalEnabled") and
-        not ret.flags & (HyundaiFlags.CANFD | HyundaiFlags.LEGACY | HyundaiFlags.CAMERA_SCC) and
-        fingerprint[PEDAL_INTERCEPTOR_BUS].get(PEDAL_INTERCEPTOR_SENSOR_ADDR) == 6 and
-        not any(addr in fingerprint[bus] for bus in (0, 2) for addr in (0x420, 0x421))):
-      ret.flags |= HyundaiFlags.PEDAL_INTERCEPTOR.value
-      ret.enableGasInterceptorDEPRECATED = True
-      ret.alphaLongitudinalAvailable = True
-      ret.openpilotLongitudinalControl = True
-      ret.pcmCruise = False
-      ret.radarUnavailable = True
-      ret.autoResumeSng = False
-      ret.minEnableSpeed = pedal_interceptor_params.min_enable_speed
-      ret.safetyConfigs[-1].safetyParam |= (HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.PEDAL_INTERCEPTOR).value
-      ret.safetyConfigs[-1].safetyParam |= pedal_interceptor_params.safety_profile
-
     # Car specific configuration overrides
 
     if candidate == CAR.KIA_OPTIMA_G4_FL:
@@ -305,21 +251,26 @@ class CarInterface(CarInterfaceBase):
 
     return ret
 
+  def update(self, can_packets):
+    # CanfdBlinkerKick reads the raw stock SPAS stream, APRK replies and the 0x3C1 lever (CRC, counter, timing)
+    kick = getattr(getattr(self, 'CC', None), 'blinker_kick', None)
+    if kick is not None:
+      kick.observe(can_packets)
+    return super().update(can_packets)
+
   @staticmethod
   def init(CP, can_recv, can_send):
 
     Params().put_int('LongitudinalPersonalityMax', 4)
 
-    params = Params()
-    bosch_passive = bool(CP.extFlags & HyundaiExtFlags.BOSCH_RADAR) and params.get_int("EnableRadarTracks") > 0
-    pedal_interceptor = get_pedal_interceptor_params(CP) is not None
-    if CP.openpilotLongitudinalControl and not (CP.flags & HyundaiFlags.CANFD_CAMERA_SCC) and not pedal_interceptor and not bosch_passive:
+    if CP.openpilotLongitudinalControl and not (CP.flags & HyundaiFlags.CANFD_CAMERA_SCC):
       addr, bus = 0x7d0, 0
       if CP.flags & HyundaiFlags.CANFD_HDA2.value:
         addr, bus = 0x730, CanBus(CP).ECAN
       disable_ecu(can_recv, can_send, bus=bus, addr=addr, com_cont_req=b'\x28\x83\x01')
 
-    if params.get_int("EnableRadarTracks") > 0 and not CP.flags & HyundaiFlags.CANFD and not pedal_interceptor and not bosch_passive:
+    params = Params()
+    if params.get_int("EnableRadarTracks") > 0 and not CP.flags & HyundaiFlags.CANFD:
       result = enable_radar_tracks(CP, can_recv, can_send)
       params.put_bool("EnableRadarTracksResult", result)
 

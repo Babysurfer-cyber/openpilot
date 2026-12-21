@@ -303,25 +303,6 @@
             <button id="btnCloseModelLibrary" class="btn" type="button"></button>
           </div>
           <div id="modelLibraryEditor"></div>
-          <section id="egpuModelCard" class="egpu-model-card" hidden aria-live="polite">
-            <div class="egpu-model-card__icon" aria-hidden="true">HB</div>
-            <div class="egpu-model-card__body">
-              <div class="egpu-model-card__heading">
-                <strong id="egpuModelTitle">eGPU big model</strong>
-                <span id="egpuModelState" class="egpu-model-card__state">Checking</span>
-              </div>
-              <p id="egpuModelDetail" class="egpu-model-card__detail"></p>
-              <p id="egpuModelRecovery" class="egpu-model-card__detail" hidden></p>
-              <div id="egpuModelProgress" class="egpu-model-card__progress" hidden>
-                <div class="egpu-model-card__track"><span id="egpuModelProgressBar"></span></div>
-              </div>
-              <div class="egpu-model-card__footer">
-                <span id="egpuModelAmount" class="egpu-model-card__amount"></span>
-                <a id="egpuModelDiagnostics" class="btn egpu-model-card__action" href="/api/egpu/model/diagnostics" download hidden>Download diagnostics</a>
-                <button id="btnEgpuCompileRestart" class="btn egpu-model-card__action" type="button" hidden>Restart &amp; compile</button>
-              </div>
-            </div>
-          </section>
         </dialog>
 
         <div id="toolsPrimaryActions" class="tools-primary-actions ui-action-grid ui-action-grid--quick mb-md" role="group" aria-label="Tools shortcuts">
@@ -368,7 +349,6 @@
               <button id="btnDeviceLang" class="btn" hidden style="display:none;">Device Lang</button>
               <button id="btnResetCalib" class="btn btn--danger">Reset Calib</button>
               <button id="btnSendTmuxLog" class="btn">capture tmux</button>
-              <button id="btnSendTmuxServerLog" class="btn">send tmux</button>
               <button id="btnDeleteVideos" class="btn btn--danger">delete all videos</button>
               <button id="btnDeleteLogs" class="btn btn--danger">delete all logs</button>
               <button id="btnRebuildAll" class="smallBtn btn--danger">Rebuild All</button>

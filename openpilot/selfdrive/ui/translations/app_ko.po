@@ -807,6 +807,18 @@ msgid "Press Resume to Exit Brake Hold"
 msgstr "브레이크 홀드를 해제하려면 RES를 누르세요"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Auto Hold Active"
+msgstr "오토홀드 작동 중"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Object Ahead"
+msgstr "전방 물체 주의"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Check Ahead and Prepare to Slow Down"
+msgstr "전방을 확인하고 감속을 준비하세요"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Press Resume to Exit Standstill"
 msgstr "정지 상태를 종료하려면 RES버튼을 누르세요"
 
@@ -1575,3 +1587,43 @@ msgstr "전방 충돌방지 보조(FCA) 이상"
 
 msgid "comma Connect is disabled"
 msgstr "comma Connect가 꺼져 있습니다"
+
+msgid "Driving Model"
+msgstr "주행 모델"
+
+msgid "download"
+msgstr "다운로드 필요"
+
+msgid "Downloading"
+msgstr "다운로드 중"
+
+msgid "Select a driving model"
+msgstr "주행 모델 선택"
+
+msgid "Applies after the next reboot. Scarab and K-model Nav compile on first use."
+msgstr "다음 재부팅 후 적용됨. Scarab과 K-model Nav는 처음 사용할 때 컴파일함."
+
+msgid "The selected model failed to start. Using CD210."
+msgstr "선택한 모델 시작 실패 · CD210 사용 중"
+
+msgid "The sunnypilot model is not downloaded. Using Scarab."
+msgstr "sunnypilot 모델이 받아지지 않아 Scarab 사용 중"
+
+msgid "sunnypilot models download while the car is off and online."
+msgstr "sunnypilot 모델은 시동이 꺼져 있고 인터넷에 연결된 동안 다운로드함"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "ECO"
+msgstr "연비"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "SAFE"
+msgstr "안전"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "NORM"
+msgstr "일반"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "FAST"
+msgstr "고속"

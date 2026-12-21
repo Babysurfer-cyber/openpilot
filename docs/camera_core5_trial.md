@@ -109,7 +109,7 @@ wait, 28.3% main-thread CPU allocation and 13.8 Hz redraws. This motivates the
 trial, but predates recent geometry/text optimizations and does not validate
 this new mask. Its rendering timers combine geometry and drawing. No current
 C3 report establishes the new affinity, FPS improvement or model/DM impact.
-See `casper_c3_ui_after_20261003.md` for measurements and accounting limits.
+See [`casper_c3_ui_after_20261003.md`](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/casper_c3_ui_after_20261003.md) for measurements and accounting limits.
 
 Focused tests cover C3/C3X/C4 selection, independent core availability, worker
 inheritance/correction, SCHED_OTHER/nice19, and offroad/hotplug fallback. Desktop

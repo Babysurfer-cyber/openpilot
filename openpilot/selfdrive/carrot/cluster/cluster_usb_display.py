@@ -12,7 +12,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from openpilot.common.usbgpu_bus_lock import usbgpu_bus_lock
 
 from cluster_utils import clamp
 
@@ -60,8 +59,6 @@ CMD_GET_STREAM_STATUS = 122
 CMD_STOP_STREAM = 123
 DEFAULT_H264_CHUNK_SIZE = 202752
 MAX_H264_CHUNK_SIZE = 1024 * 1024
-USBGPU_H264_MAX_CHUNK_SIZE = 32 * 1024
-USBGPU_H264_CHUNK_GAP_S = 0.002
 _LIBUSB_DLL_DIR_HANDLE = None
 _LIBUSB_BACKEND = None
 
@@ -99,37 +96,6 @@ def _set_cluster_hud_connected(connected: bool) -> None:
         pass
     except Exception as exc:
         print(f"Warning: failed to update ClusterHudConnected: {exc}", flush=True)
-
-
-def _usbgpu_transfer_active() -> bool:
-    """Return whether the driving model is actively using the shared USB eGPU."""
-    try:
-        from openpilot.common.params import Params
-
-        return Params().get_bool("UsbGpuActive")
-    except ModuleNotFoundError:
-        # PC replay runs may not have openpilot's compiled params extension.
-        return False
-    except Exception as exc:
-        print(f"Warning: failed to inspect eGPU state for TURZX pacing: {exc}", flush=True)
-        return False
-
-
-def _usbgpu_reset_protected() -> bool:
-    """Avoid resetting a shared USB path while the eGPU owns active transfers."""
-    try:
-        from openpilot.common.params import Params
-
-        params = Params()
-        return params.get_bool("UsbGpuLoading") or params.get_bool("UsbGpuActive")
-    except ModuleNotFoundError:
-        # PC replay runs may not have openpilot's compiled params extension.
-        return False
-    except Exception as exc:
-        print(f"Warning: failed to inspect eGPU state before USB reset: {exc}", flush=True)
-        # On-device uncertainty must fail safe: losing display recovery is less
-        # harmful than resetting an eGPU that may be running the driving model.
-        return True
 
 
 def product_id_for_hud_mode(hud_mode: int) -> int | None:
@@ -212,8 +178,7 @@ def find_supported_usb_product(expected_product_id: int | None = None) -> int | 
     product_ids = [expected_product_id] if expected_product_id is not None else list(TURZX_USB_PRODUCT_IDS)
     for product_id in product_ids:
         try:
-            with usbgpu_bus_lock():
-                dev = usb.core.find(idVendor=TURZX_USB_VENDOR_ID, idProduct=product_id, backend=_libusb_backend())
+            dev = usb.core.find(idVendor=TURZX_USB_VENDOR_ID, idProduct=product_id, backend=_libusb_backend())
         except Exception as exc:
             print(f"TURZX USB scan failed for pid=0x{product_id:04x}: {exc}", flush=True)
             return None
@@ -357,8 +322,7 @@ class TuringUsbDisplay:
         try:
             import usb.util
 
-            with usbgpu_bus_lock():
-                usb.util.dispose_resources(self.dev)
+            usb.util.dispose_resources(self.dev)
         except Exception:
             pass
 
@@ -404,8 +368,7 @@ class TuringUsbDisplay:
         dev = None
         dev_pid = None
         for product_id in product_ids:
-            with usbgpu_bus_lock():
-                dev = usb.core.find(idVendor=TURZX_USB_VENDOR_ID, idProduct=product_id, backend=backend)
+            dev = usb.core.find(idVendor=TURZX_USB_VENDOR_ID, idProduct=product_id, backend=backend)
             if dev is not None:
                 dev_pid = product_id
                 break
@@ -416,15 +379,13 @@ class TuringUsbDisplay:
 
         if sys.platform.startswith("linux"):
             try:
-                with usbgpu_bus_lock():
-                    if dev.is_kernel_driver_active(0):
-                        dev.detach_kernel_driver(0)
+                if dev.is_kernel_driver_active(0):
+                    dev.detach_kernel_driver(0)
             except usb.core.USBError as exc:
                 print("Warning: detach_kernel_driver failed:", exc)
 
         try:
-            with usbgpu_bus_lock():
-                dev.set_configuration()
+            dev.set_configuration()
         except usb.core.USBError as exc:
             if getattr(exc, "errno", None) == errno.EACCES:
                 raise _windows_usb_access_help(exc) from exc
@@ -433,8 +394,7 @@ class TuringUsbDisplay:
             raise
 
         try:
-            with usbgpu_bus_lock():
-                usb.util.claim_interface(dev, 0)
+            usb.util.claim_interface(dev, 0)
         except usb.core.USBError as exc:
             if getattr(exc, "errno", None) == errno.EACCES:
                 raise _windows_usb_access_help(exc) from exc
@@ -458,15 +418,7 @@ class TuringUsbDisplay:
         if self.dev is None:
             raise RuntimeError("USB display is not open")
 
-        if _usbgpu_transfer_active():
-            self._send_optional_command(
-                10,
-                "sync",
-                no_ack_gap_s=0.0,
-                no_ack_drain_attempts=0,
-            )
-        else:
-            self._send_command(10, "sync")
+        self._send_command(10, "sync")
         time.sleep(USB_COMMAND_GAP_S)
         if self.display_fps > 0:
             self._send_frame_rate(self.display_fps)
@@ -593,21 +545,12 @@ class TuringUsbDisplay:
         import usb.util
 
         if self.dev is not None:
-            if _usbgpu_reset_protected():
-                print(
-                    "Skipping TURZX USB device reset while eGPU is loading or active; "
-                    "reconnecting without reset",
-                    flush=True,
-                )
-            else:
-                try:
-                    with usbgpu_bus_lock():
-                        self.dev.reset()
-                except Exception as exc:
-                    print(f"USB reset failed: {exc}")
             try:
-                with usbgpu_bus_lock():
-                    usb.util.dispose_resources(self.dev)
+                self.dev.reset()
+            except Exception as exc:
+                print(f"USB reset failed: {exc}")
+            try:
+                usb.util.dispose_resources(self.dev)
             except Exception:
                 pass
         time.sleep(1.5)
@@ -723,15 +666,6 @@ class TuringUsbDisplay:
 
         chunk_size = self._h264_chunk_size(requested_chunk_size)
         self._h264_chunk_gap_s = 0.0
-        if getattr(self, "uses_host_usb", True) and _usbgpu_transfer_active():
-            negotiated_chunk_size = chunk_size
-            chunk_size = min(chunk_size, USBGPU_H264_MAX_CHUNK_SIZE)
-            self._h264_chunk_gap_s = USBGPU_H264_CHUNK_GAP_S
-            print(
-                f"TURZX H264 eGPU coexistence pacing: chunk {negotiated_chunk_size}->{chunk_size} bytes, "
-                f"gap={self._h264_chunk_gap_s * 1000.0:.1f} ms",
-                flush=True,
-            )
         print(f"TURZX H264 stream chunk size: {chunk_size} bytes", flush=True)
         return chunk_size
 
@@ -871,29 +805,26 @@ class TuringUsbDisplay:
     def _cache_out_endpoint(self) -> None:
         import usb.util
 
-        with usbgpu_bus_lock():
-            cfg = self.dev.get_active_configuration()
-            intf = usb.util.find_descriptor(cfg, bInterfaceNumber=0)
+        cfg = self.dev.get_active_configuration()
+        intf = usb.util.find_descriptor(cfg, bInterfaceNumber=0)
         if intf is None:
             raise RuntimeError("USB interface 0 not found")
-        with usbgpu_bus_lock():
-            self._ep_out = usb.util.find_descriptor(
-                intf,
-                custom_match=lambda endpoint: usb.util.endpoint_direction(
-                    endpoint.bEndpointAddress
-                )
-                == usb.util.ENDPOINT_OUT,
+        self._ep_out = usb.util.find_descriptor(
+            intf,
+            custom_match=lambda endpoint: usb.util.endpoint_direction(
+                endpoint.bEndpointAddress
             )
+            == usb.util.ENDPOINT_OUT,
+        )
         if self._ep_out is None:
             raise RuntimeError("Could not find USB OUT endpoint")
-        with usbgpu_bus_lock():
-            self._ep_in = usb.util.find_descriptor(
-                intf,
-                custom_match=lambda endpoint: usb.util.endpoint_direction(
-                    endpoint.bEndpointAddress
-                )
-                == usb.util.ENDPOINT_IN,
+        self._ep_in = usb.util.find_descriptor(
+            intf,
+            custom_match=lambda endpoint: usb.util.endpoint_direction(
+                endpoint.bEndpointAddress
             )
+            == usb.util.ENDPOINT_IN,
+        )
         if self._ep_in is None:
             raise RuntimeError("Could not find USB IN endpoint")
 
@@ -902,8 +833,7 @@ class TuringUsbDisplay:
             return
         for _ in range(attempts):
             try:
-                with usbgpu_bus_lock():
-                    self._ep_in.read(512, timeout_ms)
+                self._ep_in.read(512, timeout_ms)
             except Exception:
                 return
 
@@ -914,8 +844,7 @@ class TuringUsbDisplay:
             if endpoint is None:
                 continue
             try:
-                with usbgpu_bus_lock():
-                    self.dev.clear_halt(endpoint.bEndpointAddress)
+                self.dev.clear_halt(endpoint.bEndpointAddress)
             except Exception:
                 pass
 
@@ -929,12 +858,10 @@ class TuringUsbDisplay:
             self._profile_add("usb.write_checked.prepare", profile_stage)
             try:
                 profile_stage = self._profile_start()
-                with usbgpu_bus_lock():
-                    self._ep_out.write(payload, timeout_ms)
+                self._ep_out.write(payload, timeout_ms)
                 self._profile_add("usb.write_checked.write", profile_stage)
                 profile_stage = self._profile_start()
-                with usbgpu_bus_lock():
-                    response = bytes(self._ep_in.read(512, timeout_ms))
+                response = bytes(self._ep_in.read(512, timeout_ms))
                 self._profile_add("usb.write_checked.read_ack", profile_stage)
                 return response
             except Exception as exc:
@@ -950,8 +877,7 @@ class TuringUsbDisplay:
             self._profile_add("usb.write_no_ack.prepare", profile_stage)
             try:
                 profile_stage = self._profile_start()
-                with usbgpu_bus_lock():
-                    self._ep_out.write(payload, timeout_ms)
+                self._ep_out.write(payload, timeout_ms)
                 self._profile_add("usb.write_no_ack.write", profile_stage)
             except Exception as exc:
                 self._raise_usb_error(error_message, exc)
@@ -1003,12 +929,10 @@ class TuringUsbDisplay:
             payload = self._build_frame_payload(command_id, frame)
             self._profile_add("usb.frame_fast.payload", profile_stage)
             profile_stage = self._profile_start()
-            with usbgpu_bus_lock():
-                self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
+            self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
             self._profile_add("usb.frame_fast.write", profile_stage)
             profile_stage = self._profile_start()
-            with usbgpu_bus_lock():
-                response = bytes(self._ep_in.read(512, USB_FRAME_TIMEOUT_MS))
+            response = bytes(self._ep_in.read(512, USB_FRAME_TIMEOUT_MS))
             self._profile_add("usb.frame_fast.read_ack", profile_stage)
             return response
 
@@ -1034,19 +958,12 @@ class TuringUsbDisplay:
             payload = self._build_frame_payload(command_id, frame)
             self._profile_add("usb.frame_no_ack.payload", profile_stage)
             profile_stage = self._profile_start()
-            with usbgpu_bus_lock():
-                self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
+            self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
             self._profile_add("usb.frame_no_ack.write", profile_stage)
 
     def _h264_chunk_size(self, requested_chunk_size: int) -> int:
         if requested_chunk_size > 0:
             return int(clamp(requested_chunk_size, 1, MAX_H264_CHUNK_SIZE))
-
-        # The response can block a shared xHCI bus for the full command timeout.
-        # eGPU coexistence already caps the actual transfer size below this
-        # default, so negotiation has no value while the driving model is active.
-        if _usbgpu_transfer_active():
-            return DEFAULT_H264_CHUNK_SIZE
 
         try:
             response = self._send_command(
@@ -1090,12 +1007,10 @@ class TuringUsbDisplay:
             self._profile_add("usb.h264.payload", profile_stage)
             try:
                 profile_stage = self._profile_start()
-                with usbgpu_bus_lock():
-                    self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
+                self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
                 self._profile_add("usb.h264.write", profile_stage)
                 profile_stage = self._profile_start()
-                with usbgpu_bus_lock():
-                    response = bytes(self._ep_in.read(512, USB_FRAME_TIMEOUT_MS))
+                response = bytes(self._ep_in.read(512, USB_FRAME_TIMEOUT_MS))
                 self._profile_add("usb.h264.read_ack", profile_stage)
                 return response
             except Exception as exc:
@@ -1140,8 +1055,7 @@ class TuringUsbDisplay:
             self._profile_add("usb.h264_no_ack.payload", profile_stage)
             try:
                 profile_stage = self._profile_start()
-                with usbgpu_bus_lock():
-                    self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
+                self._ep_out.write(payload, USB_FRAME_TIMEOUT_MS)
                 self._profile_add("usb.h264_no_ack.write", profile_stage)
             except Exception as exc:
                 self._raise_usb_error("TURZX USB H264 chunk write failed", exc)

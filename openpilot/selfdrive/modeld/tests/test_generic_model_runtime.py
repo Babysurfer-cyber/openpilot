@@ -1,9 +1,7 @@
 import copy
-import ast
 import json
 from pathlib import Path
 from types import SimpleNamespace
-import sys
 
 import numpy as np
 import pytest
@@ -96,27 +94,6 @@ def test_generic_dispatch_uploads_warps_and_feeds_back_state(monkeypatch):
     'model_call_ms': 40, 'model_call_cpu_ms': 4,
     'output_read_ms': 60, 'output_read_cpu_ms': 6,
   })
-
-
-def test_precompiled_only_boot_failure_skips_local_compilation(monkeypatch, tmp_path):
-  from openpilot.selfdrive.modeld import big_model, big_model_status, precompiled_model
-  source = Path(__file__).parents[3] / 'system/manager/build.py'
-  tree = ast.parse(source.read_text(encoding='utf8'))
-  function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'build_usbgpu_model')
-  namespace = {'Spinner': object}
-  exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
-  monkeypatch.setattr(big_model, 'selected_manifest', big_model.fetch_manifest)
-  monkeypatch.setattr(big_model, 'model_path', lambda _manifest: tmp_path / 'model.pkl')
-  monkeypatch.setattr(big_model, 'model_cache_dir', lambda: tmp_path)
-  statuses = []
-  monkeypatch.setattr(big_model_status, 'write_big_model_status', lambda *args, **kw: statuses.append((args, kw)))
-  def unavailable(*args, **kwargs):
-    raise OSError('test server offline')
-  monkeypatch.setattr(precompiled_model, 'ensure_precompiled', unavailable)
-  monkeypatch.setitem(sys.modules, 'openpilot.system.hardware.usbgpu', SimpleNamespace(check_usbgpu=lambda: None))
-  assert namespace['build_usbgpu_model'](SimpleNamespace(update=lambda *args: None)) is False
-  assert statuses[-1][0][1] == 'error'
-  assert 'using internal model' in statuses[-1][1]['detail']
 
 
 @pytest.mark.parametrize('manifest,expected', [

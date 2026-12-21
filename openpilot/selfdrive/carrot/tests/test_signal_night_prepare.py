@@ -230,7 +230,7 @@ def test_no_extrapolation_or_invalid_geometry(kind):
 
 @pytest.mark.parametrize('actuate', [False, True])
 def test_actual_planner_night_handover_and_observation_only(actuate):
-  cls, _ = planner_class((REPO/'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
+  cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
   p = cls(stop_prepare=SignalStopPrepare())
   sm = inputs(speed=15., distance=160.)
   for i in range(20):

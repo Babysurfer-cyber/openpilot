@@ -1,4 +1,8 @@
-"""Distance-domain navigation curve speeds; no camera/bump or CAN policy."""
+"""Distance-domain CarrotNavi route-turn speeds; no camera/bump or CAN policy.
+
+Ported from ajouatom/openpilot carrot-wip (dfcb8ec00, 4f5d82ffa, afc25184a, a5350e34c, fc3d9d146).
+The stock-navi route curve (vehicle_navi_curve.py) is separate and does not use this module.
+"""
 import math
 from collections.abc import Sequence
 from functools import lru_cache
@@ -35,7 +39,7 @@ def backward_route_speed(speeds: Sequence[float], step_m: float, deceleration: f
 
 @lru_cache(maxsize=16)
 def _curve_windows(count):
-  # Only the sampling grid is shared. Recompute geometry at every position.
+  # Cache only sampling indices; compute the actual road geometry every time.
   indices = np.arange(count - 2)
   spans = np.minimum(4, (count - 1 - indices) // 2)
   return spans, indices + spans, indices + 2 * spans
@@ -88,7 +92,8 @@ def route_curvatures(points: np.ndarray) -> np.ndarray:
   result[:supported] += weight * (relaxed - raw[:supported])
   # A reversal can have collinear endpoints (zero cross product), yet is a
   # genuine U-turn. Do not let either estimator turn it into a straight.
-  return np.where(local_turn >= math.radians(60), np.maximum(raw, local_turn / (2 * half_span * ROUTE_STEP_M)), result)
+  curvature: np.ndarray = np.where(local_turn >= math.radians(60), np.maximum(raw, local_turn / (2 * half_span * ROUTE_STEP_M)), result)
+  return curvature
 
 
 class RouteGeometry:

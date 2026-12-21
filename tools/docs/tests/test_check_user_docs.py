@@ -22,8 +22,10 @@ def test_mapping_is_valid():
   mapping = load_mapping(MAP_PATH)
   assert mapping["version"] == 1
   assert {rule["id"] for rule in mapping["rules"]} >= {
-    "settings-catalog-and-web", "cruise-buttons-and-shared-control", "radar", "tesla-vehicle-integration",
+    "settings-catalog-and-web", "cruise-buttons-and-shared-control", "radar",
   }
+  # ms-xy1.0: the EV6 HDA2 build has no Tesla or driver monitoring guide.
+  assert not {rule["id"] for rule in mapping["rules"]} & {"tesla-vehicle-integration", "driver-monitoring"}
 
 
 def test_mapped_code_requires_documentation():
@@ -58,17 +60,6 @@ def test_any_complete_shared_cruise_document_pair_satisfies_rule():
   assert find_missing_docs(changed, mapping) == []
 
 
-def test_tesla_vehicle_change_requires_bilingual_docs():
-  mapping = load_mapping(MAP_PATH)
-  code_path = "opendbc_repo/opendbc/car/tesla/carstate.py"
-
-  missing = find_missing_docs([code_path, "docs/user/ko/tesla.md"], mapping)
-  assert [rule["id"] for rule in missing] == ["tesla-vehicle-integration"]
-
-  changed = [code_path, "docs/user/ko/tesla.md", "docs/user/en/tesla.md"]
-  assert find_missing_docs(changed, mapping) == []
-
-
 def test_independent_rules_each_require_a_document():
   mapping = load_mapping(MAP_PATH)
   changed = [
@@ -98,7 +89,7 @@ def clear_pr_body(monkeypatch):
 def test_internal_radar_and_web_changes_are_advisory(capsys):
   assert CHECKER.main([
     "--changed-file", "openpilot/selfdrive/carrot/radar_motion/primary.py",
-    "--changed-file", "openpilot/selfdrive/carrot/web/src/features/tools/egpu_model.js",
+    "--changed-file", "openpilot/selfdrive/carrot/web/src/features/tools/model_library.js",
   ]) == 0
   output = capsys.readouterr().out
   assert "Docs review suggested [radar]" in output

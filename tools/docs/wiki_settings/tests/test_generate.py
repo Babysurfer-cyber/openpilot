@@ -85,43 +85,47 @@ class WikiSettingsGeneratorTest(unittest.TestCase):
       catalog_commit=COMMIT,
       generated_at=STAMP,
     )
-    self.assertEqual(len(result.generated_settings), 232)
-    self.assertIn("TeslaAutoSpeedLimit", result.index["settings"])
-    self.assertIn("TeslaAutoTurnSignals", result.index["settings"])
+    self.assertEqual(len(result.generated_settings), 201)
+    # ms-xy1.0: the EV6 HDA2 build has no Tesla, Comma Pedal or blinker-tool lever/indicator settings,
+    # and the ms-xy ATC has no right lane change distance.
+    for removed in ("TeslaAutoSpeedLimit", "TeslaAutoTurnSignals", "CommaPedalEnabled", "ManualLaneChangeIndicator",
+                    "ManualTurnIndicator", "AutoTurnControlRightLaneChange"):
+      self.assertNotIn(removed, result.index["settings"])
     self.assertIn("NNFF", result.index["settings"])
-    self.assertIn("CommaPedalEnabled", result.index["settings"])
     self.assertIn("AutoBlinkerControl", result.index["settings"])
     self.assertNotIn("StopGoLongAssist", result.index["settings"])
-    self.assertIn("ManualLaneChangeIndicator", result.index["settings"])
-    self.assertIn("ManualTurnIndicator", result.index["settings"])
-    self.assertIn("AutoTurnControlRightLaneChange", result.index["settings"])
     self.assertNotIn("CenterToFrontRatioEnabled", result.index["settings"])
     self.assertIn("CenterToFrontRatio", result.index["settings"])
     self.assertNotIn("SteerHandoverMode", result.index["settings"])
     self.assertIn("SignalAssistMode", result.index["settings"])
-    self.assertIn("ModelVSignalDecel", result.index["settings"])
-    self.assertIn("CruiseCoastingPercent", result.index["settings"])
-    self.assertIn("RadarTrackFlip", result.index["settings"])
-    self.assertIn("DriverMonitoringEnabled", result.index["settings"])
-    self.assertNotIn("DriverMonitoringSessionDisabled", result.index["settings"])
-    self.assertIn("DriverMonitoringMode", result.index["settings"])
+    # ms-xy1.0: settings the ms-xy control code does not read were removed.
+    self.assertNotIn("ModelVSignalDecel", result.index["settings"])
+    self.assertNotIn("CruiseCoastingPercent", result.index["settings"])
+    self.assertNotIn("RadarTrackFlip", result.index["settings"])
+    # ms-xy1.0: driver monitoring is off, so its settings are not offered.
+    for name in ("DriverMonitoringEnabled", "DriverMonitoringSessionDisabled", "DriverMonitoringMode"):
+      self.assertNotIn(name, result.index["settings"])
     self.assertIn("CarrotVisionEnabled", result.index["settings"])
-    for added in ("VehicleNaviCurveControl", "VehicleNaviCurveMppControl", "VehicleNaviRampCurveControl",
-                  "VehicleNaviCurveSpeedFactor", "VehicleNaviCurveCtrlEnd", "VehicleNaviJunctionAssist"):
-      self.assertIn(added, result.index["settings"])
-    for retired in ("ClusterHudPriority", "ClusterHudCoreMode", "ClusterHudLiveFps", "CanfdStopRetry", "DisableDM",
+    # ms-xy1.0: the driver removed the carrot-wip stock-navigation curve settings (ms-xy route curve replaces them).
+    for retired in ("VehicleNaviCurveControl", "VehicleNaviCurveMppControl", "VehicleNaviRampCurveControl",
+                    "VehicleNaviCurveSpeedFactor", "VehicleNaviCurveCtrlEnd", "VehicleNaviJunctionAssist",
+                    "ClusterHudPriority", "ClusterHudCoreMode", "ClusterHudLiveFps", "CanfdStopRetry", "DisableDM",
                     "CarrotYouTubeLive", "CarrotYouTubeQuality", "CarrotYouTubeTimestamp",
-                    "AtcPreLaneChange", "VehicleNaviAtcPreLaneChange"):
+                    "VehicleNaviAtcPreLaneChange"):
       self.assertNotIn(retired, result.index["settings"])
-    self.assertEqual(result.index["review"], {"current": 0, "needs_review": 232})
+    # ms-xy1.0: the ms-xy settings merged in P7 are generated too.
+    for added in ("AtcPreLaneChange", "AutoOvertake", "AutoTurnControlHighwayMode", "VehicleNaviRouteCurve",
+                  "FarLeadAccelSuppress", "CanfdBlinkerKickHoldMode"):
+      self.assertIn(added, result.index["settings"])
+    self.assertEqual(result.index["review"], {"current": 0, "needs_review": 201})
     self.assertEqual(result.index["locales"], ["ko", "en", "zh"])
-    self.assertEqual(len(result.pages), (232 * 3) + 2)
+    self.assertEqual(len(result.pages), (201 * 3) + 2)
     setting_pages = {
       name: text
       for name, text in result.pages.items()
       if GENERATOR.GENERATED_PAGE_RE.fullmatch(name)
     }
-    self.assertEqual(len(setting_pages), 232 * 3)
+    self.assertEqual(len(setting_pages), 201 * 3)
     self.assertTrue(all(text.count("<!-- CARROT:SETTING:BEGIN ") == 1 for text in setting_pages.values()))
     for name, text in result.pages.items():
       if name.endswith(".md"):
@@ -146,7 +150,7 @@ class WikiSettingsGeneratorTest(unittest.TestCase):
     catalog_page = result.pages[GENERATOR.CATALOG_PAGE_NAME]
     self.assertIn(
       "https://github.com/ajouatom/openpilot/wiki/"
-      + quote("KO-상시-조향", safe="-._~"),
+      + quote("KO-차선변경-조향토크-사용", safe="-._~"),  # ms-xy1.0: AlwaysLateral is gone
       catalog_page,
     )
     self.assertIn("### 주행 제어\n\n#### 시작·오토\n\n##### 시작 동작", catalog_page)

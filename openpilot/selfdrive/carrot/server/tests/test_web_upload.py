@@ -261,13 +261,13 @@ def test_carrot_runtime_contains_no_legacy_ftp_code():
   assert findings == []
 
 
-def test_carrot_man_sends_diagnostics_to_dsm_and_carrot_logs():
+def test_carrot_man_sends_no_automatic_web_diagnostics():
+  # ms-xy removed every automatic diagnostics upload; the driver also removed the manual console-log upload.
   carrot_man = (Path(__file__).resolve().parents[2] / "carrot_man.py").read_text(encoding="utf-8")
-  assert "def send_tmux_web(" in carrot_man
-  assert "def send_tmux_carrot_logs(" in carrot_man
-  assert 'self.send_tmux_carrot_logs("onroad", send_settings = True)' in carrot_man
-  assert "self.send_tmux_carrot_logs(pending_tmux_reason, send_settings = False)" in carrot_man
-  assert 'self.send_tmux_carrot_logs("tmux_send")' in carrot_man
+  assert "send_tmux_web(" not in carrot_man
+  assert "send_tmux_carrot_logs(" not in carrot_man
+  assert "send_tmux_discord(" not in carrot_man
+  assert "pending_tmux_reason" not in carrot_man
   assert "using tmux web fallback" not in carrot_man
 
 

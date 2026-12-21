@@ -3,7 +3,10 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
+
+from openpilot.common.constants import CV
 
 from openpilot.selfdrive.controls.lib.steer_ratio import resolve_vehicle_model_steer_ratio
 from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate, lateral_vehicle_parameters
@@ -28,8 +31,8 @@ def test_invalid_custom_ratio_uses_live_scaling(invalid_custom):
   assert resolve_vehicle_model_steer_ratio(14.75, 80.0, invalid_custom) == pytest.approx(11.8)
 
 
-@pytest.mark.parametrize("is_vw_meb", [False, True])
-def test_controlsd_applies_live_setting_changes_to_vehicle_model(is_vw_meb):
+@pytest.mark.parametrize("link_class", [0, 1])
+def test_controlsd_applies_live_setting_changes_to_vehicle_model(link_class):
   # Execute the production state_control prefix through VM.update_params.
   # This covers the actual setting reads and wiring without hardware/IPC.
   path = Path(__file__).parents[1] / "controlsd.py"
@@ -41,9 +44,10 @@ def test_controlsd_applies_live_setting_changes_to_vehicle_model(is_vw_meb):
   method.body = method.body[:end + 1]
   module = ast.Module(body=[method], type_ignores=[])
   namespace = {"resolve_vehicle_model_steer_ratio": resolve_vehicle_model_steer_ratio,
-               "lateral_vehicle_parameters": lateral_vehicle_parameters}
+               "lateral_vehicle_parameters": lateral_vehicle_parameters, "np": np, "CV": CV}
   exec(compile(module, str(path), "exec"), namespace)
-  settings = {"CustomSR": 0.0, "SteerRatioRate": 100.0}
+  # ms-xy1.0: ms-xy also reads CustomSRLocalHigh and the road class for its local-road ratio.
+  settings = {"CustomSR": 0.0, "SteerRatioRate": 100.0, "CustomSRLocalHigh": 0.0}
   live = SimpleNamespace(stiffnessFactor=0.69, steerRatio=14.97, valid=True, sensorValid=True,
                          posenetValid=True, angleOffsetDeg=0.0, roll=0.0)
   class Messages(dict):
@@ -52,12 +56,13 @@ def test_controlsd_applies_live_setting_changes_to_vehicle_model(is_vw_meb):
     def all_checks(self, _services):
       return True
   updates = []
-  instance = SimpleNamespace(is_vw_meb=is_vw_meb,
-                             lateral_startup=LateralStartupGate(ready=True),
+  instance = SimpleNamespace(lateral_startup=LateralStartupGate(ready=True),
                              CP=SimpleNamespace(steerRatio=15.0),
-                             sm=Messages(carState=SimpleNamespace(), liveParameters=live),
+                             sm=Messages(carState=SimpleNamespace(vEgo=25.0, navLinkClass=link_class),
+                                         liveParameters=live, carrotMan=SimpleNamespace(linkClass=link_class)),
                              params=SimpleNamespace(get_float=lambda key: settings[key]),
-                             VM=SimpleNamespace(update_params=lambda stiff, sr: updates.append((stiff, sr))))
+                             VM=SimpleNamespace(update_geometry=lambda ratio: None,
+                                                update_params=lambda stiff, sr: updates.append((stiff, sr))))
   for custom, rate, learned, expected in [(0, 100, 14.97, 14.97), (159, 30, 14.97, 15.9),
                                          (200, 30, 14.97, 20.0), (0, 30, 14.97, 4.491),
                                          (0, 100, 15.1, 15.1), (0, 0, 15.1, 15.1)]:
@@ -65,3 +70,10 @@ def test_controlsd_applies_live_setting_changes_to_vehicle_model(is_vw_meb):
     live.steerRatio = learned
     namespace["state_control"](instance)
     assert updates[-1] == pytest.approx((0.69, expected))
+
+
+def test_controlsd_keeps_the_ms_xy_local_road_ratio():
+  path = Path(__file__).parents[1] / "controlsd.py"
+  source = path.read_text(encoding="utf-8")
+  assert 'resolve_vehicle_model_steer_ratio(lp.steerRatio, self.params.get_float("SteerRatioRate"), 0.0)' in source
+  assert 'self.params.get_float("CustomSRLocalHigh")' in source

@@ -109,7 +109,7 @@ class Intent:
 
 class Monitor:
   def __init__(self):
-    from tools.jetlink.blink_owner import Owner
+    from tools.blinker.blink_owner import Owner
     self.output_owner = Owner('S3 BLE')
     self.client = Bluez()
     self.exchange_lock = asyncio.Lock()
@@ -210,7 +210,7 @@ class Monitor:
     self.sent_sequences.append(self.intent.seq)
 
   async def renew_hold(self, key):
-    from tools.jetlink.blink_owner import external_output_allowed
+    from tools.blinker.blink_owner import external_output_allowed
     # Renew an acknowledged hold before a potentially slow ATT metadata read.
     # The board still enforces its local CAN, driver and ownership guards.
     if (not self.board_report or not self.worker or not self.output_owner.held or
@@ -233,8 +233,8 @@ class Monitor:
     return op
 
   async def exchange(self, key):
-    from tools.jetlink.blink_owner import external_output_allowed
-    from tools.jetlink.blink_protocol import Process  # noqa: TID251 -- shared standalone indicator worker
+    from tools.blinker.blink_owner import external_output_allowed
+    from tools.blinker.blink_protocol import Process  # noqa: TID251 -- shared standalone indicator worker
     from openpilot.common.params import Params
     if self.params is None:
       self.params = Params()

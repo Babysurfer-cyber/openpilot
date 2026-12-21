@@ -1,8 +1,8 @@
-"""Opt-in camera signal comparison. Only logMessage output; never controls.
+"""CPU traffic-signal observer entrypoint and offline color-comparison helpers.
 
-The learned classifier does NOT identify the applicable lane's traffic light.
-Its intentionally unchanged blind search can select brake lamps/signs. Preserve
-the selected region, score, frame identity and timing for subsequent review.
+SignalAssistMode selects the source branch's production CPU tracker. The legacy
+learned color scanner remains an offline comparison helper, never the runtime
+recognition backend and never a replacement for the driving model.
 """
 import argparse
 import hashlib
@@ -142,9 +142,7 @@ def next_delay(work_wall, work_cpu):
 def configure_worker_scheduling():
   # The manager's spawn launcher can create logging/IPC threads before main().
   # Linux affinity/nice are per-thread; include those existing threads too.
-  # Keep the nice19 signal observer off core3 (pandad CAN/SPI) when cores 0..2 are permitted.
-  current = os.sched_getaffinity(0)
-  allowed = (current & {0, 1, 2}) or (current & {0, 1, 2, 3})
+  allowed = os.sched_getaffinity(0) & {0, 1, 2, 3}
   if not allowed:
     raise RuntimeError('no permitted little CPU for signal observer')
   for task in Path('/proc/self/task').iterdir():
@@ -158,98 +156,48 @@ def configure_worker_scheduling():
 
 
 def run(directory=DIRECTORY, duration=None):
-  Path(directory).mkdir(parents=True, exist_ok=True)
-  from openpilot.selfdrive.carrot.signal_mode import signal_mode
-  if Path(directory) == DIRECTORY and signal_mode() == 2:
-    from openpilot.selfdrive.modeld.signal_tracking_shadow import run as run_tracking
-    return run_tracking(directory, duration, comparison_override=True)
-  from openpilot.selfdrive.modeld.signal_neural_shadow import neural_requested, run as run_neural
-  if neural_requested(directory):
-    return run_neural(directory, duration)
+  # The original branch's production fallback is its lightweight CPU tracker.
+  # This C3 port deliberately has no neural backend or private model dependency.
   from openpilot.selfdrive.modeld.signal_tracking_shadow import tracking_requested, run as run_tracking
   if tracking_requested(directory):
     return run_tracking(directory, duration)
-  import sys
-  import fcntl
-  directory = Path(directory)
-  if not requested(directory):
-    return
-  directory.mkdir(parents=True, exist_ok=True)
-  with (directory / 'worker.lock').open('w') as lock:
+
+
+def prepare_runtime():
+  from openpilot.selfdrive.modeld.signal_dependencies import ensure_opencv, clear_observations
+  from openpilot.common.swaglog import cloudlog
+  clear_observations()
+  # A missing wheel/network never stalls the driving model or creates a rapid
+  # manager restart loop. Three bounded attempts, then wait until disabled.
+  for delay in (0, 30, 120):
+    until = time.monotonic() + delay
+    while time.monotonic() < until:
+      if not requested():
+        return False
+      time.sleep(max(0., min(1., until-time.monotonic())))
+    if not requested():
+      return False
     try:
-      fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-      return
-    configure_worker_scheduling()
-    for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
-      os.environ[name] = '1'
-    sys.path.insert(0, '/data/signal-model-shadow/runtime')
-    import onnxruntime as ort
-    from msgq.visionipc import VisionIpcClient, VisionStreamType
-    from openpilot.common.swaglog import cloudlog
-    path, meta = validate_artifact(directory)
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 1
-    options.inter_op_num_threads = 1
-    options.add_session_config_entry('session.intra_op.allow_spinning', '0')
-    session = ort.InferenceSession(str(path), options, providers=['CPUExecutionProvider'])
-    client = VisionIpcClient('camerad', VisionStreamType.VISION_STREAM_ROAD, True)
-    start = time.monotonic()
-    cloudlog.event('signalColorShadowLoaded', **meta, runtime=ort.__version__, pid=os.getpid(),
-                   max_hz=1, target_cpu_duty=.25, stream='road', nv12='bt601_limited',
-                   reference_width=1344, reference_height=760, candidates=667)
-    previous_id = None
-    while requested(directory) and (duration is None or time.monotonic() - start < duration):
-      if not client.is_connected() and not client.connect(False):
-        time.sleep(1)
-        continue
-      frame = client.recv(timeout_ms=100)
-      if frame is None:
-        time.sleep(.1)
-        continue
-      frame_id, eof = int(client.frame_id), int(client.timestamp_eof)
-      if frame_id == previous_id:
-        time.sleep(.05)
-        continue
-      previous_id = frame_id
-      work_start, cpu_start = time.monotonic(), time.process_time()
-      input_age = (time.monotonic_ns() - eof) / 1e6
-      if input_age < 0 or input_age > 300:
-        cloudlog.event('signalColorShadowSkipped', frame_id=frame_id, timestamp_eof=eof,
-                       reason='stale_input', input_age_ms=input_age)
-        time.sleep(1)
-        continue
-      rgb = rgb_from_nv12(frame.data, frame.width, frame.height, frame.stride, frame.uv_offset)
-      if int(frame.frame_id) != frame_id:
-        cloudlog.event('signalColorShadowSkipped', frame_id=frame_id, timestamp_eof=eof,
-                       reason='buffer_reused_during_copy')
-        time.sleep(1)
-        continue
-      candidates = scan_image(rgb, session)
-      elapsed, cpu = time.monotonic() - work_start, time.process_time() - cpu_start
-      age = (time.monotonic_ns() - eof) / 1e6
-      record = {'mode': 'camera_comparison_only', 'model_sha256': MODEL_SHA256, 'stream': 'road',
-                'frame_id': frame_id, 'timestamp_eof': eof, 'recorded_monotonic_ns': time.monotonic_ns(),
-                'source_width': int(frame.width), 'source_height': int(frame.height),
-                'reference_width': 1344, 'reference_height': 760, 'input_age_ms': input_age,
-                'result_age_ms': age, 'work_ms': elapsed * 1000, 'cpu_ms': cpu * 1000,
-                'next_delay_s': next_delay(elapsed, cpu), 'candidates': candidates,
-                **result_fields(candidates, age)}
-      cloudlog.event('signalColorShadow', **record)
-      temporary = directory / 'latest.tmp'
-      temporary.write_text(json.dumps(record))
-      temporary.replace(directory / 'latest.json')
-      time.sleep(next_delay(elapsed, cpu))
+      configure_worker_scheduling()
+      ensure_opencv()
+      return True
+    except Exception:
+      clear_observations()
+      cloudlog.exception('signalObserverDependencyUnavailable')
+  return False
 
 
 def main():
   # Manager calls main without CLI arguments. Latch ordinary failures until a
   # disable/ignition restart; manager otherwise re-launches exited processes.
   try:
-    run()
+    if prepare_runtime():
+      run()
   except Exception:
     from openpilot.common.swaglog import cloudlog
     cloudlog.exception('signalColorShadowDisabled; original control unchanged')
+  from openpilot.selfdrive.modeld.signal_dependencies import clear_observations
+  clear_observations()
   while requested():
     time.sleep(1)
 

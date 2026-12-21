@@ -255,7 +255,7 @@ def test_parse_live_navi_reuses_unchanged_components_within_session():
     "session_id": "session",
     "connected": True,
     "items": {
-      "guidance_current": _record({"distance_m": 320, "main_text": "First"}, 1, 100.0),
+      "guidance_current": _record({"distance_m": 320, "turn_type": 12, "main_text": "First"}, 1, 100.0),
       "route": route_record,
     },
   }, publish_mono_ns=100_100_000_000)
@@ -267,7 +267,7 @@ def test_parse_live_navi_reuses_unchanged_components_within_session():
     "session_id": "session",
     "connected": True,
     "items": {
-      "guidance_current": _record({"distance_m": 300, "main_text": "Second"}, 2, 100.1),
+      "guidance_current": _record({"distance_m": 300, "turn_type": 12, "main_text": "Second"}, 2, 100.1),
       "route": route_record,
     },
   }, publish_mono_ns=100_200_000_000)

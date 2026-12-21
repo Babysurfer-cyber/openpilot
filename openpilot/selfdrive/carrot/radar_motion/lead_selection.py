@@ -27,7 +27,7 @@ PRIMARY_ROW_MAX_DREL_DELTA_M = 8.0
 CUTIN_PRIMARY_FUTURE_MARGIN_M = 2.0
 FRONT_CUT_IN_MIN_DPATH_RATE_MPS = 0.75
 # Front-radar azimuth is coarse enough that a parallel adjacent target can
-# appear to move inward by nearly a metre without actually approaching the
+# appear to move inward by nearly a meter without actually approaching the
 # ego corridor. Do not control on a forecast-only entry until the measured
 # target body is within 0.40 m of the path-overlap boundary.
 FRONT_PREDICTED_CUTIN_MAX_ABS_DPATH_M = 2.20

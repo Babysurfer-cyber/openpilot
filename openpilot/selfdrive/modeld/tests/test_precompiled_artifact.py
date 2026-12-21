@@ -1,4 +1,3 @@
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +8,6 @@ import pytest
 
 from openpilot.selfdrive.modeld.precompiled_artifact import load_artifact, prepare_jit
 from openpilot.selfdrive.modeld.generic_model_runtime import model_metadata
-from openpilot.selfdrive.modeld.precompiled_model import validate_catalog
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 
 
@@ -75,20 +73,3 @@ def test_retargetable_dispatch_is_compiled_before_use(monkeypatch):
   assert calls == [original]
 
 
-@pytest.mark.parametrize('serialization,artifact_format,valid', [
-  ('persistent-buffer-v1', 'comma-generic-onnx', True),
-  ('oob-v1', 'comma-generic-onnx', True),
-  ('persistent-buffer-v1', 'comma-run-model', False),
-  ('unknown', 'comma-generic-onnx', False),
-])
-def test_catalog_serialization_is_explicit(serialization, artifact_format, valid):
-  artifact = {'sha256': 'a' * 64, 'size': 1, 'url': 'artifact'}
-  value = {'protocol': 1, 'format': artifact_format, 'serialization': serialization, 'gpu_arch': 'gfx1200',
-           'frame_skip': 4, 'camera_resolutions': [[1928, 1208], [1344, 760]],
-           'model_sha256': 'a' * 64, 'onnx_sha256': 'a' * 64,
-           'pickle': copy.deepcopy(artifact), 'runtime': copy.deepcopy(artifact)}
-  if valid:
-    assert validate_catalog(value, 'a' * 64, 'https://nas.example/precompiled.json') is value
-  else:
-    with pytest.raises(ValueError, match='serialization'):
-      validate_catalog(value, 'a' * 64, 'https://nas.example/precompiled.json')

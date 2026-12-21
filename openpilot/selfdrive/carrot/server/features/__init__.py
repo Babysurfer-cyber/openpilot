@@ -9,9 +9,9 @@ from . import (
   carrot_navi,
   cars,
   dashcam,
-  egpu_model,
   intro,
   mapbox_tokens,
+  model_library,
   navigation,
   obd_diag,
   params,
@@ -60,7 +60,7 @@ def register_all(app: web.Application) -> None:
   system.register(app)
   terminal.register(app)
   dashcam.register(app)
-  egpu_model.register(app)
+  model_library.register(app)
   screenrecord.register(app)
   tools.register(app)
   xiaoge.register(app)

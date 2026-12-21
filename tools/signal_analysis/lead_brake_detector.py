@@ -25,7 +25,9 @@ class LeadBrakeDetector:
     self.reset()
     return dict(state='unknown', reason=reason, box=None)
 
-  def process(self, rgb, stamp, lead, vision, car, calibration):
+  def process(self, rgb, stamp, lead, vision, car, calibration, *, focal=None):
+    # ms-xy1.0: focal is the road camera focal length scaled to the 1344x760 reference image (signal_camera).
+    # None keeps the C4 road camera, as before; a C3X frame arrives scaled with its own focal length.
     try:
       distance, lateral = float(lead['dRel']), -float(lead['yRel'])
       yaw, steer, speed = float(car['yawRate']), float(car['steeringAngleDeg']), float(car['vEgo'])
@@ -48,7 +50,14 @@ class LeadBrakeDetector:
       if rpy.shape != (3,) or not np.isfinite(rpy).all() or not .7 <= height <= 2.2:
         return self.unknown('uncalibrated')
       # Restricted to the C4 road camera geometry used by the supplying worker.
-      p = DEVICE_CAMERAS[('mici', 'os04c10')].fcam.intrinsics @ view_frame_from_device_frame @ rot_from_euler(rpy[None, :])[0]
+      intrinsics = DEVICE_CAMERAS[('mici', 'os04c10')].fcam.intrinsics
+      if focal is not None:
+        # ms-xy1.0: the reference image keeps its center at (672, 380) for every supported camera.
+        focal = float(focal)
+        if not math.isfinite(focal) or focal <= 0:
+          return self.unknown('uncalibrated')
+        intrinsics = np.array([[focal, 0., 672.], [0., focal, 380.], [0., 0., 1.]])
+      p = intrinsics @ view_frame_from_device_frame @ rot_from_euler(rpy[None, :])[0]
       points = np.array([p @ [depth, lateral+y, height-z] for y in (-.27, .27) for z in (1.25, 1.9)])
       if (points[:, 2] <= 0).any():
         return self.unknown('projection')
@@ -64,7 +73,7 @@ class LeadBrakeDetector:
       candidates = []
       for c in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = cv2.boundingRect(c)
-        if (cv2.contourArea(c) >= 4 and 2.2 <= w/max(h, 1) <= 18 and .07 <= w*depth/1141.5 <= .7
+        if (cv2.contourArea(c) >= 4 and 2.2 <= w/max(h, 1) <= 18 and .07 <= w*depth/intrinsics[0, 0] <= .7
             and x > 0 and y > 0 and x+w < x2-x1 and y+h < y2-y1):
           candidates.append([int(x+x1), int(y+y1), int(x+x1+w), int(y+y1+h)])
       if len(candidates) != 1:

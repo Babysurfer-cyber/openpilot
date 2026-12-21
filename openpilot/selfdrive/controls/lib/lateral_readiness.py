@@ -65,7 +65,10 @@ def lateral_inputs_ready(sm, CS):
   # The lane planner is an additional input when it requests lane-line use.
   # A missing planner cannot supply this flag; model-only control still needs
   # all of the common lateral inputs above.
-  if sm['lateralPlan'].useLaneLines:
+  # ms-xy1.0: the ms-xy controls follow the laneless model curvature, so a process
+  # that does not subscribe to lateralPlan has no lane-line input to confirm.
+  services = getattr(sm, 'services', None)
+  if (services is None or 'lateralPlan' in services) and sm['lateralPlan'].useLaneLines:
     plan = sm['lateralPlan']
     if not service_ready(sm, 'lateralPlan') or not plan.mpcSolutionValid:
       return False

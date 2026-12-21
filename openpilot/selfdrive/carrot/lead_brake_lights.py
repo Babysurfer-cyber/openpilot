@@ -3,6 +3,7 @@ import json
 import math
 from pathlib import Path
 import time
+from openpilot.selfdrive.carrot.signal_camera import REFERENCE_SIZE, SUPPORTED_SIZES
 
 PARAM = 'LeadBrakeLights'
 PATH = Path('/dev/shm/carrot_lead_brake_lights.json')
@@ -37,7 +38,8 @@ def display_result(record, now, camera_frame):
   """No display hold: stale, wrong-camera or unrequested data disappears."""
   try:
     fid, stamp, width, height, wide = camera_frame
-    if (wide or (width, height) != (1344, 760) or record['version'] != 1
+    # The box is in the observer's 1344 x 760 reference image; C3X road frames are 1928 x 1208.
+    if (wide or (width, height) not in SUPPORTED_SIZES or record['version'] != 1
         or record['control_permission'] is not False or not 0 <= now-stamp <= .35
         or not 0 <= now-record['timestamp'] <= .35 or abs(stamp-record['timestamp']) > .25
         or abs(fid-record['frame_id']) > 5 or record['state'] not in ('candidate', 'unknown')):
@@ -45,7 +47,7 @@ def display_result(record, now, camera_frame):
     box = record.get('box')
     if box is not None:
       if (len(box) != 4 or not all(isinstance(x, (float, int)) and math.isfinite(x) for x in box)
-          or not 0 <= box[0] < box[2] <= width or not 0 <= box[1] < box[3] <= height):
+          or not 0 <= box[0] < box[2] <= REFERENCE_SIZE[0] or not 0 <= box[1] < box[3] <= REFERENCE_SIZE[1]):
         return None
     return record
   except (KeyError, TypeError, ValueError, OverflowError):
@@ -72,6 +74,20 @@ class BrakeDisplayReader:
       except (OSError, ValueError):
         self.record = None
     return display_result(self.record, now, camera_frame)
+
+
+def reference_focal(sm):
+  """ms-xy1.0: the ms-xy tracking worker scales C3X road frames to 1344x760 (signal_camera); scale the focal length
+  the same way. None when the road camera is unknown or its messages are not fresh."""
+  try:
+    if not all(sm.seen[k] and sm.valid[k] for k in ('roadCameraState', 'deviceState')):
+      return None
+    from openpilot.common.transformations.camera import DEVICE_CAMERAS
+    from openpilot.selfdrive.carrot.signal_camera import reference_focal as scaled_focal
+    config = DEVICE_CAMERAS.get((str(sm['deviceState'].deviceType), str(sm['roadCameraState'].sensor)))
+    return None if config is None else scaled_focal(config.fcam)
+  except (KeyError, AttributeError, ValueError):
+    return None
 
 
 class BrakeRuntime:
@@ -107,7 +123,9 @@ class BrakeRuntime:
       if self.sm is None:
         import openpilot.cereal.messaging as messaging
         from tools.signal_analysis.lead_brake_detector import LeadBrakeDetector
-        self.sm = messaging.SubMaster(['radarState', 'modelV2', 'carState', 'liveCalibration'])
+        # ms-xy1.0: roadCameraState and deviceState name the road camera, as signal_stop_prepare_runtime does.
+        self.sm = messaging.SubMaster(['radarState', 'modelV2', 'carState', 'liveCalibration',
+                                       'roadCameraState', 'deviceState'])
         self.detector = LeadBrakeDetector()
       self.sm.update(0)
       topics = ('radarState', 'modelV2', 'carState', 'liveCalibration')
@@ -115,10 +133,15 @@ class BrakeRuntime:
       fresh = all(self.sm.seen[k] and self.sm.valid[k]
                   and 0 <= now-self.sm.logMonoTime[k]/1e9 <= (2. if k == 'liveCalibration' else .25)
                   for k in topics)
-      if fresh:
+      focal = reference_focal(self.sm) if fresh else None
+      if focal is not None:
         result = self.detector.process(rgb, stamp, self.sm['radarState'].leadOne.to_dict(),
                                        self.sm['modelV2'].leadsV3[0].to_dict() if self.sm['modelV2'].leadsV3 else {},
-                                       self.sm['carState'].to_dict(), self.sm['liveCalibration'].to_dict())
+                                       self.sm['carState'].to_dict(), self.sm['liveCalibration'].to_dict(),
+                                       focal=focal)
+      elif fresh:
+        self.detector.reset()
+        result['reason'] = 'unknown_camera'
       else:
         self.detector.reset()
         result['reason'] = 'stale_context'

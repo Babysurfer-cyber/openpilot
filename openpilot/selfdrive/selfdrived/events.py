@@ -307,7 +307,7 @@ def audio_feedback_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 
 def torque_nn_load_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  model_name = Params().get("NNFFModelName")
+  model_name = Params().get("NNFFModelName") or ""
   if model_name == "":
     return Alert(
       "NNFF Torque Controller not available",
@@ -400,10 +400,7 @@ def modeld_lagging_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 
 def wrong_car_mode_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  text = tr("Enable Adaptive Cruise to Engage")
-  if CP.brand == "honda":
-    text = tr("Enable Main Switch to Engage")
-  return NoEntryAlert(text)
+  return NoEntryAlert(tr("Enable Adaptive Cruise to Engage"))
 
 
 def joystick_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
@@ -429,14 +426,7 @@ def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging
 
 
 def invalid_lkas_setting_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  text = tr("Toggle stock LKAS on or off to engage")
-  if CP.brand == "tesla":
-    text = tr("Switch to Traffic-Aware Cruise Control to engage")
-  elif CP.brand == "mazda":
-    text = tr("Enable your car's LKAS to engage")
-  elif CP.brand == "nissan":
-    text = tr("Disable your car's stock LKAS to engage")
-  return NormalPermanentAlert("Invalid LKAS setting", text)
+  return NormalPermanentAlert("Invalid LKAS setting", tr("Toggle stock LKAS on or off to engage"))
 
 def car_parser_result(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   params = Params()
@@ -943,17 +933,6 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.SOFT_DISABLE: soft_disable_alert("Communication Issue Between Processes"),
     ET.NO_ENTRY: comm_issue_alert,
   },
-  EventName.teslaTrafficStopWarning: {
-    ET.WARNING: Alert(
-      "BRAKE! Tesla CAN Red Light",
-      "Stopping Distance May Be Insufficient",
-      AlertStatus.critical, AlertSize.full, Priority.HIGH,
-      VisualAlert.fcw, AudibleAlert.warningSoft, 2.),
-  },
-  EventName.teslaTrafficStopTakeover: {
-    ET.SOFT_DISABLE: soft_disable_alert("Tesla CAN Traffic Signal Lost or Inconsistent"),
-    ET.NO_ENTRY: NoEntryAlert("Tesla CAN Traffic Signal Lost or Inconsistent"),
-  },
   EventName.commIssueAvgFreq: {
     ET.SOFT_DISABLE: soft_disable_alert("Low Communication Rate Between Processes"),
     ET.NO_ENTRY: NoEntryAlert("Low Communication Rate Between Processes"),
@@ -1108,6 +1087,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("Reverse Gear"),
   },
 
+
   # On cars that use stock ACC the car can decide to cancel ACC for various reasons.
   # When this happens we can no long control the car so the user needs to be warned immediately.
   EventName.cruiseDisabled: {
@@ -1183,7 +1163,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
   EventName.radarStationaryLead: {
     ET.WARNING: Alert(
-      "전방 물체 주의", "전방을 확인하고 감속을 준비하세요",
+      "Object Ahead", "Check Ahead and Prepare to Slow Down",
       AlertStatus.normal, AlertSize.mid,
       Priority.HIGH, VisualAlert.none, AudibleAlert.prompt, 2.),
   },

@@ -64,8 +64,18 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 
 def signal_color_observer(started: bool, params: Params, CP: car.CarParams) -> bool:
-  from openpilot.selfdrive.modeld.signal_color_shadow import requested
-  return started and requested()
+  from openpilot.selfdrive.carrot.signal_mode import read_mode
+  # Navigation-only mode 4 disables the camera worker as well as its transports.
+  return started and read_mode(params) in (1, 2, 3)
+
+
+class SignalObserverProcess(PythonProcess):
+  def start(self) -> None:
+    # The worker can observe a brief mode-off interval between manager polls.
+    # Retire only that normal exit; other Python processes keep their policy.
+    if self.proc is not None and self.proc.exitcode == 0:
+      self.stop()
+    super().start()
 
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
@@ -79,14 +89,6 @@ def or_(*fns):
 
 def and_(*fns):
   return lambda *args: all(fn(*args) for fn in fns)
-
-def enable_dm(started, params, CP: car.CarParams) -> bool:
-  return started or params.get_bool("IsDriverViewEnabled")
-
-def enable_dm_model(started, params, CP: car.CarParams) -> bool:
-  # The three-CANCEL session marker only pauses inference inside dmonitoringmodeld (dm_session_pause.py):
-  # restarting the process mid-drive forks this manager, which froze its loop 1-24 s on the C4 (12-14 rlogs).
-  return (started and params.get_bool("DriverMonitoringEnabled")) or params.get_bool("IsDriverViewEnabled")
 
 #def enable_connect(started, params, CP: car.CarParams) -> bool:
 #  return params.get_int("EnableConnect") > 0
@@ -140,9 +142,9 @@ procs = [
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
-  PythonProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),
-  PythonProcess("jetlinkd", "openpilot.selfdrive.modeld.jetlink.daemon", always_run, enabled=TICI, restart_if_crash=True),
-  PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", enable_dm_model, enabled=(WEBCAM or not PC)),
+  # ms-xy1.0: sunnypilot's model downloader; the bundle picked here is used by modeld from the next boot.
+  PythonProcess("models_manager", "openpilot.sunnypilot.models.manager", only_offroad),
+  SignalObserverProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, restart_if_crash=True),
   PythonProcess("soundd", "openpilot.selfdrive.ui.soundd", driverview),
@@ -155,7 +157,6 @@ procs = [
   PythonProcess("selfdrived", "openpilot.selfdrive.selfdrived.selfdrived", only_onroad),
   PythonProcess("card", "openpilot.selfdrive.car.card", only_onroad),
   PythonProcess("deleter", "openpilot.system.loggerd.deleter", always_run),
-  PythonProcess("dmonitoringd", "openpilot.selfdrive.monitoring.dm2d", enable_dm, enabled=(WEBCAM or not PC)),
   # Restart GPS without forking the running manager's IPC state.
   PythonProcess("qcomgpsd", "openpilot.system.qcomgpsd.qcomgpsd", qcomgps, enabled=TICI, spawn=True),
   PythonProcess("navd", "openpilot.selfdrive.navd.navd", only_onroad),
@@ -168,8 +169,8 @@ procs = [
   PythonProcess("plannerd", "openpilot.selfdrive.controls.plannerd", not_long_maneuver),
   PythonProcess("maneuversd", "openpilot.tools.longitudinal_maneuvers.maneuversd", long_maneuver),
   PythonProcess("lateral_maneuversd", "openpilot.tools.lateral_maneuvers.lateral_maneuversd", lat_maneuver),
-  PythonProcess("radard", "openpilot.selfdrive.carrot.radar.radard_dpath", only_onroad),
-  PythonProcess("radarcan", "openpilot.selfdrive.carrot.radar.radarcan", only_onroad),
+  # ms-xy: card publishes liveTracks; radard selects the corner-radar dPath pipeline itself (EnableCornerRadar).
+  PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
   # One PPP owner. AGNOS 20.8 runs the modem daemon as a system service.
   PythonProcess("modem", "openpilot.system.hardware.tici.modem", always_run,

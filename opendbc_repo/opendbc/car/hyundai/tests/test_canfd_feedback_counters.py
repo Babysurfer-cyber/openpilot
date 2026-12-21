@@ -11,7 +11,8 @@ def feedback(packer, name, snapshot):
   bus = SimpleNamespace(CAM=2, ECAN=0)
   if name == "TCS":
     return hyundaicanfd.create_tcs_messages(packer, bus, SimpleNamespace(tcs=snapshot))
-  state = SimpleNamespace(mdps=snapshot, adrv_0x161=None, lfa=None, steer_touch_2af=None)
+  # ms-xy1.0: the ms-xy camera SCC path forwards MDPS only once camera steering is ready.
+  state = SimpleNamespace(mdps=snapshot, adrv_0x161=None, lfa=None, steer_touch_2af=None, camera_scc_steering_ready=True)
   return hyundaicanfd.create_steering_messages_camera_scc(
     41, packer, None, bus, None, False, 0, state, 0, 0, False,
   )

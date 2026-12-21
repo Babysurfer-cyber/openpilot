@@ -231,5 +231,11 @@ class TestSoundd:
 
     assert check_selfdrive_timeout_alert(sm)
 
+  def test_ms_xy_long_chimes_play_once_and_reverse_gear_is_full_volume(self):
+    from openpilot.selfdrive.ui.soundd import MAX_VOLUME
+    assert sound_list[AudibleAlert.longEngaged] == ("tici_engaged.wav", 1, MAX_VOLUME)
+    assert sound_list[AudibleAlert.longDisengaged] == ("tici_disengaged.wav", 1, MAX_VOLUME)
+    assert sound_list[AudibleAlert.reverseGear] == ("reverse_gear.wav", 1, MAX_VOLUME)
+
   # TODO: add test with micd for checking that soundd actually outputs sounds
 

@@ -69,7 +69,7 @@ def test_standalone_discovery_advertises_new_navi_endpoint(monkeypatch):
 
   assert len(sent) == 1
   body, address = sent[0]
-  assert json.loads(body) == {"ip": "192.168.0.10", "navi_debug": 1}
+  assert json.loads(body) == {"ip": "192.168.0.10", "port": 7706, "navi_debug": 0}
   assert address == ("255.255.255.255", DISCOVERY_PORT)
 
 
@@ -232,7 +232,8 @@ def test_cluster_navi_map_fps_modes_and_automatic_bitrate_resolution():
   assert resolve_map_bitrate_kbps(1920, 1080, 30) == 12000
 
 
-def test_receiver_logs_changed_tbt_and_sdi_values(capsys):
+def test_receiver_does_not_print_guidance_text(capsys):
+  # ms-xy1.0: ms-xy logs only item presence changes (cloudlog); guidance text and SDI values are never printed.
   receiver = CarrotNaviReceiver()
   manifest = receiver.negotiate(requirements_query(), "test-app")
   streams = {stream["name"]: stream for stream in manifest["streams"] if stream["kind"] == "json"}
@@ -266,11 +267,8 @@ def test_receiver_logs_changed_tbt_and_sdi_values(capsys):
   })
 
   output = capsys.readouterr().out
-  assert output.count("[carrot_navi][TBT current]") == 1
-  assert "[carrot_navi][TBT next]" in output
-  assert '"main_text":"Turn left"' in output
-  assert "[carrot_navi][SDI]" in output
-  assert '"distance_m":420' in output
+  assert "[carrot_navi][TBT" not in output and "[carrot_navi][SDI]" not in output
+  assert "Turn left" not in output and "Turn right" not in output
 
 
 def test_receiver_preserves_latest_speed_bump_and_secondary_sdi_fields():

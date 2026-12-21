@@ -2,12 +2,28 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import time
 from typing import Any
 
 
 MAX_ROUTE_POINTS = 256
 MAX_ROAD_LIMIT_KPH = 200
 ROAD_LIMIT_STEP_KPH = 10
+CARROT_NAVI_TIMEOUT = 1.0
+# Matches the receiver's per-item heartbeat timeout, independently of service publication.
+CARROT_NAVI_ITEM_TIMEOUT = 3.0
+# OEM navigation provides speed-bump control; ignore only the app's SDI type 22.
+CARROT_NAVI_SPEED_BUMP_SDI_TYPE = 22
+
+# CarrotNavi driving modes (navigationStatus + route), independent of which items arrive.
+# The custom APK reports SafeGuiding (안심주행) as mode='guidance', guidanceActive=True with
+# routePresent=False and an explicit route.safeGuidanceAhead marker; destination guidance has
+# routePresent=True. Being connected, or receiving a route item, is not destination guidance.
+CARROT_NAVI_MODE_GUIDANCE = "guidance"          # destination route guidance
+CARROT_NAVI_MODE_REROUTING = "rerouting"        # destination route, off route / recomputing
+CARROT_NAVI_MODE_SAFE = "safe_driving"          # connected without a destination route
+CARROT_NAVI_MODE_UNKNOWN = "unknown"            # connected, navigation status missing or stale
+CARROT_NAVI_MODE_DISCONNECTED = "disconnected"  # no live CarrotNavi session
 
 
 @dataclass(frozen=True)
@@ -91,6 +107,9 @@ class CarrotNaviControl:
   off_route: bool = False
   guidance_active: bool = False
   road_category: int | None = None
+  mode: str = CARROT_NAVI_MODE_UNKNOWN
+  route_present: bool = False
+  safe_guidance_ahead: bool = False
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:
@@ -124,9 +143,14 @@ def _text(obj: Any, name: str) -> str:
     return ""
 
 
-def _meta(item: Any) -> tuple[bool, int]:
+def _meta(item: Any, now_s: float | None = None) -> tuple[bool, int]:
   meta = _get(item, "meta")
-  return bool(_get(meta, "present", False)), max(0, _int(meta, "sequence"))
+  present = _get(meta, "present", False) is True
+  if now_s is not None:
+    received = _int(meta, "receivedMonoTimeNanos")
+    age = now_s - received / 1e9
+    present = present and received > 0 and 0.0 <= age <= CARROT_NAVI_ITEM_TIMEOUT
+  return present, max(0, _int(meta, "sequence"))
 
 
 def _valid_road_limit_kph(item: Any) -> int | None:
@@ -139,8 +163,8 @@ def _valid_road_limit_kph(item: Any) -> int | None:
   ) else None
 
 
-def _guidance(item: Any, enabled: bool) -> NaviGuidanceControl:
-  present, sequence = _meta(item)
+def _guidance(item: Any, enabled: bool, now_s: float | None = None) -> NaviGuidanceControl:
+  present, sequence = _meta(item, now_s)
   present = present and enabled
   return NaviGuidanceControl(
     present=present,
@@ -153,9 +177,9 @@ def _guidance(item: Any, enabled: bool) -> NaviGuidanceControl:
   )
 
 
-def _vehicle(data: Any) -> NaviVehicleControl:
+def _vehicle(data: Any, now_s: float | None = None) -> NaviVehicleControl:
   item = _get(data, "vehicle")
-  present, sequence = _meta(item)
+  present, sequence = _meta(item, now_s)
   latitude = _float(item, "latitude", math.nan)
   longitude = _float(item, "longitude", math.nan)
   present = present and -90.0 <= latitude <= 90.0 and -180.0 <= longitude <= 180.0
@@ -171,9 +195,10 @@ def _vehicle(data: Any) -> NaviVehicleControl:
   )
 
 
-def _route(data: Any) -> NaviRouteControl:
+def _route(data: Any, enabled: bool = True, now_s: float | None = None) -> NaviRouteControl:
   item = _get(data, "route")
-  present, sequence = _meta(item)
+  present, sequence = _meta(item, now_s)
+  present = present and enabled
   points: list[tuple[float, float]] = []
   if present:
     try:
@@ -194,9 +219,9 @@ def _route(data: Any) -> NaviRouteControl:
   )
 
 
-def _traffic(data: Any) -> NaviTrafficControl:
+def _traffic(data: Any, now_s: float | None = None) -> NaviTrafficControl:
   item = _get(data, "trafficSignal")
-  present, sequence = _meta(item)
+  present, sequence = _meta(item, now_s)
   visible = present and bool(_get(item, "visible", False))
   lamp = ""
   remain_sec = 0
@@ -218,22 +243,49 @@ def _traffic(data: Any) -> NaviTrafficControl:
   )
 
 
-def parse_carrot_navi_control(data: Any) -> CarrotNaviControl | None:
+def classify_carrot_navi_mode(status_present: bool, guidance_active: bool, off_route: bool,
+                              route_present: bool, safe_guidance_ahead: bool, mode_text: str = "") -> str:
+  """The CarrotNavi driving mode from one navigationStatus/route sample (no history)."""
+  if not status_present:
+    return CARROT_NAVI_MODE_UNKNOWN
+  destination = guidance_active and route_present and mode_text != CARROT_NAVI_MODE_SAFE and not safe_guidance_ahead
+  if destination:
+    return CARROT_NAVI_MODE_REROUTING if off_route else CARROT_NAVI_MODE_GUIDANCE
+  return CARROT_NAVI_MODE_SAFE
+
+
+def parse_carrot_navi_control(data: Any, now_s: float | None = None) -> CarrotNaviControl | None:
   if _int(data, "schemaVersion") != 1 or not bool(_get(data, "connected", False)):
     return None
 
+  if now_s is None:
+    now_s = time.monotonic_ns() / 1e9
   status = _get(data, "navigationStatus")
-  status_present, _ = _meta(status)
-  off_route = status_present and bool(_get(status, "offRoute", False))
-  guidance_active = status_present and bool(_get(status, "guidanceActive", False))
+  status_present, _ = _meta(status, now_s)
+  off_route = status_present and _get(status, "offRoute", False) is True
+  guidance_active = status_present and _get(status, "guidanceActive", False) is True
+  route_present = status_present and _get(status, "routePresent", False) is True
+  route_item = _get(data, "route")
+  safe_guidance_ahead = _meta(route_item, now_s)[0] and _get(route_item, "safeGuidanceAhead", False) is True
+  mode = classify_carrot_navi_mode(status_present, guidance_active, off_route, route_present,
+                                   safe_guidance_ahead, _text(status, "mode"))
+  # The route item (geometry for the route source) keeps its existing gate. Turn guidance
+  # (and with it ATC) belongs only to destination guidance, never to SafeGuiding.
+  guidance_allowed = guidance_active and not off_route
+  destination_guidance = mode == CARROT_NAVI_MODE_GUIDANCE
 
   speed_item = _get(data, "speed")
-  speed_present, speed_sequence = _meta(speed_item)
+  speed_present, speed_sequence = _meta(speed_item, now_s)
   road_limit_kph = _valid_road_limit_kph(speed_item) if speed_present else None
 
-  sdi_present = speed_present and bool(_get(speed_item, "sdiPresent", False)) and not off_route
+  # Keep other SDI warnings/cameras and section control, but never use Carrot Navi
+  # speed-bump events (primary or secondary) for openpilot speed control.
+  sdi_present = (speed_present and bool(_get(speed_item, "sdiPresent", False))
+                 and status_present and not off_route
+                 and _int(speed_item, "sdiType", -1) != CARROT_NAVI_SPEED_BUMP_SDI_TYPE)
   secondary_sdi_present = (
-    speed_present and bool(_get(speed_item, "secondarySdiPresent", False)) and not off_route
+    speed_present and bool(_get(speed_item, "secondarySdiPresent", False)) and status_present and not off_route
+    and _int(speed_item, "secondarySdiType", -1) != CARROT_NAVI_SPEED_BUMP_SDI_TYPE
   )
   section_present = speed_present and bool(_get(speed_item, "sectionPresent", False))
   section_active = (
@@ -241,6 +293,7 @@ def parse_carrot_navi_control(data: Any) -> CarrotNaviControl | None:
     and bool(_get(speed_item, "sectionActive", False))
     and not bool(_get(speed_item, "sectionSuspended", False))
     and not bool(_get(speed_item, "sectionOffRoute", False))
+    and status_present
     and not off_route
   )
   section_limit = max(0, _int(speed_item, "sectionSpeedLimitKph")) if section_active else 0
@@ -277,18 +330,64 @@ def parse_carrot_navi_control(data: Any) -> CarrotNaviControl | None:
   )
 
   lane = _get(data, "laneCurrent")
-  lane_present, _ = _meta(lane)
-  road_category = _int(lane, "roadCategory") if lane_present else None
+  lane_present, _ = _meta(lane, now_s)
+  road_category = _int(lane, "roadCategory") if lane_present and _get(lane, "roadCategoryValid", False) is True else None
+  if road_category is not None and not 0 <= road_category <= 12:
+    road_category = None
 
   return CarrotNaviControl(
     session_id=_text(data, "sessionId"),
-    vehicle=_vehicle(data),
+    vehicle=_vehicle(data, now_s),
     speed=speed,
-    current=_guidance(_get(data, "guidanceCurrent"), not off_route),
-    next=_guidance(_get(data, "guidanceNext"), not off_route),
-    route=_route(data),
-    traffic=_traffic(data),
+    current=_guidance(_get(data, "guidanceCurrent"), destination_guidance, now_s),
+    next=_guidance(_get(data, "guidanceNext"), destination_guidance, now_s),
+    route=_route(data, guidance_allowed, now_s),
+    traffic=_traffic(data, now_s),
     off_route=off_route,
     guidance_active=guidance_active,
     road_category=road_category,
+    mode=mode,
+    route_present=route_present,
+    safe_guidance_ahead=safe_guidance_ahead,
   )
+
+
+def get_carrot_navi_control(sm, now: float | None = None) -> CarrotNaviControl | None:
+  """Accept only a received, current service heartbeat from a live session."""
+  service = "carrotNavi"
+  try:
+    if not (sm.seen[service] and sm.alive[service] and sm.valid[service]):
+      return None
+    now_s = time.monotonic() if now is None else now
+    age = now_s - sm.recv_time[service]
+    if not 0.0 <= age <= CARROT_NAVI_TIMEOUT:
+      return None
+    navi = parse_carrot_navi_control(sm[service], now_s=now_s)
+  except (KeyError, AttributeError, TypeError):
+    return None
+  return navi if navi is not None and navi.session_id else None
+
+
+def reuse_carrot_navi_control(sm, sample, now: float) -> CarrotNaviControl | None:
+  """Reuse a decoded sample only within the same SubMaster.update() cycle.
+
+  This fork checks heartbeat and per-item expiry independently. Re-evaluate
+  if any validity boundary was crossed while route/vision work ran. Never
+  cache across update cycles or bypass the existing parser on a failed check.
+  """
+  read_at, navi = sample
+  service = "carrotNavi"
+  if navi is not None and math.isfinite(read_at) and math.isfinite(now) and read_at <= now:
+    try:
+      if (sm.seen[service] and sm.alive[service] and sm.valid[service]
+          and 0.0 <= read_at - sm.recv_time[service] <= CARROT_NAVI_TIMEOUT
+          and 0.0 <= now - sm.recv_time[service] <= CARROT_NAVI_TIMEOUT):
+        data = sm[service]
+        # All time-sensitive items consulted by parse_carrot_navi_control.
+        items = ("navigationStatus", "vehicle", "speed", "guidanceCurrent",
+                 "guidanceNext", "route", "trafficSignal", "laneCurrent")
+        if all(_meta(_get(data, item), read_at)[0] == _meta(_get(data, item), now)[0] for item in items):
+          return navi
+    except (KeyError, AttributeError, TypeError):
+      pass
+  return get_carrot_navi_control(sm, now=now)

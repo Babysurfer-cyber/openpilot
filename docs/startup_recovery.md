@@ -169,4 +169,4 @@ The failure display polls input explicitly only for the loaded COMMA backend.
 Touch coordinates, hit decisions and reboot state are retained in a rotating
 `/data/startup_recovery_touch.jsonl` log (256 KiB threshold and one previous file;
 a final record can exceed the threshold). Logging failure never blocks recovery.
-See [the PR review](pr_review_20261013.md) for checks and device-validation limits.
+See [the PR review](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/pr_review_20261013.md) for checks and device-validation limits.

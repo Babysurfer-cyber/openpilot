@@ -7,53 +7,19 @@ import signal
 import subprocess
 
 from panda import Panda, PandaDFU, PandaProtocolMismatch, FW_PATH
-from openpilot.cereal import car
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.system.hardware import HARDWARE
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.pandad.panda_helpers import connect_all_pandas, pandas_include_internal
 
-TESLA_WAKE_CAR_FINGERPRINTS = {"TESLA_MODEL_3", "TESLA_MODEL_Y"}
-
-def tesla_wake_on_can_enabled(params: Params) -> bool:
-  if not params.get_bool("TeslaWakeOnCAN"):
-    return False
-
-  try:
-    selected_car = params.get("CarSelected3")
-    if isinstance(selected_car, bytes):
-      selected_car = selected_car.decode("utf-8", errors="strict")
-
-    car_params = params.get("CarParamsPersistent") or params.get("CarParams")
-    if car_params is None:
-      return selected_car in TESLA_WAKE_CAR_FINGERPRINTS
-    with car.CarParams.from_bytes(car_params) as CP:
-      return CP.brand == "tesla" and CP.carFingerprint in TESLA_WAKE_CAR_FINGERPRINTS
-  except (UnicodeDecodeError, ValueError, TypeError):
-    cloudlog.exception("Invalid CarParams while selecting Tesla wake firmware")
-    return False
-
-
 def get_firmware_path(panda: Panda, params: Params) -> str:
-  app_fn = panda.get_mcu_type().config.app_fn
-  if not tesla_wake_on_can_enabled(params):
-    return os.path.join(FW_PATH, app_fn)
-
-  wake_fn = app_fn.removesuffix(".bin.signed") + "_tesla_wake.bin.signed"
-  fn = os.path.join(FW_PATH, wake_fn)
-  if not os.path.isfile(fn):
-    raise FileNotFoundError(f"Tesla wake firmware is missing: {fn}")
-  return fn
+  # ms-xy1.0: the EV6 HDA2 build always flashes the stock panda image (no Tesla wake variant).
+  return os.path.join(FW_PATH, panda.get_mcu_type().config.app_fn)
 
 
 def configure_boardd_firmware_check(params: Params) -> None:
-  # Python has already verified the exact selected image. The C++ check only
-  # knows the stock filenames, so it must not reject the Tesla variant.
-  if tesla_wake_on_can_enabled(params):
-    os.environ["BOARDD_SKIP_FW_CHECK"] = "1"
-  else:
-    os.environ.pop("BOARDD_SKIP_FW_CHECK", None)
+  os.environ.pop("BOARDD_SKIP_FW_CHECK", None)
 
 
 def get_expected_signature(panda: Panda, params: Params) -> bytes:

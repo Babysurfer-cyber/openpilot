@@ -73,3 +73,24 @@ def test_curvature_is_continuous_at_floor(action_functions):
   before = run_action(action_functions, 2.5 - 1e-8, .1).desiredCurvature
   after = run_action(action_functions, 2.5 + 1e-8, .1).desiredCurvature
   assert abs(after - before) < 1e-9
+
+
+@pytest.mark.parametrize('speed', [.301, 2., 10., 30.])
+@pytest.mark.parametrize('smoothing', [0., .3])
+def test_sunnypilot_curvature_output_replaces_plan_curvature(action_functions, speed, smoothing):
+  # ms-xy1.0: sunnypilot models before generation 11 keep desired_curvature, which steers instead of the plan.
+  plan = np.zeros((1, ModelConstants.IDX_N, ModelConstants.PLAN_WIDTH))
+  plan[0, :, Plan.VELOCITY][:, 0] = speed
+  plan[0, :, Plan.ORIENTATION_RATE][:, 2] = .02
+  output = {'plan': plan, 'desired_curvature': np.array([[-.004]], dtype=np.float32)}
+  previous = SimpleNamespace(desiredCurvature=.007, desiredAcceleration=.1, desiredVelocity=2.)
+  result = action_functions.get_action_from_model(output, previous, .3, .4, speed, smoothing, .05)
+  assert result.desiredCurvature == pytest.approx(action_functions.smooth_value(-.004, .007, smoothing))
+
+
+def test_action_output_wins_over_curvature_output(action_functions):
+  plan = np.zeros((1, ModelConstants.IDX_N, ModelConstants.PLAN_WIDTH))
+  plan[0, :, Plan.VELOCITY][:, 0] = 10.
+  output = {'plan': plan, 'action': np.array([[1., 0.]]), 'desired_curvature': np.array([[-.004]])}
+  previous = SimpleNamespace(desiredCurvature=0., desiredAcceleration=0., desiredVelocity=10.)
+  assert action_functions.get_action_from_model(output, previous, .3, .4, 10., 0., .05).desiredCurvature == pytest.approx(.01)

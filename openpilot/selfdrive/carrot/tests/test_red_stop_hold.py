@@ -8,7 +8,7 @@ from tools.signal_analysis.test_signal_assist_planner import inputs
 
 
 def planner():
-  cls, _ = planner_class((REPO/'openpilot/selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
+  cls, _ = planner_class((REPO/'selfdrive/carrot/carrot_functions.py').read_text(encoding='utf-8'))
   return cls()
 
 

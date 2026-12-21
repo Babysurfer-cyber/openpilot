@@ -43,7 +43,8 @@ def test_start_uses_selected_context_and_does_not_duplicate_child(factories, spa
 def test_deferred_and_restart_sensitive_services_select_spawn():
   path = Path(__file__).parents[1] / 'process_config.py'
   calls = [n for n in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
-           if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'PythonProcess']
+           # ms-xy1.0: signalcolord uses the ms-xy PythonProcess subclass SignalObserverProcess
+           if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ('PythonProcess', 'SignalObserverProcess')]
   selected = [n.args[0].value for n in calls if any(k.arg == 'spawn' and ast.literal_eval(k.value) for k in n.keywords)]
   assert selected == ['signalcolord', 'qcomgpsd', 'carrot_man', 'xiaoge_data', 'obdd']
 

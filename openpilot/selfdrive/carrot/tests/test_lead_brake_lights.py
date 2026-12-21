@@ -99,6 +99,10 @@ def test_display_stale_and_wrong_camera_never_holds_candidate():
   assert runtime.display_result(record, 1.1, (20, 1.05, 1344, 760, False)) is record
   assert runtime.display_result(record, 1.4, (27, 1.35, 1344, 760, False)) is None
   assert runtime.display_result(record, 1.1, (20, 1.05, 1344, 760, True)) is None
+  # C3X road frames: the box stays in the 1344x760 reference image
+  assert runtime.display_result(record, 1.1, (20, 1.05, 1928, 1208, False)) is record
+  assert runtime.display_result(dict(record, box=[1300, 340, 1400, 350]), 1.1, (20, 1.05, 1928, 1208, False)) is None
+  assert runtime.display_result(record, 1.1, (20, 1.05, 1920, 1080, False)) is None
 
 
 def test_parameter_defaults_off_and_has_single_setting_and_group_reference():
@@ -107,3 +111,46 @@ def test_parameter_defaults_off_and_has_single_setting_and_group_reference():
   settings = (root/'selfdrive/carrot_settings.json').read_text(encoding='utf8')
   assert settings.count('"LeadBrakeLights"') == 2
   assert '{"LeadBrakeLights", {PERSISTENT, BOOL, "0"}}' in (root/'common/params_keys.h').read_text()
+
+
+def c3x_focal():
+  # ms-xy1.0: the ms-xy tracking worker scales 1928x1208 C3X road frames to the 1344x760 reference image.
+  return 2648. * 1344 / 1928
+
+
+def test_c3x_reference_frame_uses_the_scaled_focal_length():
+  # A lamp 0.5 m above the camera at 9.5 m depth is inside the C3X crop but outside the C4 crop.
+  rgb = np.zeros((760, 1344, 3), np.uint8)
+  rgb[280:288, 650:694, 0] = 255
+  c3x, c4 = LeadBrakeDetector(), LeadBrakeDetector()
+  for t in [1., 1.1, 1.2]:
+    result = c3x.process(rgb, t, *context(), focal=c3x_focal())
+    assert c4.process(rgb, t, *context())['state'] == 'unknown'
+  assert result['state'] == 'candidate' and result['box'] == [650, 280, 694, 288]
+  assert LeadBrakeDetector().process(rgb, 1., *context(), focal=float('nan'))['reason'] == 'uncalibrated'
+
+
+def test_reference_focal_follows_the_road_camera():
+  class SM(dict):
+    def __init__(self, device, sensor, seen=True):
+      super().__init__(deviceState=SimpleNamespace(deviceType=device), roadCameraState=SimpleNamespace(sensor=sensor))
+      self.seen = {k: seen for k in self}
+      self.valid = {k: True for k in self}
+
+  assert runtime.reference_focal(SM('tizi', 'ox03c10')) == pytest.approx(c3x_focal())
+  assert runtime.reference_focal(SM('mici', 'os04c10')) == pytest.approx(1141.5)
+  assert runtime.reference_focal(SM('tizi', 'nope')) is None
+  assert runtime.reference_focal(SM('tizi', 'ox03c10', seen=False)) is None
+
+
+def test_tracking_worker_runs_brake_observer_after_signal_publication():
+  import ast
+  from pathlib import Path
+  root = Path(__file__).resolve().parents[3]
+  source = (root/'selfdrive/modeld/signal_tracking_shadow.py').read_text(encoding='utf-8')
+  run = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'run')
+  text = ast.unparse(run)
+  assert 'from openpilot.selfdrive.carrot.lead_brake_lights import BrakeRuntime' in text
+  update = text.index('brake_observer.update(rgb, frame_id, eof / 1000000000.0, session_id, work_start, cloudlog.event)')
+  assert max(text.index('publish_display('), text.index('publish_prepare_observation(')) < update
+  assert update < text.index('time.sleep(next_delay(')

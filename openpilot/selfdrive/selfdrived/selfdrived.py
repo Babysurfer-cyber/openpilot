@@ -21,6 +21,9 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.camera_config import get_camera_packets
 from openpilot.selfdrive.selfdrived.events import Events, ET, EmptyAlert
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
+from openpilot.selfdrive.selfdrived.lane_change_alert import lane_change_event
+from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer, atc_turn_audio
+from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnouncer
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.impact_detector import ImpactDetector
 from openpilot.selfdrive.selfdrived.vehicle_faults import VehicleFaultMonitor
@@ -50,8 +53,6 @@ LaneChangeDirection = log.LaneChangeDirection
 EventName = log.OnroadEvent.EventName
 ButtonType = car.CarState.ButtonEvent.Type
 SafetyModel = car.CarParams.SafetyModel
-AlertLevel = log.DriverMonitoringState.AlertLevel
-MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
@@ -90,12 +91,10 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    # Optional advisory input must not become a controls-readiness dependency.
+    # Advisory-only radar points must not affect controls readiness/communication faults.
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'liveTracks']
     if SIMULATION:
       ignore += ['driverCameraState', 'managerState']
-    if self.CP.notCar or SIMULATION:
-      ignore += ['driverMonitoringState']
 
     if REPLAY:
       # no vipc in replay will make them ignored anyways
@@ -103,7 +102,7 @@ class SelfdriveD:
       if self.use_wide_camera:
         ignore += ['wideRoadCameraState']
     self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'liveCalibration',
-                                   'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'livePose', # 'liveDelay',
+                                   'carOutput', 'longitudinalPlan', 'livePose', # 'liveDelay',
                                    'managerState', 'liveParameters', 'radarState', 'liveTracks', 'liveTorqueParameters',
                                    'carrotMan',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark', 'audioFeedback'] + \
@@ -144,12 +143,9 @@ class SelfdriveD:
     self.experimental_mode = False
     self.personality = self.read_personality_param()
     self.recalibrating_seen = False
-    self.dm_lockout_set = self.params.get_bool("DriverTooDistracted")
     self.cutin_audio_tracker = CutinAlertTracker()
     self.radar_only_warning = RadarOnlyWarning(front_radar_distance_delay_s(self.CP))
     self.car_state_time_s = 0.0
-    self.dm_uncertain_alerted = False
-    self.dm_disabled_prev = False
     self.update_reboot_alerted = False
     self.system_ready_alerted = False
     self.system_ready_since = None
@@ -162,9 +158,10 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     self.atc_type_last = ""
-    self.atc_lane_change_state_last = None
     self.atc_turn_start = 0
     self.atc_turn_direction = LaneChangeDirection.none
+    self.atc_announcer = AtcLaneChangeAnnouncer()
+    self.overtake_announcer = OvertakeTorqueAnnouncer()
 
 
     # some comma three with NVMe experience NVMe dropouts mid-drive that
@@ -206,9 +203,6 @@ class SelfdriveD:
     """Compute onroadEvents from carState"""
 
     self.events.clear()
-    from openpilot.selfdrive.modeld.jetlink.link import fault_active
-    if fault_active():
-      self.events.add(EventName.commIssue)
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
@@ -274,31 +268,7 @@ class SelfdriveD:
     if not self.CP.pcmCruise and CS.vCruise > 250 and resume_pressed:
       self.events.add(EventName.resumeBlocked)
 
-    # Handle DM
-    dm_disabled = self.sm['driverMonitoringState'].dm2Disabled
-    if dm_disabled and not self.dm_disabled_prev:
-      set_offroad_alert("Offroad_DriverMonitoringUncertain", False)
-      self.dm_uncertain_alerted = False
-    self.dm_disabled_prev = dm_disabled
-    if not self.CP.notCar and not dm_disabled:
-      # Camera availability silently selects vision or interaction monitoring.
-      # Actual attention warnings, lockout and service-health checks still apply.
-      self.update_dm_lockout()
-      # No entry conditions
-      if self.sm['driverMonitoringState'].lockout or self.sm['driverMonitoringState'].alwaysOnLockout:
-        self.events.add(EventName.tooDistracted)
-      # Alerts
-      vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
-      if self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
-        self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.two:
-        self.events.add(EventName.driverDistracted2 if vision_dm else EventName.driverUnresponsive2)
-      elif self.sm['driverMonitoringState'].alertLevel == AlertLevel.three:
-        self.events.add(EventName.driverDistracted3 if vision_dm else EventName.driverUnresponsive3)
-      # Warn consistent DM uncertainty
-      if self.sm['driverMonitoringState'].visionPolicyState.uncertainOffroadAlertPercent >= 100 and not self.dm_uncertain_alerted:
-        set_offroad_alert("Offroad_DriverMonitoringUncertain", True)
-        self.dm_uncertain_alerted = True
+    # ms-xy1.0: driver monitoring is off (no dmonitoringd / dmonitoringmodeld, no DM alerts or lockout)
 
     self.events.add_from_msg(self.sm['longitudinalPlan'].events)  ## carrot
 
@@ -375,20 +345,12 @@ class SelfdriveD:
 
     self.update_atc_events()
 
-    # Handle lane change
-    if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
-      direction = self.sm['modelV2'].meta.laneChangeDirection
-      if (CS.leftBlindspot and direction == LaneChangeDirection.left) or \
-         (CS.rightBlindspot and direction == LaneChangeDirection.right):
-        self.events.add(EventName.laneChangeBlocked)
-      else:
-        if direction == LaneChangeDirection.left:
-          self.events.add(EventName.preLaneChangeLeft)
-        else:
-          self.events.add(EventName.preLaneChangeRight)
-    elif self.sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting,
-                                                    LaneChangeState.laneChangeFinishing):
-      self.events.add(EventName.laneChange)
+    # Handle lane change (also the steer prompt of an AutoOvertake mode 2 request waiting for torque, FSM off)
+    meta = self.sm['modelV2'].meta
+    event = lane_change_event(meta.laneChangeState, meta.laneChangeDirection, meta.laneChangeWaitReason,
+                              meta.autoOvertakeState, CS.leftBlindspot, CS.rightBlindspot)
+    if event is not None:
+      self.events.add(event)
 
     if self.vehicle_fault_monitor.update_pandas(
         self.sm['pandaStates'], self.sm.logMonoTime['pandaStates'] * 1e-9,
@@ -426,10 +388,7 @@ class SelfdriveD:
       if not_running != self.not_running_prev:
         cloudlog.event("process_not_running", not_running=not_running, error=True)
       self.not_running_prev = not_running
-    dm_fallback_processes = {'dmonitoringmodeld'} if (self.sm.all_checks(['driverMonitoringState']) and
-                            (self.sm['driverMonitoringState'].cameraUnavailable or
-                             self.sm['driverMonitoringState'].dm2Disabled)) else set()
-    if self.sm.recv_frame['managerState'] and (not_running - self.ignored_processes - dm_fallback_processes):
+    if self.sm.recv_frame['managerState'] and (not_running - self.ignored_processes):
       self.events.add(EventName.processNotRunning)
     else:
       if not SIMULATION and not self.rk.lagging:
@@ -567,19 +526,6 @@ class SelfdriveD:
     #    self.personality = (self.personality - 1) % 3
     #    self.params.put_nonblocking('LongitudinalPersonality', str(self.personality))
     #    self.events.add(EventName.personalityChanged)
-
-  def update_dm_lockout(self):
-    # One writer persists both lock and release from fresh DM output. Otherwise
-    # restarting DM after a parked reset would reload the old saved lockout.
-    if not self.sm.all_checks(['driverMonitoringState']):
-      return
-    age = time.monotonic() - self.sm.logMonoTime['driverMonitoringState'] / 1e9
-    if not 0 <= age < 0.25:
-      return
-    locked = self.sm['driverMonitoringState'].lockout
-    if locked != self.dm_lockout_set:
-      self.params.put_bool("DriverTooDistracted", locked)
-      self.dm_lockout_set = locked
 
   def update_reboot_alert(self):
     # One NNFF-style notice per onroad session, after startup alerts finish.
@@ -733,32 +679,26 @@ class SelfdriveD:
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def update_atc_events(self):
-    # Announce an actual ATC lane start once, including preparation-distance
-    # requests and subsequent lanes. A navigation phase change is not a start.
-    if not self.sm.alive['modelV2'] or not self.sm.valid['modelV2']:
-      self.atc_lane_change_state_last = None
-    elif self.sm.updated['modelV2']:
-      meta = self.sm['modelV2'].meta
-      if (meta.laneChangeState == LaneChangeState.laneChangeStarting and
-          meta.atcLaneChange and
-          self.atc_lane_change_state_last in (LaneChangeState.off, LaneChangeState.preLaneChange) and
-          self.sm.alive['carrotMan'] and self.sm.valid['carrotMan']):
-        # Cereal enum readers compare equal to integer constants but hash by
-        # their string name, so integer-key dictionary lookup drops real cues.
-        direction = str(meta.laneChangeDirection)
-        atc_type = self.sm['carrotMan'].atcType.removesuffix(' prepare')
-        if direction in ('left', 'right') and atc_type in (f'fork {direction}', f'atc {direction}', f'turn {direction}'):
-          self.events.add(EventName.audioLaneChange)
-      self.atc_lane_change_state_last = meta.laneChangeState
+    # ATC 차선변경 안내음: 안내 단계 전환(fork prepare -> fork)이 아니라 ATC 차선변경이 실제로 시작될 때 한 번 재생합니다.
+    carrot_ok = self.sm.alive['carrotMan'] and self.sm.valid['carrotMan']
+    if self.atc_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
+                                 self.sm['modelV2'].meta, carrot_ok, self.sm['carrotMan'].atcType):
+      self.events.add(EventName.audioLaneChange)
+    # 자동 추월 모드 2: 운전자 토크 요청(좌/우)이 처음 표시될 때 기존 안내음을 한 번만 재생합니다(반복 없음).
+    if self.overtake_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
+                                      self.sm['modelV2'].meta):
+      self.events.add(EventName.audioPrompt)
+
     if self.sm.alive['carrotMan']:
       atc_type = self.sm['carrotMan'].atcType
       if atc_type != self.atc_type_last:
         if "prepare" not in atc_type and "prepare" in self.atc_type_last: # fork left/right prepare -> fork left/right
-          pass
+          pass  # 차선변경 안내음은 실제 시작 시점으로 옮겼습니다(위, atc_announce.py).
         elif "prepare" in atc_type:
           pass
-        elif "turn" in atc_type and "turn" not in self.atc_type_last:   # fork left/right -> turn left/right
+        elif atc_turn_audio(atc_type, self.atc_type_last):   # fork left/right -> turn left/right ("... done" is no turn)
           self.events.add(EventName.audioTurn)
+          # The blinker tools read selfdriveState.atcTurnStartMonoTime/atcTurnDirection (carrot-wip).
           direction = {"turn left": LaneChangeDirection.left, "turn right": LaneChangeDirection.right}.get(atc_type)
           if direction is not None:
             self.atc_turn_start = time.monotonic_ns()

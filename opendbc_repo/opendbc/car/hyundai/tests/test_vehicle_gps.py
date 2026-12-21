@@ -128,11 +128,7 @@ def test_dbc_profile_registers_across_platforms_without_car_name_gate(monkeypatc
   config = structs.CarParams(carFingerprint=candidate, flags=int(candidate.config.flags), safetyConfigs=[{}])
   state = carstate.CarState(config)
   parser = state.get_can_parsers(config)[Bus.pt]
-  pe = candidate == CAR.GENESIS_GV80_PE
-  for address in (0x2D2, 0x2D3, 0x4DC):
-    assert (address in parser.addresses) == pe
-  if candidate == CAR.KIA_EV4:
-    assert parser.dbc.addr_to_msg[0x2D3].size == 32
+  # The GV80 PE navigation/GNSS messages (0x2D2, 0x2D3, 0x4DC) are not part of the EV6 HDA2 build's CarState.
   supported = candidate in CANFD_CAR
   assert (0x374 in parser.addresses) == supported
   if supported:

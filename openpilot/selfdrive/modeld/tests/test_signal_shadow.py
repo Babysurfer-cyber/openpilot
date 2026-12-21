@@ -100,21 +100,17 @@ def test_modeld_keeps_original_artifact_and_output():
   assert source.index('self.signal_shadow.capture(model_output, self.npy)') < source.index("self.npy['prev_feat'][:] = model_output")
 
 
-@pytest.mark.parametrize('external_ready,external_requested', [(True, True), (False, True), (False, False)])
-def test_standby_preserves_internal_model_without_spawning_comparison(external_ready, external_requested):
-  tree = ast.parse((Path(__file__).parents[1] / 'modeld.py').read_text())
-  statement = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign)
-                   and any(isinstance(t, ast.Name) and t.id == 'small_model' for t in n.targets))
+def test_internal_model_fallback_keeps_comparison_enabled(monkeypatch):
+  from openpilot.selfdrive.modeld import internal_model
   calls = []
   def model_state(*args, **kwargs):
     calls.append((args, kwargs))
     return 'internal'
-  scope = {'ModelState': model_state, 'vipc_client_main': SimpleNamespace(width=1344, height=760),
-           'model': object() if external_ready else None, 'USBGPU': external_requested,
-           'usbgpu_model_loaded': external_ready}
-  exec(compile(ast.fix_missing_locations(ast.Module(body=[statement], type_ignores=[])), '<standby>', 'exec'), scope)
-  assert scope['small_model'] == 'internal'
-  assert calls == [((1344, 760, False), {'enable_shadow': not external_ready})]
+  monkeypatch.setattr(internal_model.catalog, 'internal_id', lambda pending=False: 'cd210')
+  assert internal_model.load(1344, 760, model_state, enable_shadow=True) == 'internal'
+  assert calls == [((1344, 760, False), {'enable_shadow': True})]
+  source = (Path(__file__).parents[1] / 'modeld.py').read_text()
+  assert 'load_internal(vipc_client_main.width, vipc_client_main.height, ModelState, enable_shadow=True)' in source
 
 
 @pytest.mark.parametrize('enable_shadow,usbgpu', [(False, False), (False, True), (True, True), (True, False)])

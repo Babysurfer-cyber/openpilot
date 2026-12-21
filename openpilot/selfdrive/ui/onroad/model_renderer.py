@@ -3,6 +3,7 @@ import colorsys
 import time
 import numpy as np
 
+from openpilot.selfdrive.ui.onroad.desire_draw import DesireIcons
 from openpilot.selfdrive.ui.onroad.path_geometry import project_path, sample_path
 from openpilot.selfdrive.ui.render_diagnostics import RenderDiagnostics
 import pyray as rl
@@ -13,7 +14,6 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.radar_display import select_radar_display_points
-from openpilot.selfdrive.ui.vision_status import blindspot_source_packet, blindspot_sources
 from openpilot.selfdrive.ui.road_markings import (
   LANE_DASH_LENGTH_M as LANE_DASH_LENGTH_M, LANE_DASH_GAP_M as LANE_DASH_GAP_M,
   lane_dash_segments, project_lane_segments, project_blindspot_barrier, blindspot_barrier_quads,
@@ -31,6 +31,79 @@ MAX_DRAW_DISTANCE = 100.0
 CARROT_PARAM_REFRESH_INTERVAL = 1.0
 
 LaneChangeState = log.LaneChangeState
+# car.RadarData.RadarPoint.RadarSource: corner235 @2, corner180 @3 (corner430 is not a cut-in corner radar in ms-xy).
+CORNER_RADAR_SOURCES = (2, 3)
+
+
+class MSXY:
+  """ms-xy carrot.cc palette (COLOR_RED/GREEN/BLUE/ORANGE/GREY/OCHRE/YELLOW)."""
+  RED = rl.Color(255, 59, 59, 255)
+  GREEN = rl.Color(0, 255, 148, 255)
+  BLUE = rl.Color(0, 122, 255, 255)
+  ORANGE = rl.Color(255, 149, 0, 255)
+  GREY = rl.Color(191, 191, 191, 255)
+  OCHRE = rl.Color(218, 111, 37, 255)
+  WHITE = rl.Color(255, 255, 255, 255)
+  CORNER = rl.Color(180, 90, 255, 255)   # corner radar points (drawRadarInfo)
+  BSD = rl.Color(255, 59, 59, 120)       # blind spot wall
+
+
+# ms-xy PathDrawer colors (alpha 90): red, amber, yellow, green, blue, navy, violet, ochre, white, black.
+PATH_ALPHA = 90
+PATH_COLORS = [
+  rl.Color(255, 59, 59, PATH_ALPHA), rl.Color(255, 153, 0, PATH_ALPHA), rl.Color(218, 202, 37, PATH_ALPHA),
+  rl.Color(0, 255, 148, PATH_ALPHA), rl.Color(0, 122, 255, PATH_ALPHA), rl.Color(0, 0, 128, PATH_ALPHA),
+  rl.Color(0x8b, 0, 0xff, PATH_ALPHA), rl.Color(218, 111, 37, PATH_ALPHA), rl.Color(255, 255, 255, PATH_ALPHA),
+  rl.Color(0, 0, 0, PATH_ALPHA),
+]
+SHOW_PATH_WIDTH = 1.05  # ms-xy: 1.9 m wide path
+LANE_LINE_WIDTH = 0.06
+ROAD_EDGE_WIDTH = 0.08
+
+
+def lead_box_stroke(radar: bool, radar_track_id: int) -> rl.Color:
+  """ms-xy PathEndDrawer: corner radar (cut-in) grey, SCC red, front radar track orange, vision blue."""
+  if radar and radar_track_id == -1:
+    return MSXY.GREY
+  if radar_track_id == 0:
+    return MSXY.RED
+  if radar_track_id > 0:
+    return MSXY.ORANGE
+  return MSXY.BLUE
+
+
+def auto_path_color(long_active: bool, lead: bool, accel: float) -> int:
+  """ms-xy ShowPathColor >= 20: green, yellow with a lead (also accelerating), red braking, black when off."""
+  if not long_active:
+    return 9
+  if not lead:
+    return 3
+  return 0 if accel <= -0.5 else 2
+
+
+def corner_radar_source(source) -> bool:
+  try:
+    raw = int(source.raw) if hasattr(source, "raw") else int(source)
+  except (TypeError, ValueError):
+    return str(source) in ("corner180", "corner235")
+  return raw in CORNER_RADAR_SOURCES
+
+
+def radar_point_color(corner: bool, radar: bool, model_prob: float, v_sum: float) -> rl.Color:
+  if corner:
+    return MSXY.CORNER
+  if not radar:
+    return MSXY.BLUE
+  if model_prob == 0.01:
+    return MSXY.GREEN
+  return MSXY.ORANGE if v_sum > 0.0 else MSXY.RED
+
+
+def clamp_path_end(path_x: float, path_y: float, width: float, height: float) -> tuple[float, float]:
+  """ms-xy: never inverts on a narrow view (std::clamp with lo > hi is undefined)."""
+  max_x = max(350.0, width - 350.0)
+  max_y = max(200.0, height - 80.0)
+  return min(max(path_x, 350.0), max_x), min(max(path_y, 200.0), max_y)
 
 THROTTLE_COLORS = [
   rl.Color(13, 248, 122, 102),   # HSLF(148/360, 0.94, 0.51, 0.4)
@@ -79,6 +152,7 @@ class ModelRenderer(Widget):
   def __init__(self):
     super().__init__()
     self._overlay = OverlayLayer(0)
+    self._desire = DesireIcons()
     self._overlay_state = None
     self._display_clock = DisplayClock()
     self._model_frame = -1
@@ -125,7 +199,9 @@ class ModelRenderer(Widget):
 
   def _render(self, rect: rl.Rectangle):
     state = self._overlay_state
-    self._overlay.draw(rect, self._paint, state.key if state else None,
+    # ms-xy DesireDrawer: decided every frame, so the 0.7 s blink and the lane change slide repaint the layer.
+    desire = self._desire.update(ui_state.sm, time.monotonic())
+    self._overlay.draw(rect, self._paint, (state.key if state else None, desire),
                        enabled=state is not None and state.enabled, urgent=state is not None and state.urgent)
 
   def _paint(self, rect: rl.Rectangle):
@@ -179,6 +255,7 @@ class ModelRenderer(Widget):
     timing.start()
     timing.call('path', self._draw_path_carrot, sm)
     timing.call('lanes', self._draw_lane_lines_carrot, sm)
+    timing.call('desire', self._desire.draw, self._rect)
     timing.call('blindspot', self._draw_blind_spot_carrot, sm)
     timing.call('radar', self._draw_radar_info_carrot, sm)
     timing.values['native_draw'] = float(native_draw.active())
@@ -427,14 +504,12 @@ class ModelRenderer(Widget):
 
     self._carrot_show_path_mode_normal = 13
     self._carrot_show_path_color_normal = 14
-    self._carrot_show_path_mode_lane = 13
-    self._carrot_show_path_color_lane = 14
     self._carrot_show_path_color_cruise_off = 14
 
     self._carrot_show_path_mode = 13
     self._carrot_show_path_color = 14
-    self._carrot_show_path_width = 1.0
-    self._carrot_active_lane_line = False
+    self._carrot_show_path_width = SHOW_PATH_WIDTH
+    self._carrot_show_path_end = 1
     self._carrot_long_active = False
     self._carrot_use_lane_line_speed_apply = 0
     self._carrot_tire_trajectory = 0
@@ -461,28 +536,14 @@ class ModelRenderer(Widget):
     self._carrot_brake_hold_active = False
     self._carrot_soft_hold_active = 0
     self._carrot_carrot_cruise = 0
-    self._carrot_t_follow = 0.0
-    self._carrot_tf_distance = 0.0
-    self._carrot_tf_left = None
-    self._carrot_tf_right = None
+    self._carrot_lead_radar = False
 
     self._carrot_lead_two_status = 0
     self._carrot_lead_two_xl = 0.0
     self._carrot_lead_two_xr = 0.0
     self._carrot_lead_two_y = 0.0
 
-    self._carrot_colors = [
-      rl.Color(255, 0, 0, 120),
-      rl.Color(255, 153, 0, 120),
-      rl.Color(218, 202, 37, 120),
-      rl.Color(0, 153, 0, 120),
-      rl.Color(0, 0, 255, 120),
-      rl.Color(0, 0, 128, 120),
-      rl.Color(0x8b, 0, 0xff, 120),
-      rl.Color(218, 111, 37, 120),
-      rl.Color(255, 255, 255, 120),
-      rl.Color(0, 0, 0, 120),
-    ]
+    self._carrot_colors = list(PATH_COLORS)
 
 
     self._carrot_lane_barrier_vertices = [
@@ -501,8 +562,7 @@ class ModelRenderer(Widget):
 
     self._carrot_show_path_mode_normal = ui_state.params.get_int("ShowPathMode")
     self._carrot_show_path_color_normal = ui_state.params.get_int("ShowPathColor")
-    self._carrot_show_path_mode_lane = ui_state.params.get_int("ShowPathModeLane")
-    self._carrot_show_path_color_lane = ui_state.params.get_int("ShowPathColorLane")
+    self._carrot_show_path_end = ui_state.params.get_int("ShowPathEnd")
     self._carrot_show_path_color_cruise_off = ui_state.params.get_int("ShowPathColorCruiseOff")
     self._carrot_tire_trajectory = ui_state.params.get_int("CarrotTireTrajectory")
     self._carrot_params_next_refresh_time = now + CARROT_PARAM_REFRESH_INTERVAL
@@ -638,7 +698,7 @@ class ModelRenderer(Widget):
     if color_idx >= 10 or brake_valid:
       self._draw_polygon_outline_carrot(
         pts,
-        rl.Color(255, 0, 0, 255) if brake_valid else rl.Color(255, 255, 255, 255),
+        MSXY.RED if brake_valid else MSXY.WHITE,
         2.0,
       )
 
@@ -669,7 +729,7 @@ class ModelRenderer(Widget):
     if color_idx >= 10 or brake_valid:
       self._draw_polygon_outline_carrot(
         pts,
-        rl.Color(255, 0, 0, 255) if brake_valid else rl.Color(255, 255, 255, 255),
+        MSXY.RED if brake_valid else MSXY.WHITE,
         2.0,
       )
 
@@ -682,11 +742,14 @@ class ModelRenderer(Widget):
     )
 
 
-  def _draw_rect_fill_outline_carrot(self, x, y, w, h, fill_color: rl.Color, stroke_color: rl.Color, stroke_width: float):
+  def _draw_rect_fill_outline_carrot(self, x, y, w, h, fill_color: rl.Color, stroke_color: rl.Color, stroke_width: float,
+                                     radius: float | None = None):
+    """radius: nanovg corner radius in px (ms-xy ui_fill_rect); None keeps the relative 0.15 roundness."""
     rect = rl.Rectangle(float(x), float(y), float(w), float(h))
-    rl.draw_rectangle_rounded(rect, 0.15, 12, fill_color)
+    roundness = 0.15 if radius is None else min(1.0, 2.0 * radius / max(1.0, min(float(w), float(h))))
+    rl.draw_rectangle_rounded(rect, roundness, 12, fill_color)
     if stroke_width > 0.0:
-      rl.draw_rectangle_rounded_lines_ex(rect, 0.15, 12, stroke_width, stroke_color)
+      rl.draw_rectangle_rounded_lines_ex(rect, roundness, 12, stroke_width, stroke_color)
 
 
   def _draw_text_box_carrot(self, x: int, y: int, text: str, font_size: int, box_color: rl.Color):
@@ -741,6 +804,7 @@ class ModelRenderer(Widget):
     self._carrot_lead_status = False
     self._carrot_radar_track_id = -1
     self._carrot_radar_dist = 0.0
+    self._carrot_lead_radar = False
 
     if lead_one is not None and lead_one.status:
       lead_idx = self._get_path_length_idx(line[:, 0], lead_one.dRel)
@@ -749,6 +813,7 @@ class ModelRenderer(Widget):
       y = float(-lead_one.yRel)
       self._carrot_radar_track_id = int(lead_one.radarTrackId)
       self._carrot_radar_dist = float(lead_one.dRel) if lead_one.radar else 0.0
+      self._carrot_lead_radar = bool(lead_one.radar)
       self._carrot_lead_status = True
 
     left_pt = self._map_to_screen(max_distance, y - 1.2, z + 1.22)
@@ -760,30 +825,25 @@ class ModelRenderer(Widget):
       path_x = (lex + rex) / 2.0
       path_y = (ley + rey) / 2.0
 
-      path_x = float(np.clip(path_x, 350.0, self._rect.width - 350.0))
-      path_y = float(np.clip(path_y, 200.0, self._rect.height - 80.0))
+      # ms-xy: a NaN projection keeps the previous position instead of poisoning the filter.
+      if not (math.isnan(path_x) or math.isnan(path_y) or math.isnan(path_width)):
+        path_x, path_y = clamp_path_end(path_x, path_y, self._rect.width, self._rect.height)
 
-      alpha = self._display_clock.retention(self._carrot_path_alpha)
-      self._carrot_path_fx = self._carrot_path_fx * alpha + path_x * (1.0 - alpha)
-      self._carrot_path_fy = self._carrot_path_fy * alpha + path_y * (1.0 - alpha)
+        alpha = self._display_clock.retention(self._carrot_path_alpha)
+        self._carrot_path_fx = self._carrot_path_fx * alpha + path_x * (1.0 - alpha)
+        self._carrot_path_fy = self._carrot_path_fy * alpha + path_y * (1.0 - alpha)
 
-      if path_width < 120.0:
-        path_width = 120.0
-      elif path_width > 800.0:
-        path_width = 800.0
+        if path_width < 120.0:
+          path_width = 120.0
+        elif path_width > 800.0:
+          path_width = 800.0
 
-      self._carrot_path_fwidth = self._carrot_path_fwidth * alpha + path_width * (1.0 - alpha)
+        self._carrot_path_fwidth = self._carrot_path_fwidth * alpha + path_width * (1.0 - alpha)
       self._carrot_path_x = int(self._carrot_path_fx)
       self._carrot_path_y = int(self._carrot_path_fy)
       self._carrot_path_width_px = int(self._carrot_path_fwidth)
 
-    self._carrot_t_follow = float(lp.tFollow)
-    self._carrot_tf_distance = float(lp.desiredDistance)
-    tf_idx = self._get_path_length_idx(line[:, 0], self._carrot_tf_distance)
-    tf_y = float(line[tf_idx, 1])
-    tf_z = float(line[tf_idx, 2])
-    self._carrot_tf_left = self._map_to_screen(self._carrot_tf_distance, tf_y - 1.0, tf_z + 1.22)
-    self._carrot_tf_right = self._map_to_screen(self._carrot_tf_distance, tf_y + 1.0, tf_z + 1.22)
+    # ms-xy disabled the target-distance (t_follow) marker on the path.
 
     if lead_two is not None and lead_one is not None and lead_two.radar and lead_two.dRel > lead_one.dRel + 3.0:
       lead_two_idx = self._get_path_length_idx(line[:, 0], lead_two.dRel)
@@ -814,7 +874,7 @@ class ModelRenderer(Widget):
     y = self._carrot_path_y - 135
     disp_y = y + 195
 
-    if self._carrot_soft_hold_active or self._carrot_brake_hold_active or self._carrot_carrot_cruise:
+    if self._carrot_soft_hold_active or self._carrot_brake_hold_active or (self._carrot_carrot_cruise and self._carrot_long_active):
       text = "AUTOHOLD" if self._carrot_brake_hold_active else ("SOFTHOLD" if self._carrot_soft_hold_active else "CARROT")
       draw_text_ui_style(text, x, disp_y, 50, rl.Color(255, 255, 255, 255), align="center", y_offset=0.0)
     else:
@@ -837,52 +897,43 @@ class ModelRenderer(Widget):
 
       if draw_dist:
         w = 80
-        text_color = rl.Color(255, 255, 255, 255) if self._carrot_x_state == 0 else (rl.Color(191, 191, 191, 255) if self._carrot_x_state == 1 else rl.Color(0, 203, 0, 255))
+        text_color = MSXY.WHITE if self._carrot_x_state == 0 else (MSXY.GREY if self._carrot_x_state == 1 else MSXY.GREEN)
         if self._carrot_radar_dist > 0.0:
           dist_text = f"{self._carrot_radar_dist:.1f}"
-          box_color = rl.Color(255, 0, 0, 255) if self._carrot_radar_track_id < 1 else rl.Color(255, 175, 3, 255)
+          # ms-xy: SCC red, any other radar source orange (also the corner radar).
+          box_color = MSXY.RED if self._carrot_radar_track_id == 0 else MSXY.ORANGE
           self._draw_text_box_carrot(x - w, disp_y, dist_text, 40, box_color)
           draw_text_ui_style(dist_text, x - w, disp_y, 40, text_color, align="center", y_offset=0.0)
         if self._carrot_vision_dist > 0.0:
           dist_text = f"{self._carrot_vision_dist:.1f}"
-          self._draw_text_box_carrot(x + w, disp_y, dist_text, 40, rl.Color(0, 0, 255, 255))
+          self._draw_text_box_carrot(x + w, disp_y, dist_text, 40, MSXY.BLUE)
           draw_text_ui_style(dist_text, x + w, disp_y, 40, text_color, align="center", y_offset=0.0)
 
-    self._draw_tf_marker_carrot()
-
     if self._carrot_lead_status:
-      rcolor = rl.Color(255, 0, 0, 255) if self._carrot_radar_track_id < 1 else rl.Color(255, 175, 3, 255)
       if self._carrot_lead_two_status > 0:
-        radar_stroke = rl.Color(218, 111, 37, 255)
         path_width2 = int(self._carrot_lead_two_xr - self._carrot_lead_two_xl)
-        fill_color = rl.Color(255, 0, 0, 50) if self._carrot_lead_two_status == 2 else rl.Color(0, 0, 0, 20)
+        fill_color = rl.Color(255, 59, 59, 50) if self._carrot_lead_two_status == 2 else rl.Color(0, 0, 0, 20)
         self._draw_rect_fill_outline_carrot(
           self._carrot_lead_two_xl - 10,
           self._carrot_lead_two_y - path_width2 * 0.8,
           path_width2 + 20,
           path_width2 * 0.8,
           fill_color,
-          radar_stroke,
-          3.0,
+          MSXY.OCHRE,
+          10.0,
+          radius=30.0,
         )
 
-      radar_stroke = rcolor if self._carrot_radar_track_id >= 0 else rl.Color(0, 0, 255, 255)
       self._draw_rect_fill_outline_carrot(
         self._carrot_path_x - self._carrot_path_width_px / 2 - 10,
         self._carrot_path_y - self._carrot_path_width_px * 0.8,
         self._carrot_path_width_px + 20,
         self._carrot_path_width_px * 0.8,
         rl.Color(0, 0, 0, 20),
-        radar_stroke,
-        3.0,
+        lead_box_stroke(self._carrot_lead_radar, self._carrot_radar_track_id),
+        10.0,
+        radius=30.0,
       )
-
-
-  def _draw_tf_marker_carrot(self):
-    if self._carrot_tf_distance > 0.0 and self._carrot_tf_left is not None and self._carrot_tf_right is not None:
-      self._draw_line_segment_carrot(self._carrot_tf_left, self._carrot_tf_right, rl.Color(255, 255, 255, 255), 3.0)
-      draw_text_ui_style(f"{self._carrot_tf_distance:.0f} m", int(self._carrot_tf_right[0]) + 10, int(self._carrot_tf_right[1]),
-                         25, rl.Color(255, 255, 255, 255), align="left", y_offset=0.0)
 
   def _draw_lane_lines_carrot(self, sm):
     if self._carrot_show_lane_info < 1:
@@ -920,9 +971,7 @@ class ModelRenderer(Widget):
         continue
 
       lane_code = left_lane_line if i == 1 else right_lane_line if i == 2 else None
-      line_width = 0.025
-      if i == 1 and left_lane_line >= 20:
-        line_width = 0.05
+      line_width = LANE_LINE_WIDTH  # ms-xy: 0.06 for every lane line
       # Negative means the vehicle has no lane-type classification. Keep the
       # high-confidence model geometry visible and use the legacy solid style.
       is_dashed = lane_code is not None and lane_code >= 0 and lane_code % 10 == 0
@@ -974,7 +1023,7 @@ class ModelRenderer(Widget):
     if self._carrot_show_lane_info > 1:
       max_idx_road_edge = self._get_path_length_idx(lane_zero[:, 0], 100.0)
       road_vertices = [
-        self._map_line_to_polygon(road_edge.raw_points, 0.025, 0.0, max_idx_road_edge, 100.0)
+        self._map_line_to_polygon(road_edge.raw_points, ROAD_EDGE_WIDTH, 0.0, max_idx_road_edge, 100.0)
         for road_edge in self._road_edges
       ]
       for i in range(2):
@@ -1014,69 +1063,23 @@ class ModelRenderer(Widget):
 
 
   @staticmethod
-  def _blind_spot_draw_state_carrot(car_state, radar_state, meta) -> tuple[bool, bool, bool, bool]:
-    left_blindspot = bool(car_state.leftBlindspot)
-    right_blindspot = bool(car_state.rightBlindspot)
-
-    lane_change_state = meta.laneChangeState
-    lane_change_direction = str(meta.laneChangeDirection).lower()
-    right_lane_change = lane_change_state == LaneChangeState.preLaneChange and "right" in lane_change_direction
-    left_lane_change = lane_change_state == LaneChangeState.preLaneChange and "left" in lane_change_direction
-
-    assist_distance = float(car_state.vEgo) * 3.0
-    left_assist = (
-      not left_blindspot and radar_state.leadLeft.status and
-      float(radar_state.leadLeft.dRel) < assist_distance and left_lane_change
-    )
-    right_assist = (
-      not right_blindspot and radar_state.leadRight.status and
-      float(radar_state.leadRight.dRel) < assist_distance and right_lane_change
-    )
-    return left_blindspot, right_blindspot, left_assist, right_assist
+  def _blind_spot_draw_state_carrot(car_state) -> tuple[bool, bool]:
+    """ms-xy BlindSpotDrawer: the red wall shows the car's blind-spot flags only. Its orange wall for a turn signal
+    toward a solid line has alpha 0 in ms-xy, so nothing else is ever drawn."""
+    return bool(car_state.leftBlindspot), bool(car_state.rightBlindspot)
 
 
   def _draw_blind_spot_carrot(self, sm) -> None:
-    input_services = ("modelV2", "carState")
-    if not all(sm.valid[service] for service in input_services):
+    if not sm.valid["modelV2"] or not sm.valid["carState"]:
       return
-
-    car_state = sm['carState']
-    meta = sm['modelV2'].meta
-    if sm.valid["radarState"]:
-      left_blindspot, right_blindspot, left_assist, right_assist = self._blind_spot_draw_state_carrot(
-        car_state, sm["radarState"], meta,
-      )
-    else:
-      left_blindspot = bool(car_state.leftBlindspot)
-      right_blindspot = bool(car_state.rightBlindspot)
-      left_assist = right_assist = False
-    if not (left_blindspot or right_blindspot or left_assist or right_assist):
+    left_blindspot, right_blindspot = self._blind_spot_draw_state_carrot(sm["carState"])
+    if not (left_blindspot or right_blindspot):
       return
-
-    oem_color = rl.Color(255, 215, 0, 150)
-    vision_color = rl.Color(64, 156, 255, 165)
-    combined_color = rl.Color(255, 128, 128, 190)
-    assist_color = rl.Color(0, 204, 0, 150)
-    source_packet = blindspot_source_packet(sm, time.monotonic_ns())
-    self._update_blind_spot_barriers_carrot(
-      sm,
-      update_left=left_blindspot or left_assist,
-      update_right=right_blindspot or right_assist,
-    )
-
+    self._update_blind_spot_barriers_carrot(sm, update_left=left_blindspot, update_right=right_blindspot)
     if left_blindspot:
-      left_oem, left_vision = blindspot_sources(car_state, "left", source_packet)
-      color = combined_color if left_oem and left_vision else vision_color if left_vision else oem_color
-      self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[0], color)
-    elif left_assist:
-      self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[0], assist_color)
-
+      self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[0], MSXY.BSD)
     if right_blindspot:
-      right_oem, right_vision = blindspot_sources(car_state, "right", source_packet)
-      color = combined_color if right_oem and right_vision else vision_color if right_vision else oem_color
-      self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[1], color)
-    elif right_assist:
-      self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[1], assist_color)
+      self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[1], MSXY.BSD)
 
 
   def _draw_radar_info_carrot(self, sm):
@@ -1118,6 +1121,7 @@ class ModelRenderer(Widget):
         v_lat = float(lead.vLat)
         y_rel = float(lead.yRel)
         radar = bool(lead.radar)
+        corner = corner_radar_source(getattr(lead, "radarSource", None))
         model_prob = float(lead.modelProb)
         v_abs = math.sqrt(v * v + v_lat * v_lat)
         v_sum = v_abs if v >= 0.0 else -v_abs
@@ -1128,21 +1132,15 @@ class ModelRenderer(Widget):
           a_y_rel = y_rel + v_lat * t
           a_side = self._map_to_screen(a_d_rel, -a_y_rel, z)
 
-          line_color = rl.Color(0, 203, 0, 255) if v_sum > 0.0 else rl.Color(255, 0, 0, 255)
-          if a_side is not None:
+          line_color = MSXY.GREEN if v_sum > 0.0 else MSXY.RED
+          if abs(v) > 3.0 and a_side is not None:
             self._draw_line_segment_carrot(side, a_side, line_color, 3.0)
             rl.draw_circle(int(a_side[0]), int(a_side[1]), 10.0, line_color)
 
           speed_text = f"{(v_sum * 3.6):.0f}" if ui_state.is_metric else f"{(v_sum * 2.2369363):.0f}"
-
-          if not radar:
-            box_color = rl.Color(0, 0, 255, 255)
-          elif model_prob == 0.01:
-            box_color = rl.Color(0, 203, 0, 255)
-          elif v_sum > 0.0:
-            box_color = rl.Color(255, 175, 3, 255)
-          else:
-            box_color = rl.Color(255, 0, 0, 255)
+          if corner:
+            speed_text = f"C {speed_text}"
+          box_color = radar_point_color(corner, radar, model_prob, v_sum)
 
           self._draw_text_box_carrot(int(x), int(y), speed_text, 40, box_color)
 
@@ -1150,7 +1148,7 @@ class ModelRenderer(Widget):
             draw_text_ui_style(f"{y_rel:.1f}", int(x), int(y - 40), 30, rl.Color(255, 255, 255, 255), align="center", y_offset=0.0)
             draw_text_ui_style(f"{d_rel:.1f}", int(x), int(y + 30), 30, rl.Color(255, 255, 255, 255), align="center", y_offset=0.0)
         elif self._carrot_show_radar_info >= 3:
-          draw_text_ui_style("*", int(x), int(y), 40, rl.Color(255, 255, 255, 255), align="center", y_offset=0.0)
+          draw_text_ui_style("C*" if corner else "*", int(x), int(y), 40, rl.Color(255, 255, 255, 255), align="center", y_offset=0.0)
 
 
   def _build_path_polygon_update_line_data2_carrot(self, line: np.ndarray, width_apply: float, z_off_start: float, z_off_end: float, max_idx: int, allow_invert: bool = True) -> np.ndarray:
@@ -1241,16 +1239,8 @@ class ModelRenderer(Widget):
     if not sm.valid['modelV2'] or not sm.valid['carState']:
       return False
 
-    self._carrot_active_lane_line = sm['controlsState'].activeLaneLine
-
-    if self._carrot_active_lane_line and sm.valid['lateralPlan']:
-      model_position = np.array([
-        sm['lateralPlan'].position.x,
-        sm['lateralPlan'].position.y,
-        sm['lateralPlan'].position.z,
-      ], dtype=np.float32).T
-    else:
-      model_position = self._path.raw_points
+    # ms-xy: always the model path (no lane-mode path from lateralPlan).
+    model_position = self._path.raw_points
 
     if model_position.shape[0] == 0:
       return False
@@ -1261,12 +1251,8 @@ class ModelRenderer(Widget):
     max_idx = self._get_path_length_idx(model_position[:, 0], max_distance)
     self._carrot_long_active = sm['selfdriveState'].enabled
 
-    if self._carrot_active_lane_line:
-      self._carrot_show_path_mode = self._carrot_show_path_mode_lane
-      self._carrot_show_path_color = self._carrot_show_path_color_lane
-    else:
-      self._carrot_show_path_mode = self._carrot_show_path_mode_normal
-      self._carrot_show_path_color = self._carrot_show_path_color_normal
+    self._carrot_show_path_mode = self._carrot_show_path_mode_normal
+    self._carrot_show_path_color = self._carrot_show_path_color_normal
 
     if not self._carrot_long_active:
       self._carrot_show_path_color = self._carrot_show_path_color_cruise_off
@@ -1475,7 +1461,7 @@ class ModelRenderer(Widget):
     if temp != self._carrot_use_lane_line_speed_apply:
       self._carrot_use_lane_line_speed_apply = temp
 
-    brake_valid = car_state.brakeLights
+    brake_valid = False  # ms-xy: no red path outline on brake lights
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state is not None else None
     lp = sm['longitudinalPlan']
@@ -1483,17 +1469,7 @@ class ModelRenderer(Widget):
 
     show_path_color = self._carrot_show_path_color
     if show_path_color >= 20:
-      if self._carrot_long_active:
-        show_path_color = 13
-        if lead_one is not None and lead_one.status:
-          if abs(accel) < 0.5:
-            show_path_color = 12
-          elif accel >= 0.5:
-            show_path_color = 11
-          else:
-            show_path_color = 10
-      else:
-        show_path_color = 19
+      show_path_color = auto_path_color(self._carrot_long_active, lead_one is not None and bool(lead_one.status), accel)
 
     show_path_mode = self._carrot_show_path_mode
 
@@ -1502,7 +1478,7 @@ class ModelRenderer(Widget):
       if show_path_color >= 10 or brake_valid:
         self._draw_polygon_outline_carrot(
           self._path.projected_points,
-          rl.Color(255, 0, 0, 255) if brake_valid else rl.Color(255, 255, 255, 255),
+          MSXY.RED if brake_valid else MSXY.WHITE,
           2.0,
         )
     elif 13 <= show_path_mode <= 15:
@@ -1512,7 +1488,8 @@ class ModelRenderer(Widget):
     else:
       self._draw_animated_path_carrot(sm, show_path_mode, show_path_color, brake_valid)
 
-    self._render_diagnostics.call('path_labels', self._draw_path_end_overlay_carrot)
+    if self._carrot_show_path_end > 0:
+      self._render_diagnostics.call('path_labels', self._draw_path_end_overlay_carrot)
     self._render_diagnostics.call('tire', self._draw_tire_trajectory_carrot, sm)
 
   @staticmethod

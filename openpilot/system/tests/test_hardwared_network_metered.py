@@ -166,7 +166,6 @@ class _Harness:
       "TEMP_TAU": 5.0,
       "DT_HW": 0.5,
       "Params": _Params,
-      "_CarParamsCache": lambda: SimpleNamespace(update=lambda _p: None, is_tesla=False),
       "PowerMonitoring": _PowerMonitoring,
       "HARDWARE": _Hardware(),
       "FanController": lambda *_a: SimpleNamespace(update=lambda *_b: 0),

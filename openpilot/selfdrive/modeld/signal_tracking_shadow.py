@@ -6,8 +6,8 @@ from pathlib import Path
 import time
 
 from openpilot.selfdrive.modeld.signal_color_shadow import DIRECTORY, configure_worker_scheduling, requested
+from openpilot.selfdrive.carrot.signal_camera import REFERENCE_SIZE, reference_image, reference_transform
 
-REFERENCE_SIZE = (1344, 760)
 MAX_INPUT_AGE_MS = 150
 MAX_RESULT_AGE_MS = 200
 
@@ -63,7 +63,8 @@ def copy_nv12_rgb(frame):
   import cv2
   import numpy as np
   width, height, stride, offset = int(frame.width), int(frame.height), int(frame.stride), int(frame.uv_offset)
-  if (width, height) != REFERENCE_SIZE or stride < width or stride % 2 or offset < stride * height:
+  reference_transform(width, height)  # Reject unknown optics/geometry before touching the buffer.
+  if width % 2 or height % 2 or stride < width or stride % 2 or offset < stride * height:
     raise ValueError('unsupported tracking camera geometry')
   raw = np.frombuffer(frame.data, np.uint8)
   end = offset + stride * (height // 2)
@@ -74,7 +75,7 @@ def copy_nv12_rgb(frame):
   y = np.ndarray((height, width), np.uint8, buffer=raw, strides=(stride, 1))
   uv = np.ndarray((height // 2, width // 2, 2), np.uint8, buffer=raw,
                   offset=offset, strides=(stride, 2, 1))
-  return cv2.cvtColorTwoPlane(y, uv, cv2.COLOR_YUV2RGB_NV12)
+  return reference_image(cv2.cvtColorTwoPlane(y, uv, cv2.COLOR_YUV2RGB_NV12))
 
 
 def result_fields(result, age_ms):
@@ -109,6 +110,7 @@ def run(directory=DIRECTORY, duration=None, comparison_override=None):
     from openpilot.selfdrive.carrot.signal_display import display_requested, publish_display
     from openpilot.selfdrive.carrot.signal_start_guard import publish_start_observation
     from openpilot.selfdrive.carrot.signal_stop_prepare_runtime import publish_prepare_observation
+    # ms-xy1.0: carrot-wip lead brake-lamp observation (LeadBrakeLights), display and log only.
     from openpilot.selfdrive.carrot.lead_brake_lights import BrakeRuntime
     brake_observer = BrakeRuntime()
     comparison_selection = comparison_requested(directory)
@@ -170,6 +172,8 @@ def run(directory=DIRECTORY, duration=None, comparison_override=None):
       record = {'mode': 'tracking_observation', 'algorithm_sha256': source_sha, 'stream': 'road',
                 'frame_id': frame_id, 'frame_gap': gap, 'timestamp_eof': eof,
                 'recorded_monotonic_ns': time.monotonic_ns(), 'reference_width': 1344, 'reference_height': 760,
+                'source_size': [int(frame.width), int(frame.height)],
+                'reference_transform': list(reference_transform(int(frame.width), int(frame.height))),
                 'input_age_ms': input_age, 'result_age_ms': age,
                 'work_ms': (time.monotonic() - work_start) * 1000,
                 'cpu_ms': (time.process_time() - cpu_start) * 1000,
@@ -221,8 +225,8 @@ def run(directory=DIRECTORY, duration=None, comparison_override=None):
           temp.write_text(json.dumps(comparison_record))
           temp.replace(directory / 'daytime_comparison_latest.json')
         last_file = time.monotonic()
-      # Independent display/log experiment, after all signal publication. OFF
-      # imports no detector and subscribes to no additional messages.
+      # ms-xy1.0: carrot-wip independent display/log experiment, after all signal publication. OFF imports no
+      # detector and subscribes to no additional messages.
       try:
         brake_observer.update(rgb, frame_id, eof / 1e9, session_id, work_start, cloudlog.event)
       except Exception:

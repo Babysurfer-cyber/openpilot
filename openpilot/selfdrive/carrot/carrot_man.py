@@ -1,9 +1,8 @@
 import hashlib
 import errno
-import base64
+import ipaddress
 import json
 import math
-import os
 import socket
 import struct
 import subprocess
@@ -13,67 +12,40 @@ import numpy as np
 import zmq
 from datetime import datetime
 import traceback
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from aiohttp import web
 import asyncio
 
-from openpilot.cereal import log
-import urllib.request
-import urllib.error
-import ssl
-import requests
+
 import psutil
-import ipaddress
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper, set_core_affinity
-from openpilot.common.params import Params, ParamKeyType
-from openpilot.system.hardware import PC, TICI
-from openpilot.selfdrive.navd.helpers import Coordinate
-from openpilot.selfdrive.navigation.source import RouteSource, coordinates as route_coordinates
-from openpilot.common.constants import CV
-from openpilot.common.egpu_diagnostics import append_report
+from openpilot.common.params import Params
 
 from openpilot.selfdrive.carrot.carrot_serv import CarrotServ
-from openpilot.selfdrive.carrot.route_speed import (
-  RouteGeometry, route_horizon, route_turn_speed_preview,
-)
-from openpilot.selfdrive.carrot.curve_speed import VisionCurveSpeed, curve_speed
-from openpilot.selfdrive.carrot.server.services.web_settings import read_web_settings
-from openpilot.selfdrive.carrot.web_upload import (
-  carrot_logs_web_target,
-  create_web_upload_session_sync,
-  post_tmux_web,
-  tmux_web_target,
-  web_upload_settings,
-)
+from openpilot.selfdrive.carrot.route_speed import RouteGeometry, route_horizon, route_turn_speed_preview
+from openpilot.selfdrive.carrot.carrot_navi_control import get_carrot_navi_control
+from openpilot.selfdrive.carrot.carrot_navi_route import MAX_ROUTE_POINTS, RouteSource, coordinates as route_coordinates
+from openpilot.selfdrive.carrot.carrot_navi import detect_advertise_ip
+from openpilot.selfdrive.carrot.navi_signal_legacy import write_legacy_signal
 
 from openpilot.common.gps import get_gps_location_service
 
-NetworkType = log.DeviceState.NetworkType
+# ms-xy1.0: carrot-wip navigation event side channel (cluster crossroad image / navi debug), HTTP body limit for
+# crossroad images, route point limit and broadcast pacing. No upload or Discord path is carried over.
 NAVI_HTTP_PORT = 7713
 NAVI_HTTP_MAX_BODY_SIZE = 16 * 1024 * 1024
 NAVI_EVENT_TYPES = ("complexCrossroad", "rgdata", "vrtx", "ssinf", "sinf", "route")
 NAVI_DEBUG_PARAM = "CarrotNaviDebug"
 NAVI_IMAGE_PARAM = "CarrotNaviImage"
 NAVI_IMAGE_BASE64_MAX_CHARS = 6 * 1024 * 1024
-NAVI_ROUTE_MAX_POINTS = 4096
+NAVI_ROUTE_MAX_POINTS = MAX_ROUTE_POINTS
 NAVI_ROUTE_SUMMARY_MAX_SCAN = 20000
-AUTO_ONROAD_DIAGNOSTICS = os.environ.get("CARROT_AUTO_ONROAD_DIAGNOSTICS", "1").strip().lower() in ("1", "true", "yes", "on")
 BROADCAST_INTERVAL = 1.0
 BROADCAST_REMOTE_INTERVAL = 0.2
 BROADCAST_NETWORK_ERROR_RETRY_INTERVAL = 5.0
 BROADCAST_NETWORK_ERROR_LOG_INTERVAL = 30.0
-AUTO_ONROAD_TMUX_DELAY_SECONDS = float(os.environ.get("CARROT_AUTO_ONROAD_TMUX_DELAY_SECONDS", "60"))
-CARROT_CAN_ERROR_TMUX_DELAY_SECONDS = float(os.environ.get("CARROT_CAN_ERROR_TMUX_DELAY_SECONDS", "5"))
-CARROT_EXCEPTION_UPLOAD_RETRY_SECONDS = 60.0
-CARROT_EXCEPTION_TMUX_REASONS = ("exception", "log", "tmux_send", "can_error", "spi_error", "egpu_error")
-DISCORD_TMUX_FILE_MAX_BYTES = 8 * 1024 * 1024
-EXCEPTION_DISCORD_WEBHOOK_KEY = b"carrot-exception-v1"
-EXCEPTION_DISCORD_WEBHOOK_OBFUSCATED = (
-  "CxUGAhxOAkocChYTGxsLQE4ZXEwAAhtAA0gHEAwKGwdGXlsfQgdTUEVKXkEcUkpaVEdEWkAkRwMCFzEL"
-  "MF8zS1YzWh8YJlkpVk4EUwQ0ED02IkgXKjMkQzIYIRt/HgUWUTUQWCcaAS1XKhpFUT4cGDBnLiACOx1DXQ=="
-)
 
 
 def limit_route_points(points, max_points=NAVI_ROUTE_MAX_POINTS):
@@ -94,61 +66,10 @@ def limit_route_points(points, max_points=NAVI_ROUTE_MAX_POINTS):
         previous_index = source_index
     return limited
 
-_carrot_exception_tmux_send_lock = threading.Lock()
-_carrot_exception_tmux_send_queued = False
-
-
-def reset_carrot_exception_tmux_send_queue() -> None:
-  global _carrot_exception_tmux_send_queued
-
-  with _carrot_exception_tmux_send_lock:
-    _carrot_exception_tmux_send_queued = False
-
-
-def queue_carrot_exception_tmux_send(context: str = "", reason: str = "tmux_send") -> bool:
-  global _carrot_exception_tmux_send_queued
-
-  with _carrot_exception_tmux_send_lock:
-    try:
-      params = Params()
-      current = params.get("CarrotException")
-      if current in (None, "", b""):
-        put_nonblocking = getattr(params, "put_nonblocking", None)
-        if callable(put_nonblocking):
-          put_nonblocking("CarrotException", reason)
-        else:
-          params.put("CarrotException", reason)
-        _carrot_exception_tmux_send_queued = True
-        print(f"[carrot_man] CarrotException {reason} queued: {context or 'exception'}")
-        return True
-      elif current == reason:
-        _carrot_exception_tmux_send_queued = True
-        return True
-      return False
-    except Exception as e:
-      print(f"[carrot_man] failed to queue CarrotException {reason}: {e}")
-      return False
-
-
-def carrot_can_error_send_ready(detected_at: float | None, now: float, is_onroad: bool) -> bool:
-  return is_onroad and detected_at is not None and now - detected_at >= CARROT_CAN_ERROR_TMUX_DELAY_SECONDS
-
-
-def carrot_can_error_sources(car_name: str | bytes | None, car_state_current: bool, car_state,
-                             radar_state_current: bool, radar_state) -> tuple[bool, bool]:
-  if isinstance(car_name, bytes):
-    car_name = car_name.decode("utf-8", errors="ignore")
-  if not car_name or car_name.strip().upper() == "MOCK":
-    return False, False
-
-  car_can_error = car_state_current and (car_state.canTimeout or not car_state.canValid)
-  radar_can_error = radar_state_current and radar_state.radarErrors.canError
-  return car_can_error, radar_can_error
-
-
-def carrot_can_error(car_name: str | bytes | None, car_state_current: bool, car_state,
-                     radar_state_current: bool, radar_state) -> bool:
-  return any(carrot_can_error_sources(car_name, car_state_current, car_state, radar_state_current, radar_state))
+# ▼▼▼ [추가] 비전 커브 계산에 필요한 라이브러리 추가 ▼▼▼
+from dataclasses import dataclass
+from openpilot.selfdrive.modeld.constants import ModelConstants
+# ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 # Haversine formula to calculate distance between two GPS coordinates
 #haversine_cache = {}
@@ -249,17 +170,125 @@ def calculate_angle(point1, point2):
     delta_lat = point2[1] - point1[1]
     return math.degrees(math.atan2(delta_lat, delta_lon))
 
+# =====================================================================
+# ▼▼▼ [추가] 최신 당근파일럿 Vision Curve Geometry 로직 이식 ▼▼▼
+# =====================================================================
+NO_LIMIT_KPH = 250.0
+MIN_MODEL_SPEED = 3.0
+MAX_MODEL_TIME = 6.0
+MAX_PREVIEW_DISTANCE = 180.0
+TARGET_LAT_ACCEL = 1.9
+APPROACH_DECEL = 1.0
+APPROACH_JERK = 0.8
+RESPONSE_TIME = 2.0
+RELEASE_HOLD = 0.35
+RELEASE_RATE_KPH = 7.2
+MODEL_END = int(np.searchsorted(ModelConstants.T_IDXS, MAX_MODEL_TIME, side="right"))
+
+@dataclass(frozen=True)
+class CurveSpeed:
+  approach_kph: float = NO_LIMIT_KPH
+  curve_kph: float = NO_LIMIT_KPH
+  distance: float = 0.0
+  direction: float = 1.0
+
+def curve_speed(model, v_ego, sensitivity=1.0, lower_limit_kph=30.0, *, speed_ratio=1.0, a_ego=0.0):
+  if not all(math.isfinite(value) for value in (v_ego, sensitivity, lower_limit_kph, speed_ratio, a_ego)):
+    return None
+  if sensitivity <= 0.0 or v_ego < 0.0:
+    return None
+  ratio = speed_ratio if 0.5 < speed_ratio <= 1.2 else 1.0
+  try:
+    values = (model.position.x, model.position.y, model.position.z,
+              model.velocity.x, model.orientationRate.z)
+    if any(len(value) != ModelConstants.IDX_N for value in values):
+      return None
+    position = np.asarray(values[:3], dtype=float)[:, :MODEL_END]
+    velocity, yaw_rate = np.asarray(values[3:], dtype=float)[:, :MODEL_END]
+  except (AttributeError, TypeError, ValueError):
+    return None
+  if not np.all(np.isfinite(position)):
+    return None
+  distance = np.empty(MODEL_END)
+  distance[0] = 0.
+  np.cumsum(np.linalg.norm(np.diff(position, axis=1), axis=0), out=distance[1:])
+  max_distance = min(MAX_PREVIEW_DISTANCE, max(30.0, v_ego * MAX_MODEL_TIME))
+  valid = np.isfinite(velocity) & np.isfinite(yaw_rate) & (velocity >= MIN_MODEL_SPEED)
+  curvature = np.divide(yaw_rate, velocity, out=np.zeros_like(yaw_rate), where=valid).tolist()
+  valid_windows = (valid[:-2] & valid[1:-1] & valid[2:]).tolist()
+  response_time = RESPONSE_TIME + (max(0.0, a_ego) + APPROACH_DECEL) / (2.0 * APPROACH_JERK)
+  response_distance = v_ego * response_time
+  floor_ms = max(5.0, lower_limit_kph) * ratio / 3.6
+  lateral_budget = TARGET_LAT_ACCEL / min(3.0, max(0.5, sensitivity))
+  best = CurveSpeed()
+  found_valid = False
+  for i in range(len(distance)):
+    start = min(max(i - 1, 0), len(distance) - 3)
+    if distance[i] > max_distance or not valid_windows[start]:
+      continue
+    if distance[start + 2] - distance[start] < 0.05:
+      continue
+    found_valid = True
+    curve = sorted(curvature[start:start + 3])[1]
+    if abs(curve) < 1e-6:
+      continue
+    curve_ms = max(floor_ms, math.sqrt(lateral_budget / abs(curve)))
+    braking_distance = max(0.0, distance[i] - response_distance)
+    approach_ms = math.sqrt(curve_ms**2 + 2.0 * APPROACH_DECEL * braking_distance)
+    approach_kph = min(NO_LIMIT_KPH, approach_ms * 3.6 / ratio)
+    if approach_kph < best.approach_kph:
+      best = CurveSpeed(approach_kph, min(NO_LIMIT_KPH, curve_ms * 3.6 / ratio),
+                        float(distance[i]), math.copysign(1.0, curve))
+  return best if found_valid else None
+
+class VisionCurveSpeed:
+  def __init__(self):
+    self.speed = NO_LIMIT_KPH
+    self.direction = 1.0
+    self.last_time = None
+    self.release_since = None
+
+  def update(self, result, now):
+    if not math.isfinite(now):
+      return self.speed * self.direction
+    dt = 0.0 if self.last_time is None else max(0.0, min(now - self.last_time, 0.2))
+    self.last_time = now
+    target = result.approach_kph if result is not None else NO_LIMIT_KPH
+    if target <= self.speed:
+      self.speed = target
+      if result is not None:
+        self.direction = result.direction
+      self.release_since = None
+    else:
+      if self.release_since is None:
+        self.release_since = now
+      if now - self.release_since >= RELEASE_HOLD:
+        self.speed = min(target, self.speed + RELEASE_RATE_KPH * dt)
+    return self.speed * self.direction
+# =====================================================================
+
 class CarrotMan:
   def __init__(self):
     print("************************************************CarrotMan init************************************************")
     self.params = Params()
     self.params_memory = Params("/dev/shm/params")
     self.gps_location_service = get_gps_location_service(self.params)
-    self.sm = messaging.SubMaster([
-      'deviceState', 'carState', 'controlsState', 'radarState', 'longitudinalPlan', 'modelV2',
-      'selfdriveState', 'carControl', 'navRouteNavd', self.gps_location_service,
-      'navInstruction', 'carrotNavi',
-    ])
+    self.sm = messaging.SubMaster(
+      [
+        'deviceState',
+        'carState',
+        'controlsState',
+        'radarState',
+        'longitudinalPlan',
+        'modelV2',
+        'selfdriveState',
+        'carControl',
+        'navRouteNavd',
+        self.gps_location_service,
+        'navInstruction',
+        'carrotNavi',
+      ]
+    )
     self.pm = messaging.PubMaster(['carrotMan', "navRoute", "navInstructionCarrot"])
 
     self.carrot_serv = CarrotServ()
@@ -273,29 +302,33 @@ class CarrotMan:
     self.ip_address = "0.0.0.0"
     self.remote_addr = None
 
-    self.vision_curve_speed = VisionCurveSpeed()
-    self.carrot_curve_speed_params()
-
-    self.is_running = True
+    # Initialize route ownership before starting any producer/broadcast threads.
+    self.route_source = RouteSource()
     self.navi_points = []
     self.navi_points_start_index = 0
     self.navi_points_active = False
     self.navd_active = False
-    self.route_source = RouteSource()
+    # ms-xy1.0: navRoute.carrotRouteId for the navigation model and maps (carrot-wip 59f608171).
     self.nav_route_id = 0
-    self.nav_route_next = 0.
-
+    self.nav_route_next = 0.0
     self.active_carrot_last = False
 
+    # ▼▼▼ 구형 지우고 최신 vision_curve_speed 적용 ▼▼▼
+    self.vision_curve_speed = VisionCurveSpeed()
+    self.carrot_curve_speed_params()
+
+    self.is_running = True
     self._rgdata_ts_lock = threading.Lock()
     self._last_rgdata_timestamp_ms = 0
     self._navi_event_lock = threading.Lock()
-    self._last_navi_event: Optional[Dict[str, Any]] = None
-    self._last_navi_event_by_type: Dict[str, Dict[str, Any]] = {}
-    self._last_complex_crossroad: Dict[str, Any] = {}
+    self._last_navi_event: dict[str, Any] | None = None
+    self._last_navi_event_by_type: dict[str, dict[str, Any]] = {}
+    self._last_complex_crossroad: dict[str, Any] = {}
 
     self.is_metric = self.params.get_bool("IsMetric")
 
+    # ms-xy1.0: threads start once all state exists (carrot-wip order). carrot-wip removed the Panda debug console
+    # thread (8576293fa): pandad logs the panda serial output itself and a second SPI reader collided with it.
     self.carrot_zmq_thread = threading.Thread(target=self.carrot_cmd_zmq, args=[], daemon=True)
     self.carrot_zmq_thread.start()
 
@@ -325,14 +358,17 @@ class CarrotMan:
       print(f"[carrot_man] failed to resolve broadcast address: {e}")
     return "255.255.255.255"
 
-  def get_local_ip(self):
+  def get_local_ip(self, target="8.8.8.8"):
       try:
           # 외부 서버와의 연결을 통해 로컬 IP 확인
           with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-              s.connect(("8.8.8.8", 80))  # Google DNS로 연결 시도
+              s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+              # Use the interface that reaches this phone/broadcast network;
+              # the default internet route may instead use the cellular modem.
+              s.connect((target, self.broadcast_port))
               return s.getsockname()[0]
-      except Exception:
-          return None
+      except OSError:
+          return detect_advertise_ip("0.0.0.0")
 
 
   # 브로드캐스트 메시지 전송
@@ -342,7 +378,6 @@ class CarrotMan:
     frame = 0
     next_broadcast_time = 0.0
     last_network_error_log_time = 0.0
-    self.save_toggle_values()
 
     rk = Ratekeeper(20, print_delay_threshold=None)
 
@@ -350,30 +385,32 @@ class CarrotMan:
       try:
         self.sm.update(0)
         if self.sm.updated['navRouteNavd']:
-          self.route_source.mapbox = route_coordinates(self.sm['navRouteNavd'].coordinates) if self.sm.valid['navRouteNavd'] else ()
-        carrot_navi = self.carrot_serv.read_carrot_navi(self.sm)
+          self.send_routes(self.sm['navRouteNavd'].coordinates, True)
+        navi_read_at = time.monotonic()
+        carrot_navi = get_carrot_navi_control(self.sm, now=navi_read_at)
+        navi_sample = (navi_read_at, carrot_navi)
         self._select_navigation_route(carrot_navi)
         remote_addr = self.remote_addr
         remote_ip = remote_addr[0] if remote_addr is not None else ""
+        # Only this cycle's geometry may feed acceleration preview, including after a reroute.
+        self.carrot_serv.preview_route = ()
         vturn_speed = self.carrot_curve_speed(self.sm)
         coords, distances, route_speed = self.carrot_navi_route()
 
         #print("coords=", coords)
         #print("curvatures=", curvatures)
         self.carrot_serv.update_navi(remote_ip, self.sm, self.pm, vturn_speed, coords, distances, route_speed,
-                                     self.gps_location_service, carrot_navi=carrot_navi)
+                                     self.gps_location_service, navi_sample=navi_sample)
 
         now = time.monotonic()
         if now >= next_broadcast_time:
+          # ms-xy1.0: carrot-wip pacing (1 s, 0.2 s to a connected app) and network-error backoff.
           next_broadcast_time = now + (BROADCAST_REMOTE_INTERVAL if remote_addr is not None else BROADCAST_INTERVAL)
           try:
             self.broadcast_ip = self.get_broadcast_address() if remote_addr is None else remote_addr[0]
-            if not PC:
-              ip_address = socket.gethostbyname(socket.gethostname())
-            else:
-              ip_address = self.get_local_ip()
-            if ip_address is None:
-              raise OSError(errno.ENETUNREACH, "Network is unreachable")
+            # A hostname can resolve to loopback; both discovery beacons must
+            # advertise a reachable LAN address for the latest phone app.
+            ip_address = self.get_local_ip(self.broadcast_ip or "8.8.8.8")
             if ip_address != self.ip_address:
               self.ip_address = ip_address
               self.remote_addr = None
@@ -389,18 +426,11 @@ class CarrotMan:
             #  address = (socket.inet_ntoa(new_ip), self.broadcast_port)
             #  sock.sendto(dat, address)
 
-            if remote_addr is None:
-              #print(f"Broadcasting: {self.broadcast_ip}") #:{msg}")
-              if not self.navd_active:
-                #print("clear path_points: navd_active: ", self.navd_active)
-                self.navi_points = []
-                self.navi_points_active = False
-
           except OSError as e:
+            if self.connection:
+              self.connection.close()
+            self.connection = None
             if e.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN):
-              if self.connection:
-                self.connection.close()
-              self.connection = None
               self.remote_addr = None
               self.ip_address = "0.0.0.0"
               self.params_memory.put_nonblocking("NetworkAddress", self.ip_address)
@@ -409,58 +439,62 @@ class CarrotMan:
                 print(f"[carrot_man] broadcast skipped: {e}")
                 last_network_error_log_time = now
             else:
-              if self.connection:
-                self.connection.close()
-              self.connection = None
               print(f"##### broadcast_error...: {e}")
               traceback.print_exc()
-              queue_carrot_exception_tmux_send("broadcast_version_info")
           except Exception as e:
             if self.connection:
               self.connection.close()
             self.connection = None
             print(f"##### broadcast_error...: {e}")
             traceback.print_exc()
-            queue_carrot_exception_tmux_send("broadcast_version_info")
 
         rk.keep_time()
         frame += 1
       except Exception as e:
         print(f"broadcast_version_info error...: {e}")
         traceback.print_exc()
-        queue_carrot_exception_tmux_send("broadcast_version_info")
         time.sleep(1)
 
 
   def _select_navigation_route(self, carrot_navi):
-    vehicle_navi_active = bool(
-      getattr(self.carrot_serv, 'vehicle_navi_tbt_active', False) or
-      getattr(self.carrot_serv, 'vehicle_navi_guidance', None) is not None
-    )
-    selected = self.route_source.select(self.carrot_serv._external_route_connected(), carrot_navi,
-                                        vehicle_navi_active=vehicle_navi_active)
+    # Do not mistake last frame's v2 ownership for a live legacy sender when
+    # the new control socket has just disconnected.
+    legacy_active = (not self.carrot_serv.carrot_navi_active
+                     and self.carrot_serv._external_navigation_connected())
+    # ms-xy1.0: with the stock route feeding ATC and no other route, select the empty 'vehicle_navi' route so mapsd
+    # draws the stock guidance (carrot-wip 1cf494712 / 59f608171).
+    selected = self.route_source.select(legacy_active, carrot_navi,
+                                        vehicle_navi_active=bool(getattr(self.carrot_serv, "vehicle_navi_tbt_active", False)))
     if selected is not None:
       self.navi_points = [(c['longitude'], c['latitude']) for c in selected]
       self.navi_points_start_index = 0
       self.navi_points_active = bool(selected)
       self.navd_active = bool(selected)
       self.nav_route_id = time.monotonic_ns()
-      self.nav_route_next = time.monotonic() + 2.
+      self.nav_route_next = time.monotonic() + 2.0
       self.send_routes(selected, selected=True)
-    elif time.monotonic() >= getattr(self, 'nav_route_next', 0.):
-      self.nav_route_next = time.monotonic() + 2.
-      # Late-starting/restarted model, maps and UI clients receive the current route.
-      self.send_routes([{'latitude': lat, 'longitude': lon} for lat, lon in self.route_source.selected[1]], selected=True)
+    elif time.monotonic() >= self.nav_route_next:
+      # Republish geometry for consumers that start or restart after the app.
+      self.nav_route_next = time.monotonic() + 2.0
+      self.send_routes([{'latitude': lat, 'longitude': lon}
+                        for lat, lon in self.route_source.selected[1]], selected=True)
 
   def carrot_navi_route(self):
 
+    if self.carrot_serv.active_carrot > 1:
+      if False and self.navd_active:  # mabox always active
+        self.navd_active = False
+        self.params.remove("NavDestination")
     is_onroad = self.params.get_bool("IsOnroad")
     if not is_onroad or not self.navi_points_active or (self.carrot_serv.active_carrot <= 1 and not self.navd_active):
-      # RouteSource owns geometry lifetime. Pausing computation offroad must not
-      # consume a route received before the car starts.
+      # RouteSource owns geometry lifetime; receiving a route offroad must not
+      # consume it before the car starts moving.
       self.active_carrot_last = self.carrot_serv.active_carrot
       return [],[],300
 
+    # Route-turn speed (route_speed.py, ported from carrot-wip): curvature is placed at the middle of its
+    # support window, passed bends release on the following straight, and the approach brakes from the
+    # curve position with a response allowance that shrinks as the speed gap closes.
     current_position = (self.carrot_serv.vpPosPointLon, self.carrot_serv.vpPosPointLat)
     _, self.navi_points_start_index, start_point = get_path_after_distance(
       self.navi_points_start_index, self.navi_points, current_position, 0.)
@@ -476,13 +510,15 @@ class CarrotMan:
     v_ego = self.sm['carState'].vEgo
     deceleration = self.carrot_serv.autoNaviSpeedDecelRate
     points, distances, speeds = geometry.speeds(at, route_horizon(v_ego, deceleration), self.carrot_serv.nRoadLimitSpeed)
-    # Plan against the same physical targets that update_navi will select.
-    # Apply the user's factor/floor before braking, not to the braking slope.
+    # Plan against the same physical targets that update_navi will select: apply the user's factor and floor
+    # before braking, then divide the factor out because update_navi applies it to the returned raw speed.
     factor = max(.01, self.carrot_serv.mapTurnSpeedFactor)
     targets = np.maximum(speeds * factor, self.carrot_serv.autoCurveSpeedLowerLimit)
+    if getattr(self.carrot_serv, 'preview_enabled', False):
+      self.carrot_serv.preview_route = tuple(zip(distances, targets))
     out_speed = route_turn_speed_preview(targets, 10., v_ego, deceleration) / factor
 
-    # Keep the existing display coordinate convention and 300 m display horizon.
+    # Keep the existing (forward, right) display/ATC coordinate convention and the 300 m horizon.
     heading = math.radians(self.carrot_serv.bearing)
     rotation = np.array([[math.sin(heading), math.cos(heading)], [math.cos(heading), -math.sin(heading)]])
     visible = distances <= 300.
@@ -652,7 +688,6 @@ class CarrotMan:
                   #print(json_obj)
                 except Exception as e:
                   traceback.print_exc()
-                  queue_carrot_exception_tmux_send("kisa_app_thread")
                   print(f"kisa_app_thread: json error...: {e}")
                   print(data)
 
@@ -677,297 +712,6 @@ class CarrotMan:
         print(f"Network error, retrying...: {e}")
         time.sleep(2)
 
-  def make_tmux_data(self):
-    try:
-      subprocess.run("rm -f /data/media/tmux.log; tmux capture-pane -pq -S-1000 > /data/media/tmux.log", shell=True, capture_output=True, text=False, check=True)
-      subprocess.run("/data/openpilot/openpilot/selfdrive/apilot.py", shell=True, capture_output=True, text=False)
-      append_report('/data/media/tmux.log')
-      return True
-    except Exception as e:
-      print(f"TMUX creation error: {e}")
-      return False
-
-  def _tmux_upload_payload(self, tmux_why):
-    def get_private_ip_by_iface(name="wlan0"):
-      addrs = psutil.net_if_addrs().get(name, [])
-
-      for addr in addrs:
-          if addr.family == socket.AF_INET:
-              try:
-                  ip_obj = ipaddress.ip_address(addr.address)
-                  if ip_obj.is_private:
-                      return addr.address
-              except ValueError:
-                  continue
-      return None
-
-    def _pstr(key):
-      v = Params().get(key) or ""
-      return v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else v
-
-    return {
-      "tmux_why"           : tmux_why,
-      "car_name"          : _pstr("CarName"),
-      "git_branch"        : _pstr("GitBranch"),
-      "github_id"         : _pstr("GithubUsername"),
-      "git_remote"        : _pstr("GitRemote"),
-      "git_commit"        : _pstr("GitCommit"),
-      "git_commit_date"   : _pstr("GitCommitDate"),
-      "dongle_id"         : _pstr("DongleId"),
-      "device_serial"     : _pstr("HardwareSerial"),
-      "local_ip"          : get_private_ip_by_iface("wlan0"),
-    }
-
-  def _post_tmux_target(self, label, url, headers, payload, send_settings=False):
-    settings_path = None
-    if send_settings:
-      self.save_toggle_values()
-      settings_path = "/data/toggle_values.json"
-
-    response = post_tmux_web(
-      url,
-      headers,
-      payload,
-      "/data/media/tmux.log",
-      settings_path,
-      requests.post,
-    )
-    print(f"[carrot_man] {label}: status={response.status_code} {response.text}")
-    return response
-
-  def send_tmux_web(self, tmux_why, send_settings=False):
-    try:
-      try:
-        upload_settings = read_web_settings()
-      except Exception:
-        upload_settings = {}
-      payload = self._tmux_upload_payload(tmux_why)
-      base_url, configured_token = web_upload_settings(upload_settings)
-      session_token = configured_token or create_web_upload_session_sync(
-        base_url, payload, requests.post, "tmux",
-      )
-      url, headers = tmux_web_target(upload_settings, session_token)
-      return self._post_tmux_target("DSM tmux upload", url, headers, payload, send_settings)
-    except Exception as e:
-      print(f"web tmux sending error...: {e}")
-      traceback.print_exc()
-      return None
-
-  def send_tmux_carrot_logs(self, tmux_why, send_settings=False):
-    """Send the independent copy consumed by the Discord carrot_logs forum."""
-    try:
-      payload = self._tmux_upload_payload(tmux_why)
-      url, headers = carrot_logs_web_target()
-      return self._post_tmux_target("carrot_logs upload", url, headers, payload, send_settings)
-    except Exception as e:
-      print(f"carrot_logs tmux sending error...: {e}")
-      traceback.print_exc()
-      return None
-
-  def _param_text(self, key, default=""):
-    try:
-      v = self.params.get(key)
-      if isinstance(v, bytes):
-        v = v.decode("utf-8", errors="replace")
-      v = str(v or "").strip()
-      return v or default
-    except Exception:
-      return default
-
-  def _decode_tmux_discord_webhook_url(self):
-    try:
-      data = base64.b64decode(EXCEPTION_DISCORD_WEBHOOK_OBFUSCATED)
-      decoded = bytes(
-        byte ^ EXCEPTION_DISCORD_WEBHOOK_KEY[index % len(EXCEPTION_DISCORD_WEBHOOK_KEY)]
-        for index, byte in enumerate(data)
-      )
-      return decoded.decode("utf-8").strip()
-    except Exception:
-      return ""
-
-  def _tmux_discord_webhook_url(self):
-    disabled = os.environ.get("CARROT_EXCEPTION_DISCORD_WEBHOOK_DISABLE", "").strip().lower()
-    if disabled in ("1", "true", "yes", "on"):
-      return ""
-
-    for key in ("CARROT_EXCEPTION_DISCORD_WEBHOOK_URL", "CARROT_DISCORD_WEBHOOK_URL", "DISCORD_WEBHOOK_URL"):
-      value = os.environ.get(key, "").strip()
-      if value:
-        return value
-
-    for key in (
-      "CarrotExceptionDiscordWebhookUrl",
-      "CarrotDiscordWebhookUrl",
-      "CarrotDiscordWebhookURL",
-      "DiscordWebhookUrl",
-      "DiscordWebhookURL",
-    ):
-      value = self._param_text(key)
-      if value:
-        return value
-    return self._decode_tmux_discord_webhook_url()
-
-  def _github_repo_url(self):
-    remote = self._param_text("GitRemote")
-    if remote.startswith("git@github.com:"):
-      remote = "https://github.com/" + remote[len("git@github.com:"):]
-    if remote.startswith("https://github.com/") or remote.startswith("http://github.com/"):
-      remote = remote.removesuffix(".git")
-      return remote.replace("http://github.com/", "https://github.com/", 1)
-
-    github_user = self._param_text("GithubUsername")
-    if github_user:
-      return f"https://github.com/{github_user}/openpilot"
-    return "https://github.com/ajouatom/openpilot"
-
-  def _tmux_discord_content(self, tmux_why, web_ok, web_response):
-    branch = self._param_text("GitBranch", "unknown")
-    commit = self._param_text("GitCommit", "unknown")
-    commit_date = self._param_text("GitCommitDate", "unknown")
-    repo_url = self._github_repo_url()
-    commit_text = (
-      f"[{commit[:8]}]({repo_url}/commit/{commit})"
-      if commit and commit != "unknown"
-      else "unknown"
-    )
-    web_status = getattr(web_response, "status_code", None) if web_response is not None else None
-    lines = [
-      "# Carrot Exception",
-      "### Upload",
-      f"- Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-      f"- Reason: {tmux_why}",
-      f"- Web: {'ok' if web_ok else 'failed'}" + (f" ({web_status})" if web_status is not None else ""),
-      "### Device",
-      f"- Car name: {self._param_text('CarName', 'none')}",
-      f"- DongleId: {self._param_text('DongleId', 'unknown')}",
-      f"- Serial: {self._param_text('HardwareSerial', 'unknown')}",
-      f"- GitHub: {repo_url}",
-      f"- Branch: {branch}",
-      f"- Commit: {commit_text} ({commit_date})",
-    ]
-    return "\n".join(lines)[:1900]
-
-  def send_tmux_discord(self, tmux_why, web_ok=False, web_response=None, send_settings=False):
-    url = self._tmux_discord_webhook_url()
-    if not url:
-      return False
-    if not url.startswith(("http://", "https://")):
-      print("[carrot_man] discord tmux skipped: invalid webhook url")
-      return False
-
-    payload = {
-      "username": "Carrot Exception",
-      "content": self._tmux_discord_content(tmux_why, web_ok, web_response),
-      "allowed_mentions": {"parse": []},
-      "flags": 4,
-    }
-
-    tmux_path = "/data/media/tmux.log"
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    branch = self._param_text("GitBranch", "unknown").replace("/", "__")
-    files = []
-    opened_files = []
-    try:
-      if os.path.exists(tmux_path):
-        tmux_size = os.path.getsize(tmux_path)
-        if tmux_size <= DISCORD_TMUX_FILE_MAX_BYTES:
-          tmux_file = open(tmux_path, "rb")
-          opened_files.append(tmux_file)
-          files.append(("files[0]", (f"{tmux_why}-{stamp}-{branch}.txt", tmux_file, "text/plain")))
-        else:
-          with open(tmux_path, "rb") as f:
-            head = f.read(DISCORD_TMUX_FILE_MAX_BYTES // 2)
-            f.seek(max(0, tmux_size - DISCORD_TMUX_FILE_MAX_BYTES // 2))
-            tail = f.read(DISCORD_TMUX_FILE_MAX_BYTES // 2)
-          truncated = head + b"\n\n===== DISCORD TMUX TRUNCATED =====\n\n" + tail
-          files.append(("files[0]", (f"{tmux_why}-{stamp}-{branch}-truncated.txt", truncated, "text/plain")))
-
-      toggle_path = "/data/toggle_values.json"
-      if send_settings and os.path.exists(toggle_path) and os.path.getsize(toggle_path) <= DISCORD_TMUX_FILE_MAX_BYTES:
-        toggle_file = open(toggle_path, "rb")
-        opened_files.append(toggle_file)
-        files.append(("files[1]", (f"toggles-{stamp}.json", toggle_file, "application/json")))
-
-      if files:
-        response = requests.post(
-          url,
-          data={"payload_json": json.dumps(payload, ensure_ascii=False)},
-          files=files,
-          timeout=12,
-        )
-      else:
-        response = requests.post(url, json=payload, timeout=12)
-
-      ok = 200 <= response.status_code < 300
-      print(f"[carrot_man] discord tmux {'sent' if ok else 'failed'}: status={response.status_code} reason={tmux_why}")
-      return ok
-    except Exception as e:
-      print(f"discord tmux sending error...: {e}")
-      traceback.print_exc()
-      return False
-    finally:
-      for fileobj in opened_files:
-        try:
-          fileobj.close()
-        except Exception:
-          pass
-
-  def get_all_toggle_values(self):
-    toggle_values = {}
-
-    for k in self.params.all_keys():
-      # key 정리
-      if isinstance(k, (bytes, bytearray, memoryview)):
-        try:
-          key = k.decode("utf-8")
-        except Exception:
-          continue
-      else:
-        key = str(k)
-
-      # 타입 확인 + 제외
-      try:
-        t = self.params.get_type(key)
-      except Exception:
-        continue
-      if t in (ParamKeyType.BYTES, ParamKeyType.JSON):
-        continue
-
-      # default 없는 키 제외
-      try:
-        dv = self.params.get_default_value(key)
-      except Exception:
-        continue
-      if dv is None:
-        continue
-
-      # 값 읽기 (이미 Params.get()이 타입 변환까지 해줌)
-      try:
-        v = self.params.get(key, block=False, return_default=False)
-      except Exception:
-        v = None
-
-      # v가 None이면 default로 채우고 싶으면 dv로 대체 (선택)
-      if v is None:
-        v = dv
-
-      # 최종 stringify (jsonify 용)
-      if isinstance(v, (dict, list)):
-        toggle_values[key] = json.dumps(v, ensure_ascii=False)
-      else:
-        toggle_values[key] = str(v)
-
-    return toggle_values
-
-  def save_toggle_values(self):
-    try:
-      toggle_values = self.get_all_toggle_values()
-      file_path = os.path.join('/data', 'toggle_values.json')
-      with open(file_path, 'w') as file:
-        json.dump(toggle_values, file, indent=2)
-    except Exception as e:
-      print(f"save_toggle_values error: {e}")
-
   def carrot_cmd_zmq(self):
 
     context = zmq.Context()
@@ -979,142 +723,21 @@ class CarrotMan:
         return socket, poller
 
     socket, poller = setup_socket()
-    can_sm = messaging.SubMaster(['carState', 'radarState'])
-    isOnroadCount = 0
-    is_tmux_sent = False
-    onroad_start_at = None
-    onroad_tmux_captured = False
-    onroad_tmux_next_attempt_at = 0.0
-    pending_tmux_reason = None
-    pending_tmux_next_attempt_at = 0.0
-    can_error_detected_at = None
-    can_error_tmux_requested = False
-    current_onroad_car_state_seen = False
-    current_onroad_radar_state_seen = False
 
     print("#########carrot_cmd_zmq: thread started...")
     while True:
       try:
-        now = time.monotonic()
         socks = dict(poller.poll(100))
 
         if socket in socks and socks[socket] == zmq.POLLIN:
           message = socket.recv(zmq.NOBLOCK)
+          print(f"Received:7710 request: {message}")
           json_obj = json.loads(message.decode())
-          print(f"Received:7710 request keys: {list(json_obj) if isinstance(json_obj, dict) else []}")
         else:
           json_obj = None
 
         if json_obj is None:
-          can_sm.update(0)
-          is_onroad = self.params.get_bool("IsOnroad")
-          if is_onroad:
-            if onroad_start_at is None:
-              onroad_start_at = now
-              isOnroadCount = 1
-              is_tmux_sent = False
-              onroad_tmux_captured = False
-              onroad_tmux_next_attempt_at = 0.0
-              can_error_detected_at = None
-              can_error_tmux_requested = False
-              current_onroad_car_state_seen = False
-              current_onroad_radar_state_seen = False
-            else:
-              isOnroadCount += 1
-              current_onroad_car_state_seen |= can_sm.updated['carState']
-              current_onroad_radar_state_seen |= can_sm.updated['radarState']
-          else:
-            isOnroadCount = 0
-            onroad_start_at = None
-            is_tmux_sent = False
-            onroad_tmux_captured = False
-            onroad_tmux_next_attempt_at = 0.0
-            can_error_detected_at = None
-            can_error_tmux_requested = False
-            current_onroad_car_state_seen = False
-            current_onroad_radar_state_seen = False
-
-          network_type = self.sm['deviceState'].networkType # if not force_wifi else NetworkType.wifi
-          networkConnected = False if network_type == NetworkType.none else True
-
-          if is_onroad and not can_error_tmux_requested:
-            car_state_current = current_onroad_car_state_seen and can_sm.alive['carState']
-            radar_state_current = current_onroad_radar_state_seen and can_sm.alive['radarState']
-            car_can_error, radar_can_error = carrot_can_error_sources(
-              self.params.get("CarName"), car_state_current, can_sm['carState'],
-              radar_state_current, can_sm['radarState'],
-            )
-            if can_error_detected_at is None and (car_can_error or radar_can_error):
-              can_error_detected_at = now
-              sources = []
-              if car_can_error:
-                sources.append(f"carState(canTimeout={can_sm['carState'].canTimeout}, canValid={can_sm['carState'].canValid})")
-              if radar_can_error:
-                sources.append("radarState(radarErrors.canError=True)")
-              print(f"[carrot_man] current onroad CAN error detected from {', '.join(sources)}; "
-                    f"waiting {CARROT_CAN_ERROR_TMUX_DELAY_SECONDS:g}s before tmux capture")
-
-            if carrot_can_error_send_ready(can_error_detected_at, now, is_onroad):
-              can_error_tmux_requested = queue_carrot_exception_tmux_send(
-                "CAN error observed in current onroad state", reason="can_error",
-              )
-
-          if AUTO_ONROAD_DIAGNOSTICS and onroad_start_at is not None and not is_tmux_sent:
-            onroad_elapsed = now - onroad_start_at
-            if not onroad_tmux_captured and onroad_elapsed >= AUTO_ONROAD_TMUX_DELAY_SECONDS and now >= onroad_tmux_next_attempt_at:
-              if self.make_tmux_data():
-                onroad_tmux_captured = True
-                onroad_tmux_next_attempt_at = 0.0
-                print(f"[carrot_man] onroad tmux captured after {onroad_elapsed:.1f}s; waiting for network upload")
-              else:
-                onroad_tmux_next_attempt_at = now + CARROT_EXCEPTION_UPLOAD_RETRY_SECONDS
-
-            if onroad_tmux_captured and networkConnected and now >= onroad_tmux_next_attempt_at:
-              web_response = self.send_tmux_web("onroad", send_settings = True)
-              web_ok = web_response is not None and getattr(web_response, "ok", False)
-              carrot_logs_response = self.send_tmux_carrot_logs("onroad", send_settings = True)
-              carrot_logs_ok = carrot_logs_response is not None and getattr(carrot_logs_response, "ok", False)
-              if web_ok or carrot_logs_ok:
-                print(f"[carrot_man] onroad tmux upload complete: web_ok={web_ok}, carrot_logs_ok={carrot_logs_ok}")
-                is_tmux_sent = True
-              else:
-                onroad_tmux_next_attempt_at = now + CARROT_EXCEPTION_UPLOAD_RETRY_SECONDS
-          carrot_exception = self.params.get("CarrotException")
-          if not is_onroad and (carrot_exception == "can_error" or pending_tmux_reason == "can_error"):
-            if carrot_exception == "can_error":
-              self.params.put("CarrotException", "")
-            pending_tmux_reason = None
-            pending_tmux_next_attempt_at = 0.0
-            reset_carrot_exception_tmux_send_queue()
-            carrot_exception = None
-            print("[carrot_man] CAN error tmux canceled after going offroad")
-
-          if carrot_exception in CARROT_EXCEPTION_TMUX_REASONS \
-              and pending_tmux_reason is None and now >= pending_tmux_next_attempt_at:
-            if self.make_tmux_data():
-              pending_tmux_reason = carrot_exception
-              pending_tmux_next_attempt_at = 0.0
-              print(f"[carrot_man] tmux captured for {carrot_exception}; waiting for network upload")
-            else:
-              pending_tmux_next_attempt_at = now + CARROT_EXCEPTION_UPLOAD_RETRY_SECONDS
-              reset_carrot_exception_tmux_send_queue()
-
-          if pending_tmux_reason is not None and networkConnected and now >= pending_tmux_next_attempt_at:
-            web_response = self.send_tmux_web(pending_tmux_reason, send_settings = False)
-            web_ok = web_response is not None and getattr(web_response, "ok", False)
-            carrot_logs_response = self.send_tmux_carrot_logs(pending_tmux_reason, send_settings = False)
-            carrot_logs_ok = carrot_logs_response is not None and getattr(carrot_logs_response, "ok", False)
-            discord_ok = self.send_tmux_discord(pending_tmux_reason, web_ok, web_response)
-            if web_ok or carrot_logs_ok or discord_ok:
-              print(f"[carrot_man] tmux upload complete for {pending_tmux_reason}: web_ok={web_ok}, carrot_logs_ok={carrot_logs_ok}, discord_ok={discord_ok}")
-              if pending_tmux_reason == "exception":
-                self.params.put_bool("CarrotExceptionSent", True)
-              self.params.put("CarrotException", "")
-              pending_tmux_reason = None
-              pending_tmux_next_attempt_at = 0.0
-              reset_carrot_exception_tmux_send_queue()
-            else:
-              pending_tmux_next_attempt_at = now + CARROT_EXCEPTION_UPLOAD_RETRY_SECONDS
+          pass
         elif 'echo_cmd' in json_obj:
           try:
             result = subprocess.run(json_obj['echo_cmd'], shell=True, capture_output=True, text=False)
@@ -1132,14 +755,8 @@ class CarrotMan:
           #print(echo)
           socket.send(echo.encode())
         elif 'tmux_send' in json_obj:
-          tmux_created = self.make_tmux_data()
-          web_response = self.send_tmux_web("tmux_send") if tmux_created else None
-          web_ok = web_response is not None and getattr(web_response, "ok", False)
-          carrot_logs_response = self.send_tmux_carrot_logs("tmux_send") if tmux_created else None
-          carrot_logs_ok = carrot_logs_response is not None and getattr(carrot_logs_response, "ok", False)
-          discord_ok = self.send_tmux_discord("tmux_send", web_ok, web_response) if tmux_created else False
-          result = "success" if web_ok or carrot_logs_ok or discord_ok else "failed"
-          echo = json.dumps({"tmux_send": True, "result": result, "web_ok": web_ok, "carrot_logs_ok": carrot_logs_ok, "discord_ok": discord_ok})
+          # ms-xy1.0: the driver removed console-log uploads. The REP socket still answers, without uploading.
+          echo = json.dumps({"tmux_send": True, "result": "disabled"})
           socket.send(echo.encode())
       except Exception as e:
         print(f"carrot_cmd_zmq error: {e}")
@@ -1203,21 +820,44 @@ class CarrotMan:
               continue
             try:
               total_size = struct.unpack('!I', total_size_bytes)[0]
-              if total_size > NAVI_ROUTE_MAX_POINTS * 8 or total_size % 8:
-                raise ValueError('invalid legacy route size')
+              if total_size > MAX_ROUTE_POINTS * 8 or total_size % 8:
+                raise ValueError("invalid legacy route size")
               # 전체 데이터를 한 번에 수신
               all_data = self.recvall(conn, total_size)
               if all_data is None:
                   print("Connection closed or incomplete data received")
                   continue
 
-              if total_size > NAVI_ROUTE_MAX_POINTS * 8 or total_size % 8:
-                raise ValueError("invalid legacy route size")
               coords = []
               for i in range(0, len(all_data), 8):
-                lon, lat = struct.unpack('!ff', all_data[i:i+8])
-                coords.append({'longitude': lon, 'latitude': lat})
+                x, y = struct.unpack('!ff', all_data[i:i+8])
+                coords.append({'longitude': x, 'latitude': y})
+              print("Received points:", len(coords))
+              #print("Received points:", self.navi_points)
+
               self.send_routes(coords)
+              """
+              try:
+                module_name = "route_engine"
+                class_name = "RouteEngine"
+                moduel = importlib.import_module(module_name)
+                cls = getattr(moduel, class_name)
+                route_engine_instance = cls(name="Loaded at Runtime")
+
+                route_engine_instance.send_route_coords(coords, True)
+              except Exception as e:
+                print(f"route_engine error: {e}")
+
+              #msg = messaging.new_message('navRoute', valid=True)
+              #msg.navRoute.coordinates = coords
+              #self.pm.send('navRoute', msg)
+              """
+
+              if len(coords):
+                dest = coords[-1]
+                dest['place_name'] = "External Navi"
+                self.params.put("NavDestination", json.dumps(dest))
+
             except Exception as e:
               print(e)
     except Exception as e:
@@ -1226,21 +866,56 @@ class CarrotMan:
 
   def carrot_curve_speed_params(self):
     self.autoCurveSpeedFactor = self.params.get_int("AutoCurveSpeedFactor")*0.01
+    self.autoCurveSpeedAggressiveness = self.params.get_int("AutoCurveSpeedAggressiveness")*0.01
 
   def carrot_curve_speed(self, sm):
     self.carrot_curve_speed_params()
     if not all(sm.alive[name] and sm.valid[name] for name in ('carState', 'modelV2')):
       return self.vision_curve_speed.update(None, time.monotonic())
+
     return self.vturn_speed(sm['carState'], sm)
 
   def vturn_speed(self, CS, sm):
+    # 최신 Vision Curve Logic 적용 (회원님 설정값 완벽 연동)
     result = curve_speed(sm['modelV2'], CS.vEgo, self.autoCurveSpeedFactor,
                          self.carrot_serv.autoCurveSpeedLowerLimit,
-                         speed_ratio=CS.vCluRatio, a_ego=CS.aEgo)
-    return self.vision_curve_speed.update(result, time.monotonic(), model_time=sm.logMonoTime['modelV2'])
+                         speed_ratio=getattr(CS, 'vCluRatio', 1.0), a_ego=CS.aEgo)
+
+    return self.vision_curve_speed.update(result, time.monotonic())
 
   def carrot_navi_thread(self):
     self.carrot_navi_tcp_server(7712)
+
+  def handle_route(self, payload: Any):
+    # ms-xy1.0: carrot-wip point extraction (vrtx/route lists or nested dicts, x/y or lat/lon, range-checked,
+    # 4096-point limit); a payload with no recognizable route is ignored instead of clearing the route.
+    points = self._extract_route_points(payload)
+    if points is None:
+      return
+    coords = [{"latitude": lat, "longitude": lon} for lon, lat in self._limited_route_points(points)]
+    print("Received points:", len(coords))
+
+    self.send_routes(coords)
+
+    if coords:
+      dest = dict(coords[-1])
+      dest["place_name"] = "External Navi"
+      try:
+        self.params.put("NavDestination", json.dumps(dest))
+      except Exception as e:
+        print("NavDestination put error:", e)
+
+  def handle_traffic_light(self, d: dict):
+    # Keep legacy packet observability; the side channel is read-only.
+    print(f"[Traffic] {d}")
+
+  def _write_legacy_signal_hud(self, kind: str, data: Any) -> None:
+    try:
+      write_legacy_signal(kind, data)
+    except (OSError, TypeError, ValueError) as exc:
+      # Signal telemetry is optional. Never block navigation or vehicle logic.
+      print(f"[signal_hud] legacy packet skipped: {exc}")
+
 
   def _route_point_to_lon_lat(self, point: Any):
     if isinstance(point, dict):
@@ -1309,7 +984,7 @@ class CarrotMan:
 
     return points
 
-  def _limited_route_points(self, points: List[tuple]):
+  def _limited_route_points(self, points: list[tuple]):
     return limit_route_points(points, NAVI_ROUTE_MAX_POINTS)
 
   def _route_payload_for_summary(self, payload: Any, depth: int = 0):
@@ -1322,7 +997,7 @@ class CarrotMan:
           return self._route_payload_for_summary(value, depth + 1)
     return payload
 
-  def _route_summary(self, payload: Any) -> Dict[str, Any]:
+  def _route_summary(self, payload: Any) -> dict[str, Any]:
     payload = self._route_payload_for_summary(payload)
     first = None
     last = None
@@ -1348,7 +1023,7 @@ class CarrotMan:
         last = lon_lat
         count = 1
 
-    summary: Dict[str, Any] = {"pointCount": count}
+    summary: dict[str, Any] = {"pointCount": count}
     if first is not None:
       summary["first"] = {"lon": first[0], "lat": first[1]}
     if last is not None:
@@ -1356,111 +1031,6 @@ class CarrotMan:
     if truncated:
       summary["truncated"] = True
     return summary
-
-  def handle_route(self, payload: Any):
-    points = self._extract_route_points(payload)
-    if points is None:
-      return
-    points = self._limited_route_points(points)
-    self.send_routes([{'latitude': lat, 'longitude': lon} for lon, lat in points])
-
-  def _put_traffic_light(self, lamp: str, remain: Any, distance: Any = 0, lat: Any = None, lon: Any = None):
-    try:
-      remain_int = int(float(remain or 0))
-    except Exception:
-      remain_int = 0
-
-    if remain_int <= 0:
-      return
-
-    try:
-      distance_int = int(float(distance or 0))
-    except Exception:
-      distance_int = 0
-
-    traffic_light = {
-      "distance": distance_int,
-      "lamp": lamp,
-      "remain": remain_int,
-      "ts": time.monotonic(),
-    }
-
-    try:
-      if lat is not None:
-        traffic_light["lat"] = float(lat)
-      if lon is not None:
-        traffic_light["lon"] = float(lon)
-    except Exception:
-      pass
-
-    self.params_memory.put_nonblocking("TrafficLight", json.dumps(traffic_light))
-
-  def handle_traffic_light(self, d: dict):
-    if not isinstance(d, dict):
-      return
-
-    # {'distance': 120, 'greenLightRemainTime': 0, 'leftLightRemainTime': 0, 'location': {'coordString': 'x:127.045286, y:37.477032', 'latitude': 37.47703188722564, 'longitude': 127.04528634430659},
-    #       'redLightRemainTime': 15, 'rightLightRemainTime': 0, 'uturnLightRemainTime': 0, 'greenLightOn': False, 'leftLightOn': False, 'redLightOn': True, 'rightLightOn': False, 'uturnLightOn': False}
-    lamp = None
-    remain = 0
-
-    if d.get("redLightOn"):
-      lamp = "red"
-      remain = d.get("redLightRemainTime", 0)
-    elif d.get("leftLightOn"):
-      lamp = "left"
-      remain = d.get("leftLightRemainTime", 0)
-    elif d.get("greenLightOn"):
-      lamp = "green"
-      remain = d.get("greenLightRemainTime", 0)
-    elif d.get("rightLightOn"):
-      lamp = "right"
-      remain = d.get("rightLightRemainTime", 0)
-    elif d.get("uturnLightOn"):
-      lamp = "uturn"
-      remain = d.get("uturnLightRemainTime", 0)
-
-    if lamp is None:
-      return
-
-    location = d.get("location", {})
-    lat = None
-    lon = None
-    try:
-      if isinstance(location, dict):
-        if location.get("latitude") is not None:
-          lat = float(location.get("latitude"))
-        if location.get("longitude") is not None:
-          lon = float(location.get("longitude"))
-    except Exception:
-      pass
-    self._put_traffic_light(lamp, remain, d.get("distance", 0), lat, lon)
-
-  def handle_traffic_light_detail(self, d: dict):
-    if not isinstance(d, dict):
-      return
-
-    green_checks = (
-      ("left", "left", "left_remain_time"),
-      ("straight", "green", "straight_remain_time"),
-      ("right", "right", "right_remain_time"),
-      ("uturn", "uturn", "uturn_remain_time"),
-    )
-    for field, lamp, remain_field in green_checks:
-      if str(d.get(field, "")).upper() == "GREEN_LIGHT_ON":
-        self._put_traffic_light(lamp, d.get(remain_field, 0), d.get("distance", 0), d.get("lat"), d.get("lon"))
-        return
-
-    red_remain = 0
-    for field in ("straight", "left", "right", "uturn"):
-      if str(d.get(field, "")).upper() == "RED_LIGHT_ON":
-        try:
-          red_remain = max(red_remain, int(d.get(f"{field}_remain_time", 0) or 0))
-        except Exception:
-          pass
-
-    if red_remain > 0:
-      self._put_traffic_light("red", red_remain, d.get("distance", 0), d.get("lat"), d.get("lon"))
 
   def handle_complex_crossroad(self, d: dict):
     if not isinstance(d, dict):
@@ -1490,7 +1060,7 @@ class CarrotMan:
     self._write_navi_image_param(d, image_hash)
 
 
-  def _safe_int_or_none(self, value: Any, minimum: Optional[int] = None, maximum: Optional[int] = None) -> Optional[int]:
+  def _safe_int_or_none(self, value: Any, minimum: int | None = None, maximum: int | None = None) -> int | None:
     try:
       int_value = int(float(value))
     except Exception:
@@ -1503,7 +1073,7 @@ class CarrotMan:
       return None
     return int_value
 
-  def _safe_float_or_none(self, value: Any, minimum: Optional[float] = None, maximum: Optional[float] = None) -> Optional[float]:
+  def _safe_float_or_none(self, value: Any, minimum: float | None = None, maximum: float | None = None) -> float | None:
     try:
       float_value = float(value)
     except Exception:
@@ -1516,10 +1086,10 @@ class CarrotMan:
       return None
     return float_value
 
-  def _remaining_time(self, value: Any) -> Optional[int]:
+  def _remaining_time(self, value: Any) -> int | None:
     return self._safe_int_or_none(value, minimum=1, maximum=999)
 
-  def _traffic_light_debug_from_sinf(self, sinf: dict) -> Dict[str, Any]:
+  def _traffic_light_debug_from_sinf(self, sinf: dict) -> dict[str, Any]:
     return {
       "distanceM": self._safe_int_or_none(sinf.get("distance"), minimum=0),
       "redS": self._remaining_time(sinf.get("redLightRemainTime")),
@@ -1534,7 +1104,7 @@ class CarrotMan:
       "uturnOn": bool(sinf.get("uturnLightOn")),
     }
 
-  def _traffic_light_debug_from_ssinf(self, ssinf: dict) -> Dict[str, Any]:
+  def _traffic_light_debug_from_ssinf(self, ssinf: dict) -> dict[str, Any]:
     red_remaining = []
     for signal_key, remain_key in (
       ("straight", "straight_remain_time"),
@@ -1612,8 +1182,9 @@ class CarrotMan:
     except Exception:
       return 0
 
-  def _summarize_navi_event(self, event_type: str, obj: Any) -> Dict[str, Any]:
-    summary: Dict[str, Any] = {"type": event_type}
+
+  def _summarize_navi_event(self, event_type: str, obj: Any) -> dict[str, Any]:
+    summary: dict[str, Any] = {"type": event_type}
     if not isinstance(obj, dict):
       return summary
 
@@ -1696,12 +1267,12 @@ class CarrotMan:
     text = "" if value is None else str(value)
     return f"{label}: {text}"[:120]
 
-  def _navi_debug_from_event(self, obj: Any, event_type: str, event_time_ms: int) -> Dict[str, Any]:
+  def _navi_debug_from_event(self, obj: Any, event_type: str, event_time_ms: int) -> dict[str, Any]:
     title = f"NAVI {event_type}"
     severity = "normal"
-    lines: List[str] = []
-    speed_limit_kph: Optional[int] = None
-    traffic_light: Optional[Dict[str, Any]] = None
+    lines: list[str] = []
+    speed_limit_kph: int | None = None
+    traffic_light: dict[str, Any] | None = None
 
     if isinstance(obj, dict) and event_type == "rgdata" and isinstance(obj.get("rgdata"), dict):
       rgdata = self._normalize_rgdata(obj["rgdata"])
@@ -1855,17 +1426,27 @@ class CarrotMan:
     if not isinstance(obj, dict):
       return self.handle_unknown(obj)
 
+    # ms-xy1.0: carrot-wip event bookkeeping (cluster navi debug / crossroad image); ms-xy keeps the route,
+    # rgdata and signal handling below.
     event_type = self._detect_navi_event_type(obj)
     event_time_ms = self._get_timestamp_ms(obj)
     try:
       self._store_navi_event(obj, event_type, event_time_ms)
     except Exception as e:
       print(f"navi event store error: {e}")
-
     handled = False
 
     if "complexCrossroad" in obj:
       self._safe_dispatch_handler("complexCrossroad", self.handle_complex_crossroad, obj["complexCrossroad"])
+      handled = True
+
+    if "vrtx" in obj:
+      self.handle_route(obj["vrtx"])
+      handled = True
+
+    if "route" in obj:
+      # carrot-wip: newer apps send the route under "route" (same point formats as vrtx).
+      self._safe_dispatch_handler("route", self.handle_route, obj["route"])
       handled = True
 
     if "rgdata" in obj:
@@ -1873,31 +1454,25 @@ class CarrotMan:
       if stale:
         print(f"[STALE DROP] rgdata ts={event_time_ms} <= last={last_ts}")
       else:
-        self._safe_dispatch_handler("rgdata", self.handle_carrot_state, self._normalize_rgdata(obj["rgdata"]))
-      handled = True
-
-    if "vrtx" in obj:
-      self._safe_dispatch_handler("vrtx", self.handle_route, obj["vrtx"])
+        # carrot-wip: newer apps group guidance/sdi/lane fields; flatten them for CarrotServ.update.
+        self.handle_carrot_state(self._normalize_rgdata(obj["rgdata"]))
       handled = True
 
     if "ssinf" in obj:
-      print(f"[NAVI ssinf RX] {json.dumps(obj['ssinf'], ensure_ascii=False)}", flush=True)
-      self._safe_dispatch_handler("ssinf", self.handle_traffic_light_detail, obj["ssinf"])
+      self._write_legacy_signal_hud("ssinf", obj["ssinf"])
       handled = True
 
     if "sinf" in obj:
-      print(f"[NAVI sinf RX] {json.dumps(obj['sinf'], ensure_ascii=False)}", flush=True)
-      self._safe_dispatch_handler("sinf", self.handle_traffic_light, obj["sinf"])
-      handled = True
-
-    if "route" in obj:
-      self._safe_dispatch_handler("route", self.handle_route, obj["route"])
+      self.handle_traffic_light(obj["sinf"])
+      # If both arrive in one packet, retain the more precise per-direction
+      # ssinf observation instead of overwriting it with the generic sinf.
+      if "ssinf" not in obj:
+        self._write_legacy_signal_hud("sinf", obj["sinf"])
       handled = True
 
     if handled:
       self._write_navi_debug_param(obj, event_type, event_time_ms)
-
-    if not handled:
+    else:
       self.handle_unknown({"type": event_type, "keys": list(obj.keys())[:10]})
 
   def _safe_dispatch_handler(self, label: str, handler: Any, *args: Any):
@@ -1906,18 +1481,10 @@ class CarrotMan:
     except Exception as e:
       print(f"navi {label} handler error: {e}")
       traceback.print_exc()
-      queue_carrot_exception_tmux_send(f"navi {label} handler")
       return None
 
   def carrot_navi_http_thread(self):
-    while True:
-      try:
-        asyncio.run(self.carrot_navi_http_server(self.carrot_navi_http_port))
-      except Exception as e:
-        print(f"navi http server error: {e}")
-        traceback.print_exc()
-        queue_carrot_exception_tmux_send("navi http server")
-        time.sleep(2)
+    asyncio.run(self.carrot_navi_http_server(self.carrot_navi_http_port))
 
   def carrot_navi_tcp_server(self, port: int = 7712):
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -1936,7 +1503,7 @@ class CarrotMan:
         while True:
           try:
             line = f.readline()
-          except socket.timeout:
+          except TimeoutError:
             print("TCP timeout: closing connection", addr)
             break
 
@@ -1978,10 +1545,7 @@ class CarrotMan:
     #print(f"[HTTP] request from={peer} version={tmap_version}")
 
     try:
-      raw_body = (await request.text()).strip()
-      if not raw_body:
-        raise ValueError("empty body")
-      obj = json.loads(raw_body)
+      obj = await request.json()
       #if isinstance(obj, dict):
       #  print(f"[HTTP] json keys={list(obj.keys())[:10]}")
       #else:
@@ -1995,8 +1559,6 @@ class CarrotMan:
 
     if isinstance(obj, dict):
       obj["_tmap_version"] = tmap_version
-    if isinstance(peer, tuple) and len(peer) >= 1 and peer[0]:
-      self.remote_addr = (peer[0], self.broadcast_port)
 
     try:
       self._dispatch_obj(obj)
@@ -2009,7 +1571,6 @@ class CarrotMan:
     except Exception as e:
       print(f"[HTTP] dispatch error: {e}")
       traceback.print_exc()
-      queue_carrot_exception_tmux_send("navi http dispatch")
       return web.json_response({
         "ok": False,
         "error": str(e),
@@ -2017,26 +1578,12 @@ class CarrotMan:
       }, status=500)
 
   async def carrot_http_health(self, request: web.Request):
-    with self._navi_event_lock:
-      last_event = self._last_navi_event
-      by_type = dict(self._last_navi_event_by_type)
-
-    last_summary = None
-    if last_event is not None:
-      last_summary = {
-        "receivedAt": last_event["receivedAt"],
-        "eventTimeMs": last_event["eventTimeMs"],
-        "summary": last_event.get("summary", {}),
-      }
-
     return web.json_response({
       "ok": True,
-      "service": "carrot_navi_http",
-      "lastEvent": last_summary,
-      "receivedTypes": sorted(by_type.keys()),
+      "service": "carrot_navi_http"
     })
 
-  async def carrot_navi_http_server(self, port: int = NAVI_HTTP_PORT):
+  async def carrot_navi_http_server(self, port: int = 7713):
     app = web.Application(client_max_size=NAVI_HTTP_MAX_BODY_SIZE)
 
     app.router.add_post("/api/navi/{tmap_version}", self.carrot_http_post)
@@ -2055,6 +1602,7 @@ class CarrotMan:
 
 def main():
   try:
+    # ms-xy1.0: carrot-wip #617 core layout (driving processes elsewhere).
     set_core_affinity([0, 1, 2])
   except Exception:
     print("[carrot_man] failed to set core affinity")
@@ -2074,7 +1622,6 @@ def main():
     except Exception as e:
       print(f"carrot_man error...: {e}")
       traceback.print_exc()
-      queue_carrot_exception_tmux_send("carrot_man_thread")
       time.sleep(10)
 
 

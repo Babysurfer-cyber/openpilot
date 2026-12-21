@@ -925,6 +925,11 @@ class VisionRadarMatcher:
     self._reset_rejected_radar_only_moving()
     self._vision_fallback = None
     self._vision_fallback_hold_frames = 0
+    self._fresh_stationary_shield_d_rel = -math.inf
+    self._match_time_s = None
+    self._vision_previous = None
+    self._vision_continuous_frames = 0
+    self._moving_selected = None
     self._stationary_front_evidence.clear()
     self._moving_vision_evidence.clear()
     self._corner_motion_history.clear()
@@ -2794,7 +2799,7 @@ class VisionRadarMatcher:
       if radar_only_pending_discontinuous:
         # A persistent raw corner ID is not sufficient evidence by itself.
         # Roadside reflections can keep the ID while their range jumps by
-        # several metres. Radar-only stationary acquisition must therefore
+        # several meters. Radar-only stationary acquisition must therefore
         # maintain the same kinematic continuity as a held lead throughout
         # its confirmation dwell.
         self._reset_stationary()
@@ -3949,14 +3954,21 @@ class VisionRadarMatcher:
     point_values = tuple(points)
     self._match_time_s = time_s
     v_ego = next((p.v_lead - p.v_rel for p in point_values if p.measured), None)
-    if vision is None or self._vision_jumped(vision, time_s, v_ego):
+    # Model messages contain populated candidates even without a recognized
+    # lead. Reuse the existing acquisition/bounded-hold confidence policy so
+    # an unsupported candidate cannot turn first acquisition into a jump.
+    if self._vision_fallback is None:
       self._vision_continuous_frames = 0
-    elif self._vision_previous is None:
-      # a lead seen for the first time (jam tail, car pulling in from the side) is not a jump
-      self._vision_continuous_frames = FRESH_STATIONARY_VISION_CONTINUITY_FRAMES
+      self._vision_previous = None
     else:
-      self._vision_continuous_frames += 1
-    self._vision_previous = None if (vision is None or time_s is None) else (time_s, vision)
+      if self._vision_previous is None:
+        # A lead seen for the first time (jam tail, car pulling in from the side) is not a jump.
+        self._vision_continuous_frames = FRESH_STATIONARY_VISION_CONTINUITY_FRAMES
+      elif self._vision_jumped(vision, time_s, v_ego):
+        self._vision_continuous_frames = 0
+      else:
+        self._vision_continuous_frames += 1
+      self._vision_previous = None if time_s is None else (time_s, vision)
     stationary_values = (
       point_values
       if stationary_points is None
@@ -4175,6 +4187,7 @@ def lead_from_radar_point(
     "modelProb": float(model_probability),
     "radar": True,
     "radarTrackId": int(point.track_id),
+    "radarSource": point.source,
     "score": float(score),
   }
 

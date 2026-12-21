@@ -1,38 +1,32 @@
 #!/usr/bin/env python3
+import math
 import time
 import numpy as np
 
-from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
+from openpilot.cereal import log
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, N
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import DANGER_ZONE_COST, LongitudinalMpc, N, blended_follow_danger_cost
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
-from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, is_volkswagen_meb
 from openpilot.selfdrive.controls.lib.cutin_predecel import (
   apply_cutin_predecel_accel_limit,
   get_cutin_predecel_accel_limit,
 )
-from openpilot.selfdrive.controls.lib.longitudinal_preview import (
-  apply_preview_target,
-  clip_preview_offset,
-  get_lead_preview_request,
-  rate_limit_preview,
-)
+from openpilot.selfdrive.controls.lib.far_lead_accel import MODE_PREVIEW, FarLeadAccelSuppressor, FarLeadInputs
+from openpilot.selfdrive.controls.lib.preview_accel import PreviewLimiter, road_targets
+from openpilot.selfdrive.controls.lib.human_like_lane_changes import HumanLikeLaneChanges
+from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
+from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_speed_error, get_accel_from_plan
 from openpilot.selfdrive.controls.lib.turn_accel import get_future_curvature, limit_accel_in_turns
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
-from openpilot.common.stopping_params import get_stopping_speed
-from openpilot.selfdrive.carrot.carrot_man_input import get_carrot_man
 from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel
-from openpilot.selfdrive.carrot.signal_model_course import CourseSession
-from openpilot.selfdrive.controls.lib.cruise_coasting import CruiseCoastingPlan, coasting_percent, no_coasting_lead
-from openpilot.selfdrive.controls.lib.tesla_traffic_stop import STOP_BUFFER, create_tesla_traffic_stop
 
 
 LON_MPC_STEP = 0.2  # first step is 0.2s
@@ -57,8 +51,6 @@ class LongitudinalPlanner:
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
     self.fcw = False
-    # VW MEB(ID.4/ID.5)에서만 True. 가속 오버라이드 중 출발 FCW 오탐을 끄기 위한 게이트.
-    self.is_vw_meb = is_volkswagen_meb(CP)
     self.dt = dt
     self.allow_throttle = True
 
@@ -66,18 +58,13 @@ class LongitudinalPlanner:
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.prev_accel_clip = [ACCEL_MIN, ACCEL_MAX]
     self.output_a_target = 0.0
-    self.output_a_target_base = 0.0
     self.output_v_target_now = 0.0
     self.output_j_target_now = 0.0
     self.output_should_stop = False
     self._signal_prepare_accel = PrepareAccel()
     self._signal_prepare_time = None
     self._signal_prepare_previous = None
-    self.lead_preview = 0.0
-    self.lead_preview_action_time = 0.0
-    self.lead_preview_accel = 0.0
-    self.lead_track_ids = [-1, -1]
-    self.lead_track_frames = [0, 0]
+    self.signal_prepare_active = False
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -91,61 +78,48 @@ class LongitudinalPlanner:
     self.v_cruise_kph = 0.0
 
     self.params = Params()
-    self._model_course_active = False
-    self._model_course = CourseSession.for_vehicle(CP, self.params, cloudlog.event)
-    self.coasting = CruiseCoastingPlan()
-    self.coasting_percent = 0
-    self.coasting_param_time = 1.0
-    self.coasting_target = 0.0
-    self.tesla_traffic_stop = create_tesla_traffic_stop(CP)
-    self.tesla_traffic_decision = None
-    self.tesla_traffic_blended = False
-    self._tesla_traffic_status = None
-    self._tesla_traffic_log_ns = 0
+    self._human_like_lane_changes = HumanLikeLaneChanges()
+    self.overtake_accel = OvertakeAccelBoost()
+    self.far_lead = FarLeadAccelSuppressor(dt)
+    self.preview = PreviewLimiter()
 
-  def update_tesla_traffic_stop(self, sm, carrot, reset_state, now=None):
-    if self.tesla_traffic_stop is None:
-      return
-    now = time.clock_gettime_ns(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)) if now is None else now
-    decision = self.tesla_traffic_stop.update(
-      sm['carState'], now, engaged=sm['selfdriveState'].enabled,
-      control_active=(not reset_state and sm['carControl'].longActive and sm.all_checks(
-        service_list=['carState', 'carControl', 'selfdriveState', 'controlsState', 'modelV2'])),
+  def _update_far_lead(self, sm, carrot, v_ego, v_cruise, max_accel, reset_state, radar_state_current, overtake_gain):
+    meta = sm['modelV2'].meta
+    cs = sm['carState']
+    inputs = FarLeadInputs(
+      v_ego=v_ego, a_ego=cs.aEgo, a_desired=self.a_desired, v_cruise=v_cruise,
+      steering_deg=cs.steeringAngleDeg, t_follow=self.mpc.t_follow, lead=sm['radarState'].leadOne,
+      lane_change=meta.laneChangeState != log.LaneChangeState.off or bool(getattr(carrot, 'lane_change_active', False)),
+      blinker=bool(cs.leftBlinker or cs.rightBlinker),
+      overtaking=bool(self.overtake_accel.overtaking or overtake_gain > 1.0),
+      engaged=bool(sm['carControl'].longActive and not reset_state and not cs.gasPressed and radar_state_current),
+      a_target=self.output_a_target,
+      comfort_brake=float(getattr(carrot, 'comfort_brake', 2.5)), stop_distance=float(getattr(carrot, 'stop_distance', 6.0)),
     )
-    self.tesla_traffic_decision = decision
-    if decision.fault:
-      carrot.events.add(log.OnroadEvent.EventName.teslaTrafficStopTakeover)
-    elif decision.warn:
-      carrot.events.add(log.OnroadEvent.EventName.teslaTrafficStopWarning)
-    if decision.reason != self._tesla_traffic_status or (decision.active and now - self._tesla_traffic_log_ns >= 1_000_000_000):
-      cloudlog.event("tesla_can_traffic_stop", reason=decision.reason, active=decision.active,
-                     distance=decision.distance, required_decel=decision.required_decel,
-                     sample_ns=int(sm['carState'].teslaTrafficControl.sampleMonoTime))
-      self._tesla_traffic_status, self._tesla_traffic_log_ns = decision.reason, now
-
-  def apply_tesla_traffic_stop(self):
-    decision = self.tesla_traffic_decision
-    if decision is not None and decision.active:
-      self.coasting_target = 0.0
-      self.coasting.reset()
-      if decision.hold:
-        self.output_should_stop = True
-        self.output_v_target_now = 0.0
-        self.output_a_target = min(self.output_a_target, 0.0)
-        self.a_desired = min(self.a_desired, 0.0)
-
-  def update_lead_tracks(self, radar_state):
-    for index, lead in enumerate((radar_state.leadOne, radar_state.leadTwo)):
-      track_id = int(lead.radarTrackId) if lead.status and lead.radar and lead.radarTrackId >= 0 else -1
-      if track_id >= 0 and track_id == self.lead_track_ids[index]:
-        self.lead_track_frames[index] += 1
-      elif track_id >= 0:
-        self.lead_track_ids[index] = track_id
-        self.lead_track_frames[index] = 1
-      else:
-        self.lead_track_ids[index] = -1
-        self.lead_track_frames[index] = 0
-    return tuple(self.lead_track_frames)
+    self.far_lead.update(inputs)
+    if self.far_lead.mode == MODE_PREVIEW:
+      # Blinkers/overtaking only invalidate the current-lane lead. Road constraints remain independent.
+      inputs.engaged = bool(sm['carControl'].longActive and not reset_state and not cs.gasPressed
+                            and not cs.brakePressed and sm.valid['carState'] and sm.alive['carState']
+                            and sm.valid['modelV2'] and sm.alive['modelV2'] and self.mpc.mode == 'acc')
+      self.preview.cap = self.far_lead.cap_now
+      previous = self.preview.source
+      limited = self.preview.update(inputs, max_accel, self.far_lead.active, road_targets(sm, v_ego), self.dt)
+      if previous != self.preview.source:
+        cloudlog.event("accel_preview", source=self.preview.source, previous=previous,
+                       maxAccelBefore=float(max_accel), maxAccelAfter=float(limited))
+      # Transfer the actual ramp to the legacy limiter for a smooth mode change.
+      self.far_lead.cap_now = self.preview.cap
+    else:
+      if math.isfinite(self.preview.cap) or math.isfinite(self.preview.lead_cap) or self.preview.source:
+        self.preview = PreviewLimiter()
+      limited = self.far_lead.apply(max_accel)
+    for event, fields in self.far_lead.events:
+      if self.far_lead.mode == MODE_PREVIEW:
+        fields['cap'] = float(limited)
+      cloudlog.event("far_lead_accel", phase=event, maxAccelBefore=round(float(max_accel), 2),
+                     maxAccelAfter=round(float(limited), 2), aTargetPrev=round(float(self.output_a_target), 2), **fields)
+    return limited
 
   @staticmethod
   def parse_model(model_msg):
@@ -168,11 +142,8 @@ class LongitudinalPlanner:
     return x, v, a, j, throttle_prob
 
   def update(self, sm, carrot):
-    self.coasting_param_time += self.dt
-    if self.coasting_param_time >= 1.0:
-      self.coasting_param_time = 0.0
-      self.coasting_percent = coasting_percent(self.params.get_int('CruiseCoastingPercent'))
-    self.mpc.mode = 'blended' if sm['selfdriveState'].experimentalMode else 'acc'
+    experimental_mode = sm['selfdriveState'].experimentalMode
+    self.mpc.mode = 'blended' if experimental_mode else 'acc'
 
     if len(sm['carControl'].orientationNED) == 3:
       accel_coast = get_coast_accel(sm['carControl'].orientationNED[1])
@@ -185,6 +156,41 @@ class LongitudinalPlanner:
     self.v_cruise_kph = carrot.update(sm, v_cruise_kph, self.mpc.mode)
     self.mpc.mode = carrot.mode
     v_cruise = self.v_cruise_kph * CV.KPH_TO_MS
+
+    # --- [당근파일럿 V-Turn 완벽 이식: 목표 속도(v_cruise) 강제 제어] ---
+    if self.mpc.mode == 'acc':
+      TARGET_LAT_A = 1.9  # 당근파일럿 순정 승차감 한계치 (1.9G)
+
+      # UI에서 설정한 커브 비율 가져오기
+      try:
+        curve_factor = self.params.get_int("AutoCurveSpeedFactor") * 0.01
+        if curve_factor <= 0.01:
+          curve_factor = 1.0
+      except:
+        curve_factor = 1.0
+
+      model_msg = sm['modelV2']
+
+      if len(model_msg.orientationRate.z) > 0 and len(model_msg.velocity.x) > 0:
+        orientation_rate = np.array(model_msg.orientationRate.z)
+        velocity = np.array(model_msg.velocity.x)
+
+        # 1. 당근 오리지널 로직: 예상 횡가속도(max_pred_lat_acc)를 먼저 구함
+        #    여기에 curve_factor(비율)를 곱해야 수학적으로 완벽히 동일함!
+        max_pred_lat_acc = np.amax(np.abs(orientation_rate) * velocity) * curve_factor
+
+        # 2. 곡률로 역산 (v_ego 0으로 나누기 방지)
+        v_ego_safe = max(v_ego, 0.1)
+        max_curve = max_pred_lat_acc / (v_ego_safe**2)
+
+        # 3. 목표 감속 속도 계산 및 덮어쓰기
+        if max_curve > 0.0001:
+          # 시속 5km/h(1.38 m/s) 하한선 적용
+          turn_speed_ms = max(abs(TARGET_LAT_A / max_curve)**0.5, 5.0 / 3.6)
+
+          # 목표 속도(v_cruise)가 안전 속도(turn_speed_ms)보다 높으면 깎아내림
+          v_cruise = min(v_cruise, turn_speed_ms)
+    # -------------------------------------------------------------------
 
     vCluRatio = sm['carState'].vCluRatio
     if vCluRatio > 0.5:
@@ -200,20 +206,27 @@ class LongitudinalPlanner:
     reset_state = long_control_off if self.CP.openpilotLongitudinalControl else not sm['selfdriveState'].enabled
     # PCM cruise speed may be updated a few cycles later, check if initialized
     reset_state = reset_state or not v_cruise_initialized or carrot.soft_hold_active
-    if getattr(self, 'tesla_traffic_stop', None) is not None:
-      self.update_tesla_traffic_stop(sm, carrot, reset_state)
-      self.tesla_traffic_blended = self.mpc.mode == 'blended' and self.tesla_traffic_decision.active
-      if self.tesla_traffic_decision.active:
-        self.mpc.mode = 'acc'
 
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
+    # Automatic overtake: up to 1.5x the configured speed-band acceleration while overtaking (overtake_accel.py).
+    model_ok = bool(sm.alive['modelV2'] and sm.valid['modelV2'])
+    overtake_gain = self.overtake_accel.update(model_ok, sm['modelV2'].meta.autoOvertakeAccelState)
+
     if self.mpc.mode == 'acc':
       #accel_limits = [A_CRUISE_MIN, get_max_accel(v_ego)]
-      accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego)]
-      curvature_future = get_future_curvature(sm['modelV2'], sm['controlsState'].desiredCurvature)
+      if overtake_gain > 1.0:
+        accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego, overtake_gain)]
+      else:
+        accel_limits = [A_CRUISE_MIN, carrot.get_carrot_accel(v_ego)]
+      steer_angle_without_offset = sm['carState'].steeringAngleDeg - sm['liveParameters'].angleOffsetDeg
       a_lat_max = 3.0
+
+      # 당근파일럿은 목표 속도에서 이미 감속하므로, 여기는 가속 상한만 제한하는 '최후의 안전 보루'임.
+      # ms-xy1.0: carrot-wip f9d25bc08/89cbd54f8. Cap positive acceleration with the current curvature and the
+      # model's upcoming curve (reachable distance within 3 s), not only the curvature under the car.
+      curvature_future = get_future_curvature(sm['modelV2'], sm['controlsState'].desiredCurvature)
       accel_limits_turns = limit_accel_in_turns(
         v_ego, curvature_future, accel_limits, a_lat_max,
         model_msg=sm['modelV2'], v_cruise=v_cruise,
@@ -222,8 +235,6 @@ class LongitudinalPlanner:
     else:
       accel_limits = [ACCEL_MIN, ACCEL_MAX]
       accel_limits_turns = [ACCEL_MIN, ACCEL_MAX]
-
-    coasting_turn_blocked = accel_limits_turns[1] < accel_limits[1] - 0.05
 
     if reset_state:
       self.v_desired_filter.x = v_ego
@@ -262,53 +273,74 @@ class LongitudinalPlanner:
 
     if force_slow_decel:
       v_cruise = 0.0
+    radar_state_current = sm.all_checks(service_list=['radarState'])
     cutin_predecel_limit = (
       get_cutin_predecel_accel_limit(sm['radarState'])
-      if not reset_state and not sm['carState'].gasPressed
+      if radar_state_current and not reset_state and not sm['carState'].gasPressed
       else None
     )
+    # Far slower lead: lower only the acceleration ceiling (far_lead_accel.py). Mode 0 never touches it.
+    self.far_lead.read_mode(self.params)
+    if self.far_lead.mode or math.isfinite(self.far_lead.cap_now):
+      accel_limits_turns[1] = self._update_far_lead(sm, carrot, v_ego, v_cruise, accel_limits_turns[1],
+                                                    reset_state, radar_state_current, overtake_gain)
     # clip limits, cannot init MPC outside of bounds
     accel_limits_turns[0] = min(accel_limits_turns[0], self.a_desired + 0.05)
     accel_limits_turns[1] = apply_cutin_predecel_accel_limit(
-      accel_limits_turns[1],
-      self.a_desired,
-      cutin_predecel_limit,
+      accel_limits_turns[1], self.a_desired, cutin_predecel_limit,
     )
 
-    lead_track_frames = self.update_lead_tracks(sm['radarState'])
-    # Response strength is a driver preference at every following-distance level.
-    lead_accel_response_enabled = (
-      carrot.leadAccelResponse > 0
-      and not carrot.lane_change_active
-      and not reset_state
-      and not sm['carState'].gasPressed
-      and not force_slow_decel
-      and accel_limits_turns[1] > 0.0
-      and not self.output_should_stop
+    blended_danger_cost = DANGER_ZONE_COST
+    if (experimental_mode and self.mpc.mode == 'blended' and radar_state_current
+        and prev_accel_constraint and not force_slow_decel and sm['carControl'].longActive
+        and not (sm['carState'].gasPressed or sm['carState'].brakePressed)):
+      blended_danger_cost = blended_follow_danger_cost(v_ego, sm['radarState'])
+    self.mpc.set_weights(
+      prev_accel_constraint,
+      personality=sm['selfdriveState'].personality,
+      # ms-xy1.0: carrot-wip c909ac3bc. No previous-cycle dynamic jerk boost on lane-change entry.
+      jerk_factor=carrot.jerk_factor if getattr(carrot, 'lane_change_active', False) else carrot.jerk_factor_apply,
+      a_change_cost_starting=carrot.aChangeCostStarting,
+      blended_danger_cost=blended_danger_cost,
     )
     self.mpc.set_accel_limits(accel_limits_turns[0], accel_limits_turns[1])
     self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
+    human_lane_changes = self.params.get_bool("HumanLikeLaneChanges")
+    lane_change_kwargs = {}
+    # Warm the target-lane identity cache before STARTING; a toggle during an
+    # ongoing maneuver cannot arm it without a preceding acquisition window.
+    lane_change_eligible = bool(
+      human_lane_changes and self.CP.openpilotLongitudinalControl
+      and self.mpc.mode == 'acc' and not reset_state and not force_slow_decel
+      and not self.output_should_stop
+      and sm['carControl'].longActive and sm['carControl'].latActive
+    )
+    lane_change_lead = self._human_like_lane_changes.update(sm, lane_change_eligible)
+    if human_lane_changes:
+      lane_change_kwargs = {
+        'human_lane_changes_enabled': (
+          lane_change_eligible
+          and sm['modelV2'].meta.laneChangeState == log.LaneChangeState.laneChangeStarting
+        ),
+        'lane_change_lead': lane_change_lead,
+      }
     self.mpc.update(
       carrot, reset_state, sm['radarState'], v_cruise, x, v, a, j,
       personality=sm['selfdriveState'].personality,
-      prev_accel_constraint=prev_accel_constraint,
-      jerk_factor=carrot.jerk_factor,
-      a_change_cost_starting=carrot.aChangeCostStarting,
-      lead_accel_response_enabled=lead_accel_response_enabled,
-      lead_gap_enabled=(
-        not reset_state and not sm['carState'].gasPressed
-        and not force_slow_decel and not carrot.lane_change_active
-      ),
       cutout_relief_enabled=(
-        not reset_state and not sm['carState'].gasPressed
+        radar_state_current and not reset_state and not sm['carState'].gasPressed
         and not force_slow_decel and not self.output_should_stop
+        and sm['modelV2'].meta.laneChangeState == log.LaneChangeState.off
+        and not getattr(carrot, 'lane_change_active', False)
       ),
-      lead_track_frames=lead_track_frames,
-      measured_a_ego=sm['carState'].aEgo,
-      tesla_stop_distance=(
-        max(0.0, self.tesla_traffic_decision.distance - STOP_BUFFER)
-        if self.tesla_traffic_decision is not None and self.tesla_traffic_decision.active else None
+      # ms-xy1.0: carrot-wip c909ac3bc. The cut-out veto above stays; during a lane change
+      # only the measured departure credit may relax the old primary (DynamicTFollowLC < 100).
+      lane_change_credit_enabled=(
+        radar_state_current and not reset_state and not sm['carState'].gasPressed
+        and not force_slow_decel and not self.output_should_stop
+        and getattr(carrot, 'lane_change_active', False)
       ),
+      **lane_change_kwargs,
     )
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
@@ -316,18 +348,7 @@ class LongitudinalPlanner:
     self.j_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC[:-1], self.mpc.j_solution)
 
     # TODO counter is only needed because radar is glitchy, remove once radar is gone
-    # VW MEB: 운전자가 가속페달을 밟는 중(오버라이드)이면 출발 FCW 오탐을 억제. 정지 후 급출발 시
-    # 레이더 dRel 지연(stale)·vLead 음수 아티팩트로 한 프레임 충돌예측이 떴음. gasPressed 동안엔
-    # 운전자가 직접 가속 제어 중이라 경고 의미가 약하고, FCW는 경고표시일 뿐 제동에는 영향 없음.
-    # 또 MEB는 crash_cnt 문턱을 높여(>15 ≈ 0.8s 지속) 잠깐 스치는 marginal 예측의 nuisance "삐"를
-    # 줄인다. 실제 제동(MPC)은 fcw와 무관하게 동작하므로 안전성 저하 없음. 타 차종은 기존 >2 유지.
-    # MEB 추가 억제: 차가 '가속 중'(aEgo>1.0)이면 충돌 임박 상태가 아니므로(임박하면 감속부터 함)
-    # 출발/따라잡기 중 nuisance "삐"를 끈다. gasPressed가 순간 누락돼도 이걸로 커버. 진짜 위험은
-    # 차가 감속(aEgo<0)으로 들어가면서 그때 FCW가 뜨고, 제동은 fcw와 무관하게 이미 작동한다.
-    fcw_crash_thresh = 15 if self.is_vw_meb else 2
-    meb_suppress = self.is_vw_meb and (sm['carState'].gasPressed or sm['carState'].aEgo > 1.0)
-    self.fcw = (self.mpc.crash_cnt > fcw_crash_thresh and not sm['carState'].standstill and not reset_state
-                and not meb_suppress)
+    self.fcw = self.mpc.crash_cnt > 2 and not sm['carState'].standstill and not reset_state
     if self.fcw:
       cloudlog.info("FCW triggered")
 
@@ -337,71 +358,17 @@ class LongitudinalPlanner:
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.a_desired + a_prev) / 2.0
 
     longitudinalActuatorDelay = self.params.get_float("LongActuatorDelay")*0.01
-    vEgoStopping = get_stopping_speed(self.params)
+    vEgoStopping = self.params.get_float("VEgoStopping") * 0.01
     action_t =  longitudinalActuatorDelay + DT_MDL
 
-    output_a_target_base, output_should_stop_mpc, output_v_target_mpc, _ = get_accel_from_plan(
-      self.v_desired_trajectory,
-      self.a_desired_trajectory,
-      CONTROL_N_T_IDX,
-      action_t=action_t,
-      vEgoStopping=vEgoStopping,
+    output_a_target_mpc, output_should_stop_mpc, output_v_target_mpc, _ = get_accel_from_plan(
+      self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX, action_t=action_t, vEgoStopping=vEgoStopping
     )
-
-    lead_index = 1 if self.mpc.source == 'lead1' else 0
-    leads = (sm['radarState'].leadOne, sm['radarState'].leadTwo)
-    lead = leads[lead_index]
-    preview_enabled = (
-      self.mpc.mode == 'acc'
-      and not reset_state
-      and not sm['carState'].gasPressed
-      and not sm['carState'].brakePressed
-      and not (getattr(self, 'tesla_traffic_decision', None) and self.tesla_traffic_decision.active)
-    )
-    preview_request = get_lead_preview_request(
-      carrot.myDrivingMode,
-      lead_status=(
-        preview_enabled
-        and lead.status
-        and lead.radar
-        and lead.radarTrackId >= 0
-      ),
-      a_lead=lead.aLeadK,
-      a_ego=sm['carState'].aEgo,
-    )
-    if preview_enabled:
-      # Losing radar support stops requesting preview; it must not erase an
-      # existing braking correction in one frame. Release on the current MPC
-      # trajectory, without retaining the old lead or delaying new braking.
-      requested_preview = rate_limit_preview(
-        preview_request.offset_s,
-        self.lead_preview,
-      )
-      self.lead_preview = clip_preview_offset(action_t, requested_preview)
-      self.lead_preview_accel = preview_request.lead_accel_signal
-      self.lead_preview_action_time = action_t + self.lead_preview
-    else:
-      self.lead_preview = 0.0
-      self.lead_preview_accel = 0.0
-      self.lead_preview_action_time = action_t
-
-    output_a_target_preview, _, _, _ = get_accel_from_plan(
-      self.v_desired_trajectory,
-      self.a_desired_trajectory,
-      CONTROL_N_T_IDX,
-      action_t=self.lead_preview_action_time,
-      vEgoStopping=vEgoStopping,
-    )
-    output_a_target_mpc = apply_preview_target(
-      output_a_target_base,
-      output_a_target_preview,
-      carrot.myDrivingMode,
-    ) if preview_enabled else output_a_target_base
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
     output_v_target_now_e2e = sm['modelV2'].action.desiredVelocity
 
-    if self.mpc.mode == 'acc' and not getattr(self, 'tesla_traffic_blended', False):
+    if self.mpc.mode == 'acc':
       output_a_target = output_a_target_mpc
       output_v_target_now = output_v_target_mpc
       self.output_should_stop = output_should_stop_mpc
@@ -410,140 +377,95 @@ class LongitudinalPlanner:
       output_v_target_now = min(output_v_target_mpc, output_v_target_now_e2e)
       self.output_should_stop = output_should_stop_e2e or output_should_stop_mpc
 
+    # ==============================================================
+    # ▼ [추가] 코너 레이더: 거리 & 상대속도 비례 유동적 감속 로직 ▼
+    # ==============================================================
+    lead_one = sm['radarState'].leadOne
+
+    if lead_one.status and getattr(lead_one, 'radar', False):
+      track_id = getattr(lead_one, 'radarTrackId', 0)
+
+      # 1. 코너 레이더로 감지한 차량 (track_id == -1)
+      # 2. 세로 거리가 2m 이내일 때 (dRel <= 2.0)
+      if track_id == -1 and lead_one.dRel <= 2.0:
+
+        # 3. 끼어드는 차량이 내 차보다 느리거나, 조금 빠를 때 (vRel <= 1.5 m/s, 약 +5.4km/h 이내)
+        # (확 빠르면 알아서 멀어지므로 이 유동적 방어 로직을 무시함)
+        if lead_one.vRel <= 1.5:
+
+          # [유동적 감속도 계산]
+          # (A) 거리에 따른 기본 제동량 (가까울수록 세게 밟음)
+          # 딱 2m 경계선일 때는 0.0, 0m 코앞으로 밀고 들어올수록 -1.2까지 점진적 할당
+          a_dist = float(np.interp(lead_one.dRel, [0.0, 2.0], [-1.2, -0.0]))
+
+          # (B) 상대속도에 따른 추가 제동량 (앞차가 나보다 많이 느릴수록 세게 밟음)
+          # 내 차와 속도가 같거나 빠르면(0.0 이상) 추가 제동 없음, 나보다 4m/s(약 14km/h) 더 느리면 -2.8 추가 할당
+          a_vrel = float(np.interp(lead_one.vRel, [-4.0, 0.0], [-2.8, 0.0]))
+
+          # (C) 최종 강제 제동값 산출 = (A) + (B)
+          # 두 값이 합쳐져서 너무 콱 박히는 급브레이크가 걸리지 않도록 최대 한계선을 -4.0으로 방어
+          cutin_a_target = max(-4.0, a_dist + a_vrel)
+
+          # 모델 계산값(output_a_target)보다 우리가 계산한 유동적 감속값이 더 강할 때만 적용
+          if cutin_a_target < output_a_target:
+            output_a_target = cutin_a_target
+            # 브레이크 즉각 반응을 위해 목표 속도도 감속도에 비례해서 유동적으로 낮춤
+            output_v_target_now = max(0.0, sm['carState'].vEgo + (cutin_a_target * 1.5))
+    # ==============================================================
+
     #for idx in range(2):
     #  accel_clip[idx] = np.clip(accel_clip[idx], self.prev_accel_clip[idx] - 0.05, self.prev_accel_clip[idx] + 0.05)
     #self.output_a_target = np.clip(output_a_target, accel_clip[0], accel_clip[1])
     #self.prev_accel_clip = accel_clip
-    self.output_a_target_base = output_a_target_base
     self.output_a_target = output_a_target
     self.output_v_target_now = output_v_target_now
     self.output_j_target_now = self.j_desired_trajectory[0]
 
-    self.update_coasting(sm, carrot, v_cruise_kph, v_cruise, reset_state,
-                         force_slow_decel, coasting_turn_blocked, cutin_predecel_limit)
     self.apply_signal_stop_prepare(sm, carrot, reset_state)
     self.apply_signal_start_guard(carrot, v_ego)
-    if getattr(self, 'tesla_traffic_decision', None) is not None:
-      self.apply_tesla_traffic_stop()
 
   def apply_signal_stop_prepare(self, sm, carrot, reset_state, now=None):
     from openpilot.selfdrive.carrot.signal_stop_prepare import prepare_lead_blocked
     now = time.monotonic() if now is None else now
-    elapsed = now-(now-self.dt) if self._signal_prepare_time is None else now-self._signal_prepare_time
+    elapsed = self.dt if self._signal_prepare_time is None else now - self._signal_prepare_time
     self._signal_prepare_time = now
     cs = sm['carState']
-    active = (carrot.prepare_decision is not None and carrot.prepare_decision.active
+    decision = getattr(carrot, 'prepare_decision', None)
+    active = (decision is not None and decision.active
               and carrot.prepare_control_active
               and not reset_state and not cs.gasPressed and not cs.brakePressed
-              and 5/3.6 < cs.vEgo < 82/3.6 and cs.softHoldActive == 0
+              and 5 / 3.6 < cs.vEgo < 82 / 3.6 and cs.softHoldActive == 0
               and 0 < elapsed <= .2
               and not self.output_should_stop and self.mpc.mode == 'acc'
               and not prepare_lead_blocked(sm['radarState']))
+    self.signal_prepare_active = active
     previous = cs.aEgo if self._signal_prepare_previous is None else self._signal_prepare_previous
     uncapped = self.output_a_target
     self.output_a_target = self._signal_prepare_accel.apply(self.output_a_target, previous, elapsed, active)
-    self._model_course_active = False
-    course = getattr(self, '_model_course', None)
-    if course is not None:
-      traffic = getattr(self, 'tesla_traffic_decision', None)
-      blocked = (active or reset_state or self.output_should_stop or self.fcw or self.mpc.mode != 'acc'
-                 or (traffic is not None and (traffic.active or traffic.warn or traffic.fault))
-                 or self.mpc.solution_status != 0 or self.mpc.source != 'cruise' or self.coasting_target > 0
-                 or not 0 < elapsed <= .16)
-      self.output_a_target = course.limit(sm, carrot, self.output_a_target, previous, now, blocked)
-      self._model_course_active = not active and self.output_a_target < uncapped
-      active = active or self._model_course_active
     self._signal_prepare_previous = self.output_a_target
     if active:
-      # Coasting must not cancel the requested gentle deceleration downstream.
-      self.coasting_target = 0.0
-      self.output_v_target_now = min(self.output_v_target_now, max(0., cs.vEgo+self.output_a_target*self.dt))
+      self.output_v_target_now = min(self.output_v_target_now, max(0., cs.vEgo + self.output_a_target * self.dt))
       self.a_desired = min(self.a_desired, self.output_a_target)
       if self.output_a_target < uncapped:
-        self.output_j_target_now = min(self.output_j_target_now, (self.output_a_target-previous)/elapsed)
-      # No shouldStop or go request: the existing model owns stopping/handover.
+        self.output_j_target_now = min(self.output_j_target_now, (self.output_a_target - previous) / elapsed)
 
   def apply_signal_start_guard(self, carrot, v_ego):
     from openpilot.selfdrive.carrot.signal_assist import departed_signal_stop
-    if (not departed_signal_stop(v_ego)
-        and carrot.start_decision is not None and carrot.start_decision.hold):
-      # Explicit departure veto, including the first constrained MPC cycle.
-      # Preserve any stronger braking and normal longitudinal/Panda gating.
+    decision = getattr(carrot, 'start_decision', None)
+    if not departed_signal_stop(v_ego) and decision is not None and decision.hold:
       self.output_should_stop = True
       self.output_v_target_now = 0.0
       self.output_a_target = min(self.output_a_target, 0.0)
 
-  def update_coasting(self, sm, carrot, v_cruise_kph, v_cruise, reset_state,
-                      force_slow_decel, coasting_turn_blocked, cutin_predecel_limit):
-    self.coasting_target = 0.0
-    # Reject cheap controller/driver states before walking subscriber health or
-    # reading navigation. Every veto still clears the coasting stability history.
-    if not self.coasting_percent > 0 or not self.CP.openpilotLongitudinalControl or reset_state or self.reset_decel_timer != 0:
-      self.coasting.reset()
-      return
-    if self.mpc.mode != 'acc' or self.mpc.source != 'cruise' or self.mpc.solution_status != 0:
-      self.coasting.reset()
-      return
-    if force_slow_decel or self.output_should_stop or self.fcw:
-      self.coasting.reset()
-      return
-    cs = sm['carState']
-    if cs.gasPressed or cs.brakePressed or cs.carrotCruise or cs.standstill or carrot.soft_hold_active:
-      self.coasting.reset()
-      return
-    if cutin_predecel_limit is not None or coasting_turn_blocked or carrot.atc_active or carrot.lane_change_active:
-      self.coasting.reset()
-      return
-    if (carrot.xState.name not in ('cruise', 'e2eCruise') or carrot.eco_target_speed != 0
-        or not abs(self.v_cruise_kph - v_cruise_kph) < 0.001 or not abs(carrot.v_cruise - v_cruise) < 0.001):
-      self.coasting.reset()
-      return
-    if not no_coasting_lead(sm['radarState']) or not sm.all_checks(
-        service_list=('carState', 'controlsState', 'selfdriveState', 'radarState', 'modelV2')):
-      self.coasting.reset()
-      return
-    carrot_man = get_carrot_man(sm)
-    # An unseen publisher is optional; a seen but stale one still cancels relief.
-    if sm.seen['carrotMan'] and carrot_man is None:
-      self.coasting.reset()
-      return
-    ratio = cs.vCluRatio if cs.vCluRatio > 0.5 else 1.0
-    external_limit = carrot_man.desiredSpeed * CV.KPH_TO_MS * ratio if carrot_man is not None else 250 * CV.KPH_TO_MS
-    self.coasting_target = self.coasting.update(
-      enabled=True, percent=self.coasting_percent, set_speed=v_cruise_kph,
-      target=v_cruise, external_limit=external_limit, dt=self.dt,
-    )
-
-  def publish(
-    self,
-    sm,
-    pm,
-    carrot,
-    *,
-    planner_execution_time=0.0,
-    live_tracks_mono_time=0,
-    fast_lead_mask=0,
-    fast_lead_track_id=-1,
-    planning_trigger="modelV2",
-    fast_radar_execution_time=0.0,
-    fast_lead_reason="inactive",
-  ):
+  def publish(self, sm, pm, carrot):
     plan_send = messaging.new_message('longitudinalPlan')
 
     plan_send.valid = sm.all_checks(service_list=['carState', 'controlsState', 'selfdriveState'])
 
     longitudinalPlan = plan_send.longitudinalPlan
     longitudinalPlan.modelMonoTime = sm.logMonoTime['modelV2']
-    longitudinalPlan.deprecated.radarStateMonoTime = sm.logMonoTime['radarState']
-    longitudinalPlan.processingDelay = (plan_send.logMonoTime - sm.logMonoTime['modelV2']) / 1e9
+    longitudinalPlan.processingDelay = (plan_send.logMonoTime / 1e9) - sm.logMonoTime['modelV2']
     longitudinalPlan.solverExecutionTime = self.mpc.solve_time
-    longitudinalPlan.plannerExecutionTime = float(planner_execution_time)
-    longitudinalPlan.liveTracksMonoTime = int(live_tracks_mono_time)
-    longitudinalPlan.fastLeadTrackId = int(fast_lead_track_id)
-    longitudinalPlan.fastLeadMask = int(fast_lead_mask)
-    longitudinalPlan.planningTrigger = planning_trigger
-    longitudinalPlan.fastRadarExecutionTime = float(fast_radar_execution_time)
-    longitudinalPlan.fastLeadReason = fast_lead_reason
 
     longitudinalPlan.speeds = self.v_desired_trajectory.tolist()
     longitudinalPlan.accels = self.a_desired_trajectory.tolist()
@@ -554,12 +476,6 @@ class LongitudinalPlanner:
     longitudinalPlan.fcw = self.fcw
 
     longitudinalPlan.aTarget = float(self.output_a_target)
-    longitudinalPlan.aTargetBase = float(self.output_a_target_base)
-    longitudinalPlan.leadPreviewSeconds = float(self.lead_preview)
-    longitudinalPlan.leadPreviewActionTime = float(self.lead_preview_action_time)
-    longitudinalPlan.leadPreviewAccel = float(self.lead_preview_accel)
-    longitudinalPlan.aChangeCost = float(self.mpc.a_change_cost)
-    longitudinalPlan.trafficStopModelLeadOffset = float(carrot.trafficStopModelLeadOffset)
     longitudinalPlan.vTargetNow = float(self.output_v_target_now)
     longitudinalPlan.jTargetNow = float(self.output_j_target_now)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
@@ -568,17 +484,28 @@ class LongitudinalPlanner:
 
     longitudinalPlan.xState = carrot.xState.value
     longitudinalPlan.trafficState = carrot.trafficState.value
-    longitudinalPlan.signalDetectionSuspended = carrot.signal_detection_suspended
-    longitudinalPlan.signalObservationColor = carrot.signal_observation_color
-    longitudinalPlan.signalAssistAction = (1 if carrot.start_decision and carrot.start_decision.hold else
-                                          2 if carrot.prepare_control_active or self._model_course_active else
-                                          3 if carrot.signal_green_active else 0)
     longitudinalPlan.cruiseTarget = self.v_cruise_kph
-    longitudinalPlan.cruiseCoastingTarget = self.coasting_target
-    longitudinalPlan.cruiseCoastingPercent = self.coasting_percent
     longitudinalPlan.tFollow = float(self.mpc.t_follow)
     longitudinalPlan.desiredDistance = float(self.mpc.desired_distance)
     longitudinalPlan.events = carrot.events.to_msg()
     longitudinalPlan.myDrivingMode = carrot.myDrivingMode.value
+    longitudinalPlan.signalDetectionSuspended = carrot.signal_detection_suspended
+    longitudinalPlan.signalObservationColor = carrot.signal_observation_color
+    fused = getattr(carrot, 'mode4_signal_vote', None)
+    fusion_active = bool(fused is not None and fused.eligible)
+    longitudinalPlan.signalFusionApplied = fusion_active
+    # Record the NAV-preferred recognition separately from trafficState, which
+    # remains subject to red-stop / lead / driver / physical-signal interlocks.
+    longitudinalPlan.signalFusionPreferredColor = (
+      {'red': 1, 'green': 2}.get(fused.preferred, 0) if fusion_active else 0)
+    # The Cereal telemetry field is Int16; a valid distant navigation signal
+    # must not crash plan publication when its distance exceeds that range.
+    fusion_distance = getattr(getattr(carrot, 'navi_signal_decision', None), 'distance_m', -1)
+    longitudinalPlan.signalFusionDistanceM = (
+      int(fusion_distance) if fusion_active and type(fusion_distance) is int
+      and 0 <= fusion_distance <= 32767 else -1)
+    longitudinalPlan.signalAssistAction = (1 if carrot.start_decision and carrot.start_decision.hold else
+                                         2 if self.signal_prepare_active else
+                                         3 if carrot.signal_green_active else 0)
 
     pm.send('longitudinalPlan', plan_send)

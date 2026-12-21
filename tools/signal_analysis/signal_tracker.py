@@ -111,11 +111,9 @@ def housing_proposals(rgb, *, forward_only=False, conservative_green=False, gray
   gray = cv2.cvtColor(rgb[:y_end], cv2.COLOR_RGB2GRAY) if gray is None else gray[:y_end]
   ox, oy, ex, ey = (int(width*.25), int(height*.08), int(width*.80), int(height*.52)) if forward_only else (0,0,width,y_end)
   candidates = []
-  # A strict dark threshold reverses min and max. Closing grayscale once
-  # gives the same masks as opening each binary image with this kernel.
-  closed = cv2.morphologyEx(gray[oy:ey,ox:ex], cv2.MORPH_CLOSE, np.ones((2, 3), np.uint8))
   for threshold in (45, 70, 100, 130):
-    dark = cv2.compare(closed, threshold, cv2.CMP_LT)
+    dark = cv2.compare(gray[oy:ey,ox:ex], threshold, cv2.CMP_LT)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((2, 3), np.uint8))
     contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for contour in contours:
       x, y, w, h = cv2.boundingRect(contour)
@@ -262,7 +260,7 @@ def day_proposals(rgb, *, conservative_green=False, gray=None):
   h, w = rgb.shape[:2]
   ox, oy, ex, ey = int(.25*w), int(.08*h), int(.80*w), int(.52*h)
   hsv = cv2.cvtColor(rgb[oy:ey, ox:ex], cv2.COLOR_RGB2HSV)
-  val = cv2.extractChannel(hsv, 2)
+  val = hsv[:, :, 2]
   bright = cv2.compare(cv2.morphologyEx(val, cv2.MORPH_TOPHAT, np.ones((15, 15), np.uint8)), 70, cv2.CMP_GE)
   red = cv2.bitwise_and(cv2.bitwise_or(cv2.inRange(hsv, (0, 90, 140), (12, 255, 255)),
                                      cv2.inRange(hsv, (170, 90, 140), (179, 255, 255))), bright)
@@ -376,7 +374,9 @@ class SignalTracker:
           continue
         if 'continuity_id' in d and d['continuity_id'] != t.ident:
           continue
-        a, b = t.box, d['box'];aw, ah = a[2]-a[0], a[3]-a[1];bw, bh = b[2]-b[0], b[3]-b[1]
+        a, b = t.box, d['box']
+        aw, ah = a[2]-a[0], a[3]-a[1]
+        bw, bh = b[2]-b[0], b[3]-b[1]
         distance = math.hypot((a[0]+a[2]-b[0]-b[2])/2, (a[1]+a[3]-b[1]-b[3])/2)
         if timestamp-t.last_seen > self.MAX_OBSERVATION_GAP and d.get('continuity_id') != t.ident:
           # One missed switching image can interrupt detections. Reacquire only
@@ -402,7 +402,10 @@ class SignalTracker:
         self.tracks.append(t)
       used.add(t.ident)
       gap = timestamp-t.last_seen
-      t.box = d['box'];t.last_seen = timestamp;t.observations += 1;t.evidence = d
+      t.box = d['box']
+      t.last_seen = timestamp
+      t.observations += 1
+      t.evidence = d
       raw = d['raw']
       confirmation_gap = self.identity_gap if self.verified_lamps and raw == 'red' else self.MAX_OBSERVATION_GAP
       if raw == 'unknown':
@@ -411,7 +414,8 @@ class SignalTracker:
         if timestamp-t.last_support > .15:
           t.state = 'unknown'
       elif raw != t.pending or gap > confirmation_gap:
-        t.pending = raw;t.pending_since = timestamp
+        t.pending = raw
+        t.pending_since = timestamp
         t.pending_count = 1
         # A contradictory observation removes an earlier green immediately.
         if raw != t.state or gap > confirmation_gap:
@@ -452,10 +456,20 @@ class SignalTracker:
           continue
         if not bridge and any(overlap(track.box,d['box']) > .25 for d in detections):
           continue
-        x1,y1,x2,y2 = map(int,track.box);w=x2-x1;h=y2-y1;pad=max(6,h//2)
-        ax=max(0,x1-pad);ay=max(0,y1-pad);bx=min(gray.shape[1],x2+pad);by=min(gray.shape[0],y2+pad)
+        x1,y1,x2,y2 = map(int,track.box)
+        w=x2-x1
+        h=y2-y1
+        pad=max(6,h//2)
+        ax=max(0,x1-pad)
+        ay=max(0,y1-pad)
+        bx=min(gray.shape[1],x2+pad)
+        by=min(gray.shape[0],y2+pad)
         template=self.previous_gray[ay:by,ax:bx]
-        margin=max(10,w//5);sx=max(0,ax-margin);sy=max(0,ay-margin);ex=min(gray.shape[1],bx+margin);ey=min(gray.shape[0],by+margin)
+        margin=max(10,w//5)
+        sx=max(0,ax-margin)
+        sy=max(0,ay-margin)
+        ex=min(gray.shape[1],bx+margin)
+        ey=min(gray.shape[0],by+margin)
         if template.size == 0 or ey-sy < template.shape[0] or ex-sx < template.shape[1]:
           continue
         mask = None
@@ -472,7 +486,9 @@ class SignalTracker:
         _,score,_,loc=cv2.minMaxLoc(scores)
         if score < (.85 if mask is not None else .75):
           continue
-        dx=sx+loc[0]-ax;dy=sy+loc[1]-ay;box=[x1+dx,y1+dy,x2+dx,y2+dy]
+        dx=sx+loc[0]-ax
+        dy=sy+loc[1]-ay
+        box=[x1+dx,y1+dy,x2+dx,y2+dy]
         raw,strength,evidence=lamp_evidence(rgb,box,conservative_green=self.conservative_green)
         red_motion = False
         if (self.verified_lamps and not bridge and raw == track.pending == 'red' and score >= .9

@@ -148,24 +148,49 @@ def test_create_ccnc_messages_notes_every_driver_press(monkeypatch):
   from opendbc.car.hyundai import hyundaicanfd
   from opendbc.car.hyundai.values import HyundaiFlags
   monkeypatch.setattr(hyundaicanfd, 'Params', lambda: SimpleNamespace(get_int=lambda key: 1, get=lambda key: '0'))
-  for attr in ('_camera_sync', '_lane_line_check'):
+  for attr in ('_camera_sync', '_lane_line_check', '_blink_hold'):
     monkeypatch.delattr(hyundaicanfd.create_ccnc_messages, attr, raising=False)
   sent = []
-  packer = SimpleNamespace(make_can_msg=lambda name, bus, values: sent.append((name, dict(values))) or (0, b'', bus))
-  cs = SimpleNamespace(out=structs.CarState(vEgo=22., vEgoCluster=22., vCruiseCluster=80.), modelV2=None,
-                       lfahda_cluster=None, cruise_buttons_alt2=None, cruise_buttons_msg={"LFA_BTN": 0, "CRUISE_BUTTONS": 0},
-                       cruise_btns_msg_canfd="CRUISE_BUTTONS", MainMode_ACC=True, ACCMode=1, adrv_0x1ea=None, is_metric=True,
+  packer = SimpleNamespace(make_can_msg=lambda name, bus, values, **kw: sent.append((name, dict(values))) or (0, b'', bus))
+  cs = SimpleNamespace(out=structs.CarState(vEgo=22., vEgoCluster=22., vCruiseCluster=80., canValid=True, gearShifter="drive"),
+                       MD=None, lfahda_cluster=None, cruise_btns_msg_canfd="CRUISE_BUTTONS", MainMode_ACC=True, ACCMode=1,
+                       adrv_0x1ea=None, adrv_0x161=None, adrv_0x200=None, ccnc_0x162=None, is_metric=True,
                        scc_control={"InfoDisplay": 0, "VSetDis": 80, "DISTANCE_SETTING": 2})
   cc = structs.CarControl(enabled=True)
   cc.hudControl.leadDistanceBars = 3
 
   def button_at(frame, pressed=0):
-    cs.cruise_buttons_msg["CRUISE_BUTTONS"] = pressed
     sent.clear()
-    hyundaicanfd.create_ccnc_messages(SimpleNamespace(flags=HyundaiFlags.CAMERA_SCC), packer, SimpleNamespace(ECAN=0, CAM=2),
-                                      frame, cc, cs, cc.hudControl, 0, False, False, 0, False, 0, 0)
+    buttons = {"LFA_BTN": 0, "CRUISE_BUTTONS": pressed}
+    hyundaicanfd.create_ccnc_messages(SimpleNamespace(flags=HyundaiFlags.CAMERA_SCC, openpilotLongitudinalControl=True),
+                                      packer, SimpleNamespace(ECAN=0, CAM=2), frame, cc, cs, cc.hudControl, 0, 0, 0,
+                                      False, 0, False, 0, cruise_buttons_msg=buttons)
     return [v["CRUISE_BUTTONS"] for name, v in sent if name == "CRUISE_BUTTONS"][0]
 
   assert button_at(22, pressed=3) == 3  # the driver's own GAP goes through unchanged
   assert button_at(112) == 0            # 0.9 s later: the gap sync still waits
   assert button_at(212) == 3            # over 1 s: the sync presses GAP (camera 2 -> openpilot 3)
+
+
+def test_create_ccnc_messages_sends_no_sync_press_while_auto_hold_holds(monkeypatch):
+  from opendbc.car import structs
+  from opendbc.car.hyundai import hyundaicanfd
+  from opendbc.car.hyundai.values import HyundaiFlags
+  monkeypatch.setattr(hyundaicanfd, 'Params', lambda: SimpleNamespace(get_int=lambda key: 1, get=lambda key: '0'))
+  for attr in ('_camera_sync', '_lane_line_check', '_blink_hold'):
+    monkeypatch.delattr(hyundaicanfd.create_ccnc_messages, attr, raising=False)
+  sent = []
+  packer = SimpleNamespace(make_can_msg=lambda name, bus, values, **kw: sent.append((name, dict(values))) or (0, b'', bus))
+  out = structs.CarState(vEgo=22., vEgoCluster=22., vCruiseCluster=90., canValid=True, gearShifter="drive", brakeHoldActive=True)
+  cs = SimpleNamespace(out=out, MD=None, lfahda_cluster=None, cruise_btns_msg_canfd="CRUISE_BUTTONS", MainMode_ACC=False,
+                       ACCMode=1, adrv_0x1ea=None, adrv_0x161=None, adrv_0x200=None, ccnc_0x162=None, is_metric=True,
+                       scc_control={"InfoDisplay": 0, "VSetDis": 80, "DISTANCE_SETTING": 2})
+  cc = structs.CarControl(enabled=True)
+  cc.hudControl.leadDistanceBars = 3
+  for frame in range(0, 400, 2):
+    sent.clear()
+    hyundaicanfd.create_ccnc_messages(SimpleNamespace(flags=HyundaiFlags.CAMERA_SCC, openpilotLongitudinalControl=True),
+                                      packer, SimpleNamespace(ECAN=0, CAM=2), frame, cc, cs, cc.hudControl, 0, 0, 0,
+                                      False, 1, False, 0, cruise_buttons_msg={"LFA_BTN": 0, "CRUISE_BUTTONS": 0})
+    buttons = [v for name, v in sent if name == "CRUISE_BUTTONS"][0]
+    assert buttons["CRUISE_BUTTONS"] == 0 and buttons.get("ADAPTIVE_CRUISE_MAIN_BTN", 0) == 0

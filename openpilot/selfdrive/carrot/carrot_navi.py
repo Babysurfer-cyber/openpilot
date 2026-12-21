@@ -15,7 +15,7 @@ import socket
 import struct
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from aiohttp import WSMsgType, web
@@ -86,6 +86,32 @@ CATALOG = tuple(
   + [("render", name) for name in RENDER_NAMES]
 )
 CATALOG_SET = frozenset(CATALOG)
+
+# ms-xy1.0 (ms-xy cabe0ce7d/36e616e88): a JSON item is valid for 3 s after it was received. The app re-sends every
+# item each second (on_change_with_heartbeat), so an item that stops arriving expires instead of holding old guidance.
+JSON_FRESHNESS_SECONDS = 3.0
+
+# Items whose presence changes are logged (state changes only) to trace SafeGuiding/route data loss.
+LOGGED_ITEM_NAMES = ("route", "navigation_status")
+
+
+def _cloudlog_event(event: str, fields: dict[str, Any]) -> None:
+  try:
+    from openpilot.common.swaglog import cloudlog
+    cloudlog.event(event, **fields)
+  except Exception:
+    pass  # a diagnostic must never interrupt the receiver
+
+
+def _item_log_state(name: str, present: bool, value: Any) -> tuple:
+  """What a route/status item says, without coordinates or road names."""
+  value = value if present and isinstance(value, dict) else {}
+  if name == "route":
+    sections = value.get("traffic_sections")
+    return (present, value.get("safe_guidance_ahead") is True, str(value.get("source", ""))[:48],
+            isinstance(sections, list) and len(sections) > 0)
+  return (present, str(value.get("mode", ""))[:32], value.get("guidance_active"), value.get("off_route"),
+          value.get("route_present"))
 JSON_ARRAY_NAMES = frozenset(("lane_ahead",))
 CLEAR_REASONS = {
   1: "source_absent",
@@ -168,7 +194,9 @@ class CarrotNaviDiscoveryBeacon:
 
   def broadcast_once(self) -> None:
     for source_ip, broadcast_ip in discovery_targets(self.advertise_ip):
-      body = json.dumps({"ip": source_ip, "navi_debug": 1}).encode("utf-8")
+      # ms-xy1.0 (ms-xy 490f3ef31): CarrotMan shares discovery and defaults an omitted UDP destination to port 0.
+      # ms-xy (cabe0ce7d) asks the app for no debug output.
+      body = json.dumps({"ip": source_ip, "port": 7706, "navi_debug": 0}).encode("utf-8")
       sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
       try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -294,10 +322,11 @@ def _stream_params(
   screen_center_y_ratio: float = MAP_SCREEN_CENTER_Y_RATIO_DEFAULT,
 ) -> dict[str, Any]:
   if kind == "json":
+    # ms-xy1.0: heartbeat delivery with ms-xy's 3 s freshness (JSON_FRESHNESS_SECONDS).
     return {
-      "delivery_mode": "on_change",
+      "delivery_mode": "on_change_with_heartbeat",
       "interval_ms": 1000,
-      "stale_timeout_ms": 10000,
+      "stale_timeout_ms": int(JSON_FRESHNESS_SECONDS * 1000),
     }
   if kind == "image":
     params: dict[str, Any] = {
@@ -480,7 +509,56 @@ class CarrotNaviReceiver:
     self._cereal_publish_count = 0
     self._last_cereal_publish_mono_ns = 0
     self._cereal_error: str | None = None
-    self._navigation_log_values: dict[str, str] = {}
+    self._item_log_states: dict[str, tuple] = {}
+    self.item_log = _cloudlog_event  # callable(event, fields); state changes only
+
+  def _log_item_locked(self, name: str, record: ItemRecord | None, cause: str, gap_ns: int | None = None) -> None:
+    # ms-xy1.0 (ms-xy 36e616e88): replaces carrot-wip's printout of TBT/SDI values, which carried road names.
+    if name not in LOGGED_ITEM_NAMES:
+      return
+    state = _item_log_state(name, record is not None and record.present, record.value if record else None)
+    if self._item_log_states.get(name) == state and cause == "update":
+      return
+    self._item_log_states[name] = state
+    fields: dict[str, Any] = {"name": name, "cause": cause, "present": state[0],
+                              "sequence": record.sequence if record else None,
+                              "reason": record.reason if record and not record.present else "",
+                              "gap_s": round(gap_ns / 1e9, 2) if gap_ns is not None else None}
+    if name == "route":
+      fields.update(safe_guidance_ahead=state[1], source=state[2], traffic_sections=state[3])
+    else:
+      fields.update(mode=state[1], guidance_active=state[2], off_route=state[3], route_present=state[4])
+    try:
+      self.item_log("carrot_navi_item", fields)
+    except Exception:
+      self.item_log = lambda _event, _fields: None
+
+  def _clear_records_locked(self, cause: str) -> None:
+    for name in LOGGED_ITEM_NAMES:
+      if self._item_log_states.get(name, (False,))[0]:
+        self._log_item_locked(name, None, cause)
+    self._item_log_states.clear()
+    self._records.clear()
+
+  def log_stream_error(self, name: str, error: str) -> None:
+    """A JSON item stream closed by the receiver: the app must reopen it, or the item expires."""
+    try:
+      self.item_log("carrot_navi_stream_error", {"name": str(name)[:32], "error": str(error)[:128]})
+    except Exception:
+      self.item_log = lambda _event, _fields: None
+
+  def _expire_records_locked(self) -> None:
+    now = time.monotonic_ns()
+    for key, record in tuple(self._records.items()):
+      if record.kind != "json":
+        continue
+      age = now - record.received_mono_ns
+      if record.present and not 0 <= age <= int(JSON_FRESHNESS_SECONDS * 1e9):
+        # Keep the wire sequence: synthesizing an increment would reject the
+        # application's next legitimate update. Consumers also compare present.
+        self._records[key] = replace(record, present=False, value=None, reason="expired")
+        self._log_item_locked(record.name, self._records[key], "expired", age)
+        self._mark_state_changed_locked()
 
   def negotiate(self, requirements: dict[str, Any], app_version: str) -> dict[str, Any]:
     if requirements.get("type") != "requirements_query" \
@@ -519,13 +597,12 @@ class CarrotNaviReceiver:
         f"{stream['kind']}:{stream['name']}": stream
         for stream in manifest["streams"]
       }
-      self._records.clear()
+      self._clear_records_locked("negotiate")
       self._binary_configs.clear()
       self._binary_keyframes.clear()
       self._media_updates.clear()
       self._session_received_count = 0
       self._control_events.clear()
-      self._navigation_log_values.clear()
       self._last_error = None
       self._mark_state_changed_locked()
     return copy.deepcopy(manifest)
@@ -578,6 +655,15 @@ class CarrotNaviReceiver:
   def control_disconnected(self) -> None:
     with self._lock:
       self._control_connections = max(0, self._control_connections - 1)
+      if self._control_connections == 0:
+        # ms-xy1.0 (ms-xy cabe0ce7d): when the last negotiated control socket closes the session ends and its items
+        # are withdrawn at once, instead of being held until they expire. A reconnect negotiates a fresh session.
+        self._session_id = None
+        self._manifest = None
+        self._manifest_by_key.clear()
+        self._clear_records_locked("control_disconnected")
+        self._binary_configs.clear()
+        self._binary_keyframes.clear()
       self._mark_state_changed_locked()
 
   def record_control(self, payload: dict[str, Any], peer: str) -> None:
@@ -623,6 +709,7 @@ class CarrotNaviReceiver:
       key = f"json:{name}"
       self._validate_sequence_locked(key, sequence)
       value = copy.deepcopy(value) if present else None
+      previous = self._records.get(key)
       self._records[key] = ItemRecord(
         kind="json",
         name=name,
@@ -647,34 +734,9 @@ class CarrotNaviReceiver:
       )
       self._mark_received_locked(peer)
       self._mark_state_changed_locked()
-      self._log_navigation_update_locked(name, sequence, present, value, envelope.get("reason"))
-
-  def _log_navigation_update_locked(
-    self,
-    name: str,
-    sequence: int,
-    present: bool,
-    value: Any,
-    reason: Any,
-  ) -> None:
-    labels = {
-      "guidance_current": "TBT current",
-      "guidance_next": "TBT next",
-      "speed": "SDI",
-    }
-    label = labels.get(name)
-    if label is None:
-      return
-    content: Any = value if present else {"present": False, "reason": str(reason or "source_absent")}
-    try:
-      text = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    except (TypeError, ValueError):
-      text = repr(content)
-    text = text[:1500]
-    if self._navigation_log_values.get(name) == text:
-      return
-    self._navigation_log_values[name] = text
-    print(f"[carrot_navi][{label}] seq={sequence} {text}", flush=True)
+      record = self._records[key]
+      self._log_item_locked(name, record, "update",
+                            record.received_mono_ns - previous.received_mono_ns if previous is not None else None)
 
   def record_binary(self, session_id: str, kind: str, name: str,
                     metadata: dict[str, int], payload: bytes, peer: str) -> None:
@@ -758,6 +820,8 @@ class CarrotNaviReceiver:
         "screen_center_y_ratio": self._screen_center_y_ratio,
         "app_foreground": self._app_foreground_locked(),
         "control_connected": self._control_connections > 0,
+        # ms-xy1.0: ms-xy health reports the session state the cereal snapshot uses.
+        "connected": self._control_connections > 0 and self._session_id is not None,
         "control_connections": self._control_connections,
         "session_id": self._session_id,
         "app_version": self._app_version,
@@ -780,6 +844,7 @@ class CarrotNaviReceiver:
 
   def cereal_snapshot(self) -> dict[str, Any]:
     with self._lock:
+      self._expire_records_locked()
       items: dict[str, dict[str, Any]] = {}
       for name in CLUSTER_JSON_NAMES:
         record = self._records.get(f"json:{name}")
@@ -791,6 +856,7 @@ class CarrotNaviReceiver:
           "source_timestamp_ms": record.source_timestamp_ms,
           "received_mono_ns": record.received_mono_ns,
           "value": copy.deepcopy(record.value) if record.present else None,
+          "reason": record.reason or "",
         }
       return {
         "generation": self._state_generation,
@@ -913,16 +979,11 @@ class CarrotNaviReceiver:
 
   @staticmethod
   def _nonnegative_int(value: dict[str, Any], key: str) -> int:
+    # ms-xy1.0 (ms-xy cabe0ce7d): only a JSON integer in the uint64 range; a string, float or bool is rejected.
     candidate = value.get(key)
-    if isinstance(candidate, bool):
+    if type(candidate) is not int or not 0 <= candidate <= 0xffffffffffffffff:
       raise ValueError(f"invalid v2 {key}")
-    try:
-      parsed = int(candidate)
-    except (TypeError, ValueError) as exc:
-      raise ValueError(f"invalid v2 {key}") from exc
-    if parsed < 0:
-      raise ValueError(f"invalid v2 {key}")
-    return parsed
+    return candidate
 
   def _mark_received_locked(self, peer: str) -> None:
     self._received_count += 1
@@ -1092,6 +1153,13 @@ async def latest(request: web.Request) -> web.Response:
   return web.json_response(request.app[RECEIVER_KEY].latest())
 
 
+async def traffic_diagnostic(request: web.Request) -> web.Response:
+  # ms-xy1.0 (ms-xy cfeb65fa0). Display-only: no coordinates or route names are exposed in this summary.
+  from openpilot.selfdrive.carrot.traffic_diagnostic import summarize_traffic
+  # The name-keyed snapshot (ms-xy's latest() shape): this receiver's latest() keys items by kind:name.
+  return web.json_response(summarize_traffic(request.app[RECEIVER_KEY].cereal_snapshot()))
+
+
 async def ws_control(request: web.Request) -> web.WebSocketResponse:
   receiver = request.app[RECEIVER_KEY]
   owner = request.app[CONTROL_OWNER_KEY]
@@ -1104,7 +1172,9 @@ async def ws_control(request: web.Request) -> web.WebSocketResponse:
   )
   await ws.prepare(request)
   _track_websocket(request, ws)
-  receiver.control_connected()
+  # ms-xy1.0 (ms-xy cabe0ce7d): only a negotiated control socket counts as connected, so a second socket that never
+  # negotiated cannot keep a disconnected owner's session and items alive.
+  negotiated = False
   print(f"[carrot_navi][WS] control connected peer={peer} app={app_version}", flush=True)
   try:
     async for message in ws:
@@ -1126,6 +1196,9 @@ async def ws_control(request: web.Request) -> web.WebSocketResponse:
             break
           manifest = receiver.negotiate(payload, app_version)
           owner.socket = ws
+          if not negotiated:
+            receiver.control_connected()
+            negotiated = True
           if not await _safe_send_json(ws, manifest):
             break
         else:
@@ -1140,7 +1213,8 @@ async def ws_control(request: web.Request) -> web.WebSocketResponse:
   finally:
     if owner.socket is ws:
       owner.socket = None
-    receiver.control_disconnected()
+    if negotiated:
+      receiver.control_disconnected()
     _untrack_websocket(request, ws)
     print(f"[carrot_navi][WS] control disconnected peer={peer} app={app_version}", flush=True)
   return ws
@@ -1166,6 +1240,7 @@ async def ws_json(request: web.Request) -> web.WebSocketResponse:
       receiver.record_json(session_id, name, parse_json_object(message.data), peer)
   except (TypeError, ValueError) as exc:
     receiver.fail(str(exc), peer)
+    receiver.log_stream_error(name, str(exc))
     print(f"[carrot_navi][WS] json:{name} rejected peer={peer}: {exc}", flush=True)
     await _safe_send_json(ws, _protocol_error("json_stream_error", str(exc), "json", name))
     await _safe_close_websocket(ws, 1008, b"invalid JSON stream")
@@ -1225,6 +1300,7 @@ def create_app(
   app.router.add_get("/", index)
   app.router.add_get("/health", health)
   app.router.add_get("/api/navi/latest", latest)
+  app.router.add_get("/api/navi/traffic-diagnostic", traffic_diagnostic)
   app.router.add_get("/api/navi/ws/v2/control/{version}", ws_control)
   app.router.add_get("/api/navi/ws/v2/json/{session_id}/{name}", ws_json)
   app.router.add_get("/api/navi/ws/v2/image/{session_id}/{name}", ws_image)

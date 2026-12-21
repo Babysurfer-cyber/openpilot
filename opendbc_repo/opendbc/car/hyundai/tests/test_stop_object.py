@@ -5,14 +5,23 @@ import pytest
 from opendbc.can import CANPacker, CANParser
 from opendbc.car import structs
 from opendbc.car.hyundai.hyundaicanfd import create_acc_control_scc2
-from opendbc.car.hyundai.stop_object import signal_stop_object_requested
-from opendbc.car.hyundai.stopping import CanfdStopping
-from opendbc.car.hyundai.tests.test_stopping import make_cs
+from opendbc.car.hyundai.stop_object import SignalStopObject, signal_stop_object_requested
 from opendbc.car.hyundai.values import HyundaiFlags
 
 
+def make_cs():
+  return NS(
+    scc_control={"ACC_ObjRelSpd": 0.0, "InfoDisplay": 5, "ZEROS_7": 1, "AccelLimitBandLower": 1.26},
+    softHoldActive=0, paddle_button_prev=0,
+    out=NS(aEgo=0.0, vEgo=0.3, vEgoRaw=0.3,
+           wheelSpeeds=NS(fl=0.3, fr=0.3, rl=0.3, rr=0.3),
+           canValid=True, gearShifter="drive", brakePressed=False, gasPressed=False,
+           brakeHoldActive=False, parkingBrake=False, cruiseState=NS(available=True, standstill=True)),
+  )
+
+
 def send(cs, controller, *, requested=True, stopping=True, enabled=True, override=False):
-  hud = NS(leadDistanceBars=2, signalStopObject=requested)
+  hud = NS(leadDistanceBars=2, leadVisible=False, signalStopObject=requested)
   msg, _ = create_acc_control_scc2(
     CANPacker("hyundai_canfd_generated"),
     NS(ECAN=0),
@@ -35,19 +44,21 @@ def send(cs, controller, *, requested=True, stopping=True, enabled=True, overrid
 def test_final_stop_object_adds_only_object_fields_and_crc():
   cs = make_cs()
   before = dict(cs.scc_control)
-  old, old_bytes = send(cs, CanfdStopping(), requested=False)
-  controller = CanfdStopping()
+  old, old_bytes = send(cs, SignalStopObject(), requested=False)
+  controller = SignalStopObject()
   new, new_bytes = send(cs, controller)
-  assert controller.stop_object_active
+  assert controller.active
   assert (new["ACCMode"], new["StopReq"], new["HUD_LEAD_INFO"]) == (1, 1, 2)
   assert new["ACC_ObjDist"] == 3.0
   assert new["ACC_ObjRelSpd"] == pytest.approx(-cs.out.vEgo)
   assert new["ACC_ObjLatPos"] == 0.0
   changed = {k for k in new if new[k] != old[k]}
-  assert changed <= {"ACC_ObjDist", "ACC_ObjRelSpd", "CHECKSUM"}
+  # Without a lead the ms-xy frame carries no controllable object, so the object also sets SCC_ObjSta (HUD_LEAD_INFO) 2.
+  assert changed <= {"ACC_ObjDist", "ACC_ObjRelSpd", "HUD_LEAD_INFO", "CHECKSUM"}
   assert {"ACC_ObjDist", "ACC_ObjRelSpd"} <= changed
   assert old_bytes != new_bytes and cs.scc_control == before
-  assert new["aReqRaw"] == new["aReqValue"] == 0.0
+  # The stop itself stays ms-xy's: the object adds no aReq change.
+  assert (new["aReqRaw"], new["aReqValue"]) == (old["aReqRaw"], old["aReqValue"])
 
 
 @pytest.mark.parametrize(
@@ -66,20 +77,20 @@ def test_final_stop_object_adds_only_object_fields_and_crc():
 def test_interlocks_do_not_emit_synthetic_object(field, value):
   cs = make_cs()
   setattr(cs.out, field, value)
-  controller = CanfdStopping()
+  controller = SignalStopObject()
   values, _ = send(cs, controller)
-  assert not controller.stop_object_active
+  assert not controller.active
   assert values["ACC_ObjDist"] != 3.0
 
 
 @pytest.mark.parametrize("kwargs", [{"requested": False}, {"stopping": False}, {"enabled": False}, {"override": True}])
 def test_object_releases_without_latching(kwargs):
   cs = make_cs()
-  controller = CanfdStopping()
+  controller = SignalStopObject()
   send(cs, controller)
-  assert controller.stop_object_active
+  assert controller.active
   values, _ = send(cs, controller, **kwargs)
-  assert not controller.stop_object_active and values["ACC_ObjDist"] == pytest.approx(204.6)
+  assert not controller.active and values["ACC_ObjDist"] == pytest.approx(204.6)
 
 
 @pytest.mark.parametrize("which", ["leadOne", "leadTwo"])
@@ -88,9 +99,9 @@ def test_real_lead_wins_and_input_is_never_modified(which):
   lead = NS(status=True, dRel=8.0, vRel=-0.4, yRel=0.2)
   cs.radarState = NS(leadOne=None, leadTwo=None)
   setattr(cs.radarState, which, lead)
-  controller = CanfdStopping()
+  controller = SignalStopObject()
   values, _ = send(cs, controller)
-  assert not controller.stop_object_active
+  assert not controller.active
   assert values["ACC_ObjDist"] == 8.0 and values["ACC_ObjRelSpd"] == pytest.approx(-0.4)
   assert lead.dRel == 8.0 and lead.vRel == -0.4
 

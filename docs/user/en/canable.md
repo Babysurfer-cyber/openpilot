@@ -95,4 +95,4 @@ The current USB control profile is classic CAN at 500 kbit/s, validated on Ioniq
 | Carrot still requests custom firmware | Git Pull cannot move BOOT; install the CANable image using this tool. |
 | Programming/readback failure | Keep BOOT selected, check USB and reinstall; retain the backup and logs. |
 
-[Manufacturer](https://github.com/makerbase-mks/CANable-MKS) · [Firmware/build sources](../../../tools/jetlink/canable/README.md) · [한국어](../ko/canable.md)
+[Manufacturer](https://github.com/makerbase-mks/CANable-MKS) · [Firmware/build sources](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/tools/jetlink/canable/README.md) · [한국어](../ko/canable.md)

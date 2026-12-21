@@ -12,8 +12,12 @@ MAX_ROUTE_POINTS = 4096
 def coordinates(points):
   result = []
   for point in points:
-    lat = float(point['latitude'] if isinstance(point, dict) else point.latitude)
-    lon = float(point['longitude'] if isinstance(point, dict) else point.longitude)
+    # ms-xy1.0: a malformed point drops the whole route instead of raising in carrot_man.
+    try:
+      lat = float(point['latitude'] if isinstance(point, dict) else point.latitude)
+      lon = float(point['longitude'] if isinstance(point, dict) else point.longitude)
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+      return ()
     if not math.isfinite(lat) or not math.isfinite(lon) or abs(lat) > 85.05112878 or abs(lon) > 180:
       return ()
     result.append((lat, lon))
@@ -31,6 +35,8 @@ class RouteSource:
 
   def select(self, external_active, v2=None, vehicle_navi_active=False):
     if v2 is not None:
+      # ms-xy1.0: a pre-v2 route cannot be paired with instructions from a later sender.
+      self.legacy = ()
       route = v2.route.polyline if v2.route.present and not v2.off_route else ()
       choice = ('external', tuple(route))
     elif external_active:

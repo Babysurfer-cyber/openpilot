@@ -166,6 +166,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapboxStyle", {PERSISTENT, INT}},
     {"MapboxPublicKey", {PERSISTENT, STRING}},
     {"MapboxSecretKey", {PERSISTENT, STRING}},
+    // ms-xy1.0: sunnypilot model manager (sunnypilot/models), comma 3X bundles only
+    {"ModelManager_ActiveBundle", {PERSISTENT, JSON}},
+    {"ModelManager_ActiveJson", {CLEAR_ON_MANAGER_START, JSON}},
+    {"ModelManager_ClearCache", {CLEAR_ON_MANAGER_START, BOOL}},
+    {"ModelManager_DownloadRef", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    {"ModelManager_LastSyncTime", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, INT, "0"}},
+    {"ModelManager_ModelsCache", {PERSISTENT, JSON}},
     {"GMapKey", {PERSISTENT, STRING}},
     {"SearchInput", {PERSISTENT, INT}},
 
@@ -179,6 +186,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SupportedCars_tesla", {PERSISTENT, STRING}},
     {"ShowDebugUI", {PERSISTENT, INT, "0"}},
     {"ShowDateTime", {PERSISTENT, INT, "1"}},
+    {"ShowPathEnd", {PERSISTENT, INT, "1"}},
     {"ShowLaneInfo", {PERSISTENT, INT, "1"}},
     {"ShowRadarInfo", {PERSISTENT, INT, "1"}},
     {"ShowDeviceState", {PERSISTENT, INT, "1"}},
@@ -215,19 +223,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ClusterHudRadarSourceColor", {PERSISTENT, INT, "0"}},
     {"RecordRoadCam", {PERSISTENT, INT, "0"}},
     {"HDPuse", {PERSISTENT, INT, "0"}},
-    {"CcncClusterDisplay", {PERSISTENT, INT, "0"}},
-    {"CcncTrafficBackground", {PERSISTENT, INT, "0"}},
 
     {"AutoCruiseControl", {PERSISTENT, INT, "0"}},
-    {"SoftHoldOnCancel", {PERSISTENT, BOOL, "0"}},
     {"CruiseEcoControl", {PERSISTENT, INT, "2"}},
     {"CarrotCruiseMode", {PERSISTENT, INT, "0"}},
     {"CarrotCruiseDecel", {PERSISTENT, INT, "-1"}},
-    {"CruiseCoastingPercent", {PERSISTENT, INT, "0"}},
     {"CarrotCruiseAtcDecel", {PERSISTENT, INT, "-1"}},
 
     {"AutoGasTokSpeed", {PERSISTENT, INT, "0"}},
-    {"AutoGasCancelSpeed", {PERSISTENT, INT, "30"}},
     {"AutoGasSyncSpeed", {PERSISTENT, INT, "1"} },
     {"ApplyModelSpeed", {PERSISTENT, INT, "0"} },
     {"AutoEngage", {PERSISTENT, INT, "0"}},
@@ -235,6 +238,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DisableMinSteerSpeed", {PERSISTENT, INT, "0"}},
     {"AutoCurveSpeedLowerLimit", {PERSISTENT, INT, "30"}},
     {"AutoCurveSpeedFactor", {PERSISTENT, INT, "120"}},
+    {"AutoCurveSpeedAggressiveness", {PERSISTENT, INT, "100"}},
 
     {"AutoTurnControl", {PERSISTENT, INT, "0"}},
     {"AutoTurnControlRightLaneChange", {PERSISTENT, INT, "0"}},
@@ -244,41 +248,27 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ModelPathIndicator", {PERSISTENT, BOOL, "0"}},
     {"AutoTurnControlSpeedTurn", {PERSISTENT, INT, "20"}},
     {"AutoTurnControlTurnEnd", {PERSISTENT, INT, "6"}},
+    {"AutoTurnControlHighwayMode", {PERSISTENT, INT, "0"}},
+    {"AtcRouteGeometrySpeed", {PERSISTENT, BOOL, "0"}},
     {"AutoTurnMapChange", {PERSISTENT, INT, "0"}},
-    {"UseHiPass", {PERSISTENT, BOOL, "0"}},
 
     {"AutoNaviSpeedCtrlEnd", {PERSISTENT, INT, "7"}},
-    {"AutoNaviRearCameraHoldDistance", {PERSISTENT, INT, "100"}},
     {"AutoNaviSpeedCtrlMode", {PERSISTENT, INT, "2"}},
-    {"VehicleNaviCanControl", {PERSISTENT, INT, "0"}},
-    {"VehicleNaviSchoolZoneControl", {PERSISTENT, BOOL, "0"}},
-    {"VehicleNaviCurveControl", {PERSISTENT, BOOL, "0"}},
-    {"VehicleNaviCurveMppControl", {PERSISTENT, BOOL, "1"}},
-    {"VehicleNaviRampCurveControl", {PERSISTENT, BOOL, "1"}},
-    {"VehicleNaviCurveSpeedFactor", {PERSISTENT, INT, "100"}},
-    {"VehicleNaviCurveCtrlEnd", {PERSISTENT, INT, "3"}},
-    {"VehicleNaviJunctionAssist", {PERSISTENT, BOOL, "0"}},
+    {"VehicleNaviCanControl", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviRouteDrive", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviAtcSeparateSettings", {PERSISTENT, BOOL, "0"}},
     {"VehicleNaviAtcMode", {PERSISTENT, INT, "0"}},
     {"VehicleNaviAtcTurnSpeed", {PERSISTENT, INT, "20"}},
-    {"VehicleNaviAtcHighwaySpeed", {PERSISTENT, INT, "0"}},
     {"VehicleNaviAtcTurnEnd", {PERSISTENT, INT, "6"}},
-    {"VehicleNaviAtcMapChange", {PERSISTENT, BOOL, "0"}},
+    {"VehicleNaviAtcMapChange", {PERSISTENT, INT, "0"}},
     {"VehicleNaviAtcRightLaneChange", {PERSISTENT, INT, "0"}},
-    {"VehicleNaviDecelCancel", {PERSISTENT, BOOL, "0"}},
-    {"VehicleNaviDecelCancelBox", {PERSISTENT, BOOL, "1"}},
-    {"VehicleNaviDecelCancelMobileZone", {PERSISTENT, BOOL, "1"}},
-    {"VehicleNaviDecelCancelBump", {PERSISTENT, BOOL, "1"}},
-    {"VehicleNaviDecelCancelUnknown", {PERSISTENT, BOOL, "0"}},
-    {"VehicleNaviDecelCancelEarlyWarning", {PERSISTENT, BOOL, "0"}},
-    {"VehicleNaviSectionAvgControl", {PERSISTENT, BOOL, "0"}},
-    {"VehicleSpeedCameraControlMode", {PERSISTENT, INT, "1"}},
-    {"VehicleSpeedCameraDistanceTime", {PERSISTENT, INT, "60"}},
+    {"VehicleNaviHighwayFork", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 fork ATC input
+    {"VehicleNaviRouteCurve", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow (log only), 2 motorway/IC/JC, 3 all roads
+    {"VehicleNaviRouteCurveTime", {PERSISTENT, INT, "2"}},  // s before a stock-route curve to reach its speed
+    {"VehicleNaviRouteCurveReserve", {PERSISTENT, INT, "0"}},  // 0 off, 1 start stock-route curve approaches earlier by the planner's decel build-up
     {"AutoRoadSpeedLimitOffset", {PERSISTENT, INT, "-1"}},
     {"AutoNaviSpeedBumpTime", {PERSISTENT, INT, "1"}},
     {"AutoNaviSpeedBumpSpeed", {PERSISTENT, INT, "35"}},
-    {"AutoNaviSpeedBumpEndDistance", {PERSISTENT, INT, "200"}},
     {"AutoNaviSpeedDecelRate", {PERSISTENT, INT, "120"}},
     {"AutoNaviSpeedSafetyFactor", {PERSISTENT, INT, "105"}},
     {"AutoNaviCountDownMode", {PERSISTENT, INT, "2"}},
@@ -311,7 +301,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MyDrivingModeAuto", {PERSISTENT, INT, "0"}},
     {"TrafficLightDetectMode", {PERSISTENT, INT, "2"}},
     {"SignalAssistMode", {PERSISTENT, INT, "0"}},
-    {"ModelVSignalDecel", {PERSISTENT, BOOL, "0"}},
     {"LeadBrakeLights", {PERSISTENT, BOOL, "0"}},
 
     {"SteerActuatorDelay", {PERSISTENT, INT, "0"}},
@@ -336,7 +325,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VEgoStopping", {PERSISTENT, INT, "50"}},
 
     {"EnableRadarTracks", {PERSISTENT, INT, "0"}},
-    {"RadarTrackFlip", {PERSISTENT, BOOL, "0"}},
     {"RadarLatFactor", {PERSISTENT, INT, "0"}},
     {"EnableCornerRadar", {PERSISTENT, INT, "0"}},
     {"ObdBleAddress", {PERSISTENT, STRING}},  // BLE ELM327 the user picked on the Carrot Web Bluetooth page; set = obdd runs onroad, empty = OBD off
@@ -349,13 +337,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SoftwareMenu", {PERSISTENT, INT, "1"}},
 
     {"HyundaiCameraSCC", {PERSISTENT, INT, "0"}},
-    {"HyundaiCanfdClusterDirectTx", {PERSISTENT, BOOL, "0"}},
     {"FingerPrints", {PERSISTENT | CLEAR_ON_MANAGER_START, STRING}},
     {"IsLdwsCar", {PERSISTENT, INT, "0"}},
     {"CanfdHDA2", {PERSISTENT, INT, "0"}},
     {"CanfdBlinkerControl", {PERSISTENT, BOOL, "0"}},  // Retired: blocks unintended external-output fallback
     {"CanfdBlinkerKick", {PERSISTENT, BOOL, "0"}},
-    {"CanfdBlinkerKickMode", {PERSISTENT, INT, "1"}},
+    {"CanfdBlinkerKickMode", {PERSISTENT | CLEAR_ON_MANAGER_START, INT, "1"}},  // ms-xy: back to auto (1) at every boot
     {"CanfdDebug", {PERSISTENT, INT, "0"}},
 
     {"SoundVolumeAdjust", {PERSISTENT, INT, "100"}},
@@ -368,20 +355,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"TFollowGap3", {PERSISTENT, INT, "140"}},
     {"TFollowGap4", {PERSISTENT, INT, "160"}},
 
-    {"LeadAccelResponse", {PERSISTENT, INT, "0"}},
-    {"LeadAccelResponseTF1", {PERSISTENT, INT, "-1"}},
-    {"LeadAccelResponseTF2", {PERSISTENT, INT, "-1"}},
-    {"LeadAccelResponseTF3", {PERSISTENT, INT, "-1"}},
-    {"LeadAccelResponseTF4", {PERSISTENT, INT, "-1"}},
     {"DynamicTFollowLC", {PERSISTENT, INT, "100"}},
     {"TFollowDecelBoost", {PERSISTENT, INT, "0"}},
-    {"SpeedTFFactor", {PERSISTENT, INT, "10"}},
     {"AChangeCostStarting", {PERSISTENT, INT, "10"}},
     {"TrafficStopDistanceAdjust", {PERSISTENT, INT, "-150"}},
 
     {"HapticFeedbackWhenSpeedCamera", {PERSISTENT, INT, "0"}},
-    {"UseLaneLineSpeed", {PERSISTENT, INT, "0"}},
-    {"UseLaneLineCurveSpeed", {PERSISTENT, INT, "0"}},
 
     {"AdjustLaneOffset", {PERSISTENT, INT, "0"}},
     {"LaneChangeNeedTorque", {PERSISTENT, INT, "0"}},
@@ -389,8 +368,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneChangeBsd", {PERSISTENT, INT, "0"}},
     {"LaneLineCheck", {PERSISTENT, INT, "0"}},
     {"AutoBlinkerControl", {PERSISTENT, INT, "0"}},
-    {"BlinkerLatchedTurn", {PERSISTENT, INT, "0"}},
-    {"LaneChangeLeverWait", {PERSISTENT, BOOL, "0"}},
     {"MaxAngleFrames", {PERSISTENT, INT, "89"}},
 
     {"LatMpcPathCost", {PERSISTENT, INT, "200"}},
@@ -398,7 +375,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LatMpcAccelCost", {PERSISTENT, INT, "120"}},
     {"LatMpcJerkCost", {PERSISTENT, INT, "4"}},
     {"LatMpcSteeringRateCost", {PERSISTENT, INT, "7"}},
-    {"LatMpcInputOffset", {PERSISTENT, INT, "4"}},
 
     {"PathOffset", {PERSISTENT, INT, "0"}},
     {"CameraYawTrimDeg", {PERSISTENT, INT, "0"}},
@@ -419,7 +395,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     {"SpeedFromPCM", {PERSISTENT, INT, "2"}},
     {"MaxTimeOffroadMin", {PERSISTENT, INT, "60"}},
-    {"TeslaWakeOnCAN", {PERSISTENT, BOOL, "1"}},
     {"TeslaAutoTurnSignals", {PERSISTENT, BOOL, "0"}},
     {"TeslaAutoSpeedLimit", {PERSISTENT, BOOL, "0"}},
     {"TeslaCanTrafficStop", {PERSISTENT, BOOL, "0"}},
@@ -456,7 +431,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NNFFLite", {PERSISTENT, INT, "0"}},
     {"NNFFModelName", {CLEAR_ON_OFFROAD_TRANSITION, STRING}},
 
-    {"CommaPedalEnabled", {PERSISTENT, INT, "0"}},
     {"HardwareC3xLite", {PERSISTENT, INT, "0"}},
     {"ShareData", {PERSISTENT, INT, "0"}},
     {"OnnxBsdEnabled", {PERSISTENT, INT, "0"}},
@@ -465,4 +439,28 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OnnxBsdThreshold", {PERSISTENT, INT, "94"}},
     {"OnnxBsdSmoothingMs", {PERSISTENT, INT, "200"}},
     {"OnnxBsdIntervalMs", {PERSISTENT, INT, "250"}},
+    // ms-xy control stack (P3)
+    {"AtcLaneCountGate", {PERSISTENT, INT, "0"}},
+    {"AtcTurnBlinkerOff", {PERSISTENT, INT, "0"}},
+    {"AutoModeOption", {PERSISTENT, INT, "1"}},
+    {"AutoOvertake", {PERSISTENT, INT, "0"}},
+    {"AutoTurnControlEnabled", {PERSISTENT, BOOL, "1"}},
+    {"BusLaneSchedule", {PERSISTENT, INT, "0"}},
+    {"CanErrorCruiseResume", {PERSISTENT, INT, "1"}},
+    {"CustomSRLocalHigh", {PERSISTENT, INT, "0"}},
+    {"DynamicTFollow", {PERSISTENT, INT, "0"}},
+    {"EnableSpeedTF", {PERSISTENT, INT, "0"}},
+    {"HumanLikeLaneChanges", {PERSISTENT, BOOL, "0"}},
+    {"JLeadFactor3", {PERSISTENT, INT, "0"}},
+    {"ModelTurnSpeedFactor", {PERSISTENT, INT, "0"}},
+    {"RadarReactionFactor", {PERSISTENT, INT, "100"}},
+    // ms-xy blinker kick (P2) and control stack keys read through constants (P3)
+    {"CanfdBlinkerKickHoldMode", {PERSISTENT | CLEAR_ON_MANAGER_START, INT, "0"}},
+    {"CanfdBlinkerKickSpas2Only", {PERSISTENT | CLEAR_ON_MANAGER_START, INT, "1"}},
+    {"CanfdBlinkerKickTest", {CLEAR_ON_MANAGER_START, INT, "0"}},
+    {"CanfdBlinkerKickStatus", {CLEAR_ON_MANAGER_START, STRING}},
+    {"AtcPreLaneChange", {PERSISTENT, BOOL, "0"}},
+    {"LowSpeedNoseIn", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow: log low-speed nose-in cut-ins (cloudlog nose_in_shadow), 2 apply: also publish a held nose as leadTwo
+    {"FarLeadAccelSuppress", {PERSISTENT, INT, "0"}},  // 0 off, 1 soften (accel ceiling 0.2 m/s^2 from 20 s to approach), 2 suppress (0.0 from 40 s), 3 predictive lead and road acceleration ceiling
+    {"AutoTurnControlHighwaySpeed", {PERSISTENT, INT, "0"}},
 };

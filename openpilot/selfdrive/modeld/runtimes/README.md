@@ -9,3 +9,12 @@ tinygrad. CD210, driver monitoring and legacy external-model compilation continu
 use `tinygrad_repo`; downloaded external models retain their own runtime pins.
 This keeps serialized artifacts and runtime APIs paired without replacing the
 runtime used by unrelated inference processes.
+
+`tinygrad-8ece463716190a5ccc93d6a0f3894b97f726eae2.tar.gz` is the tinygrad
+revision pinned by sunnypilot's `tinygrad_repo` submodule (sunnypilot/tinygrad,
+v0.14.0). It holds only `tinygrad/`, `examples/openpilot/`, `LICENSE` and
+`pyproject.toml` from that commit (`git archive ... | gzip -n -9`, reproducible).
+`openpilot/sunnypilot/modeld_v2/sp_runtime.py` verifies its SHA-256 and the
+sunnypilot model worker activates it before importing tinygrad, so the downloaded
+sunnypilot models run on the runtime they were compiled for while CD210, Scarab and
+K-model keep their own.

@@ -330,6 +330,53 @@ struct CarState {
   stockSccLeadFrozen @147 :Bool; # fresh SCC11 frames with implausibly frozen object data
   stockSccLeadInvalid @148 :Bool; # raw SCC11 interruption; blocks recovery only, never trips a fault alone
 
+  # ms-xy (EV6 HDA2) fields, appended after carrot-wip ordinals.
+  doorOpenAny @149 :Bool;  # UI-only: any of the four doors is open; does not affect doorOpen
+  navSpeedLimit @150 :Float32;  # 4A3가 알려주는 순수 제한속도
+  mapSource @151 :Int16;  # 4A3가 알려주는 카메라 유무 (2면 카메라)
+  navLinkClass @152 :Int16;  # 4A3에서 추출한 실시간 도로 링크 정보 (1:고속도로, 2:IC, 3:JC)
+  navTollExist @153 :Int32;  # <-- [추가] 톨게이트 판별용 추가!
+  navFrwinfo @154 :Int16;  # <-- [추가] Frwinfo 표시용
+  navSectionActive @155 :Bool;  # stock 0x4B4 reports a current section-camera average speed
+  navSectionValid @156 :Bool;  # 0x4B4 is recent and its average-speed value is valid
+  navDataValid @157 :Bool;  # current 0x4A3 road/camera metadata was received within one second
+  speedLimitDataValid @158 :Bool;  # the source of speedLimit was received within one second
+  blinkerLampMonitorAvailable @159 :Bool;
+  blinkerLampFeedbackValid @160 :Bool;
+  leftBlinkerLampRaw @161 :Bool;
+  rightBlinkerLampRaw @162 :Bool;
+  navCameraDistance @163 :Float32;  # positive only for a matching decoded 4BE camera; 0 unknown
+  rightRearRadarValid @164 :Bool;  # recent OEM display radar, including an empty observation
+  bsdDataMonitorAvailable @165 :Bool;  # the EV6 Camera SCC source topology is monitored
+  leftBsdStockValid @166 :Bool;
+  rightBsdStockValid @167 :Bool;
+  leftBsdCornerValid @168 :Bool;  # healthy front and rear OEM display-radar observations for this side
+  rightBsdCornerValid @169 :Bool;
+  laneLineInfoValid @170 :Bool;  # left/rightLaneLine come from a fresh OEM lane type/color observation
+  vehicleNaviRouteState @171 :UInt8;  # last non-padding 0x4B9: 0 MPP, 1 selected route, 2 reset/recalc, 3 invalid, 4 unknown
+  vehicleNaviRouteActive @172 :Bool;  # selected route held and the position stream live
+  vehicleNaviRoutePathIndex @173 :UInt8;  # selected-route path index (0 none)
+  vehicleNaviMppTurnInfo @174 :Int8;  # 0 none/small angle, 1 left, 2 right
+  vehicleNaviMppDistance @175 :Float32;
+  vehicleNaviMppAngle @176 :Float32;  # raw STUB_TURN_ANGLE, deg
+  vehicleNaviMppPathIndex @177 :UInt8;
+  vehicleNaviMppAge @178 :Float32;  # s since the stub was received, -1 none
+  vehicleNaviMppValid @179 :Bool;
+  vehicleNaviMapLaneCount @180 :UInt8;  # 0x4B4 MAP_LANE_COUNT
+  vehicleNaviMapLaneCountValid @181 :Bool;
+  vehicleNaviSegmentLaneCount @182 :UInt8;  # 0x4B9 SEGMENT_LANE_COUNT, may describe a road ahead
+  vehicleNaviSegmentFow @183 :UInt8;  # 0x4B9 SEGMENT_FOW
+  vehicleNaviSegmentLaneValid @184 :Bool;
+  vehicleNaviForkInfo @185 :Int8;  # 0 none, 3 fork left, 4 fork right (Carrot xTurnInfo)
+  vehicleNaviForkDistance @186 :Float32;  # odometer-anchored, m; a published fork holds to -35 m
+  vehicleNaviForkKind @187 :UInt8;  # 0 none, 1 exit (leaves the main carriageway), 2 split
+  vehicleNaviForkLaneCount @188 :UInt8;  # lanes of the route branch, 0 unknown
+  vehicleNaviCurveValid @189 :Bool;  # selected route held, position live, not dropped after a missed exit
+  vehicleNaviCurveDistances @190 :List(Float32);  # m, ascending; a first entry <= 0 is the curve the car is in
+  vehicleNaviCurveRadii @191 :List(Float32);  # m, + right / - left; each tighter than every nearer entry
+  speedLimitDisplay @192 :Float32;  # km/h
+  speedLimitDisplayCamera @193 :Bool;  # speedLimitDisplay is a camera/section limit
+
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)
     side @1 :UInt8; # stubs: 0 unknown, 1 left, 2 right; tapers: 0

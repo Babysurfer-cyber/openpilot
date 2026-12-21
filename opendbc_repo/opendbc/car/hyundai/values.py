@@ -7,8 +7,6 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.structs import CarParams
 from opendbc.car.docs_definitions import CarFootnote, CarHarness, CarDocs, CarParts, Column
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, p16
-from opendbc.car.hyundai.pedal_interceptor import RAY_PEDAL_INTERCEPTOR_PARAMS
-from opendbc.car.pedal_interceptor import PedalInterceptorParams
 
 Ecu = CarParams.Ecu
 
@@ -1101,22 +1099,9 @@ def bosch_mrrevo14f_bus(candidate, flags: int, fingerprint: dict, buses) -> int 
 
 DBC = CAR.create_dbc_map()
 
-# Calibration availability is separate from road-validation status. Other
-# vehicle adapters can supply their own profile without changing the protocol.
-PEDAL_INTERCEPTOR_PARAMS: dict[str, PedalInterceptorParams] = {
-  CAR.KIA_RAY_EV: RAY_PEDAL_INTERCEPTOR_PARAMS,
-}
-
-
-def get_pedal_interceptor_params(CP) -> PedalInterceptorParams | None:
-  required_flags = HyundaiFlags.CC_ONLY_CAR | HyundaiFlags.PEDAL_INTERCEPTOR
-  return PEDAL_INTERCEPTOR_PARAMS.get(CP.carFingerprint) if CP.flags & required_flags == required_flags else None
-
-
 def is_ray_pedal_control(CP) -> bool:
-  return (CP.brand == "hyundai" and CP.openpilotLongitudinalControl
-          and getattr(CP, "carFingerprint", "") == CAR.KIA_RAY_EV
-          and get_pedal_interceptor_params(CP) is not None)
+  # The Kia Ray EV pedal interceptor is not part of the EV6 HDA2 build; the flag bits stay reserved.
+  return False
 
 
 if __name__ == "__main__":

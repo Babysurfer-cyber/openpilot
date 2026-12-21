@@ -23,7 +23,7 @@ startup green remains unknown. Agreeing visible tracks do not identify the ego
 lane, distinguish turn arrows, measure stop-line distance or authorize movement.
 No vehicle messaging, Params or control outputs are implemented.
 
-See [the trial report](../../docs/signal_tracking_trial_20261010.md) for the six
+See [the upstream trial report](https://github.com/ajouatom/openpilot/blob/162da468cc4157f9b18daa4f6ac85438f51719ef/docs/signal_tracking_trial_20261010.md) for the six
 previously reviewed clip results and their limitations. Private recordings,
 annotations and generated videos are intentionally not included.
 ## Offline color-correction experiment
@@ -35,7 +35,7 @@ boundaries, retains recorded cadence and writes paired compressed traces and
 summary counts. Install this directory's OpenCV/NumPy requirements first.
 
 The option is default OFF and has no live-worker selector. It is not ONNX
-retraining. See `docs/signal_color_experiment_20261012.md` for the measured sky
+retraining. See [`signal_color_experiment_20261012.md`](https://github.com/ajouatom/openpilot/blob/30e69c658cb1486d765810f0268cbc353774e460/docs/signal_color_experiment_20261012.md) for the measured sky
 rejection, remaining LED/reflection false positives and motion-blur regression.
 
 Optional `--motion-dir DIRECTORY` adds a third tracker that rejects green during

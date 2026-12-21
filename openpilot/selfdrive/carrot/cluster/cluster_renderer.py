@@ -244,10 +244,6 @@ TOP_CRUISE_UNIT_FONT_SIZE = TOP_CRUISE_FONT_SIZE
 WIFI_STATUS_CENTER_X = 160
 WIFI_STATUS_ICON_SIZE = 48.0
 # Keep the badge to the right of the clock, clear of its text and stroke.
-EGPU_STATUS_CENTER_X = 474.0
-EGPU_STATUS_W = 76.0
-EGPU_STATUS_H = 34.0
-EGPU_STATUS_FONT_SIZE = 19.0
 NAV_STATUS_CENTER_X = WIFI_STATUS_CENTER_X - 22.0
 NAV_STATUS_CENTER_Y = 99.0
 NAV_STATUS_FONT_SIZE = 22.0
@@ -2629,18 +2625,21 @@ class ClusterUiRenderer:
             rl.end_scissor_mode()
 
     def _draw_signal_detections(self, projection, live_camera) -> None:
-        brake = self._brake_display_reader.read(live_camera.display_frame)
+        camera_frame = live_camera.display_frame
+        # Boxes are in the 1344x760 reference image; map them through the drawn frame's own size (C3X: 1928x1208).
+        source_size = (camera_frame[2], camera_frame[3]) if camera_frame else (1344, 760)
+        brake = self._brake_display_reader.read(camera_frame)
         if brake is not None:
             video = projection.video_dest
             if brake.get('box') is not None:
-                x, y, w, h = project_box(brake['box'], (video.x, video.y, video.width, video.height))
+                x, y, w, h = project_box(brake['box'], (video.x, video.y, video.width, video.height), source_size)
                 color = (255, 100, 40) if brake['state'] == 'candidate' else (180, 180, 180)
                 rl.draw_rectangle_lines_ex(rl.Rectangle(x-2, y-2, w+4, h+4), 2., rl_color(color))
                 label = 'BRAKE?' if brake['state'] == 'candidate' else 'BRK?'
                 self._draw_text_with_stroke(label, x, max(projection.dest.y+20, y-15),
                                             max(14., self.height / DESIGN_HEIGHT * 17.), color, (0, 0, 0), 2)
         reader = self._signal_display_reader
-        tracks = reader.read(live_camera.display_frame)
+        tracks = reader.read(camera_frame)
         if not reader.enabled:
             return
         dest = projection.dest
@@ -2650,7 +2649,7 @@ class ClusterUiRenderer:
         letters = {'red': 'R', 'green': 'G', 'unknown': '?'}
         visible = 0
         for track in tracks:
-            x, y, w, h = project_box(track['box'], (video.x, video.y, video.width, video.height))
+            x, y, w, h = project_box(track['box'], (video.x, video.y, video.width, video.height), source_size)
             if x+w < dest.x or y+h < dest.y or x > dest.x+dest.width or y > dest.y+dest.height:
                 continue
             visible += 1
@@ -2680,7 +2679,7 @@ class ClusterUiRenderer:
             caption += ' | BRAKE?' if brake['state'] == 'candidate' else ' | BRK ?'
         self._draw_text_with_stroke(caption, dest.x+12, dest.y+font_size, font_size,
                                     (230, 230, 230), (0, 0, 0), 2)
-        reader.record_draw(live_camera.display_frame, visible)
+        reader.record_draw(camera_frame, visible)
 
     def _live_road_camera_view(self):
         live_camera = getattr(self, "_live_road_camera", None)
@@ -8069,30 +8068,11 @@ class ClusterUiRenderer:
             and state.cruise_gap is None
             and not self._cruise_set_visible(state)
             and state.lfa_active is None
-            and not state.egpu_active
-            and not state.external_compute_label
         ):
             return
 
         self._draw_network_status(state, TOP_STATUS_CENTER_Y + WIFI_STATUS_ICON_SIZE * 0.5)
-        self._draw_egpu_status(state)
         self._draw_lfa_status_icon(state, TOP_STATUS_CENTER_Y + LFA_STATUS_ICON_SIZE * 0.5)
-
-    def _draw_egpu_status(self, state: ClusterUiState) -> None:
-        label = 'eGPU' if state.egpu_active else state.external_compute_label
-        if not label:
-            return
-        width = max(EGPU_STATUS_W, len(label) * EGPU_STATUS_FONT_SIZE * 0.7 + 16)
-        rect = rl.Rectangle(
-            EGPU_STATUS_CENTER_X - width * 0.5,
-            TOP_STATUS_CENTER_Y - EGPU_STATUS_H * 0.5,
-            width,
-            EGPU_STATUS_H,
-        )
-        rl.draw_rectangle_rounded(rect, 0.35, 8, rl_color((0, 0, 0), 150))
-        rl.draw_rectangle_rounded_lines_ex(rect, 0.35, 8, 2.0, rl_color(GREEN))
-        self._draw_text(label, EGPU_STATUS_CENTER_X, TOP_STATUS_CENTER_Y + 1.0,
-                        EGPU_STATUS_FONT_SIZE, GREEN, anchor="center")
 
     def _draw_drive_status_box(
         self,

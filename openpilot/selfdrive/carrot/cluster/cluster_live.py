@@ -160,8 +160,6 @@ class OpenpilotLiveSource:
         self._held_navi_traffic_light: NaviTrafficLightInfo | None = None
         self._held_navi_traffic_light_received_t: float | None = None
         self._show_plot_mode = 0
-        self._egpu_active = False
-        self._next_egpu_param_read_t = 0.0
         self._hud_debug_mode = 0
         self._live_debug_enabled = False
         self._debug_plot_enabled = False
@@ -334,25 +332,6 @@ class OpenpilotLiveSource:
 
     def _with_live_hud_state(self, state: ClusterUiState) -> ClusterUiState:
         now = time.monotonic()
-        if now >= getattr(self, "_next_egpu_param_read_t", 0.0):
-            params = getattr(self, "params", None)
-            try:
-                self._egpu_active = bool(params is not None and params.get_bool("UsbGpuActive"))
-            except Exception:
-                self._egpu_active = False
-            self._external_compute_label = ''
-            try:
-                if callable(getattr(params, 'external_compute_label', None)):
-                    self._external_compute_label = params.external_compute_label()
-                else:
-                    from openpilot.common.jetlink_status import badge
-                    device_badge = badge()
-                    if device_badge and device_badge[1] == 'active':
-                        self._external_compute_label = device_badge[0]
-            except Exception:
-                pass
-            self._next_egpu_param_read_t = now + 1.0
-
         device_state = self._service_data("deviceState")
         onroad = self._service_alive("deviceState") and bool(safe_get(device_state, "started", False))
         car_state = self._service_data("carState")
@@ -487,8 +466,6 @@ class OpenpilotLiveSource:
             state,
             onroad=onroad,
             alert=self._live_cluster_alert(state.alert, onroad),
-            egpu_active=getattr(self, "_egpu_active", False),
-            external_compute_label=getattr(self, '_external_compute_label', ''),
             external_nav_active=external_nav_active,
             vehicle_navi_available=vehicle_navi_available,
             speed_limit_kph=speed_limit_kph,

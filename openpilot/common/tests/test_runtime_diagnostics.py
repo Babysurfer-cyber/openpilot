@@ -46,7 +46,7 @@ def test_peak_keeps_one_actual_frame_not_unrelated_phase_maxima(monkeypatch):
   now = [0.]
   monkeypatch.setattr(diagnostics.time, 'monotonic', lambda: now[0])
   events = []
-  timing = diagnostics.RuntimeDiagnostics('jetlinkd', lambda *a, **kw: events.append(kw), peak_metric='exchange')
+  timing = diagnostics.RuntimeDiagnostics('modeld', lambda *a, **kw: events.append(kw), peak_metric='exchange')
   context = {'frame_id': 1}
   timing.record(context, exchange=45., send=5., server=25.)
   context['frame_id'] = 2

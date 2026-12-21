@@ -83,13 +83,20 @@ class RealtimeUiParamSnapshot:
   always_on_dm: bool = False
 
 
-def read_border_params(params, params_memory) -> BorderParamSnapshot:
+def running_model_name() -> str:
+  """The driving model this boot runs (Scarab, K-model Nav, CD210 or 'sunnypilot · name')."""
+  from openpilot.common import big_model_catalog as catalog
+  return catalog.display_name(catalog.internal_id())
+
+
+def read_border_params(params, params_memory, model_name: Callable[[], str] = running_model_name) -> BorderParamSnapshot:
   car_name = params.get("CarName") or ""
   hyundai_camera_scc = params.get_int("HyundaiCameraSCC") > 0
   nnff_model_name = params.get("NNFFModelName") or ""
   custom_sr = params.get_float("CustomSR") / 10.0
   git_branch = params.get("GitBranch") or ""
   network_address = params_memory.get("NetworkAddress") or ""
+  model = model_name()
 
   top_left = car_name + ("(CAMERA SCC)" if hyundai_camera_scc else "")
   top_left_op_long = top_left if hyundai_camera_scc else car_name + " - OP Long"
@@ -101,7 +108,7 @@ def read_border_params(params, params_memory) -> BorderParamSnapshot:
     top_left=top_left,
     top_left_op_long=top_left_op_long,
     custom_sr=custom_sr,
-    bottom_left=git_branch,
+    bottom_left=f"{git_branch} ({model})" if model else git_branch,  # ms-xy: branch (driving model)
     bottom_right=network_address,
   )
 

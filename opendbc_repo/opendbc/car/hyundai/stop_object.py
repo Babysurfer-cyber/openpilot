@@ -1,11 +1,16 @@
-"""A low-speed signal-stop CAN object, never a radar/planner observation."""
+"""A low-speed signal-stop CAN object, never a radar/planner observation.
+
+Camera SCC CAN-FD only: while openpilot longitudinal stops for a traffic signal with no lead, the outgoing
+SCC_CONTROL frame carries a stationary object 3 m ahead so the cluster shows the stop target. It only adds the
+object fields to the final, already-interlocked packet; the stop itself (StopReq, aReq) stays ms-xy's.
+"""
 
 import math
 
-from opendbc.car.hyundai.stopping import ENTRY_SPEED
 from opendbc.car.hyundai.values import HyundaiFlags
 
 STOP_OBJECT_DISTANCE = 3.0
+ENTRY_SPEED = 0.7  # m/s: the object is shown only in the low-speed stop region
 
 
 def has_lead(radar):
@@ -32,15 +37,14 @@ def signal_stop_object_requested(cp, cs, control, plan, radar, *, inputs_ready):
   )
 
 
-def apply_signal_stop_object(values, cs, hud, *, stopping_controller):
+def apply_signal_stop_object(values, cs, hud):
   """Return whether the final, already-interlocked packet contains the object."""
   out = cs.out
   speed = out.vEgo
   wheels = out.wheelSpeeds
   speeds = (speed, out.vEgoRaw, wheels.fl, wheels.fr, wheels.rl, wheels.rr)
   if (
-    stopping_controller is None
-    or not getattr(hud, "signalStopObject", False)
+    not getattr(hud, "signalStopObject", False)
     or values["ACCMode"] != 1
     or values["StopReq"] != 1
     or not out.canValid
@@ -59,3 +63,14 @@ def apply_signal_stop_object(values, cs, hud, *, stopping_controller):
   # ego creeps. This is intentionally local to the outgoing SCC object fields.
   values.update(ACC_ObjDist=STOP_OBJECT_DISTANCE, ACC_ObjLatPos=0.0, ACC_ObjRelSpd=-speed, HUD_LEAD_INFO=2)
   return True
+
+
+class SignalStopObject:
+  """Holds whether the last SCC_CONTROL frame carried the object (CarControl.actuators.stopObjectActive)."""
+
+  def __init__(self):
+    self.active = False
+
+  def apply(self, values, cs, hud):
+    self.active = apply_signal_stop_object(values, cs, hud)
+    return self.active

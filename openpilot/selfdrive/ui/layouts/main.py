@@ -6,12 +6,17 @@ from openpilot.selfdrive.ui.layouts.sidebar import Sidebar, SIDEBAR_WIDTH
 from openpilot.selfdrive.ui.layouts.home import HomeLayout
 from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, PanelType
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
+from openpilot.selfdrive.ui.onroad.driver_camera_preview import DriverCameraPreview, preview_allowed
 from openpilot.selfdrive.ui.carrot_param_cache import TimedSnapshotCache, read_screen_record
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.b1_badge import draw as draw_b1_badge
 from openpilot.selfdrive.ui.widgets.carrot_web_dialog import CarrotWebDialog
 from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
+
+
+# ms-xy display mode 1 (sidebar shown) falls back to mode 2 (road only) after _display_time_count = 100 UI frames.
+SIDEBAR_ONROAD_SHOW_TIME = 5.0
 
 
 class MainState(IntEnum):
@@ -27,6 +32,7 @@ class MainLayout(Widget):
     self._sidebar = Sidebar()
     self._current_mode = MainState.HOME
     self._prev_onroad = False
+    self._sidebar_hide_time: float | None = None
 
     # Initialize layouts
     self._layouts = {MainState.HOME: HomeLayout(), MainState.SETTINGS: SettingsLayout(), MainState.ONROAD: AugmentedRoadView()}
@@ -105,6 +111,7 @@ class MainLayout(Widget):
         cluster_hud_connected,
         ui_state.show_camera_with_cluster,
       )
+    self._expire_onroad_sidebar(time.monotonic())
     self._render_main_content()
     if self._current_mode in (MainState.HOME, MainState.ONROAD):
       draw_b1_badge(self._content_rect if self._sidebar.is_visible else self._rect)
@@ -118,6 +125,7 @@ class MainLayout(Widget):
     self._layouts[MainState.HOME].set_settings_callback(lambda: self.open_settings(PanelType.TOGGLES))
     self._layouts[MainState.SETTINGS].set_callbacks(on_close=self._set_mode_for_state)
     self._layouts[MainState.ONROAD].set_click_callback(self._on_onroad_clicked)
+    self._layouts[MainState.ONROAD].set_driver_camera_callback(self._on_driver_camera_requested)
     device.add_interactive_timeout_callback(self._set_mode_for_state)
 
   def _update_layout_rects(self):
@@ -135,12 +143,32 @@ class MainLayout(Widget):
   def _set_mode_for_state(self):
     if ui_state.started:
       # Don't hide sidebar from interactive timeout
-      if self._current_mode != MainState.ONROAD:
-        self._sidebar.set_visible(False)
+      if self._current_mode == MainState.HOME:
+        # ms-xy: going onroad starts in display mode 1, the sidebar shows briefly.
+        self._show_onroad_sidebar()
+      elif self._current_mode != MainState.ONROAD:
+        self._hide_sidebar()
       self._set_current_layout(MainState.ONROAD)
     else:
       self._set_current_layout(MainState.HOME)
+      self._sidebar_hide_time = None
       self._sidebar.set_visible(True)
+
+  def _show_onroad_sidebar(self):
+    self._sidebar.set_visible(True)
+    self._sidebar_hide_time = time.monotonic() + SIDEBAR_ONROAD_SHOW_TIME
+
+  def _hide_sidebar(self):
+    self._sidebar.set_visible(False)
+    self._sidebar_hide_time = None
+
+  def _expire_onroad_sidebar(self, now: float):
+    if self._sidebar_hide_time is None:
+      return
+    if self._current_mode != MainState.ONROAD or not self._sidebar.is_visible:
+      self._sidebar_hide_time = None
+    elif now >= self._sidebar_hide_time:
+      self._hide_sidebar()
 
   def _set_current_layout(self, layout: MainState):
     if layout != self._current_mode:
@@ -151,13 +179,24 @@ class MainLayout(Widget):
   def open_settings(self, panel_type: PanelType):
     self._layouts[MainState.SETTINGS].set_current_panel(panel_type)
     self._set_current_layout(MainState.SETTINGS)
-    self._sidebar.set_visible(False)
+    self._hide_sidebar()
 
   def _on_settings_clicked(self):
     self.open_settings(PanelType.DEVICE)
 
   def _on_onroad_clicked(self):
-    self._sidebar.set_visible(not self._sidebar.is_visible)
+    # ms-xy cycles display mode 1 -> 2 (hide) and 2 -> 1 (show, then hide after the hold time).
+    if self._sidebar.is_visible:
+      self._hide_sidebar()
+    else:
+      self._show_onroad_sidebar()
+
+  def _on_driver_camera_requested(self):
+    # ms-xy HomeWindow::showDriverCameraPreview: onroad only, never over a takeover alert.
+    road_view = self._layouts[MainState.ONROAD]
+    if self._current_mode != MainState.ONROAD or not preview_allowed(ui_state.started, road_view.current_alert()):
+      return
+    gui_app.push_widget(DriverCameraPreview(road_view.current_alert))
 
   def _render_main_content(self):
     # Render sidebar

@@ -1141,6 +1141,18 @@ msgid "Press Resume to Exit Brake Hold"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Auto Hold Active"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Object Ahead"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Check Ahead and Prepare to Slow Down"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Parking Brake Engaged"
 msgstr ""
 

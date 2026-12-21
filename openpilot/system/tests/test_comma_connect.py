@@ -133,9 +133,7 @@ def test_prime_cache_is_retained_without_polling_or_threads(api):
 @pytest.mark.parametrize(("path", "class_name", "method", "expected"), [
   ("openpilot/selfdrive/ui/widgets/pairing_dialog.py", "PairingDialog", "_get_pairing_url", ""),
   ("openpilot/selfdrive/ui/widgets/pairing_dialog.py", "PairingDialog", "_generate_qr_code", None),
-  ("openpilot/selfdrive/ui/mici/widgets/pairing_dialog.py", "PairingDialog", "_get_pairing_url", ""),
-  ("openpilot/selfdrive/ui/mici/widgets/pairing_dialog.py", "PairingDialog", "_generate_qr_code", None),
-  ("openpilot/selfdrive/ui/mici/layouts/settings/firehose.py", "FirehoseLayoutBase", "_fetch_firehose_stats", None),
+  ("openpilot/selfdrive/ui/layouts/settings/firehose_base.py", "FirehoseLayoutBase", "_fetch_firehose_stats", None),
 ])
 def test_cloud_ui_does_not_sign_tokens_or_fetch_data(api, path, class_name, method, expected):
   tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))

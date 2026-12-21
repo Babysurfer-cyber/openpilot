@@ -16,7 +16,7 @@ class Beepd:
     self.startup_beep()
 
   def enable_gpio(self):
-    # 弱앲캊 export竊뚦옙?ε럴 export ?꾦뵗瑥?
+    # 尝试 export，忽略已 export 的错误
     try:
       subprocess.run("echo 42 | sudo tee /sys/class/gpio/export",
                      shell=True,
@@ -93,11 +93,26 @@ class Beepd:
         self.dispatch_beep(self.disengage)
       elif new_alert in [AudibleAlert.refuse, AudibleAlert.prompt, AudibleAlert.warningImmediate,AudibleAlert.warningSoft]:
         self.dispatch_beep(self.warning)
-      elif new_alert == AudibleAlert.radarCutin:
-        self.dispatch_beep(self.warning)
-      elif new_alert in [AudibleAlert.longEngaged, AudibleAlert.longDisengaged, AudibleAlert.trafficSignGreen, AudibleAlert.trafficSignChanged, AudibleAlert.trafficError, AudibleAlert.bsdWarning, AudibleAlert.laneChange]:
+      elif new_alert in [
+        AudibleAlert.longEngaged,
+        AudibleAlert.longDisengaged,
+        AudibleAlert.trafficSignGreen,
+        AudibleAlert.trafficSignChanged,
+        AudibleAlert.trafficError,
+        AudibleAlert.bsdWarning,
+        AudibleAlert.laneChange,
+      ]:
         self.dispatch_beep(self.ding)
-      elif new_alert in [AudibleAlert.stopStop, AudibleAlert.stopping, AudibleAlert.autoHold, AudibleAlert.engage2, AudibleAlert.disengage2, AudibleAlert.speedDown, AudibleAlert.audioTurn, AudibleAlert.reverseGear]:
+      elif new_alert in [
+        AudibleAlert.stopStop,
+        AudibleAlert.stopping,
+        AudibleAlert.autoHold,
+        AudibleAlert.engage2,
+        AudibleAlert.disengage2,
+        AudibleAlert.speedDown,
+        AudibleAlert.audioTurn,
+        AudibleAlert.reverseGear,
+      ]:
         self.dispatch_beep(self.dong)
       elif new_alert in [AudibleAlert.audio1, AudibleAlert.audio2, AudibleAlert.audio3, AudibleAlert.audio4, AudibleAlert.audio5,
                          AudibleAlert.audio6, AudibleAlert.audio7, AudibleAlert.audio8, AudibleAlert.audio9, AudibleAlert.audio10]:
@@ -139,7 +154,7 @@ class Beepd:
 
 def main():
   s = Beepd()
-  s.beepd_thread(test=False)  # ?방닇 True ??맦?ⓩÆ?잍탩瑥뺞빊??
+  s.beepd_thread(test=False)  # 改成 True 可启用模拟测试数据
 
 if __name__ == "__main__":
   main()

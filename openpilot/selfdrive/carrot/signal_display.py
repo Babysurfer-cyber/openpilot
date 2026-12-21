@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import time
 
+# ms-xy1.0: carrot-wip loads this helper at startup so an update that replaces checkout files cannot break it
 from openpilot.selfdrive.carrot.signal_mode import flag_override
 
 DISPLAY_FLAG = Path('/data/signal-color-shadow/display_enabled')
@@ -14,6 +15,17 @@ MAX_AGE = .35
 MAX_CAMERA_SKEW = .25
 DISPLAY_HOLD = 2.0  # UI memory only; never extends the control observation lifetime.
 SIZE = (1344, 760)
+# Same values as signal_camera.SUPPORTED_SIZES / reference_transform, kept here so this startup-loaded module
+# needs no other checkout file at run time (test_runtime_helper_imports); test_signal_display checks they match.
+SUPPORTED_SIZES = ((1344, 760), (1928, 1208))
+
+
+def reference_transform(width, height):
+  """Return (scale, offset_x, offset_y) for reference = source * scale + offset."""
+  if (width, height) not in SUPPORTED_SIZES:
+    raise ValueError('unsupported signal camera geometry')
+  scale = SIZE[0] / width
+  return scale, 0., (SIZE[1] - height * scale) / 2.
 
 
 def display_requested(path=DISPLAY_FLAG):
@@ -34,6 +46,9 @@ def publish_display(record, *, path=DISPLAY_PATH):
                  engine=('neural_' + record['backend']) if record.get('neural') else
                         'trial' if record.get('revalidated') or record.get('daytime_comparison') else 'legacy',
                  tracks=tracks)
+  for name in ('source_size', 'reference_transform'):
+    if name in record:
+      payload[name] = record[name]
   text = json.dumps(payload, allow_nan=False)
   if len(text.encode()) > MAX_BYTES:
     raise ValueError('signal display payload too large')
@@ -43,12 +58,36 @@ def publish_display(record, *, path=DISPLAY_PATH):
   temp.replace(path)
 
 
+def display_geometry(record, width, height):
+  """Camera frames the reference-space boxes can be drawn on.
+
+  The reference size itself, or the supported road frame the record was made from (ms-xy signal_display.h
+  source_size / reference_transform): C3X road frames are 1928 x 1208 and the observer works on their
+  1344 x 760 reference crop.
+  """
+  if (width, height) == SIZE:
+    return True
+  if (width, height) not in SUPPORTED_SIZES or record.get('source_size') != [width, height]:
+    return False
+  transform = record.get('reference_transform')
+  if transform is None:
+    return True
+  expected = reference_transform(width, height)
+  return (isinstance(transform, list) and len(transform) == 3 and
+          all(isinstance(v, (int, float)) and math.isfinite(v) and abs(v - e) <= 1e-6 for v, e in zip(transform, expected, strict=True)))
+
+
+def reference_box_valid(box):
+  return (len(box) == 4 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in box)
+          and 0 <= box[0] < box[2] <= SIZE[0] and 0 <= box[1] < box[3] <= SIZE[1])
+
+
 def valid_record(record, now, camera_frame, *, hold=False):
   try:
     fid, timestamp, width, height, wide = camera_frame
     limit = DISPLAY_HOLD if hold else MAX_AGE
     skew = DISPLAY_HOLD if hold else MAX_CAMERA_SKEW
-    return (not wide and (width, height) == SIZE and record['version'] == 1
+    return (not wide and display_geometry(record, width, height) and record['version'] == 1
             and record['stream'] == 'road' and record['size'] == list(SIZE)
             and 0 <= now - timestamp <= MAX_AGE and 0 <= now - record['timestamp'] <= limit
             and abs(timestamp - record['timestamp']) <= skew
@@ -64,15 +103,13 @@ def visible_tracks(record, now, camera_frame, *, hold=False):
   try:
     if not valid_record(record, now, camera_frame, hold=hold):
       return ()
-    _, _, width, height, _ = camera_frame
     tracks = record['tracks']
     if not isinstance(tracks, list) or len(tracks) > 20:
       return ()
     result = []
     for t in tracks:
-      x1, y1, x2, y2 = t['box']
-      if not (all(isinstance(v, (int, float)) and math.isfinite(v) for v in t['box'])
-              and 0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height
+      # Boxes are in the 1344 x 760 reference image whatever the camera frame size.
+      if not (reference_box_valid(t['box'])
               and t['age'] == 0 and isinstance(t['id'], int) and 0 < t['id'] < 1_000_000):
         continue
       # Display current color evidence independently of departure qualification.
@@ -155,11 +192,16 @@ class DisplayContinuity:
     return tuple(result)
 
 
-def project_box(box, video_rect):
-  """Same full-image-to-destination mapping used by LiveRoadCamera.draw()."""
+def project_box(box, video_rect, source_size=SIZE):
+  """Reference-image box to the destination of the full camera frame drawn by LiveRoadCamera.draw().
+
+  source_size is that frame's size: reference = source * scale + offset (reference_transform).
+  """
   x, y, w, h = video_rect
-  x1, y1, x2, y2 = box
-  return (x + x1 * w / SIZE[0], y + y1 * h / SIZE[1], (x2-x1) * w / SIZE[0], (y2-y1) * h / SIZE[1])
+  sw, sh = source_size
+  scale, ox, oy = reference_transform(sw, sh)
+  x1, y1, x2, y2 = ((box[0] - ox) / scale, (box[1] - oy) / scale, (box[2] - ox) / scale, (box[3] - oy) / scale)
+  return (x + x1 * w / sw, y + y1 * h / sh, (x2-x1) * w / sw, (y2-y1) * h / sh)
 
 
 class SignalDisplayReader:
@@ -183,8 +225,10 @@ class SignalDisplayReader:
       value = dict(display_revision=4, timestamp=now, boxes_drawn=count, held_boxes=self.held_count, camera_frame=camera_frame,
                    observation_frame=record.get('frame_id'), engine=record.get('engine'),
                    observation_timestamp=record.get('timestamp'))
-      path = Path(path); temp = path.with_suffix('.tmp')
-      temp.write_text(json.dumps(value, allow_nan=False)); temp.replace(path)
+      path = Path(path)
+      temp = path.with_suffix('.tmp')
+      temp.write_text(json.dumps(value, allow_nan=False))
+      temp.replace(path)
     except (OSError, ValueError, TypeError):
       pass
 

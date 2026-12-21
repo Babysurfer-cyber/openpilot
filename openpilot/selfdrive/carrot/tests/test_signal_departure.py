@@ -79,7 +79,7 @@ def test_clock_rollback_cannot_reapply_stopped_hold_at_speed():
 
 @pytest.mark.parametrize('speed', [0., 1., 5/3.6, 21.25, -2.])
 def test_final_output_rejects_stale_stopped_hold_at_speed(speed):
-  path = REPO/'openpilot/selfdrive/controls/lib/longitudinal_planner.py'
+  path = REPO/'selfdrive/controls/lib/longitudinal_planner.py'
   cls = next(n for n in ast.parse(path.read_text(encoding='utf8')).body
              if isinstance(n, ast.ClassDef) and n.name == 'LongitudinalPlanner')
   method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'apply_signal_start_guard')

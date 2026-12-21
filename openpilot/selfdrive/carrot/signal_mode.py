@@ -1,10 +1,14 @@
 """Single user selection for signal assistance; legacy enable files cannot override it."""
 from pathlib import Path
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+  from openpilot.common.params import Params
 
 DIRECTORY = Path('/data/signal-color-shadow')
 PARAM = 'SignalAssistMode'
-_params = None
+_params: "Params | None" = None
 _mode = 0
 _next_read = 0.
 
@@ -12,7 +16,7 @@ _next_read = 0.
 def read_mode(params):
   try:
     value = params.get_int(PARAM)
-    return value if value in (0, 1, 2) else 0
+    return value if value in (0, 1, 2, 3, 4) else 0
   except Exception:
     # Includes native UnknownKeyName before Params has been rebuilt after pull.
     # A missing/unreadable setting must never enable control.
@@ -39,5 +43,7 @@ def flag_override(path):
   if path.name == 'assist_enabled':
     return False  # retired moving-red override is not one of the new modes
   if path.name in ('enabled', 'tracking_enabled', 'display_enabled', 'start_guard_enabled', 'stop_prepare_enabled'):
-    return signal_mode() > 0
+    # Mode 4 uses navigation reference and guarded model correction without
+    # the camera observer, auxiliary red-veto, preparation or display tracker.
+    return signal_mode() in (1, 2, 3)
   return None

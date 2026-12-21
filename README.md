@@ -8,6 +8,9 @@
 
 ## 한국어
 
+> [!NOTE]
+> 이 브랜치(ms-xy1.0)는 2022년식 EV6(HDA2)와 comma 3X 전용 빌드입니다. carrot-wip을 기반으로 ms-xy의 차량·제어·화면 동작을 이식했습니다. 운전자 감시(Driver Monitoring)는 꺼져 있고, 다른 제조사·Jetson·eGPU·comma four 기능은 제공하지 않습니다.
+
 carrotpilot은 [openpilot](https://github.com/commaai/openpilot)을 기반으로 현대·기아·제네시스 차량의 호환성, 종방향 제어 품질과 실제 주행 경험을 개선하기 위해 개발되는 독립적인 운전자 보조 소프트웨어입니다.
 
 carrotpilot은 comma.ai가 개발·검토·승인하거나 공식적으로 지원하는 openpilot 배포판이 아닙니다. upstream openpilot과 다른 차량 제어, safety 및 Driver Monitoring 정책을 포함하므로 두 프로젝트의 동작과 지원 기준이 같다고 가정하면 안 됩니다.
@@ -24,28 +27,9 @@ i.carrotpilot.app/carrot-wip
 
 prebuilt `carrot` branch도 공개되어 있지만 적극적으로 관리되지 않으므로 현재 권장 배포판은 `carrot-wip`입니다.
 
-### Jetson 연결과 설치 안내
-
-2026-09-27 Jetson 통합 이후 `carrot-wip`에는 Jetson 추론 연결, USB 네비 영상·계기판,
-Wi-Fi 정보 전달, IP·온도·오류 표시와 서명된 업데이트 연동이 포함됩니다.
-별도 `carrot-jetlink` 브랜치를 새로 설치할 필요는 없습니다.
-기존 eGPU의 Cinque v3와 Jetson의 별도 Cinque v2 모델은 각각 유지합니다.
-
-**[Windows 초보자 설치 안내 — 한글](https://github.com/ajouatom/carrot-jetson/blob/main/docs/INSTALL-WINDOWS-KO.md)**에서
-ZIP 하나를 받아 압축을 풀고 **01 → 02 배치 파일**을 실행하면 됩니다. 이미지 준비·USB-C 수정·기록·검증은 자동으로 처리합니다.
-M.2 NVMe SSD는 같은 이미지 기록 후 **03 공용 패치**를 적용하는 시험 경로를 제공합니다.
-[microSD·NVMe 공용 패치 안내](https://github.com/ajouatom/carrot-jetson/blob/main/docs/jetson_sd_nvme_patch.md)에서 추가 파일과 실행 순서를 확인하세요. 실제 패치 후 부팅은 검증 전입니다.
-
-> For M.2 NVMe, use the same image followed by the experimental common SD/NVMe patch. The linked guide provides the download and steps; physical patched-media boot remains unverified.
-
-[통합 범위와 검증 상태](docs/jetson_wip_integration_20260927.md)도 함께 확인합니다.
-PC 오프라인 핫픽스로 기록한 카드의 실물 첫 부팅 시험은 아직 남아 있으므로 해당 설치 경로는 시험판입니다.
-
 ### 지원 장치
 
-- comma three(C3)
 - comma 3X(C3X)
-- comma four(C4)
 
 일부 비정품·클론 장치에도 제한적인 호환성을 제공하지만 하드웨어 구성과 품질이 일정하지 않습니다. 특히 운전자용 카메라가 없거나 정상적으로 지원되지 않는 장치가 있으므로 이러한 구성은 권장하지 않으며, 장치별 호환성과 Driver Monitoring 동작을 보장하지 않습니다.
 
@@ -83,7 +67,7 @@ carrotpilot은 지원 차량에서 확인한 CAN 메시지 주기, 카운터, �
 
 carrotpilot은 운전자가 전방을 주시하고 있는데도 반복적으로 경고가 발생하는 사례를 줄이기 위해 Driver Monitoring 동작을 조정합니다.
 
-Driver Monitoring은 기본적으로 활성화됩니다. 다만 일부 비정품 장치처럼 운전자용 카메라를 사용할 수 없는 하드웨어를 위해 비활성화 설정도 존재합니다. 이 설정을 사용하면 카메라 기반 운전자 상태 감지와 그에 따른 경고·감속 기능이 제공되지 않으므로 권장하지 않습니다. Driver Monitoring의 활성 여부와 관계없이 운전자는 항상 전방을 주시하고 즉시 차량을 제어할 준비를 해야 합니다.
+ms-xy1.0 빌드에서는 Driver Monitoring이 꺼져 있습니다. 카메라 기반 운전자 상태 감지와 그에 따른 경고·감속이 없으므로 운전자가 항상 전방을 주시하고 즉시 개입할 수 있어야 합니다.
 
 ### 개발 및 검증 범위
 
@@ -110,11 +94,18 @@ carrotpilot의 공식 공개 안내는 위 사용 설명서와 Wiki를 중심으
 
 carrotpilot은 comma.ai와 openpilot 기여자들이 개발한 [openpilot](https://github.com/commaai/openpilot)을 기반으로 합니다. openpilot은 MIT License로 배포되며 일부 구성 요소에는 별도의 라이선스가 적용될 수 있습니다. 자세한 내용은 [LICENSE](LICENSE)와 각 구성 요소의 라이선스 표시를 확인하세요.
 
+ms-xy1.0의 다운로드형 sunnypilot 주행 모델 선택 기능은 [sunnypilot](https://github.com/sunnypilot/sunnypilot)의 모델 관리자와 모델 실행 코드를 사용하며, 해당 코드는 [sunnypilot 라이선스](openpilot/sunnypilot/LICENSE.md)를 따릅니다.
+
+> This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
+
 “openpilot”과 comma 하드웨어 명칭은 해당 권리자의 명칭입니다. carrotpilot은 comma.ai와 제휴하거나 comma.ai의 보증을 받는 프로젝트가 아닙니다.
 
 ---
 
 ## English
+
+> [!NOTE]
+> This branch (ms-xy1.0) is a build for the 2022 EV6 (HDA2) with a comma 3X only. It is based on carrot-wip with the ms-xy vehicle, control and display behavior ported in. Driver Monitoring is off, and other manufacturers, Jetson, eGPU and comma four are not supported.
 
 carrotpilot is an independent driver-assistance software project based on [openpilot](https://github.com/commaai/openpilot). Its primary development focus is compatibility, longitudinal-control quality, and real-world driving behavior on Hyundai, Kia, and Genesis vehicles.
 
@@ -134,9 +125,7 @@ A prebuilt `carrot` branch is also public, but it is not actively maintained. Th
 
 ### Supported devices
 
-- comma three (C3)
 - comma 3X (C3X)
-- comma four (C4)
 
 Limited compatibility is provided for some non-genuine or clone devices, but their hardware configuration and quality are not consistent. Some do not have a usable driver-facing camera. These configurations are not recommended, and device compatibility or Driver Monitoring operation is not guaranteed.
 
@@ -174,7 +163,7 @@ This means carrotpilot does not use an identical safety model to the official co
 
 carrotpilot adjusts Driver Monitoring behavior to reduce repeated warnings observed when a driver is still looking forward.
 
-Driver Monitoring is enabled by default. A disable option exists for hardware on which the driver-facing camera cannot be used, including some non-genuine devices. Disabling it removes camera-based driver-state detection and the related warning and deceleration behavior, so this configuration is not recommended. Regardless of Driver Monitoring status, the driver must always watch the road and be ready to take immediate control.
+In the ms-xy1.0 build Driver Monitoring is off. There is no camera-based driver-state detection or related warning and deceleration, so the driver must always watch the road and be ready to take over at once.
 
 ### Development and validation scope
 
@@ -201,11 +190,18 @@ Official public guidance for carrotpilot is provided primarily through the manua
 
 carrotpilot is based on [openpilot](https://github.com/commaai/openpilot), developed by comma.ai and openpilot contributors. openpilot is distributed under the MIT License, while some components may use other licenses. See [LICENSE](LICENSE) and the license notices in individual components for details.
 
+The downloadable sunnypilot driving model selector in ms-xy1.0 uses the model manager and model runtime code of [sunnypilot](https://github.com/sunnypilot/sunnypilot), covered by the [sunnypilot license](openpilot/sunnypilot/LICENSE.md).
+
+> This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
+
 “openpilot” and comma hardware names belong to their respective rights holders. carrotpilot is not affiliated with or endorsed by comma.ai.
 
 ---
 
 ## 简体中文
+
+> [!NOTE]
+> 本分支（ms-xy1.0）仅适用于 2022 款 EV6（HDA2）与 comma 3X。它基于 carrot-wip，并移植了 ms-xy 的车辆、控制与界面行为。Driver Monitoring 已关闭，不提供其他品牌、Jetson、eGPU 与 comma four 功能。
 
 carrotpilot 是一个基于 [openpilot](https://github.com/commaai/openpilot) 的独立驾驶辅助软件项目，主要面向现代·起亚·Genesis 车辆的兼容性、纵向控制质量和真实驾驶体验进行开发与改进。
 
@@ -225,9 +221,7 @@ i.carrotpilot.app/carrot-wip
 
 ### 支持设备
 
-- comma three (C3)
 - comma 3X (C3X)
-- comma four (C4)
 
 部分非原厂或克隆设备也提供有限兼容性，但其硬件配置和质量并不一致。特别是部分设备没有可用的驾驶员正视摄像头，或者其摄像头支持不正常。这些配置不推荐使用，也不保证设备兼容性或 Driver Monitoring 行为。
 
@@ -265,7 +259,7 @@ carrotpilot 会在部分安全策略和 CAN 接受条件上与 upstream openpilo
 
 carrotpilot 会调整 Driver Monitoring 行为，以减少当驾驶员确实在看前方时仍反复触发告警的问题。
 
-Driver Monitoring 默认开启。但在一些无法使用驾驶员正视摄像头的硬件上（包括部分非原厂设备），也提供关闭选项。关闭后，将无法使用基于摄像头的驾驶员状态检测，以及相关的告警和减速功能，因此不推荐使用此配置。无论 Driver Monitoring 是否启用，驾驶员都应始终注视道路，并准备好随时接管车辆控制。
+ms-xy1.0 构建中 Driver Monitoring 已关闭。没有基于摄像头的驾驶员状态检测及相关告警与减速，驾驶员必须始终注视前方并随时准备立即接管。
 
 ### 开发与验证范围
 
@@ -291,5 +285,9 @@ carrotpilot 的官方公开说明主要以上述使用说明书和 Wiki 为主�
 ### 署名与许可证
 
 carrotpilot 基于 comma.ai 和 openpilot 贡献者开发的 [openpilot](https://github.com/commaai/openpilot)。openpilot 以 MIT License 发布，部分组件可能适用其他许可证。详细信息请查看 [LICENSE](LICENSE) 和各组件的许可证声明。
+
+ms-xy1.0 的可下载 sunnypilot 驾驶模型选择功能使用 [sunnypilot](https://github.com/sunnypilot/sunnypilot) 的模型管理器和模型运行代码，适用 [sunnypilot 许可证](openpilot/sunnypilot/LICENSE.md)。
+
+> This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
 
 “openpilot”与 comma 硬件名称均属于其相应权利人。carrotpilot 不属于 comma.ai 的关联项目，也未获得 comma.ai 的背书。

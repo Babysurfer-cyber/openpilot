@@ -25,7 +25,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from aiohttp import web
 
 from openpilot.common.async_process import prepare_repo, run_locked_thread
-from openpilot.common.egpu_diagnostics import append_report
 from openpilot.common.reboot import spawn_reboot
 from openpilot.common.rebuild_request import request_full_rebuild
 from openpilot.common.repo_update import RepoBusyError, child_lock_kwargs, repo_lock
@@ -38,7 +37,7 @@ from ...services.git_config import (
 )
 from ...services.git_state import did_git_pull_update, write_git_pull_time
 from ...services.git_status import clear_git_status_cache
-from ...services.params import HAS_PARAMS, Params, ParamKeyType, get_all_param_values_for_backup
+from ...services.params import HAS_PARAMS, ParamKeyType, get_all_param_values_for_backup
 from . import jobs
 from .actions import normalize_action, validate_action, validate_shell_argv
 
@@ -67,7 +66,6 @@ def capture_tmux_log_sync() -> Tuple[int, str]:
   os.makedirs(os.path.dirname(TMUX_LOG_PATH), exist_ok=True)
   with open(TMUX_LOG_PATH, "w", encoding="utf-8") as f:
     f.write(proc.stdout or "")
-  append_report(TMUX_LOG_PATH)
   return 0, ""
 
 
@@ -794,13 +792,6 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       jobs.finish(job, ok=True, result=result)
       return
 
-    if action == "server_tmux_log":
-      jobs.progress(job, message="send tmux", current=1, total=1)
-      params = Params()
-      params.put_nonblocking("CarrotException", "tmux_send")
-      jobs.finish(job, ok=True, result={"ok": True, "out": "tmux send triggered"})
-      return
-
     if action == "backup_settings":
       if not HAS_PARAMS or ParamKeyType is None:
         jobs.finish(
@@ -1294,11 +1285,6 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
         "out": "tmux log captured",
         "file": "/download/tmux.log",
       })
-
-    if action == "server_tmux_log":
-      params = Params()
-      params.put_nonblocking("CarrotException", "tmux_send")
-      return web.json_response({"ok": True, "out": "tmux send triggered"})
 
     if action == "backup_settings":
       if not HAS_PARAMS or ParamKeyType is None:

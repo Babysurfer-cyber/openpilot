@@ -163,6 +163,7 @@ class LateralMpc:
   def set_weights(self, path_weight, heading_weight,
                   lat_accel_weight, lat_jerk_weight,
                   steering_rate_weight):
+    # carrot-wip 021594e9e: skip resending identical costs.
     values = (path_weight, heading_weight, lat_accel_weight, lat_jerk_weight, steering_rate_weight)
     key = struct.pack('5d', *values) if all(map(math.isfinite, values)) else None
     if key is not None and key == self._cost_key and self.solver is self._cost_solver:

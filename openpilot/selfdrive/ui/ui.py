@@ -7,11 +7,8 @@ from openpilot.common.display_scheduling import DisplayScheduler
 from openpilot.selfdrive.ui.carrot_ui_sched import ensure_ui_sched_other
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
-from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.impact_dashcam import ImpactDashcamPrompt
-
-BIG_UI = gui_app.big_ui()
 
 
 def main():
@@ -29,10 +26,7 @@ def main():
   scheduler.update(False, force=True)
 
   gui_app.init_window("UI")
-  if BIG_UI:
-    MainLayout()
-  else:
-    MiciMainLayout()
+  MainLayout()   # ms-xy1.0: C3X (tici/tizi) layout only
   impact_prompt = ImpactDashcamPrompt()
 
   for rendered in gui_app.render():
