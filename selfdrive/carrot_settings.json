@@ -2515,6 +2515,22 @@
     },
     {
       "group": "wip",
+      "name": "ModelDecelRatio",
+      "title": "모델 종방향 감속 배율(0) %",
+      "descr": "0 끔 · 100 원래 목표속도 · 120 목표속도의 1.2배\n모델이 감속을 요청하면 현재 속도에서 1.5초 뒤 예상 속도를 계산하고 배율을 곱합니다. HDA·turn 등과 비교해 가장 낮은 속도를 적용합니다. 모델 턴 감속과 별개입니다.\n낮은 값은 급감속을 유발할 수 있습니다. 정차 중 설정하고 폐쇄 시험장에서 검증하세요.",
+      "egroup": "wip",
+      "etitle": "Model longitudinal deceleration target (%)",
+      "edescr": "0 off, 100 original speed, 120 scales speed by 1.2. Projects negative model acceleration over 1.5 seconds. The lowest speed target wins. Independent of model turn speed. Low values may cause abrupt braking. Set while parked and test on a closed course.",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "unit": 1,
+      "cgroup": "wip",
+      "ctitle": "模型纵向减速目标比例 (%)",
+      "cdescr": "0 关闭，100 原速，120 为目标车速的 1.2 倍。按模型请求的减速度推算 1.5 秒后的车速，乘以比例后与其他目标取最低值。独立于模型弯道减速。低值可能导致急减速，请停车设置并在封闭场地验证。"
+    },
+    {
+      "group": "wip",
       "name": "VehicleNaviHighwayFork",
       "title": "순정내비 고속도로 진출·분기(1)",
       "descr": "테스트 중인 기능. 순정내비 목적지 경로(순정내비 경로 ATC 켜짐)의 고속도로·IC·JC 진출과 분기를 기존 분기 ATC(왼쪽/오른쪽 분기)로 보냅니다.\n0:사용안함\n1:섀도(로그만 기록, 주행 변화 없음)\n2:적용(분기 ATC 입력)\n분기점 약 2 km 앞에서 받은 CAN(ADASIS) 경로로 판단하며, 경로가 본선을 유지하는 분기점은 안내하지 않습니다. 적용 시 순정내비 HUD 상자에 분기 방향의 차선변경 아이콘과 거리가 표시됩니다. 실차 검증 전(로그 분석만)이므로 폐쇄 시험장 확인 전에는 실제 도로에서 2를 사용하지 마세요.",
