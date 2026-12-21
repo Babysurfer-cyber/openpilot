@@ -142,6 +142,8 @@ procs = [
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
+  # ms-xy1.0: sunnypilot's model downloader; the bundle picked here is used by modeld from the next boot.
+  PythonProcess("models_manager", "openpilot.sunnypilot.models.manager", only_offroad),
   SignalObserverProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, restart_if_crash=True),

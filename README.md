@@ -110,6 +110,10 @@ carrotpilot의 공식 공개 안내는 위 사용 설명서와 Wiki를 중심으
 
 carrotpilot은 comma.ai와 openpilot 기여자들이 개발한 [openpilot](https://github.com/commaai/openpilot)을 기반으로 합니다. openpilot은 MIT License로 배포되며 일부 구성 요소에는 별도의 라이선스가 적용될 수 있습니다. 자세한 내용은 [LICENSE](LICENSE)와 각 구성 요소의 라이선스 표시를 확인하세요.
 
+ms-xy1.0의 다운로드형 sunnypilot 주행 모델 선택 기능은 [sunnypilot](https://github.com/sunnypilot/sunnypilot)의 모델 관리자와 모델 실행 코드를 사용하며, 해당 코드는 [sunnypilot 라이선스](openpilot/sunnypilot/LICENSE.md)를 따릅니다.
+
+> This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
+
 “openpilot”과 comma 하드웨어 명칭은 해당 권리자의 명칭입니다. carrotpilot은 comma.ai와 제휴하거나 comma.ai의 보증을 받는 프로젝트가 아닙니다.
 
 ---
@@ -201,6 +205,10 @@ Official public guidance for carrotpilot is provided primarily through the manua
 
 carrotpilot is based on [openpilot](https://github.com/commaai/openpilot), developed by comma.ai and openpilot contributors. openpilot is distributed under the MIT License, while some components may use other licenses. See [LICENSE](LICENSE) and the license notices in individual components for details.
 
+The downloadable sunnypilot driving model selector in ms-xy1.0 uses the model manager and model runtime code of [sunnypilot](https://github.com/sunnypilot/sunnypilot), covered by the [sunnypilot license](openpilot/sunnypilot/LICENSE.md).
+
+> This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
+
 “openpilot” and comma hardware names belong to their respective rights holders. carrotpilot is not affiliated with or endorsed by comma.ai.
 
 ---
@@ -291,5 +299,9 @@ carrotpilot 的官方公开说明主要以上述使用说明书和 Wiki 为主�
 ### 署名与许可证
 
 carrotpilot 基于 comma.ai 和 openpilot 贡献者开发的 [openpilot](https://github.com/commaai/openpilot)。openpilot 以 MIT License 发布，部分组件可能适用其他许可证。详细信息请查看 [LICENSE](LICENSE) 和各组件的许可证声明。
+
+ms-xy1.0 的可下载 sunnypilot 驾驶模型选择功能使用 [sunnypilot](https://github.com/sunnypilot/sunnypilot) 的模型管理器和模型运行代码，适用 [sunnypilot 许可证](openpilot/sunnypilot/LICENSE.md)。
+
+> This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.
 
 “openpilot”与 comma 硬件名称均属于其相应权利人。carrotpilot 不属于 comma.ai 的关联项目，也未获得 comma.ai 的背书。

@@ -166,6 +166,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapboxStyle", {PERSISTENT, INT}},
     {"MapboxPublicKey", {PERSISTENT, STRING}},
     {"MapboxSecretKey", {PERSISTENT, STRING}},
+    // ms-xy1.0: sunnypilot model manager (sunnypilot/models), comma 3X bundles only
+    {"ModelManager_ActiveBundle", {PERSISTENT, JSON}},
+    {"ModelManager_ActiveJson", {CLEAR_ON_MANAGER_START, JSON}},
+    {"ModelManager_ClearCache", {CLEAR_ON_MANAGER_START, BOOL}},
+    {"ModelManager_DownloadRef", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    {"ModelManager_LastSyncTime", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, INT, "0"}},
+    {"ModelManager_ModelsCache", {PERSISTENT, JSON}},
     {"GMapKey", {PERSISTENT, STRING}},
     {"SearchInput", {PERSISTENT, INT}},
 

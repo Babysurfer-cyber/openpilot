@@ -31,3 +31,4 @@
 .model-library-dialog p { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .model-library-dialog label { display: grid; gap: 6px; margin-bottom: 10px; }
 .model-library-dialog select { width: 100%; min-width: 0; padding: 12px; border-radius: 10px; background: var(--md-surface); color: var(--md-on-surface); }
+.model-library__notice { display: block; margin-top: 8px; font-size: 11px; line-height: 1.45; color: var(--md-on-surface-var); overflow-wrap: anywhere; }

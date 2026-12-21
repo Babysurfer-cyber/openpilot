@@ -1,4 +1,7 @@
-"""Prepare the selected internal model once at startup. CD210 stays available independently."""
+"""Prepare the selected internal model once at startup. CD210 stays available independently.
+
+ms-xy1.0: a downloaded sunnypilot model is also selectable; launch freezes its active bundle for the boot.
+"""
 import hashlib
 import os
 from pathlib import Path
@@ -17,8 +20,29 @@ def artifact_for(key):
   return ROOT / 'models' / f'{key}_tinygrad.pkl'
 
 
+def active_sunnypilot_bundle():
+  """The active sunnypilot download, if its file is there; the model library makes one active once it is verified."""
+  from openpilot.common.params import Params
+  from openpilot.sunnypilot.models.helpers import model_root
+  info = catalog.sunnypilot_info(Params().get('ModelManager_ActiveBundle'))
+  return info if info is not None and (Path(model_root()) / info['file']).is_file() else None
+
+
+def prepare_sunnypilot():
+  # Freeze the bundle for this boot, then unpack its runtime so modeld's worker starts without that delay.
+  if catalog.freeze_sunnypilot(active_sunnypilot_bundle()) is None:
+    return False
+  from openpilot.sunnypilot.modeld_v2 import sp_runtime
+  sp_runtime.ensure_runtime()
+  return True
+
+
 def prepare():
   key = catalog.internal_id()
+  if key == catalog.SUNNYPILOT:
+    if prepare_sunnypilot():
+      return
+    key = catalog.internal_id()  # no usable download: this boot runs the default model
   if key not in runtime.MODELS:
     return
   artifact = artifact_for(key)
@@ -46,9 +70,24 @@ def prepare():
     marker.write_text(identity.hexdigest())
 
 
+def load_sunnypilot(width, height):
+  from openpilot.selfdrive.modeld.sunnypilot_model import SunnypilotModelState
+  from openpilot.sunnypilot.models.helpers import model_root
+  bundle = catalog.sunnypilot_bundle() or catalog.freeze_sunnypilot(active_sunnypilot_bundle())
+  if bundle is None:
+    raise FileNotFoundError('no active sunnypilot model')
+  return SunnypilotModelState(width, height, bundle, model_dir=model_root())
+
+
 def load(width, height, default, *, enable_shadow):
   key = catalog.internal_id()
-  if key in runtime.MODELS:
+  if key == catalog.SUNNYPILOT:
+    try:
+      return load_sunnypilot(width, height)
+    except Exception:
+      traceback.print_exc()
+      catalog.internal_failed()
+  elif key in runtime.MODELS:
     artifact = artifact_for(key)
     try:
       from openpilot.selfdrive.modeld.cheddar_model import CheddarModelState

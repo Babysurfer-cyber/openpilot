@@ -113,3 +113,53 @@ test('K-model Nav is a NOO internal choice that saves for the next boot', async 
   assert.equal(root.querySelector('strong').textContent, 'K-model Nav');
   assert.match(root.querySelector('p').textContent, /Scarab → K-model Nav/);
 });
+
+// ms-xy1.0: downloadable sunnypilot models share the list (openpilot/sunnypilot/models/selection.py).
+const ACK = 'This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use.';
+const models = {
+  effective: 'scarab', effective_name: 'Scarab', pending: 'scarab', pending_name: 'Scarab', selected: 'scarab',
+  choices: [
+    { id: 'cd210', name: 'CD210', noo: false, downloaded: true },
+    { id: 'scarab', name: 'Scarab', noo: false, downloaded: true },
+    { id: 'k-model', name: 'K-model Nav', noo: true, downloaded: true },
+    { id: 'sunnypilot:a1', name: 'sunnypilot · Model A', noo: false, downloaded: true },
+    { id: 'sunnypilot:b2', name: 'sunnypilot · Model B', noo: false, downloaded: false },
+  ],
+  downloading: '', downloading_name: '', failed: false, sunnypilot_missing: false, acknowledgment: ACK,
+};
+
+test('sunnypilot models are listed with the license notice and save for the next boot', async t => {
+  save(t);
+  const { root, editor } = setupDocument();
+  const calls = [];
+  globalThis.postJson = async (url, body) => {
+    calls.push(body);
+    return { library: { ...library, internal_selected: 'sunnypilot',
+      models: { ...models, pending: 'sunnypilot', pending_name: 'sunnypilot · Model B', selected: 'sunnypilot:b2',
+                downloading: 'sunnypilot:b2', downloading_name: 'Model B' } } };
+  };
+  renderLibrary({ ...library, models }, true);
+  const choice = editor.querySelector('select');
+  assert.deepEqual(choice.children.map(x => x.value), ['cd210', 'scarab', 'k-model', 'sunnypilot:a1', 'sunnypilot:b2']);
+  assert.deepEqual(choice.children.slice(3).map(x => x.textContent), ['sunnypilot · Model A', 'sunnypilot · Model B · download']);
+  assert.ok(editor.children.some(x => x.textContent === ACK));
+  choice.value = 'sunnypilot:b2';
+  await choice.events.change();
+  assert.deepEqual(calls, [{ action: 'select_internal', model: 'sunnypilot:b2' }]);
+  const saved = editor.querySelector('select');
+  assert.equal(saved.value, 'sunnypilot:b2');
+  assert.equal(saved.children[4].textContent, 'sunnypilot · Model B');
+  assert.match(root.querySelector('p').textContent, /Scarab → sunnypilot · Model B/);
+  assert.ok(editor.children.some(x => x.textContent === 'Downloading Model B'));
+});
+
+test('a boot without the sunnypilot download reports Scarab', t => {
+  save(t);
+  const { editor } = setupDocument();
+  renderLibrary({ ...library, models: { ...models, pending: 'sunnypilot', pending_name: 'sunnypilot', selected: 'sunnypilot',
+                                        sunnypilot_missing: true } }, true);
+  const choice = editor.querySelector('select');
+  assert.equal(choice.value, 'sunnypilot');
+  assert.equal(choice.children.at(-1).value, 'sunnypilot');
+  assert.ok(editor.children.some(x => x.textContent === 'The sunnypilot model is not downloaded. Using Scarab.'));
+});

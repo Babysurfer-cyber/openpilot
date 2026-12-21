@@ -74,11 +74,15 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
     #                                                 plan[:,Plan.ACCELERATION][:,0],
     #                                                 ModelConstants.T_IDXS,
     #                                                 action_t=long_action_t)
-    desired_curvature = get_curvature_from_plan(plan[:,Plan.T_FROM_CURRENT_EULER][:,2],
-                                                plan[:,Plan.ORIENTATION_RATE][:,2],
-                                                ModelConstants.T_IDXS,
-                                                v_ego,
-                                                lat_action_t)
+    if 'desired_curvature' in model_output:
+      # ms-xy1.0: sunnypilot models before generation 11 steer from their own curvature output, as in sunnypilot
+      desired_curvature = float(model_output['desired_curvature'][0, 0])
+    else:
+      desired_curvature = get_curvature_from_plan(plan[:,Plan.T_FROM_CURRENT_EULER][:,2],
+                                                  plan[:,Plan.ORIENTATION_RATE][:,2],
+                                                  ModelConstants.T_IDXS,
+                                                  v_ego,
+                                                  lat_action_t)
   else:
     desired_accel = model_output['action'][0,1]
     desired_curvature = model_output['action'][0,0] / (max(2.5, v_ego))**2
@@ -248,7 +252,7 @@ def main(demo=False):
 
   st = time.monotonic()
   cloudlog.warning("loading model")
-  # ms-xy1.0: the internal model only (Scarab by default, CD210 when Scarab fails); no eGPU or Jetson.
+  # ms-xy1.0: the internal model (Scarab by default, CD210 when it fails) or a downloaded sunnypilot model; no eGPU or Jetson.
   from openpilot.selfdrive.modeld.internal_model import load as load_internal
   model = load_internal(vipc_client_main.width, vipc_client_main.height, ModelState, enable_shadow=True)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
@@ -372,6 +376,8 @@ def main(demo=False):
       'desire_pulse': vec_desire,
       'traffic_convention': traffic_convention,
       'action_t': np.array([lat_action_t, long_action_t], dtype=np.float32),
+      # ms-xy1.0: read only by sunnypilot models that take it (sunnypilot_model.py)
+      'lateral_control_params': np.array([v_ego, lat_delay_dynamic], dtype=np.float32),
     }
 
     inputs.update(nav_input.update(model, sm, v_ego))
