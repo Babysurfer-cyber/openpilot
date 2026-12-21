@@ -367,6 +367,7 @@ def test_device_info_updates_only_on_first_frame_or_new_service_frame(hud_module
   renderer._display_clock = SimpleNamespace(tick=lambda: 1.0)
   navigation_updates = []
   renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
+  renderer._traffic_event = SimpleNamespace(update=lambda sm, now: navigation_updates.append("event"))
   renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
@@ -400,7 +401,7 @@ def test_device_info_updates_only_on_first_frame_or_new_service_frame(hud_module
   renderer._update_state()
   assert len(refreshes) == 3
   # carState is older than the start frame here: the navigation HUD (and the cluster lane blink) still updates.
-  assert navigation_updates == [2160] * 4
+  assert navigation_updates == [2160, "event"] * 4
 
 
 def test_device_display_cache_follows_service_receive_frames(hud_module):
@@ -409,6 +410,7 @@ def test_device_display_cache_follows_service_receive_frames(hud_module):
   renderer._display_clock = SimpleNamespace(tick=lambda: 1.0)
   navigation_updates = []
   renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
+  renderer._traffic_event = SimpleNamespace(update=lambda sm, now: navigation_updates.append("event"))
   renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
@@ -654,8 +656,10 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   monkeypatch.setattr(renderer, "_refresh_hud_params", lambda now: calls.append(("params", now)))
   monkeypatch.setattr(renderer, "_draw_date_time", lambda rect: calls.append("date"))
   monkeypatch.setattr(renderer, "_draw_tpms", lambda rect: calls.append("tpms"))
-  renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: None),
+  renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: None, traffic_event_anchor="anchor"),
                                         draw=lambda painter, rect, metric, korean: calls.append("navigation"))
+  renderer._traffic_event = SimpleNamespace(key=lambda: None, draw=lambda painter, rect, anchor, korean, metric:
+                                            calls.append(f"event:{anchor}"))
   monkeypatch.setattr(renderer, "_draw_lane_info_hud", lambda rect: calls.append("lanes"))
   monkeypatch.setattr(renderer, "_draw_reverse_dim", lambda rect: calls.append("reverse"))
   monkeypatch.setattr(module.rl, "draw_rectangle_gradient_v", lambda *args: calls.append("header"))
@@ -669,6 +673,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
     "date",
     "tpms",
     "navigation",
+    "event:anchor",
     "lanes",
     "reverse",
   ]) + ["button"]
@@ -1429,6 +1434,8 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._cruise_size, renderer._auto_text_hidden = 110.0, False
   nav_key = [None]
   renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: nav_key[0]))
+  event_key = [None]
+  renderer._traffic_event = SimpleNamespace(key=lambda: event_key[0])
   keys = []
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: keys.append(key))
   renderer._refresh_hud_params = lambda now: None
@@ -1444,7 +1451,9 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._render(rect)
   nav_key[0] = ("icon", False)
   renderer._render(rect)
-  assert len(set(keys)) == 4
+  event_key[0] = (1, "850 m", "2790 ft")
+  renderer._render(rect)
+  assert len(set(keys)) == 5
 
 
 IMAGES = Path(__file__).parents[2] / "assets" / "images"

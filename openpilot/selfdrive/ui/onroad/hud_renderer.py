@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, navi_signal_hud
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import atc_mode_background_yellow
 from openpilot.selfdrive.ui.carrot_hud.signal_display import SignalDisplayReader
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
+from openpilot.selfdrive.ui.onroad.traffic_event_draw import TrafficEventHud
 from openpilot.selfdrive.ui.onroad.turn_info_hud import TurnInfoHud, korean_ui
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -164,6 +165,7 @@ class HudRenderer(Widget):
     self._ic_navi_point = gui_app.texture('images/navi_point.png')
     # ms-xy TurnInfoDrawer: compact CarrotNavi HUD, SafeGuiding bar, stock-navigation ATC box (top left)
     self._turn_info = TurnInfoHud()
+    self._traffic_event = TrafficEventHud()
     self._korean = True
 
     self._engaged = False
@@ -275,7 +277,9 @@ class HudRenderer(Widget):
       if self._device_info_loaded:
         self._device_info_recv_frames = device_info_recv_frames
     # Every frame, also while the HUD layer is reused: the cluster lane blink follows the drawn ATC icon.
-    self._turn_info.update(sm, time.monotonic(), float(self._rect.width))
+    now_s = time.monotonic()
+    self._turn_info.update(sm, now_s, float(self._rect.width))
+    self._traffic_event.update(sm, now_s)
 
     if sm.recv_frame["carState"] < ui_state.started_frame:
       self.is_cruise_set = False
@@ -362,7 +366,7 @@ class HudRenderer(Widget):
     self._plot_renderer.update(self._show_plot_mode)
     state = self._overlay_state
     key = (state.key if state else None, self._blink_timer <= 8, self._disp_timer < 32, self._show_plot_mode,
-           self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key())
+           self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key())
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
 
@@ -398,6 +402,7 @@ class HudRenderer(Widget):
     self._draw_tpms(rect)
     # ms-xy draws the navigation HUD after date/time and TPMS, whether or not cruise is available.
     self._turn_info.draw(self, rect, ui_state.is_metric, self._korean)
+    self._traffic_event.draw(self, rect, self._turn_info.frame.traffic_event_anchor, self._korean, ui_state.is_metric)
     self._draw_lane_info_hud(rect)
     self._draw_reverse_dim(rect)
 
