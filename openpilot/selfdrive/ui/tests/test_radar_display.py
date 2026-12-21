@@ -166,9 +166,14 @@ def test_excessive_point_count_and_duplicate_identity_clear_display():
 def draw_standard_renderer(sm, level, *, now, positions=None):
   root = Path(__file__).resolve().parents[4]
   path = root / "openpilot/selfdrive/ui/onroad/model_renderer.py"
-  cls = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(node, ast.ClassDef) and node.name == "ModelRenderer")
+  module = ast.parse(path.read_text(encoding="utf-8")).body
+  cls = next(node for node in module if isinstance(node, ast.ClassDef) and node.name == "ModelRenderer")
   names = ("_draw_radar_info_carrot", "_get_path_length_idx", "_map_to_screen")
-  nodes = [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name in names]
+  # 모듈 수준 색상/코너 판정 helper도 원형 그대로 실행한다.
+  helpers = ("MSXY", "CORNER_RADAR_SOURCES", "corner_radar_source", "radar_point_color")
+  nodes = [node for node in module if (isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in helpers) or
+           (isinstance(node, ast.Assign) and any(getattr(t, "id", None) in helpers for t in node.targets))]
+  nodes += [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name in names]
   output = []
   rl = SimpleNamespace(Color=lambda *args: args, draw_circle=lambda *args: None)
   namespace = {"np": np, "math": math, "rl": rl, "ui_state": SimpleNamespace(is_metric=True, started_frame=0),

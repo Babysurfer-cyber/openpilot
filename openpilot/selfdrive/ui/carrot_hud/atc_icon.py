@@ -65,7 +65,12 @@ BLINKER_PULSE_ON_FRAMES = 6
 BLINKER_PULSE_RATE_HZ = 20.0
 
 
-def blinker_pulse(now_s: float) -> bool:
+def blinker_phase(now_s: float) -> int:
+  """The ms-xy DesireDrawer frame counter (0..13) at the nominal 20 Hz; -1 for a clock that is not finite."""
   if not math.isfinite(now_s):
-    return False
-  return int(math.floor(now_s * BLINKER_PULSE_RATE_HZ)) % BLINKER_PULSE_FRAMES < BLINKER_PULSE_ON_FRAMES
+    return -1
+  return int(math.floor(now_s * BLINKER_PULSE_RATE_HZ)) % BLINKER_PULSE_FRAMES
+
+
+def blinker_pulse(now_s: float) -> bool:
+  return 0 <= blinker_phase(now_s) < BLINKER_PULSE_ON_FRAMES

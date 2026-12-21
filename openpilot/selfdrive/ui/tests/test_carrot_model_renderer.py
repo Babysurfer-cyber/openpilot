@@ -1,4 +1,3 @@
-import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -6,23 +5,10 @@ import pytest
 
 from openpilot.selfdrive.ui.onroad import model_renderer
 
-SOURCE_NOW = 10_000_000_000
-
-
 class FakeSubMaster(dict):
   def __init__(self, **messages):
     super().__init__(messages)
     self.valid = dict.fromkeys(messages, True)
-
-
-def source_payload(*, left_oem=False, left_vision=False, right_oem=False, right_vision=False):
-  return json.dumps({
-    "type": "xiaogeBlindspotSources",
-    "version": 1,
-    "receivedMonoTimeNanos": SOURCE_NOW,
-    "left": {"oem": left_oem, "vision": left_vision},
-    "right": {"oem": right_oem, "vision": right_vision},
-  }).encode()
 
 
 def blind_spot_messages(
@@ -58,41 +44,25 @@ def blind_spot_messages(
 @pytest.mark.parametrize(
   "messages, expected",
   [
-    (blind_spot_messages(), (False, False, False, False)),
-    (blind_spot_messages(left_blindspot=True), (True, False, False, False)),
-    (blind_spot_messages(right_blindspot=True), (False, True, False, False)),
+    (blind_spot_messages(), (False, False)),
+    (blind_spot_messages(left_blindspot=True), (True, False)),
+    (blind_spot_messages(right_blindspot=True), (False, True)),
+    (blind_spot_messages(left_blindspot=True, right_blindspot=True), (True, True)),
+    # ms-xy BlindSpotDrawer: a close side radar lead during a lane change is not a wall by itself.
     (
       blind_spot_messages(
-        left_status=True,
-        left_d_rel=29.9,
-        lane_change_state=model_renderer.LaneChangeState.preLaneChange,
-        lane_change_direction="left",
-      ),
-      (False, False, True, False),
-    ),
-    (
-      blind_spot_messages(
-        right_status=True,
-        right_d_rel=30.0,
-        lane_change_state=model_renderer.LaneChangeState.preLaneChange,
-        lane_change_direction="right",
-      ),
-      (False, False, False, False),
-    ),
-    (
-      blind_spot_messages(
-        left_blindspot=True,
         left_status=True,
         left_d_rel=5.0,
         lane_change_state=model_renderer.LaneChangeState.preLaneChange,
         lane_change_direction="left",
       ),
-      (True, False, False, False),
+      (False, False),
     ),
   ],
 )
 def test_blind_spot_draw_state(messages, expected):
-  assert model_renderer.ModelRenderer._blind_spot_draw_state_carrot(*messages) == expected
+  car_state, _radar_state, _meta = messages
+  assert model_renderer.ModelRenderer._blind_spot_draw_state_carrot(car_state) == expected
 
 
 def test_blind_spot_inactive_skips_barrier_update():
@@ -123,6 +93,20 @@ def test_blind_spot_does_not_require_radar_for_confirmed_warning():
   assert updates[0][1] == {"update_left": True, "update_right": False}
 
 
+@pytest.mark.parametrize("invalid", ["modelV2", "carState"])
+def test_blind_spot_requires_valid_model_and_car_state(invalid):
+  renderer = object.__new__(model_renderer.ModelRenderer)
+  car_state, radar_state, meta = blind_spot_messages(left_blindspot=True, right_blindspot=True)
+  sm = FakeSubMaster(modelV2=SimpleNamespace(meta=meta), carState=car_state, radarState=radar_state)
+  sm.valid[invalid] = False
+  updates = []
+  renderer._update_blind_spot_barriers_carrot = lambda *args, **kwargs: updates.append((args, kwargs))
+
+  renderer._draw_blind_spot_carrot(sm)
+
+  assert updates == []
+
+
 def test_blind_spot_updates_only_active_side():
   renderer = object.__new__(model_renderer.ModelRenderer)
   renderer._carrot_lane_barrier_vertices = [np.ones((4, 2), dtype=np.float32), np.ones((4, 2), dtype=np.float32)]
@@ -140,74 +124,25 @@ def test_blind_spot_updates_only_active_side():
   assert draws[0][0] is renderer._carrot_lane_barrier_vertices[0]
 
 
-@pytest.mark.parametrize(
-  "messages,sources,expected_rgb",
-  [
-    (blind_spot_messages(left_blindspot=True), source_payload(left_oem=True), (255, 215, 0)),
-    (blind_spot_messages(left_blindspot=True), source_payload(left_vision=True), (64, 156, 255)),
-    (blind_spot_messages(left_blindspot=True), source_payload(left_oem=True, left_vision=True), (255, 128, 128)),
-  ],
-)
-def test_blind_spot_wall_color_reflects_detection_source(monkeypatch, messages, sources, expected_rgb):
-  monkeypatch.setattr(model_renderer.time, "monotonic_ns", lambda: SOURCE_NOW)
-  renderer = object.__new__(model_renderer.ModelRenderer)
-  renderer._carrot_lane_barrier_vertices = [np.ones((4, 2), dtype=np.float32), np.ones((4, 2), dtype=np.float32)]
-  car_state, radar_state, meta = messages
-  sm = FakeSubMaster(modelV2=SimpleNamespace(meta=meta), carState=car_state, radarState=radar_state,
-                     customReservedRawData1=sources)
-  draws = []
-  renderer._update_blind_spot_barriers_carrot = lambda *_args, **_kwargs: None
-  renderer._draw_blind_spot_segments_carrot = lambda _points, color: draws.append((color.r, color.g, color.b))
-
-  renderer._draw_blind_spot_carrot(sm)
-
-  assert draws == [expected_rgb]
-
-
-def test_blind_spot_wall_colors_are_independent_by_side(monkeypatch):
-  monkeypatch.setattr(model_renderer.time, "monotonic_ns", lambda: SOURCE_NOW)
+def test_blind_spot_wall_is_msxy_red_on_both_sides():
   renderer = object.__new__(model_renderer.ModelRenderer)
   renderer._carrot_lane_barrier_vertices = [np.zeros((4, 2), dtype=np.float32), np.ones((4, 2), dtype=np.float32)]
-  car_state, radar_state, meta = blind_spot_messages(
-    left_blindspot=True, right_blindspot=True,
-  )
-  sm = FakeSubMaster(
-    modelV2=SimpleNamespace(meta=meta), carState=car_state, radarState=radar_state,
-    customReservedRawData1=source_payload(left_vision=True, right_oem=True, right_vision=True),
-  )
+  car_state, radar_state, meta = blind_spot_messages(left_blindspot=True, right_blindspot=True)
+  # OEM/vision split flags no longer change the colour: ms-xy draws one red wall.
+  car_state.leftBlindspotOem = True
+  car_state.rightBlindspotOnnx = True
+  car_state.blindspotSplitSourcesValid = True
+  sm = FakeSubMaster(modelV2=SimpleNamespace(meta=meta), carState=car_state, radarState=radar_state)
   draws = []
   renderer._update_blind_spot_barriers_carrot = lambda *_args, **_kwargs: None
-  renderer._draw_blind_spot_segments_carrot = lambda points, color: draws.append(
-    (points, (color.r, color.g, color.b))
-  )
+  renderer._draw_blind_spot_segments_carrot = lambda points, color: draws.append((points, (color.r, color.g, color.b, color.a)))
 
   renderer._draw_blind_spot_carrot(sm)
 
   assert draws == [
-    (renderer._carrot_lane_barrier_vertices[0], (64, 156, 255)),
-    (renderer._carrot_lane_barrier_vertices[1], (255, 128, 128)),
+    (renderer._carrot_lane_barrier_vertices[0], (255, 59, 59, 120)),
+    (renderer._carrot_lane_barrier_vertices[1], (255, 59, 59, 120)),
   ]
-
-
-def test_blind_spot_wall_color_prefers_carstate_source_fields_over_stale_packet(monkeypatch):
-  monkeypatch.setattr(model_renderer.time, "monotonic_ns", lambda: SOURCE_NOW)
-  renderer = object.__new__(model_renderer.ModelRenderer)
-  renderer._carrot_lane_barrier_vertices = [np.ones((4, 2), dtype=np.float32), np.ones((4, 2), dtype=np.float32)]
-  car_state, radar_state, meta = blind_spot_messages(left_blindspot=True)
-  car_state.leftBlindspotOem = True
-  car_state.leftBlindspotOnnx = True
-  car_state.blindspotSplitSourcesValid = True
-  stale_sources = source_payload(left_oem=False, left_vision=False)
-  sm = FakeSubMaster(modelV2=SimpleNamespace(meta=meta), carState=car_state, radarState=radar_state,
-                     customReservedRawData1=stale_sources)
-  sm.valid["customReservedRawData1"] = False
-  draws = []
-  renderer._update_blind_spot_barriers_carrot = lambda *_args, **_kwargs: None
-  renderer._draw_blind_spot_segments_carrot = lambda _points, color: draws.append((color.r, color.g, color.b))
-
-  renderer._draw_blind_spot_carrot(sm)
-
-  assert draws == [(255, 128, 128)]
 
 
 class FakeParams:
@@ -217,8 +152,7 @@ class FakeParams:
       "ShowRadarInfo": 0,
       "ShowPathMode": 9,
       "ShowPathColor": 20,
-      "ShowPathModeLane": 14,
-      "ShowPathColorLane": 20,
+      "ShowPathEnd": 1,
       "ShowPathColorCruiseOff": 19,
       "CarrotTireTrajectory": 1,
     }
@@ -366,6 +300,8 @@ def test_model_overlay_draw_order():
   calls = []
   renderer._draw_path_carrot = lambda _: calls.append("path")
   renderer._draw_lane_lines_carrot = lambda _: calls.append("laneLines")
+  renderer._desire = SimpleNamespace(draw=lambda _rect: calls.append("desire"))
+  renderer._rect = object()
   renderer._draw_blind_spot_carrot = lambda _: calls.append("blindSpot")
   renderer._draw_radar_info_carrot = lambda _: calls.append("radar")
   renderer._render_diagnostics = SimpleNamespace(start=lambda: None, finish=lambda: None,
@@ -373,13 +309,14 @@ def test_model_overlay_draw_order():
 
   renderer._draw_carrot_overlays(object())
 
-  assert calls == ["path", "laneLines", "blindSpot", "radar"]
+  assert calls == ["path", "laneLines", "desire", "blindSpot", "radar"]
 
 
 def test_render_stale_data_skips_overlays(monkeypatch):
   renderer = object.__new__(model_renderer.ModelRenderer)
   calls = []
   renderer._overlay_state = None
+  renderer._desire = SimpleNamespace(update=lambda _sm, _now: ())
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: callback(rect))
   renderer._display_clock = SimpleNamespace(tick=lambda: None)
   renderer._draw_carrot_overlays = lambda _: calls.append("overlays")
