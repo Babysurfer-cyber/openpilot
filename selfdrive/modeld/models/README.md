@@ -3,7 +3,8 @@ To view the architecture of the ONNX networks, you can use [netron](https://netr
 
 ## Driving Model: Sharp Cheddar (`sharp_cheddar.onnx`)
 The [November 17, 2026 Sharp Cheddar graph](https://github.com/commaai/openpilot/commit/da491579b8ea8be37c8f14e79beb1d87ead5dbb6) is pinned by SHA-256 and checkpoint.
-The first build needs internet access to download the 69.7 MB ONNX from the commaai Hugging Face bucket.
+This branch includes the complete model as 12 binary parts under `sharp_cheddar.onnx.parts/`.
+SCons assembles the ONNX locally and verifies its size and SHA-256 before compilation. No model download is needed.
 Run `python3 selfdrive/modeld/scarab_check.py --frames 200` offroad with openpilot stopped to check device performance.
 The filename follows the inherited runtime. Check the Sharp Cheddar checkpoint and 50 ms frame budget.
 

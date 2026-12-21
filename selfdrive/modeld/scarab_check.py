@@ -7,7 +7,7 @@ is off (offroad), before switching to the branch:
   python3 selfdrive/modeld/scarab_check.py            # QCOM on a comma device, CPU:LLVM elsewhere
   python3 selfdrive/modeld/scarab_check.py --pc       # CPU:LLVM even on a comma device
 
-It caches verified weights in models/ and writes compiled files to --out. It does not read or write openpilot params,
+It assembles the bundled weights in models/ and writes compiled files to --out. It does not read or write openpilot params,
 /data/openpilot or /data/models, and it starts no openpilot process.
 The compile steps are the ones SCons runs (scarab_runtime.py), and they run the
 model on the target device themselves. The runtime steps then drive the same
@@ -91,7 +91,7 @@ def check_environment(rep: Report, rt, qcom: bool) -> None:
   count, bad = verify_manifest(rt.RUNTIME_DIR)
   rep.check(not bad, f'tinygrad_scarab matches tinygrad {rt.REVISION[:8]} ({count} files)', f'tinygrad_scarab differs from the manifest: {bad[:5]}')
   try:
-    rt.fetch_model()
+    rt.ensure_model()
     rt.check_onnx(rt.ONNX_PATH)
     rep.ok(f'{rt.ONNX_PATH.name} sha256 {rt.ONNX_SHA256[:12]}')
   except (OSError, ValueError) as e:

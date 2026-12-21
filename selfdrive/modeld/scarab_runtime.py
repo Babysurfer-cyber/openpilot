@@ -36,7 +36,8 @@ MODEL_INPUT_SIZE = (512, 256)  # MEDMODEL_INPUT_SIZE
 OUTPUT_COUNT = 2580
 CHECKPOINT = 'c8198a2a-674c-4c0b-af1d-e7c4bb28cbf8/40960/26ada517-d522-4c97-b358-c91c34bf40b1/16384'
 ONNX_SIZE = 69671018
-ONNX_URL = 'https://huggingface.co/buckets/commaai/openpilot-lfs/resolve/sha256/' + ONNX_SHA256
+PART_SIZE = 6 * 1024 * 1024
+PART_COUNT = (ONNX_SIZE + PART_SIZE - 1) // PART_SIZE
 
 # Upstream openpilot's compiler flags for these weights. JIT_BATCH_SIZE=0 and
 # OPENPILOT_HACKS only matter while compiling; the runtime only needs DEV.
@@ -173,33 +174,34 @@ def check_onnx(path: Path) -> None:
     raise ValueError(f'{path} sha256 {digest} does not match Sharp Cheddar {ONNX_SHA256}')
 
 
-def fetch_model(path: Path = ONNX_PATH) -> None:
-  """Install only the pinned commaai da49157 graph, even after an interrupted build."""
-  import tempfile
-  import time
-  import urllib.request
+def model_parts(path: Path = ONNX_PATH) -> list[Path]:
+  return [path.with_name(path.name + '.parts') / f'{i:02d}' for i in range(PART_COUNT)]
 
-  if path.exists() and path.stat().st_size == ONNX_SIZE and sha256(path) == ONNX_SHA256:
-    return
-  path.parent.mkdir(parents=True, exist_ok=True)
-  for attempt in range(3):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-      tmp = Path(f.name)
-    try:
-      with urllib.request.urlopen(ONNX_URL, timeout=90) as response, tmp.open('wb') as out:
-        while chunk := response.read(1024 * 1024):
-          if out.tell() + len(chunk) > ONNX_SIZE:
-            raise ValueError('oversized Sharp Cheddar download')
-          out.write(chunk)
-      check_onnx(tmp)
-      os.replace(tmp, path)
-      return
-    except (OSError, ValueError):
-      if attempt == 2:
-        raise
-      time.sleep(2 ** attempt)
-    finally:
-      tmp.unlink(missing_ok=True)
+
+def assemble_model(path: Path = ONNX_PATH) -> None:
+  """Rebuild the original ONNX from tracked binary parts, checking it before publication."""
+  import tempfile
+
+  with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + '.', delete=False) as out:
+    tmp = Path(out.name)
+  try:
+    with tmp.open('wb') as dst:
+      for i, part in enumerate(model_parts(path)):
+        expected = min(PART_SIZE, ONNX_SIZE - i * PART_SIZE)
+        if part.stat().st_size != expected:
+          raise ValueError(f'{part}: expected {expected} bytes')
+        with part.open('rb') as src:
+          while block := src.read(1024 * 1024):
+            dst.write(block)
+    check_onnx(tmp)
+    os.replace(tmp, path)
+  finally:
+    tmp.unlink(missing_ok=True)
+
+
+def ensure_model() -> None:
+  if not ONNX_PATH.is_file() or ONNX_PATH.stat().st_size != ONNX_SIZE or sha256(ONNX_PATH) != ONNX_SHA256:
+    assemble_model()
 
 
 def _run(cmd: list[str], qcom: bool, cwd: Path) -> None:
@@ -253,12 +255,12 @@ def main() -> None:
   w = sub.add_parser('warp')
   w.add_argument('--camera', required=True, help='WIDTHxHEIGHT')
   w.add_argument('--output', type=Path)
-  sub.add_parser('fetch')
+  sub.add_parser('assemble')
   sub.add_parser('env')
   args = parser.parse_args()
   qcom = is_qcom() and not args.pc
-  if args.cmd == 'fetch':
-    fetch_model()
+  if args.cmd == 'assemble':
+    assemble_model()
   elif args.cmd == 'model':
     compile_model(args.onnx, args.output, qcom)
   elif args.cmd == 'warp':
