@@ -584,8 +584,11 @@ class DesireHelper:
 
     # obstacles
     v_ego = carstate.vEgo
-    self.left.update_obstacles(v_ego, radarState.leadLeft, carstate.leftBlindspot, ignore_bsd, bsd_hold_sec=1.0)
-    self.right.update_obstacles(v_ego, radarState.leadRight, carstate.rightBlindspot, ignore_bsd, bsd_hold_sec=1.0)
+    # ms-xy1.0: carrot-wip 759cb3f37. The side lists let a receding corner track release the BSD hold early.
+    self.left.update_obstacles(v_ego, radarState.leadLeft, carstate.leftBlindspot, ignore_bsd, bsd_hold_sec=1.0,
+                               radar_objects=getattr(radarState, 'leadsLeft', ()))
+    self.right.update_obstacles(v_ego, radarState.leadRight, carstate.rightBlindspot, ignore_bsd, bsd_hold_sec=1.0,
+                                radar_objects=getattr(radarState, 'leadsRight', ()))
 
     # compute available (include BSD+object)
     if self.laneLineCheck >= 1:
@@ -1425,6 +1428,19 @@ class DesireHelper:
       (carstate.steeringTorque < 0 and (blinker_state == BLINKER_LEFT or executing_direction == LaneChangeDirection.left)) or
       (carstate.steeringTorque > 0 and (blinker_state == BLINKER_RIGHT or executing_direction == LaneChangeDirection.right))
     )
+    # ms-xy1.0: carrot-wip fc3d9d146. carrot_serv may already report the fork as canceled from the driver's
+    # countersteer when this frame no longer sees the torque. Only an ATC change in progress, in its own direction,
+    # follows that cue; the guidance frozen for the maneuver above is not used here.
+    live_atc_type = str(carrotMan.atcType) if carrot_man_fresh else ""
+    fork_cue_cancel = self.lane_change_atc_request and (
+      (executing_direction == LaneChangeDirection.left and live_atc_type == "fork left canceled") or
+      (executing_direction == LaneChangeDirection.right and live_atc_type == "fork right canceled")
+    )
+    if fork_cue_cancel and not steering_pressed_cancel:
+      self._record_canceled_atc("Driver steering canceled the ATC fork")
+      self.lane_change_direction = LaneChangeDirection.none
+      self.lane_change_state = LaneChangeState.off
+      self.blinker_ignore = True
     if steering_pressed_cancel and self.lane_change_state != LaneChangeState.off:
       self._record_canceled_atc("Driver steering canceled the ATC lane change")
       self.lane_change_direction = LaneChangeDirection.none

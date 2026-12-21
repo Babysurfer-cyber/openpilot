@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = ROOT / 'openpilot'
 sys.path.insert(0, str(ROOT))
 from openpilot.selfdrive.carrot.signal_assist import SignalAssist
+from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import LaneChangeGapPlan, LaneChangeGapTracker
 
 
 def load_file(path, name):
@@ -55,7 +56,8 @@ def planner_class(source):
             CV=NS(MS_TO_KPH=3.6, KPH_TO_MS=1/3.6),
             Params=lambda: NS(get_int=lambda name: 2 if name == 'MyDrivingMode' else 0),
             Events=Events, EventName=EventNames(), log=NS(LongitudinalPersonality=NS(standard=1)),
-            MyMovingAverage=filters.MyMovingAverage)
+            MyMovingAverage=filters.MyMovingAverage,
+            LaneChangeGapPlan=LaneChangeGapPlan, LaneChangeGapTracker=LaneChangeGapTracker)
   nodes = [n for n in ast.parse(source).body if isinstance(n, (ast.ClassDef, ast.FunctionDef))]
   exec(compile(ast.Module(nodes, type_ignores=[]), '<carrot_source_replay>', 'exec'), ns)
   cls = ns['CarrotPlanner']

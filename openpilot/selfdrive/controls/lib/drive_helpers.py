@@ -32,6 +32,25 @@ def smooth_value(val, prev_val, tau, dt=DT_MDL):
   alpha = 1 - np.exp(-dt/tau) if tau > 0 else 1
   return alpha * val + (1 - alpha) * prev_val
 
+
+# carrot-wip 4e9f9869a. Laneless curvature smoothing: keep the baseline 0.10 s above 30 km/h and during real turns,
+# while adding gentle low-speed damping on straight/mild-curvature driving below 30 km/h where
+# 1/v^2 amplifies model action noise into visible left-right steering wobble.
+LANELESS_CURVATURE_SMOOTH_TAU = 0.10
+LANELESS_LOW_SPEED_SMOOTH_EXTRA_TAU = 0.16
+LANELESS_LOW_SPEED_SMOOTH_BP_MS = (3.0, 30.0 / 3.6)  # ~11..30 km/h
+LANELESS_LOW_SPEED_CURV_BP = (0.006, 0.015)          # 1/m (R ~ 167..67 m): full damping straight, 0 on turns
+
+
+def laneless_curvature_smooth_tau(v_ego: float, target_curvature: float, prev_curvature: float) -> float:
+  speed_weight = float(np.interp(v_ego, LANELESS_LOW_SPEED_SMOOTH_BP_MS, [1.0, 0.0]))
+  if speed_weight <= 0.0:
+    return LANELESS_CURVATURE_SMOOTH_TAU
+  curv_mag = max(abs(float(target_curvature)), abs(float(prev_curvature)))
+  straight_weight = float(np.interp(curv_mag, LANELESS_LOW_SPEED_CURV_BP, [1.0, 0.0]))
+  return LANELESS_CURVATURE_SMOOTH_TAU + LANELESS_LOW_SPEED_SMOOTH_EXTRA_TAU * speed_weight * straight_weight
+
+
 def clip_curvature(v_ego, prev_curvature, new_curvature, roll):
   # This function respects ISO lateral jerk and acceleration limits + a max curvature
   v_ego = max(v_ego, MIN_SPEED)
@@ -41,9 +60,13 @@ def clip_curvature(v_ego, prev_curvature, new_curvature, roll):
                           prev_curvature + max_curvature_rate * DT_CTRL)
 
   roll_compensation = roll * ACCELERATION_DUE_TO_GRAVITY
-  max_lateral_accel_no_roll = MAX_LATERAL_ACCEL_NO_ROLL
-  if v_ego < 100 / 3.6:  # 100 km/h
-    max_lateral_accel_no_roll = MAX_LATERAL_ACCEL_NO_ROLL_LOW_SPEED
+  # carrot-wip 157a497b3: avoid an abrupt authority drop at 100 km/h. Gradually transition from
+  # the low-speed allowance to the high-speed EU-guideline limit.
+  max_lateral_accel_no_roll = float(np.interp(
+    v_ego,
+    [80 / 3.6, 120 / 3.6],
+    [MAX_LATERAL_ACCEL_NO_ROLL_LOW_SPEED, MAX_LATERAL_ACCEL_NO_ROLL],
+  ))
   max_lat_accel = max_lateral_accel_no_roll + roll_compensation
   min_lat_accel = -max_lateral_accel_no_roll + roll_compensation
   new_curvature, limited_accel = clamp(new_curvature, min_lat_accel / v_ego ** 2, max_lat_accel / v_ego ** 2)

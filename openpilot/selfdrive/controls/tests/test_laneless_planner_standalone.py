@@ -15,7 +15,11 @@ from typing import SupportsFloat
 
 import numpy as np
 
+from opendbc.car.lateral_geometry import LateralGeometry
 from openpilot.selfdrive.selfdrived.vehicle_faults import inhibit_faulted_controls
+from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate, lateral_vehicle_parameters
+from openpilot.selfdrive.controls.lib.steer_ratio import resolve_vehicle_model_steer_ratio
+from openpilot.selfdrive.controls.lib.drive_helpers import laneless_curvature_smooth_tau
 
 
 REPO = Path(__file__).resolve().parents[3]
@@ -79,6 +83,8 @@ def planner_namespace(settings, sources=None):
   namespace = dict(np=np, math=math, time=time, DT_MDL=.05, LAT_MPC_N=32,
                    CONTROL_N=17, MIN_SPEED=1., Params=lambda: settings,
                    LateralMpc=RecordingMpc, get_speed_error=lambda md, speed: 0.,
+                   # ms-xy1.0: carrot-wip f5e4f8b8a live center-of-gravity geometry.
+                   LateralGeometry=LateralGeometry,
                    log=NS(Desire=Desire), cloudlog=NS(warning=lambda *args: None),
                    messaging=NS(new_message=lambda *_: NS(lateralPlan=NS(position=NS()))))
   paths = ("common/filter_simple.py", "selfdrive/controls/lib/lane_planner_2.py",
@@ -113,7 +119,8 @@ class Inputs(dict):
                roadEdgeStds=[.1, .1], laneLineProbs=[line_prob]*4, laneLineStds=[.1]*4,
                meta=NS(desire=desire, desireState=[0.]*5, laneWidthLeft=3.6, laneWidthRight=3.6))
     super().__init__(modelV2=model, controlsState=NS(curvature=curvature),
-                     carState=NS(vEgo=speed), carrotMan=NS(vTurnSpeed=200.))
+                     carState=NS(vEgo=speed), carrotMan=NS(vTurnSpeed=200.),
+                     liveParameters=NS(centerToFrontRatio=0.))
     self.logMonoTime = {"modelV2": 123456789}
 
   def all_checks(self, service_list):
@@ -122,7 +129,7 @@ class Inputs(dict):
 
 def create_planner(settings=None, sources=None):
   namespace = planner_namespace(settings or Settings(), sources)
-  car = NS(wheelbase=2.9, centerToFront=1.2, mass=2000., tireStiffnessRear=100000.)
+  car = NS(wheelbase=2.9, centerToFront=1.2, mass=2000., tireStiffnessFront=100000., tireStiffnessRear=100000.)
   return namespace["LateralPlanner"](car)
 
 
@@ -134,6 +141,9 @@ def create_controls(settings=None, source=None):
                    LaneChangeState=NS(off=0), LaneChangeDirection=NS(left=1, right=2),
                    # ms-xy1.0: controlsd keeps the carrot-wip vehicle-fault guard
                    inhibit_faulted_controls=inhibit_faulted_controls,
+                   resolve_vehicle_model_steer_ratio=resolve_vehicle_model_steer_ratio,
+                   lateral_vehicle_parameters=lateral_vehicle_parameters,
+                   laneless_curvature_smooth_tau=laneless_curvature_smooth_tau,
                    car=NS(CarControl=NS(new_message=lambda: NS(actuators=NS())),
                           CarState=NS(GearShifter=NS(neutral="neutral", park="park", reverse="reverse", unknown="unknown"))))
   helpers_path = REPO / "selfdrive/controls/lib/drive_helpers.py"
@@ -152,12 +162,16 @@ def create_controls(settings=None, source=None):
   control.params = settings or Settings(SteerRatioRate=100)
   control.CP = NS(minSteerSpeed=0., openpilotLongitudinalControl=True, lateralTuning=NS(which=lambda: "pid"))
   control.CI = NS(get_pid_accel_limits=lambda *_: (-2., 2.))
-  control.VM = NS(update_params=lambda *_: None, calc_curvature=lambda angle, speed, roll: angle / 100.)
+  control.VM = NS(update_geometry=lambda *_: None, update_params=lambda *_: None, calc_curvature=lambda angle, speed, roll: angle / 100.)
   control.LoC = NS(long_control_state=1, reset=lambda: None, update=lambda *_: (.1, .2, .3))
   control.LaC = NS(reset=lambda: None, update=lambda active, cs, vm, lp, limited, curvature, *args, **kwargs: (curvature, curvature*10., None))
   control.carrot_controls = NS(lat_suspend_control=lambda cs, active: active)
   control.steer_limited_by_controls = False
   control.desired_curvature = 0.
+  # ms-xy1.0: carrot-wip startup gate and steer-ratio guard (lateral_readiness / steer_ratio).
+  control.lateral_startup = LateralStartupGate(ready=True)
+  # Lateral already running: the first-engagement latch is covered by test_wip_lateral_ports.
+  control.lateral_started = True
   return control, namespace["clip_curvature"]
 
 
@@ -166,7 +180,7 @@ def control_inputs(*, speed=15., active=True, roll=0.):
   sm["carState"].__dict__.update(steeringAngleDeg=3., gearShifter="drive", standstill=False,
                                latEnabled=active, steerFaultTemporary=False, steerFaultPermanent=False,
                                vCruise=80.)
-  sm["liveParameters"] = NS(stiffnessFactor=1., steerRatio=14., angleOffsetDeg=0., roll=roll)
+  sm["liveParameters"] = NS(stiffnessFactor=1., steerRatio=14., angleOffsetDeg=0., roll=roll, centerToFrontRatio=0.)
   sm["modelV2"].meta.__dict__.update(laneChangeState=0, laneChangeDirection=0)
   sm["modelV2"].action = NS(desiredCurvature=.02)
   sm["selfdriveState"] = NS(active=active, enabled=active)
@@ -191,7 +205,9 @@ class LanelessPlannerStandalone(unittest.TestCase):
             for frame in range(50):
               target = .02 if frame < 25 else -.01
               sm["modelV2"].action.desiredCurvature = target
-              command = expected + (1 - np.exp(-.01/.1)) * (target - expected) if active and speed > .3 else -math.radians(3.)/100.
+              # carrot-wip 4e9f9869a: low-speed straight-road damping lengthens the 0.1 s time constant.
+              tau = laneless_curvature_smooth_tau(speed, target, expected)
+              command = expected + (1 - np.exp(-.01/tau)) * (target - expected) if active and speed > .3 else -math.radians(3.)/100.
               expected, _ = clip(speed, expected, command, roll)
               cc, _ = control.state_control()
               self.assertAlmostEqual(cc.actuators.curvature, expected, places=15)

@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.preview_accel import PreviewLimiter, road_
 from openpilot.selfdrive.controls.lib.human_like_lane_changes import HumanLikeLaneChanges
 from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_speed_error, get_accel_from_plan
+from openpilot.selfdrive.controls.lib.turn_accel import get_future_curvature, limit_accel_in_turns
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
@@ -37,11 +38,6 @@ ALLOW_THROTTLE_THRESHOLD = 0.5
 MIN_ALLOW_THROTTLE_SPEED = 2.5
 RESET_DECEL_RAMP_TIME = 2.0
 
-# Lookup table for turns
-_A_TOTAL_MAX_V = [2.4, 4.8] #[1.7, 3.2]
-_A_TOTAL_MAX_BP = [20., 40.]
-LAT_WEIGHT = 0.7
-
 
 def get_max_accel(v_ego):
   return np.interp(v_ego, A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS)
@@ -49,54 +45,6 @@ def get_max_accel(v_ego):
 def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
-
-def limit_accel_in_turns_org(v_ego, angle_steers, a_target, CP):
-  """
-  This function returns a limited long acceleration allowed, depending on the existing lateral acceleration
-  this should avoid accelerating when losing the target in turns
-  """
-  # FIXME: This function to calculate lateral accel is incorrect and should use the VehicleModel
-  # The lookup table for turns should also be updated if we do this
-  steer_abs = abs(angle_steers)
-  if v_ego > 20 or (v_ego > 25 and steer_abs < 3.0):
-    return a_target
-  a_total_max = np.interp(v_ego, _A_TOTAL_MAX_BP, _A_TOTAL_MAX_V)
-  a_y = v_ego ** 2 * angle_steers * CV.DEG_TO_RAD / (CP.steerRatio * CP.wheelbase) * LAT_WEIGHT
-  a_x_allowed = math.sqrt(max(a_total_max ** 2 - a_y ** 2, 0.))
-
-  return [a_target[0], min(a_target[1], a_x_allowed)]
-
-def limit_accel_in_turns(v_ego, curvature, a_target, a_lat_max,
-                         safety_ratio=0.70,   # 0.60~0.85 (작을수록 더 얌전)
-                         min_v=0.1):
-  """
-  v_ego    : m/s
-  curvature: 1/m  (sign 포함)
-  a_target : [a_min, a_max] (m/s^2)
-  a_lat_max: 허용 최대 횡가속 (m/s^2)
-
-  safety_ratio:
-    a_lat_max에 소프트 마진을 주는 비율.
-    예) a_lat_max=4, safety_ratio=0.7 -> 실사용 한계 2.8로 계산.
-
-  return   : [a_min, 제한된 a_max]
-  """
-  if v_ego < min_v or a_lat_max <= 0.0:
-    return a_target
-
-  a_lat_eff = abs(a_lat_max) * float(safety_ratio)
-
-  # 횡가속
-  a_y_abs = abs((v_ego * v_ego) * curvature)
-
-  # 남은 종가속 여유 (원형 경계)
-  if a_y_abs >= a_lat_eff:
-    a_x_allowed = 0.0
-  else:
-    a_x_allowed = math.sqrt(a_lat_eff * a_lat_eff - a_y_abs * a_y_abs)
-
-  # a_target = [min, max] 중 max만 제한
-  return [a_target[0], min(a_target[1], a_x_allowed)]
 
 class LongitudinalPlanner:
   def __init__(self, CP, init_v=0.0, init_a=0.0, dt=DT_MDL):
@@ -275,9 +223,15 @@ class LongitudinalPlanner:
       steer_angle_without_offset = sm['carState'].steeringAngleDeg - sm['liveParameters'].angleOffsetDeg
       a_lat_max = 3.0
 
-      # 당근파일럿은 목표 속도에서 이미 감속하므로,
-      # 여기는 당장 발밑의 조향 곡률만 체크하는 '최후의 안전 보루'로 남겨둡니다.
-      accel_limits_turns = limit_accel_in_turns(v_ego, sm['controlsState'].desiredCurvature, accel_limits, a_lat_max)
+      # 당근파일럿은 목표 속도에서 이미 감속하므로, 여기는 가속 상한만 제한하는 '최후의 안전 보루'임.
+      # ms-xy1.0: carrot-wip f9d25bc08/89cbd54f8. Cap positive acceleration with the current curvature and the
+      # model's upcoming curve (reachable distance within 3 s), not only the curvature under the car.
+      curvature_future = get_future_curvature(sm['modelV2'], sm['controlsState'].desiredCurvature)
+      accel_limits_turns = limit_accel_in_turns(
+        v_ego, curvature_future, accel_limits, a_lat_max,
+        model_msg=sm['modelV2'], v_cruise=v_cruise,
+        current_curvature=sm['controlsState'].curvature,
+      )
     else:
       accel_limits = [ACCEL_MIN, ACCEL_MAX]
       accel_limits_turns = [ACCEL_MIN, ACCEL_MAX]
@@ -344,7 +298,8 @@ class LongitudinalPlanner:
     self.mpc.set_weights(
       prev_accel_constraint,
       personality=sm['selfdriveState'].personality,
-      jerk_factor=carrot.jerk_factor_apply,
+      # ms-xy1.0: carrot-wip c909ac3bc. No previous-cycle dynamic jerk boost on lane-change entry.
+      jerk_factor=carrot.jerk_factor if getattr(carrot, 'lane_change_active', False) else carrot.jerk_factor_apply,
       a_change_cost_starting=carrot.aChangeCostStarting,
       blended_danger_cost=blended_danger_cost,
     )
@@ -377,6 +332,13 @@ class LongitudinalPlanner:
         and not force_slow_decel and not self.output_should_stop
         and sm['modelV2'].meta.laneChangeState == log.LaneChangeState.off
         and not getattr(carrot, 'lane_change_active', False)
+      ),
+      # ms-xy1.0: carrot-wip c909ac3bc. The cut-out veto above stays; during a lane change
+      # only the measured departure credit may relax the old primary (DynamicTFollowLC < 100).
+      lane_change_credit_enabled=(
+        radar_state_current and not reset_state and not sm['carState'].gasPressed
+        and not force_slow_decel and not self.output_should_stop
+        and getattr(carrot, 'lane_change_active', False)
       ),
       **lane_change_kwargs,
     )

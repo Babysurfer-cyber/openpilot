@@ -184,6 +184,8 @@ class CarController(CarControllerBase):
     self.accel_last = 0
     self.accel_value_last = 0.0  # aReqValue of the last camera-SCC frame: the jerk filter ramps from it
     self.stop_object = SignalStopObject()
+    # ms-xy1.0: carrot-wip 8ff0609d4 HUD-only lead lateral smoothing, owned per vehicle.
+    self.display_lead_lateral = hyundaicanfd.DisplayLeadLateralFilter()
     self.apply_torque_last = 0
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
@@ -207,6 +209,7 @@ class CarController(CarControllerBase):
     self.button_spam3 = 1
 
     self.apply_angle_last = 0
+    self.steering_template_ready = False
     self.lkas_max_torque = 0
     self.angle_max_torque = 250
 
@@ -265,6 +268,17 @@ class CarController(CarControllerBase):
                                     (left_lamp, right_lamp, lamp_valid))
 
   def update(self, CC, CS, now_nanos):
+
+    if not self.steering_template_ready and self.CP.flags & HyundaiFlags.CANFD and self.CP.flags & HyundaiFlags.CAMERA_SCC:
+      template = CS.lfa_alt if self.CP.flags & HyundaiFlags.ANGLE_CONTROL else CS.lfa
+      self.steering_template_ready = template is not None
+      if not self.steering_template_ready and CC.latActive:
+        # carrot-wip 7ceee1164: do not run an invisible steering ramp while camera TX discovery is
+        # pending. Inactive handling below tracks the wheel and clears torque
+        # and handover history, so the first emitted command starts bounded.
+        CC = CC.as_builder()
+        CC.latActive = False
+        CC = CC.as_reader()
 
     # 💡 [추가] radarState 데이터를 실시간으로 가져와서 끼어들기 여부 판별!
     self.sm.update(0) # 0초 대기(Non-blocking)로 최신 데이터만 쓱 읽어옴
@@ -492,6 +506,8 @@ class CarController(CarControllerBase):
       if self.camera_scc_params in [2, 3]:
         self.canfd_toggle_adas(CC, CS)
       if self.CP.openpilotLongitudinalControl:
+        # Updated every control tick (DT_CTRL); SCC_CONTROL samples it at its own 50 Hz cadence.
+        hud_lateral = self.display_lead_lateral.update(getattr(CS, "radarState", None), getattr(CS, "MD", None))
         self.hyundai_jerk.make_jerk(self.CP, CS, accel, actuators, hud_control)
         self.hyundai_jerk.check_carrot_cruise(CC, CS, hud_control, stopping, accel, actuators.aTarget)
 
@@ -509,7 +525,7 @@ class CarController(CarControllerBase):
           if self.CP.flags & HyundaiFlags.CAMERA_SCC.value:
             msg, self.accel_value_last = hyundaicanfd.create_acc_control_scc2(
               self.packer, self.CAN, CC.enabled, self.accel_value_last, accel, stopping, CC.cruiseControl.override,
-              set_speed_in_units, hud_control, self.hyundai_jerk, CS, self.stop_object,
+              set_speed_in_units, hud_control, self.hyundai_jerk, CS, self.stop_object, hud_lateral=hud_lateral,
             )
             if msg is not None:
               can_sends.append(msg)

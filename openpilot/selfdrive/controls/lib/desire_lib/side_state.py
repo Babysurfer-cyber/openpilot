@@ -1,10 +1,10 @@
 from dataclasses import dataclass, field
 from collections import deque
-from typing import Optional
 
 import numpy as np
 from openpilot.common.realtime import DT_MDL
-from openpilot.common.constants import CV
+
+from openpilot.selfdrive.controls.lib.cutin_helpers import is_corner_track_id, is_stable_corner_track_id
 
 from .lane_math import calculate_lane_width
 from .hysteresis import ExistCounter
@@ -12,6 +12,22 @@ from .hysteresis import ExistCounter
 
 # A side radar object must stay away this long before the side counts as free again.
 SIDE_OBJECT_RELEASE_S = 0.3
+
+# ms-xy1.0: carrot-wip 759cb3f37. A vehicle that just left the blind spot can release the BSD hold early only when
+# the same close corner-radar track is consistently pulling away and no other side object is unsafe.
+SIDE_BSD_RECEDING_MIN_VREL = 3.0
+SIDE_BSD_RECEDING_START_MAX_DREL = 6.0
+SIDE_BSD_RECEDING_CLEAR_MIN_DREL = 5.0
+SIDE_BSD_RECEDING_MIN_DREL_GAIN = 1.0
+SIDE_BSD_RECEDING_CONFIRM_SEC = 0.25
+SIDE_BSD_RECEDING_MAX_DREL_STEP_BACK = 0.25
+SIDE_LEAD_CLOSE_DREL = 5.0
+SIDE_LEAD_MIN_GAP_BASE = 6.0
+SIDE_LEAD_MIN_GAP_TIME = 0.30
+SIDE_LEAD_MIN_GAP_MAX = 12.0
+SIDE_LEAD_PROJECT_SEC = 1.5
+SIDE_LEAD_TTC_MIN_CLOSING = 0.5
+SIDE_LEAD_TTC_NEAR_MARGIN = 6.0
 
 
 def car_state_receipt_fresh(sm, now: float) -> bool:
@@ -76,6 +92,10 @@ class SideState:
   # BSD hold (after detection)
   bsd_hold_counter: int = 0
   bsd_detected_now: bool = False
+  bsd_receding_track_id: int = -1
+  bsd_receding_frames: int = 0
+  bsd_receding_start_d_rel: float = 0.0
+  bsd_receding_last_d_rel: float = 0.0
 
   # computed lane change availability (includes BSD+object)
   lane_change_available_geom: bool = False
@@ -131,7 +151,8 @@ class SideState:
                        radar_obj,           # radarState.leadLeft / leadRight
                        blindspot: bool,      # carstate.leftBlindspot/rightBlindspot
                        ignore_bsd: bool,
-                       bsd_hold_sec: float = 2.0):
+                       bsd_hold_sec: float = 2.0,
+                       radar_objects=()):
     # object_detected from side radar.
     if radar_obj is not None and radar_obj.status:
       d = radar_obj.dRel
@@ -152,8 +173,95 @@ class SideState:
     self.bsd_detected_now = bool(blindspot)
     if self.bsd_detected_now and not ignore_bsd:
       self.bsd_hold_counter = int(bsd_hold_sec / DT_MDL)
+      self._reset_bsd_receding_track()
     else:
       self.bsd_hold_counter = max(0, self.bsd_hold_counter - 1)
+      corner_objects = tuple(obj for obj in (radar_objects or ()) if self._is_corner_radar_object(obj))
+      if not ignore_bsd and self.bsd_hold_counter > 0 and self._bsd_receding_release_ready(v_ego, corner_objects):
+        self.bsd_hold_counter = 0
+      elif self.bsd_hold_counter == 0:
+        self._reset_bsd_receding_track()
+
+  def _reset_bsd_receding_track(self):
+    self.bsd_receding_track_id = -1
+    self.bsd_receding_frames = 0
+    self.bsd_receding_start_d_rel = 0.0
+    self.bsd_receding_last_d_rel = 0.0
+
+  @staticmethod
+  def _lead_float(radar_obj, name: str, default: float = 0.0) -> float:
+    try:
+      return float(getattr(radar_obj, name))
+    except (AttributeError, TypeError, ValueError):
+      return default
+
+  @classmethod
+  def _is_corner_radar_object(cls, radar_obj) -> bool:
+    if not bool(getattr(radar_obj, "status", False)):
+      return False
+    if str(getattr(radar_obj, "radarSource", "")).startswith("corner"):
+      return True
+    track_id = int(cls._lead_float(radar_obj, "radarTrackId", -1.0))
+    return is_corner_track_id(track_id) or is_stable_corner_track_id(track_id)
+
+  def _side_lead_is_unsafe(self, v_ego: float, radar_obj) -> bool:
+    # carrot-wip side-lead check, used here only to keep the early BSD release conservative.
+    if radar_obj is None or not getattr(radar_obj, "status", False):
+      return False
+    d_rel = self._lead_float(radar_obj, "dRel", 255.0)
+    if not 0.1 < d_rel < 160.0:
+      return False
+    v_lead = self._lead_float(radar_obj, "vLead", v_ego)
+    v_rel = self._lead_float(radar_obj, "vRel", v_lead - v_ego)
+    v_ego = max(0.0, float(v_ego))
+    if d_rel <= SIDE_LEAD_CLOSE_DREL:
+      return True
+    min_gap = float(np.clip(v_ego * SIDE_LEAD_MIN_GAP_TIME, SIDE_LEAD_MIN_GAP_BASE, SIDE_LEAD_MIN_GAP_MAX))
+    closing_speed = max(0.0, -v_rel)
+    if closing_speed > SIDE_LEAD_TTC_MIN_CLOSING:
+      ttc = d_rel / closing_speed
+      ttc_limit = float(np.interp(v_ego, [0.0, 15.0, 30.0], [2.0, 3.0, 3.5]))
+      near_enough = d_rel < max(min_gap + SIDE_LEAD_TTC_NEAR_MARGIN, v_ego * 1.2)
+      if near_enough and ttc < ttc_limit:
+        return True
+      if d_rel + v_rel * SIDE_LEAD_PROJECT_SEC < min_gap:
+        return True
+    return d_rel < min_gap and v_rel < 1.0
+
+  def _bsd_receding_release_ready(self, v_ego: float, radar_objects) -> bool:
+    candidates = []
+    for radar_obj in radar_objects:
+      track_id = int(self._lead_float(radar_obj, "radarTrackId", -1.0))
+      d_rel = self._lead_float(radar_obj, "dRel", 255.0)
+      v_rel = self._lead_float(radar_obj, "vRel", self._lead_float(radar_obj, "vLead", v_ego) - v_ego)
+      continuing = track_id == self.bsd_receding_track_id
+      if (track_id >= 0 and v_rel >= SIDE_BSD_RECEDING_MIN_VREL and 0.1 < d_rel < 160.0
+          and (continuing or d_rel <= SIDE_BSD_RECEDING_START_MAX_DREL)):
+        candidates.append((not continuing, d_rel, track_id, radar_obj))
+
+    if not candidates:
+      self._reset_bsd_receding_track()
+      return False
+
+    _, d_rel, track_id, selected = min(candidates, key=lambda candidate: candidate[:3])
+    # Never use one receding vehicle to clear another unsafe side object.
+    unsafe_other = any(int(self._lead_float(obj, "radarTrackId", -1.0)) != track_id and self._side_lead_is_unsafe(v_ego, obj)
+                       for obj in radar_objects)
+    distance_continuous = (track_id == self.bsd_receding_track_id
+                           and d_rel >= self.bsd_receding_last_d_rel - SIDE_BSD_RECEDING_MAX_DREL_STEP_BACK)
+    if unsafe_other or not distance_continuous:
+      self.bsd_receding_track_id = track_id
+      self.bsd_receding_frames = 1
+      self.bsd_receding_start_d_rel = d_rel
+    else:
+      self.bsd_receding_frames += 1
+    self.bsd_receding_last_d_rel = d_rel
+
+    required_frames = 1 + int(SIDE_BSD_RECEDING_CONFIRM_SEC / DT_MDL)
+    return (not unsafe_other and not self._side_lead_is_unsafe(v_ego, selected)
+            and self.bsd_receding_frames >= required_frames
+            and d_rel >= SIDE_BSD_RECEDING_CLEAR_MIN_DREL
+            and d_rel - self.bsd_receding_start_d_rel >= SIDE_BSD_RECEDING_MIN_DREL_GAIN)
 
   def compute_lane_change_available(self, lane_line_info_lt_20: bool, ignore_bsd: bool):
     # geometric availability

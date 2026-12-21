@@ -15,12 +15,14 @@ from collections import deque
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
 
-from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature, laneless_curvature_smooth_tau
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl, MIN_LATERAL_CONTROL_SPEED
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
+from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate, lateral_vehicle_parameters
+from openpilot.selfdrive.controls.lib.steer_ratio import resolve_vehicle_model_steer_ratio
 
 
 from openpilot.common.realtime import DT_CTRL
@@ -56,6 +58,9 @@ class Controls:
     self.steer_limited_by_controls = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    # ms-xy1.0: carrot-wip 7ceee1164. One-way startup latch: no steering until lateral inputs are first ready.
+    self.lateral_startup = LateralStartupGate()
+    self.lateral_started = False
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -86,11 +91,13 @@ class Controls:
 
   def state_control(self):
     CS = self.sm['carState']
+    lateral_ready = self.lateral_startup.update(self.sm, CS, 'carState')
 
     # Update VehicleModel
-    lp = self.sm['liveParameters']
+    lp = self.sm['liveParameters'] if lateral_ready else lateral_vehicle_parameters(self.sm, self.CP)
     x = max(lp.stiffnessFactor, 0.1)
-    sr = max(lp.steerRatio, 0.1) * self.params.get_float("SteerRatioRate") / 100.0
+    # ms-xy1.0: carrot-wip 99319aa7b. A legacy/out-of-range SteerRatioRate must not collapse the model ratio.
+    sr = resolve_vehicle_model_steer_ratio(lp.steerRatio, self.params.get_float("SteerRatioRate"), 0.0)
 
     custom_sr = self.params.get_float("CustomSR") / 10.0
     custom_sr_local_high = self.params.get_float("CustomSRLocalHigh") / 10.0
@@ -117,6 +124,8 @@ class Controls:
     else:
       sr = max(sr, 0.1)
 
+    # ms-xy1.0: carrot-wip f5e4f8b8a. Apply paramsd's smoothed center-of-gravity ratio (0 = vehicle default).
+    self.VM.update_geometry(getattr(lp, "centerToFrontRatio", 0.0))
     self.VM.update_params(x, sr)
 
     steer_angle_without_offset = math.radians(CS.steeringAngleDeg - lp.angleOffsetDeg)
@@ -146,6 +155,8 @@ class Controls:
     CC.latActive = ((self.sm['selfdriveState'].active or lateral_enabled) and CS.latEnabled and
                     not CS.steerFaultTemporary and not CS.steerFaultPermanent and not standstill)
     CC.latActive = self.carrot_controls.lat_suspend_control(CS, CC.latActive)
+    # Wait only for the first readiness confirmation (carrot-wip 7ceee1164).
+    CC.latActive = CC.latActive and lateral_ready
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
     # ms-xy1.0: carrot-wip vehicle faults. Lateral in a driving gear must not bypass a confirmed controller failure.
@@ -164,6 +175,9 @@ class Controls:
 
     if not CC.latActive:
       self.LaC.reset()
+    if CC.latActive and not self.lateral_started:
+      self.desired_curvature = self.curvature
+      self.lateral_started = True
     if not CC.longActive:
       self.LoC.reset()
 
@@ -185,7 +199,10 @@ class Controls:
     if not CC.latActive:
       new_desired_curvature = self.curvature
     else:
-      new_desired_curvature = smooth_value(model_v2.action.desiredCurvature, self.desired_curvature, 0.1)
+      # carrot-wip 4e9f9869a: damp low-speed (<30 km/h) straight-road wobble; 0.1 s above 30 km/h and in turns.
+      target_curvature = model_v2.action.desiredCurvature
+      laneless_tau = laneless_curvature_smooth_tau(CS.vEgo, target_curvature, self.desired_curvature)
+      new_desired_curvature = smooth_value(target_curvature, self.desired_curvature, laneless_tau)
 
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
 

@@ -21,6 +21,7 @@ from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseCarrot
 from openpilot.selfdrive.car.car_specific import MockCarState
+from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate
 
 REPLAY = "REPLAY" in os.environ
 
@@ -78,6 +79,8 @@ class Car:
         'modelV2',
         'drivingModelData',
         'carrotNavi',
+        'liveParameters',
+        'livePose',
       ]
     )
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'liveTracks'])
@@ -87,6 +90,7 @@ class Car:
     self.CC_prev = car.CarControl.new_message()
     self.CS_prev = car.CarState.new_message()
     self.initialized_prev = False
+    self.lateral_startup = LateralStartupGate()
 
     self.last_actuators_output = structs.CarControl.Actuators()
 
@@ -287,6 +291,16 @@ class Car:
         CC.actuators = car.CarControl.Actuators.new_message()
         CC.cruiseControl.resume = CC.cruiseControl.override = False
         CC.cruiseControl.cancel = CS.cruiseState.enabled
+        CC = CC.as_reader()
+      # ms-xy1.0: carrot-wip 7ceee1164. Independently confirm startup once at the final application boundary.
+      # Later input failures do not rearm this process-lifetime latch.
+      lateral_ready = self.lateral_startup.update(self.sm, CS, 'carControl')
+      if CC.latActive and not lateral_ready:
+        CC = CC.as_builder()
+        CC.latActive = False
+        CC.actuators.torque = 0.0
+        CC.actuators.steeringAngleDeg = CS.steeringAngleDeg
+        CC.actuators.curvature = 0.0
         CC = CC.as_reader()
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)

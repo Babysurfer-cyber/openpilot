@@ -7,6 +7,7 @@ from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.can_cruise_recovery import CanErrorCruiseRecovery
 from openpilot.selfdrive.carrot.route_congestion_cruise import RouteCongestionCruiseCap
+from openpilot.selfdrive.carrot.cruise_gap import cruise_gap_levels, next_gap_personality, supported_gap_levels
 from opendbc.car.hyundai.values import HyundaiFlags
 
 from opendbc.car import structs
@@ -26,6 +27,9 @@ IMPERIAL_INCREMENT = round(CV.MPH_TO_KPH, 1)  # round here to avoid rounding err
 ButtonEvent = car.CarState.ButtonEvent
 ButtonType = car.CarState.ButtonEvent.Type
 CRUISE_LONG_PRESS = 50
+# carrot-wip b45201291: keep automatic re-engagement out of parking/full-lock turns. Hyundai EPS
+# fault avoidance begins at 85 degrees, so leave margin below that boundary.
+AUTO_CRUISE_MAX_STEERING_ANGLE = 70.0
 CRUISE_NEAREST_FUNC = {
   ButtonType.accelCruise: math.ceil,
   ButtonType.decelCruise: math.floor,
@@ -34,6 +38,11 @@ CRUISE_INTERVAL_SIGN = {
   ButtonType.accelCruise: +1,
   ButtonType.decelCruise: -1,
 }
+
+
+def is_hold_interlock_active(CS) -> bool:
+  # carrot-wip d5543dda1/a6690917c: AutoHold (AVH) or the parking brake owns longitudinal control.
+  return CS.brakeHoldActive or CS.parkingBrake
 
 # Mode 5 holds its set speed during a 4A3 camera announcement (MapSource 2).
 # The hold is released once per camera after the car has stayed at or below
@@ -166,6 +175,11 @@ from openpilot.common.params import Params
 #EventName = log.OnroadEvent.EventName
 
 class VCruiseCarrot:
+  # ms-xy1.0: carrot-wip 5d3f83bd2/8ab916ca7. Class defaults keep VCruiseCarrot.__new__ test helpers working;
+  # update_v_cruise sets them per instance.
+  _road_limit_live = False
+  _speed_up_limit = 0
+
   def __init__(self, CP):
     self.CP = CP
     self.frame = 0
@@ -206,6 +220,8 @@ class VCruiseCarrot:
     self._cruise_cancel_state = False
     self._pause_auto_speed_up = False
     self._activate_cruise = 0
+    self._hold_interlock_active = False
+    self._steering_interlock_active = False
     self._lat_enabled = self.params.get_int("AutoEngage") > 0
     self._v_cruise_kph_at_brake = 0
     self.cruise_state_available_last = False
@@ -335,6 +351,7 @@ class VCruiseCarrot:
     if sm.alive['carrotMan'] and sm.valid.get('carrotMan', True):
       carrot_man = sm['carrotMan']
       self.nRoadLimitSpeed = carrot_man.nRoadLimitSpeed
+      self._road_limit_live = self._carrot_road_limit_live(carrot_man)
       self.desiredSpeed = carrot_man.desiredSpeed
       self.desiredSource = carrot_man.desiredSource
       # carrotMan has no frequency-based alive timeout. Require a recent
@@ -354,6 +371,8 @@ class VCruiseCarrot:
       self.desiredSource = ""
       self.desiredSpeed = 250
       self.vturn_speed = 250
+      self._road_limit_live = False
+    self._speed_up_limit = self._live_road_limit(CS)  # 0 = carrot_serv's limit may be stale: no model speed-up raise
     if sm.alive['longitudinalPlan']:
       lp = sm['longitudinalPlan']
       self.xState = lp.xState
@@ -381,6 +400,14 @@ class VCruiseCarrot:
     #self.events = []
     self.v_ego_kph_set = int(CS.vEgoCluster * CV.MS_TO_KPH + 0.5)
     self._activate_cruise = 0
+    self._hold_interlock_active = is_hold_interlock_active(CS)
+    self._steering_interlock_active = abs(CS.steeringAngleDeg) >= AUTO_CRUISE_MAX_STEERING_ANGLE
+    if self._hold_interlock_active:
+      # Drop queued automatic engagement state while AVH or the parking brake
+      # owns longitudinal control.
+      self._cruise_ready = False
+      self._paddle_decel_active = False
+      self._soft_hold_active = 0
     self._prepare_brake_gas(CS, CC)
     if CC.enabled:
       self._cruise_ready = False
@@ -802,11 +829,16 @@ class VCruiseCarrot:
         self._v_cruise_kph_at_brake = 0
 
       elif button_type == ButtonType.gapAdjustCruise:
-        longitudinalPersonalityMax = self.params.get_int("LongitudinalPersonalityMax")
-        if CS.pcmCruiseGap == 0:
-          personality = (self.params.get_int('LongitudinalPersonality') - 1) % longitudinalPersonalityMax
+        # carrot-wip 8a679162c: the driver may shorten the gap cycle (CruiseGapLevels) under openpilot long.
+        # carrot-wip 08a12dedb: openpilot long cycles its own gap; stock ACC still follows the car's gap.
+        longitudinalPersonalityMax = supported_gap_levels(self.params.get_int("LongitudinalPersonalityMax"))
+        gap_levels = cruise_gap_levels(self.params.get_int("CruiseGapLevels"), longitudinalPersonalityMax)
+        if not self.CP.openpilotLongitudinalControl:
+          gap_levels = longitudinalPersonalityMax
+        if self.CP.openpilotLongitudinalControl or CS.pcmCruiseGap == 0 or gap_levels < longitudinalPersonalityMax:
+          personality = next_gap_personality(self.params.get_int('LongitudinalPersonality'), gap_levels)
         else:
-          personality = np.clip(CS.pcmCruiseGap - 1, 0, longitudinalPersonalityMax)
+          personality = int(np.clip(CS.pcmCruiseGap - 1, 0, longitudinalPersonalityMax - 1))
         self.params.put_int_nonblocking('LongitudinalPersonality', personality)
       elif button_type == ButtonType.lfaButton:
         if self._lfa_button_mode == 0:
@@ -1512,6 +1544,23 @@ class VCruiseCarrot:
           break
     return v_cruise_kph
 
+  @staticmethod
+  def _carrot_road_limit_live(carrot_man):
+    # Navigation app (1, 2 with SDI) or KISA (2) keeps the limit fresh. 3-6 are stock-navi events (decel, section,
+    # bump, limit) during which carrot_serv stops copying the car's limit and keeps its last value.
+    return carrot_man.activeCarrot in (1, 2) or bool(carrot_man.externalRouteActive)
+
+  def _live_road_limit(self, CS):
+    # carrot_serv can keep its last limit (boot 30, or an old road's). Trust it only while a source is live:
+    # the navigation app / KISA, or the car reports a limit this cycle.
+    if self.nRoadLimitSpeed <= 0:
+      return 0
+    if self._road_limit_live:
+      return self.nRoadLimitSpeed
+    # The stock CAN limit can change before the next carrotMan publication.
+    stock = getattr(CS, 'speedLimit', 0)
+    return min(stock, self.nRoadLimitSpeed) if stock > 0 else 0
+
   def _auto_speed_up(self, v_cruise_kph):
     if self.current_driving_mode == 5:
       # Mode 5 owns its target. Lead/model/road auto-speed paths must not
@@ -1523,11 +1572,13 @@ class VCruiseCarrot:
     #  return v_cruise_kph
     if not self._pause_auto_speed_up and self.applyModelSpeed != 0.0:
       model_kph = self.model_v_kph * abs(self.applyModelSpeed)
-      apply_speed = min(model_kph, self.nRoadLimitSpeed * 1.1)
+      # carrot-wip 5d3f83bd2/8ab916ca7: the model speed-up raises the cruise only up to a live road limit.
+      limit = self.nRoadLimitSpeed if self.applyModelSpeed < 0.0 else self._speed_up_limit
+      apply_speed = min(model_kph, limit * 1.1)
 
-      if self.applyModelSpeed < 0.0:
+      if self.applyModelSpeed < 0.0:  # model only lowers the cruise: unchanged
         v_cruise_kph = min(model_kph, apply_speed)
-      elif v_cruise_kph < apply_speed:
+      elif self._speed_up_limit and v_cruise_kph < apply_speed:  # never raise to a stale limit
         v_cruise_kph = apply_speed
 
     road_limit_kph = self.nRoadLimitSpeed * self.autoSpeedUptoRoadSpeedLimit
@@ -1561,6 +1612,14 @@ class VCruiseCarrot:
     return v_cruise_kph
 
   def _cruise_control(self, enable, cancel_timer, reason):
+    if enable > 0 and self._steering_interlock_active:
+      self._activate_cruise = 0
+      self._add_log(reason + " > Steering angle interlock active")
+      return
+    if enable > 0 and self._hold_interlock_active:
+      self._activate_cruise = 0
+      self._add_log(reason + " > Brake hold interlock active")
+      return
     if self._cruise_cancel_state: # and self._soft_hold_active != 2:
       self._add_log(reason + " > Cancel state")
     elif enable > 0 and self._cancel_timer > 0 and cancel_timer >= 0:
@@ -1631,11 +1690,15 @@ class VCruiseCarrot:
       elif self.xState == 3:
         v_cruise_kph = min(self.v_ego_kph_set, v_cruise_kph)
         self._cruise_control(-1, 3, "Cruise off (traffic sign)")
+      elif CS.leftBlinker or CS.rightBlinker:
+        pass  # carrot-wip 4a49b56e1: no automatic cruise on while a blinker is on
       elif self.v_ego_kph_set >= self.autoGasTokSpeed and not CC.enabled:
         v_cruise_kph = min(self.v_ego_kph_set, v_cruise_kph)
         self._cruise_control(1, -1 if self.aTarget > 0.0 else 0, "Cruise on (gas pressed)")
     elif self._brake_pressed_count == -1 and self._soft_hold_active == 0:
-      if self.v_ego_kph_set > self.autoGasTokSpeed:
+      if CS.leftBlinker or CS.rightBlinker:
+        pass  # carrot-wip 2f147b66f: no automatic cruise on while a blinker is on
+      elif self.v_ego_kph_set > self.autoGasTokSpeed:
         v_cruise_kph = self.v_ego_kph_set
         self._cruise_control(1, -1 if self.aTarget > 0.0 else 0, "Cruise on (speed)")
       elif abs(CS.steeringAngleDeg) < 20:

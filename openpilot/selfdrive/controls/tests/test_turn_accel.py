@@ -154,26 +154,48 @@ def test_recorded_launch_curve_reduces_acceleration_before_and_during_turn():
 
 @pytest.mark.parametrize('previous_accel', [0., 1.5])
 def test_planner_passes_preview_ceiling_to_mpc_with_existing_slew_limit(previous_accel):
-  # Run the actual planner update through set_accel_limits. The native solver
-  # is not needed to verify that the new ceiling reaches MPC and respects its
-  # initial-state continuity constraint.
+  # ms-xy1.0: run the ms-xy planner update (overtake boost, far-lead and cut-in
+  # stages included) up to the solver and check that the preview ceiling from
+  # turn_accel reaches MPC through the existing per-plan slew limit.
   path = Path(__file__).resolve().parents[1] / 'lib' / 'longitudinal_planner.py'
   tree = ast.parse(path.read_text(encoding='utf-8'))
   cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'LongitudinalPlanner')
   update = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == 'update')
-  namespace = {'np': np, 'CV': SimpleNamespace(KPH_TO_MS=1/3.6), 'V_CRUISE_MAX': 145., 'V_CRUISE_UNSET': 255.,
-               'LongCtrlState': SimpleNamespace(off='off'), 'ACCEL_MAX': 2., 'A_CRUISE_MIN': -2.,
-               'get_future_curvature': get_future_curvature, 'limit_accel_in_turns': limit_accel_in_turns,
+  turn_calls = []
+
+  def recording_limit(*args, **kwargs):
+    result = limit_accel_in_turns(*args, **kwargs)
+    turn_calls.append((args, kwargs, list(result)))
+    return result
+
+  namespace = {'np': np, 'math': math, 'CV': SimpleNamespace(KPH_TO_MS=1/3.6), 'V_CRUISE_MAX': 145.,
+               'V_CRUISE_UNSET': 255., 'LongCtrlState': SimpleNamespace(off='off'), 'ACCEL_MAX': 2.,
+               'ACCEL_MIN': -3.5, 'A_CRUISE_MIN': -2., 'N': 12, 'RESET_DECEL_RAMP_TIME': 2.,
+               'MIN_ALLOW_THROTTLE_SPEED': 2.5, 'DANGER_ZONE_COST': 0., 'get_coast_accel': lambda _: 0.,
+               'get_future_curvature': get_future_curvature, 'limit_accel_in_turns': recording_limit,
                'get_cutin_predecel_accel_limit': lambda _: None,
                'apply_cutin_predecel_accel_limit': apply_cutin_predecel_accel_limit}
   exec(compile(ast.Module(body=[update], type_ignores=[]), str(path), 'exec'), namespace)
   m = model(np.where(TIMES >= 2., .015, 0.))
-  sm = {'modelV2': m, 'selfdriveState': SimpleNamespace(experimentalMode=False),
-        'carState': SimpleNamespace(vEgo=10., vCruise=72., vCluRatio=1., standstill=False, gasPressed=False),
-        'carControl': SimpleNamespace(orientationNED=[]), 'radarState': None,
-        'controlsState': SimpleNamespace(longControlState='pid', forceDecel=False, desiredCurvature=0., curvature=0.)}
+  m.meta = SimpleNamespace(autoOvertakeAccelState=0)
+  m.acceleration = SimpleNamespace(x=np.zeros_like(TIMES))
+  services = {'modelV2': m, 'selfdriveState': SimpleNamespace(experimentalMode=False, enabled=True, personality=1),
+              'carState': SimpleNamespace(vEgo=10., vCruise=72., vCluRatio=1., standstill=False, gasPressed=False,
+                                          brakePressed=False, aEgo=previous_accel, steeringAngleDeg=0.),
+              'liveParameters': SimpleNamespace(angleOffsetDeg=0.),
+              'carControl': SimpleNamespace(orientationNED=[], longActive=True, latActive=True), 'radarState': None,
+              'controlsState': SimpleNamespace(longControlState='pid', forceDecel=False, desiredCurvature=0., curvature=0.)}
+
+  class FakeSubMaster(dict):
+    alive = {'modelV2': True}
+    valid = {'modelV2': True}
+
+    def all_checks(self, service_list=None):
+      return False
+
+  sm = FakeSubMaster(services)
   carrot = SimpleNamespace(update=lambda *args: 72., mode='acc', soft_hold_active=False,
-                           get_carrot_accel=lambda _: 1.6, leadAccelResponse=5, lane_change_active=False)
+                           get_carrot_accel=lambda *args: 1.6, jerk_factor_apply=1., aChangeCostStarting=0.)
   captured = []
 
   class StopBeforeSolver(Exception):
@@ -183,11 +205,19 @@ def test_planner_passes_preview_ceiling_to_mpc_with_existing_slew_limit(previous
     raise StopBeforeSolver
 
   planner = SimpleNamespace(CP=SimpleNamespace(openpilotLongitudinalControl=True),
-                            mpc=SimpleNamespace(set_accel_limits=lambda *args: captured.extend(args), set_cur_state=stop),
+                            mpc=SimpleNamespace(set_accel_limits=lambda *args: captured.extend(args), set_cur_state=stop,
+                                                set_weights=lambda *args, **kwargs: None),
+                            params=SimpleNamespace(get_int=lambda _: 100), vCluRatio=1.,
+                            overtake_accel=SimpleNamespace(update=lambda *args: 1.0),
+                            far_lead=SimpleNamespace(read_mode=lambda _: None, mode=0, cap_now=math.nan),
                             a_desired=previous_accel, reset_decel_timer=0, output_should_stop=False,
-                            v_desired_filter=SimpleNamespace(update=lambda value: value),
-                            parse_model=lambda _: (0., 0., 0., 0., 1.), update_lead_tracks=lambda _: (0, 0))
+                            v_desired_filter=SimpleNamespace(update=lambda value: value, x=10.),
+                            parse_model=lambda _: (0., 0., 0., 0., 1.))
   with pytest.raises(StopBeforeSolver):
     namespace['update'](planner, sm, carrot)
+  assert len(turn_calls) == 1
+  args, kwargs, result = turn_calls[0]
+  assert kwargs['model_msg'] is m and kwargs['current_curvature'] == 0.
+  assert result[1] < 1.6  # the upcoming curve lowers the ceiling before the car reaches it
   assert captured[0] == -2.
-  assert captured[1] == pytest.approx(max(limit(m)[1], previous_accel - .05))
+  assert captured[1] == pytest.approx(apply_cutin_predecel_accel_limit(result[1], previous_accel, None))

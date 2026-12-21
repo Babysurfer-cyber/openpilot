@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import math
 import os
+import struct
 import time
 import numpy as np
 from openpilot.cereal import log
@@ -8,6 +9,7 @@ from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle_relief
+from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import LaneChangeGapPlan
 # WARNING: imports outside of constants will not trigger a rebuild
 from openpilot.selfdrive.modeld.constants import index_function
 from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
@@ -60,6 +62,7 @@ T_IDXS_LST = [index_function(idx, max_val=MAX_T, max_idx=N) for idx in range(N+1
 T_IDXS = np.array(T_IDXS_LST)
 FCW_IDXS = T_IDXS < 5.0
 T_DIFFS = np.diff(T_IDXS, prepend=[0.])
+A_CHANGE_FACTORS = tuple(np.interp(t, [0.0, 1.0, 2.0], [1.0, 1.0, 0.0]) for t in T_IDXS[:N])
 COMFORT_BRAKE = 2.5
 STOP_DISTANCE = 6.0
 
@@ -297,6 +300,8 @@ class LongitudinalMpc:
 
 
   def reset(self):
+    self._cost_key = None
+    self._cost_solver = None
     # self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.solver.reset()
     # self.solver.options_set('print_level', 2)
@@ -328,11 +333,18 @@ class LongitudinalMpc:
     self.set_weights()
 
   def set_cost_weights(self, cost_weights, constraint_cost_weights):
+    # carrot-wip 021594e9e: skip resending identical costs. Compare the actual double values
+    # (including signed zero), not a rounded tuning key. Reset and solver replacement always resend.
+    values = (*cost_weights, *constraint_cost_weights)
+    key = (self.mode, struct.pack(f'{len(values)}d', *values)) if all(map(math.isfinite, values)) else None
+    if key is not None and key == self._cost_key and self.solver is self._cost_solver:
+      return
+    self._cost_key = None
     W = np.asfortranarray(np.diag(cost_weights))
     for i in range(N):
       # TODO don't hardcode A_CHANGE_COST idx
       # reduce the cost on (a-a_prev) later in the horizon.
-      W[4,4] = cost_weights[4] * np.interp(T_IDXS[i], [0.0, 1.0, 2.0], [1.0, 1.0, 0.0])
+      W[4,4] = cost_weights[4] * A_CHANGE_FACTORS[i]
       self.solver.cost_set(i, 'W', W)
     # Setting the slice without the copy make the array not contiguous,
     # causing issues with the C interface.
@@ -342,6 +354,8 @@ class LongitudinalMpc:
     Zl = np.array(constraint_cost_weights)
     for i in range(N):
       self.solver.cost_set(i, 'Zl', Zl)
+    self._cost_key = key
+    self._cost_solver = self.solver
 
   def set_weights(
     self, prev_accel_constraint=True, personality=log.LongitudinalPersonality.standard, jerk_factor=1.0,
@@ -415,7 +429,7 @@ class LongitudinalMpc:
 
   def update(self, carrot, reset_state, radarstate, v_cruise, x, v, a, j,
              personality=log.LongitudinalPersonality.standard, cutout_relief_enabled=False,
-             human_lane_changes_enabled=False, lane_change_lead=None):
+             human_lane_changes_enabled=False, lane_change_lead=None, lane_change_credit_enabled=False):
     v_ego = self.x0[1]
     a_ego = self.x0[2]
     t_follow = carrot.get_T_FOLLOW(personality, v_ego, a_ego)
@@ -473,11 +487,21 @@ class LongitudinalMpc:
         stop_x = cruise_obstacle[0] - adjust_dist
       x2 = stop_x * np.ones(N+1) + adjust_dist
 
+      # ms-xy1.0: carrot-wip c909ac3bc. During the ego lane change the old primary drifts
+      # sideways in the radar frame, so the cut-out relief never applies; only the bounded
+      # departure credit that needs measured body clearance may (0 at DynamicTFollowLC 100).
+      lane_change = getattr(carrot, 'lane_change_gap', None) or LaneChangeGapPlan()
       lead_0_follow_obstacle = lead_0_obstacle
-      if cutout_relief_enabled and not reset_state:
-        lead_0_follow_obstacle = lead_0_obstacle + cutout_obstacle_relief(
-          radarstate.leadOne, v_ego, T_IDXS, t_follow, stop_distance,
-        )
+      if not reset_state:
+        if lane_change.active:
+          if lane_change_credit_enabled:
+            lead_0_follow_obstacle = lead_0_obstacle + lane_change.credit(
+              radarstate.leadOne, T_IDXS, v_ego, self.max_a, t_follow, stop_distance, carrot.dynamicTFollowLC,
+            )
+        elif cutout_relief_enabled:
+          lead_0_follow_obstacle = lead_0_obstacle + cutout_obstacle_relief(
+            radarstate.leadOne, v_ego, T_IDXS, t_follow, stop_distance,
+          )
       x_obstacles = np.column_stack([lead_0_follow_obstacle, lead_1_obstacle, cruise_obstacle, x2])
       if human_lane_changes_enabled and not reset_state and valid_lane_change_lead(lane_change_lead, radarstate):
         lane_xv, _ = self.process_lead(lane_change_lead, 0.0)

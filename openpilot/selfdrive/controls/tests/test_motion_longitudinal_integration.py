@@ -8,6 +8,7 @@ This checks integration, not vehicle motion or optimizer convergence.
 import ast
 import math
 import os
+import struct
 import time
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -30,6 +31,8 @@ from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle
 from openpilot.selfdrive.controls.lib.overtake_accel import OvertakeAccelBoost
 from openpilot.selfdrive.modeld.constants import ModelConstants, index_function
 from openpilot.selfdrive.carrot.signal_stop_prepare import PrepareAccel
+from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import LaneChangeGapPlan
+from openpilot.selfdrive.controls.lib.turn_accel import get_future_curvature, limit_accel_in_turns
 
 
 LIB = Path(__file__).resolve().parents[1] / "lib"
@@ -77,10 +80,12 @@ def production_definitions(path, namespace):
 def mpc_module():
   path = LIB / "longitudinal_mpc_lib/long_mpc.py"
   return production_definitions(path, {
-    "__file__": str(path), "os": os, "math": math, "time": time, "np": np, "log": log,
+    "__file__": str(path), "os": os, "math": math, "struct": struct, "time": time, "np": np, "log": log,
     "ACCEL_MIN": ACCEL_MIN, "DT_MDL": 0.05, "_LEAD_ACCEL_TAU": 1.5,
     "index_function": index_function, "cutout_obstacle_relief": cutout_obstacle_relief,
     "AcadosOcpSolverCython": RecordingSolver,
+    # ms-xy1.0: lane-change gap guard (carrot-wip c909ac3bc).
+    "LaneChangeGapPlan": LaneChangeGapPlan,
   })
 
 
@@ -198,6 +203,8 @@ def planner_module(mpc_module):
     "FarLeadAccelSuppressor": FarLeadAccelSuppressor, "FarLeadInputs": FarLeadInputs,
     # ms-xy1.0: the planner's preview limiter (FarLeadAccelSuppress mode 3) was missing from this namespace.
     "MODE_PREVIEW": MODE_PREVIEW, "PreviewLimiter": PreviewLimiter, "road_targets": road_targets,
+    # ms-xy1.0: curve-anticipating accel limit (carrot-wip f9d25bc08/89cbd54f8).
+    "get_future_curvature": get_future_curvature, "limit_accel_in_turns": limit_accel_in_turns,
   })
 
 
@@ -217,7 +224,7 @@ class PlannerInputs(dict):
       carState=NS(vEgo=15.0, aEgo=0.0, vCruise=72.0, vCluRatio=1.0,
                   steeringAngleDeg=0.0, standstill=False, gasPressed=gas,
                   brakePressed=False, softHoldActive=0),
-      controlsState=NS(forceDecel=force, desiredCurvature=0.0,
+      controlsState=NS(forceDecel=force, desiredCurvature=0.0, curvature=0.0,
                        longControlState=car.CarControl.Actuators.LongControlState.off if reset else car.CarControl.Actuators.LongControlState.pid),
       selfdriveState=NS(enabled=not reset, experimentalMode=False, personality=log.LongitudinalPersonality.standard),
       liveParameters=NS(angleOffsetDeg=0.0), modelV2=model, radarState=radar,
@@ -237,7 +244,7 @@ def run_planner(module, *, stop=False, carrot_lane_change=False, sm=None, **inpu
   planner = module["LongitudinalPlanner"](NS(openpilotLongitudinalControl=True), init_v=15.0)
   planner.output_should_stop = stop
   mode = "blended" if sm["selfdriveState"].experimentalMode else "acc"
-  carrot = NS(mode=mode, soft_hold_active=False, jerk_factor_apply=1.0,
+  carrot = NS(mode=mode, soft_hold_active=False, jerk_factor_apply=1.0, jerk_factor=1.0,
               aChangeCostStarting=10.0, lane_change_active=carrot_lane_change,
               update=lambda *_: 72.0, get_carrot_accel=lambda _: 1.0)
   planner.update(sm, carrot)

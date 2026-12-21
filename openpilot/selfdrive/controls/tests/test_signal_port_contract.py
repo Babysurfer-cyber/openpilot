@@ -63,8 +63,11 @@ class Inputs(dict):
     model.meta.laneChangeState = "off"
     super().__init__(carState=cs, modelV2=model, radarState=log.RadarState.new_message(),
                      selfdriveState=log.SelfdriveState.new_message(enabled=True, personality="standard"),
-                     carControl=car.CarControl.new_message(longActive=True))
+                     carControl=car.CarControl.new_message(longActive=True),
+                     livePose=log.LivePose.new_message())
     names = tuple(self) + ("carrotMan",)
+    # ms-xy1.0: the lane-change gap guard reads message times during a lane change.
+    self.logMonoTime = dict.fromkeys(names, 0)
     self.alive = dict.fromkeys(names, True)
     self.alive["carrotMan"] = False
     self.seen = dict.fromkeys(names, True)
@@ -98,6 +101,7 @@ class Inputs(dict):
     model.meta.laneChangeState = "laneChangeStarting" if 30 <= index < 45 else "off"
     model.meta.desireState = [0., 0., 0., .95, .95, 0., 0., 0.]
     self.recv_time = dict.fromkeys(self.recv_time, now)
+    self.logMonoTime = dict.fromkeys(self.logMonoTime, int(now * 1e9))
 
 
 @pytest.fixture(scope="module")

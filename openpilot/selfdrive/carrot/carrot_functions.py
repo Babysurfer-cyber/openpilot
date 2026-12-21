@@ -10,6 +10,7 @@ from openpilot.common.constants import CV
 from openpilot.common.filter_simple import MyMovingAverage
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.selfdrive.controls.lib.overtake_accel import overtake_accel_limit
+from openpilot.selfdrive.carrot.radar_motion.lane_change_gap import LaneChangeGapPlan, LaneChangeGapTracker
 
 EventName = log.OnroadEvent.EventName
 LaneChangeState = log.LaneChangeState
@@ -120,6 +121,11 @@ class CarrotPlanner:
     self.user_stop_distance = -1
 
     self.t_follow_last = 1.5
+    # ms-xy1.0: carrot-wip c909ac3bc/2dac67cc4 lane-change gap guard.
+    self.lane_change_active = False
+    self.lane_change_gap = LaneChangeGapPlan()
+    self._lane_change_tracker = LaneChangeGapTracker()
+    self._lane_change_model_ns = 0
 
     self.startSignCount = 0
     self.stopSignCount = 0
@@ -361,6 +367,7 @@ class CarrotPlanner:
   def _update_model_desire(self, sm):
     meta = sm['modelV2'].meta
     carState = sm['carState']
+    self.lane_change_active = meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
 
     if meta.laneChangeState == LaneChangeState.laneChangeStarting:
       self.desireState = meta.desireState[3] if carState.leftBlinker else meta.desireState[4]
@@ -369,18 +376,50 @@ class CarrotPlanner:
       self.desireState = 0.0
       self.desireStateCount = 0
 
+    self._update_lane_change_gap(sm)
+
+  def _update_lane_change_gap(self, sm):
+    # Measured lateral clearance of the old primary (model path, yaw rate, radar)
+    # decides whether any departure credit is allowed during a lane change.
+    state, model, radar = sm['carState'], sm['modelV2'], sm['radarState']
+    signal = state.leftBlinker != state.rightBlinker
+    direction = ((-1 if state.leftBlinker else 1) if signal else self._lane_change_tracker.direction) if self.lane_change_active else 0
+    valid = False
+    if direction != 0:  # outside a lane change no message timing is read
+      now_ns = int(sm.logMonoTime['modelV2'])
+      valid = all(sm.valid[key] and sm.alive[key] for key in ('carState', 'modelV2', 'radarState'))
+      valid = valid and abs(now_ns - int(sm.logMonoTime['radarState'])) <= 200_000_000
+    if not valid or direction == 0:
+      self._lane_change_tracker.reset()
+      self.lane_change_gap = LaneChangeGapPlan(active=self.lane_change_active, reason='invalid-input' if self.lane_change_active else 'inactive')
+      self._lane_change_model_ns = 0
+      return
+    if now_ns == self._lane_change_model_ns:
+      return  # fast radar must not count the same model/pose twice
+    self._lane_change_model_ns = now_ns
+    pose = sm['livePose']
+    angular = pose.angularVelocityDevice
+    pose_valid = (sm.valid['livePose'] and sm.alive['livePose'] and pose.inputsOK and pose.sensorsOK and angular.valid
+                  and abs(now_ns - int(sm.logMonoTime['livePose'])) <= 150_000_000)
+    self.lane_change_gap = self._lane_change_tracker.update(
+      now=now_ns * 1e-9, direction=direction, v_ego=float(state.vEgo),
+      yaw_rate=float(angular.z) if pose_valid else float('nan'),
+      path_t=tuple(model.position.t), path_x=tuple(model.position.x), path_y=tuple(model.position.y),
+      primary=radar.leadOne, secondary=radar.leadTwo,
+      blindspot=not signal or bool(state.leftBlindspot if direction == -1 else state.rightBlindspot), valid=valid,
+    )
+
 
   def dynamic_t_follow(self, t_follow, lead, desired_follow_distance, prev_a):
     self.jerk_factor_apply = self.jerk_factor
 
-    # 차선변경 시작 후 1.5초 동안은 공격적으로
-    if self.desireState > 0.9 and self.desireStateCount < int(1.5 / DT_MDL):
-      dynamicTFollowLC = max(0.2, self.dynamicTFollowLC)
-      t_follow *= dynamicTFollowLC
-      self.jerk_factor_apply = self.jerk_factor * dynamicTFollowLC
+    # ms-xy1.0: carrot-wip c909ac3bc. A lane change keeps the baseline TF and jerk cost
+    # for every obstacle; only the measured departure credit in MPC may relax the old primary.
+    if self.lane_change_active:
+      return self.apply_t_follow(t_follow, 0.0)
 
     # 일반 lead follow: lead.jLead 기반 동적 조절
-    elif lead.status and self.dynamicTFollow > 0.0:
+    if lead.status and self.dynamicTFollow > 0.0:
       # lead.jLead < 0 : 앞차가 감속 방향으로 변함 -> 차간거리 증가
       # lead.jLead > 0 : 앞차가 가속 방향으로 변함 -> 차간거리 감소
       t_follow += np.interp(lead.jLead, [-3.0, -0.5, 0.5, 2.0], [1.0, 0.0, 0.0, -1.0]) * self.dynamicTFollow

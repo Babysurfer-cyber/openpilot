@@ -9,6 +9,7 @@ from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
 from opendbc.car.hyundai.stop_object import SignalStopObject
 from openpilot.common.params import Params
+from openpilot.common.filter_simple import FirstOrderFilter
 from opendbc.car.common.conversions import Conversions as CV
 from openpilot.cereal import log
 
@@ -189,7 +190,8 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
   ret = []
   if CS.mdps is not None:
     values = copy.copy(CS.mdps)
-    #rx_counter = values.pop("COUNTER", None)
+    # carrot-wip 1ab344814: seed once from RX; subsequent counters follow actual transmissions, not RX timing.
+    rx_counter = values.pop("COUNTER", None)
     if angle_control:
       if CS.lfa_alt is not None:
         values["LFA2_ACTIVE"] = CS.lfa_alt["LKAS_ANGLE_ACTIVE"]
@@ -199,8 +201,7 @@ def create_steering_messages_camera_scc(frame, packer, CP, CAN, CC, lat_active, 
 
     if frame % 1000 < 40:
       values["STEERING_COL_TORQUE"] += 220
-    #ret.append(packer.make_can_msg("MDPS", CAN.CAM, values, rx_counter = rx_counter))
-    ret.append(packer.make_can_msg("MDPS", CAN.CAM, values))
+    ret.append(packer.make_can_msg("MDPS", CAN.CAM, values, rx_counter=rx_counter))
 
   if frame % 10 == 0:
     if CS.steer_touch_2af is not None:
@@ -457,6 +458,29 @@ def _display_lead_lateral(lead, model_v2):
       lateral -= float(np.interp(lead.dRel, x, y))
   return lateral
 
+class DisplayLeadLateralFilter:
+  """carrot-wip 8ff0609d4: HUD-only path-relative lateral smoothing, updated once per control tick."""
+  def __init__(self):
+    self.filter = FirstOrderFilter(0.0, 0.4, DT_CTRL, initialized=False)
+    self.target = None
+    self.distance = None
+
+  def update(self, radar_state, model_v2=None):
+    lead = _display_lead(radar_state)
+    if lead is None:
+      self.filter.initialized = False
+      self.target = self.distance = None
+      return 0.0
+
+    # A leadOne/leadTwo role change must not reset the same radar target.
+    target = (getattr(lead, "radar", False), getattr(lead, "radarTrackId", -1))
+    # Also reject a discontinuous range jump (reused track ID / vision-only lead).
+    if target != self.target or (self.distance is not None and abs(lead.dRel - self.distance) > 5.0):
+      self.filter.initialized = False
+    self.target, self.distance = target, lead.dRel
+    return self.filter.update(_display_lead_lateral(lead, model_v2))
+
+
 def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
   lead = _display_lead(radar_state)
   values.update(ACC_ObjDist=204.6, ACC_ObjLatPos=0.0, ACC_ObjRelSpd=239.4, HUD_LEAD_INFO=0)
@@ -480,16 +504,22 @@ def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
     target_lateral = target_lateral * 0.8
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-    if not hasattr(_apply_scc_lead, '_filt_lateral'):
-      _apply_scc_lead._filt_lateral = target_lateral
+    if hud_lateral is not None:
+      # ms-xy1.0: carrot-wip 8ff0609d4. The controller's DisplayLeadLateralFilter already smoothed this value
+      # (0.4 s, reset on a new target or range jump), so it replaces the EMA below instead of filtering twice.
+      lateral_out = target_lateral
+    else:
+      if not hasattr(_apply_scc_lead, '_filt_lateral'):
+        _apply_scc_lead._filt_lateral = target_lateral
 
-    # alpha 값 (0.0 ~ 1.0): 작을수록 묵직하고 부드러워짐(대신 반응이 살짝 느림).
-    # 기본 0.15 추천. 여전히 흔들리면 0.05~0.10으로 낮추시면 됩니다.
-    alpha = 0.1
-    _apply_scc_lead._filt_lateral = (alpha * target_lateral) + ((1.0 - alpha) * _apply_scc_lead._filt_lateral)
+      # alpha 값 (0.0 ~ 1.0): 작을수록 묵직하고 부드러워짐(대신 반응이 살짝 느림).
+      # 기본 0.15 추천. 여전히 흔들리면 0.05~0.10으로 낮추시면 됩니다.
+      alpha = 0.1
+      _apply_scc_lead._filt_lateral = (alpha * target_lateral) + ((1.0 - alpha) * _apply_scc_lead._filt_lateral)
+      lateral_out = _apply_scc_lead._filt_lateral
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-    values["ACC_ObjLatPos"] = float(np.clip(_apply_scc_lead._filt_lateral, -45.6, 5.5))
+    values["ACC_ObjLatPos"] = float(np.clip(lateral_out, -45.6, 5.5))
     values["ACC_ObjRelSpd"] = float(np.clip(lead.vRel, -170.0, 239.3))
     values["HUD_LEAD_INFO"] = 1 if lead.vRel > 0.3 else 2
   else:
@@ -500,7 +530,7 @@ def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
       del _apply_scc_lead._filt_dist
 
 def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopping, gas_override, set_speed, hud_control, hyundai_jerk, CS,
-                            stop_object: SignalStopObject | None = None):
+                            stop_object: SignalStopObject | None = None, hud_lateral=None):
   """Returns (SCC_CONTROL frame or None, the aReqValue sent): aReqValue ramps from the previous frame's value."""
   if stop_object is not None:
     stop_object.active = False
@@ -561,7 +591,7 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopp
 
   # ▼▼▼ Raw 레이더 & 모델 경로 데이터 퓨전 로직 호출 ▼▼▼
   # c3-wip 구조에 맞춰 모델 데이터는 CS.MD, 레이더는 CS.radarState로 가져옵니다.
-  _apply_scc_lead(values, getattr(CS, "radarState", None), getattr(CS, "MD", None))
+  _apply_scc_lead(values, getattr(CS, "radarState", None), getattr(CS, "MD", None), hud_lateral)
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
   values["DriverAlert"] = 0   # 1: SCC Disengaged, 2: No SCC Engage condition, 3: SCC Disenganed when the vehicle stops
@@ -675,7 +705,8 @@ def create_tcs_messages(packer, CAN, CS):
   ret = []
   if CS.tcs is not None:
     values = copy.copy(CS.tcs)
-    #rx_counter = values.pop("COUNTER", None)
+    # carrot-wip 1ab344814: keep an independent TX sequence even when the latest RX snapshot repeats or skips.
+    rx_counter = values.pop("COUNTER", None)
     values["DriverBraking"] = 0
     values["NEW_SIGNAL_20"] = 0
     values["NEW_SIGNAL_11"] = 0
@@ -683,8 +714,7 @@ def create_tcs_messages(packer, CAN, CS):
     #values["NEW_SIGNAL_1"] = 0 # accel과 관련..  옆두부 꺼지는것과 관련? 확인필요
     #values["ACC_REQ"] = 1 # 옆두부 꺼지는것과 관련? 확인필요.. 항상 켜지게함..
     values["NEW_SIGNAL_1"] = 0 if values["ACC_REQ"] == 1 else 1 # 옆두부..
-    #ret.append(packer.make_can_msg("TCS", CAN.CAM, values, rx_counter = rx_counter))
-    ret.append(packer.make_can_msg("TCS", CAN.CAM, values))
+    ret.append(packer.make_can_msg("TCS", CAN.CAM, values, rx_counter=rx_counter))
   return ret
 
 def forward_button_message(packer, CAN, CS, cruise_buttons_msg, cruise_button, MainMode_ACC_trigger, LFA_trigger):
