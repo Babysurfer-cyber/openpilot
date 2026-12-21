@@ -4059,8 +4059,8 @@ public:
 
         // bottom_left
         QString gitBranch = QString::fromStdString(params.get("GitBranch"));
-        // this branch always runs the built-in Scarab model; DrivingModelName belongs to the model selector
-        QString drivingModelName = "Scarab";
+        // this branch always runs the built-in Sharp Cheddar model; DrivingModelName belongs to the model selector
+        QString drivingModelName = "Sharp Cheddar";
         sprintf(bottom_left, "%s (%s)", gitBranch.toStdString().c_str(), drivingModelName.toStdString().c_str());
 
         // bottom_right

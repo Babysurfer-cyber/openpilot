@@ -66,7 +66,7 @@ def tg_compile(flags, model_name):
 
 tg_compile(tg_flags, 'dmonitoring_model')
 
-# ***** Scarab driving model: pinned upstream tinygrad (tinygrad_scarab/) *****
+# ***** Sharp Cheddar driving model: pinned upstream tinygrad (tinygrad_scarab/) *****
 # scarab_runtime.py holds upstream openpilot's compiler flags for these weights and
 # checks the ONNX hash. compile_onnx.py and compile_warp.py verify the captured JIT,
 # a changed input and the saved artifact before the target is written.
@@ -82,13 +82,15 @@ if scarab_compiler_available():
   scarab_deps = source_files("#tinygrad_scarab/tinygrad") + source_files("#tinygrad_scarab/examples") + \
                 [File("scarab_runtime.py"), File("#system/camerad/cameras/nv12_info.py")]
   scarab_cmd = f'python3 {File("scarab_runtime.py").abspath}'
-  onnx_path = File("models/driving_supercombo.onnx").abspath
-  model_pkl = File("models/scarab_tinygrad.pkl").abspath
+  onnx_path = File("models/sharp_cheddar.onnx").abspath
+  lenv.Command(onnx_path, [File("scarab_runtime.py")], Action(f'{scarab_cmd} fetch', "  [SHARP_CHEDDAR] $TARGET"))
+  lenv.Precious(onnx_path)
+  model_pkl = File("models/sharp_cheddar_tinygrad.pkl").abspath
   lenv.Command(model_pkl, [onnx_path] + scarab_deps,
-               Action(f'{scarab_cmd} model --onnx {onnx_path} --output {model_pkl}', "  [SCARAB] $TARGET"))
+               Action(f'{scarab_cmd} model --onnx {onnx_path} --output {model_pkl}', "  [SHARP_CHEDDAR] $TARGET"))
   for cam in [_ar_ox_fisheye, _os_fisheye]:
     w, h = cam.width, cam.height
-    warp_pkl = File(f"models/scarab_warp_{w}x{h}_tinygrad.pkl").abspath
-    lenv.Command(warp_pkl, scarab_deps, Action(f'{scarab_cmd} warp --camera {w}x{h} --output {warp_pkl}', "  [SCARAB] $TARGET"))
+    warp_pkl = File(f"models/sharp_cheddar_warp_{w}x{h}_tinygrad.pkl").abspath
+    lenv.Command(warp_pkl, scarab_deps, Action(f'{scarab_cmd} warp --camera {w}x{h} --output {warp_pkl}', "  [SHARP_CHEDDAR] $TARGET"))
 else:
-  print("\033[93mmodeld: LLVM not found, skipping Scarab compilation. Install LLVM to compile the driving model.\033[0m")
+  print("\033[93mmodeld: LLVM not found, skipping Sharp Cheddar compilation. Install LLVM to compile the driving model.\033[0m")

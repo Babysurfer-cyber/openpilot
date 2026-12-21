@@ -1,9 +1,8 @@
-"""Scarab model execution, ported from upstream openpilot's ModelState.
+"""Sharp Cheddar model execution, ported from upstream openpilot's ModelState.
 
 Import this only after scarab_runtime.activate(): it needs the pinned tinygrad.
 The single ONNX graph keeps its own image, desire and feature history. Those
-recurrent states stay on the GPU: each next_state_* output is written straight
-into the buffer of the matching state input, as upstream does.
+recurrent states stay on the GPU in alternating input and output buffers.
 """
 from collections.abc import Callable, Mapping
 import math
@@ -43,17 +42,20 @@ def compile_copy(tensor: Tensor) -> Callable[[], Tensor]:
 
 
 def check_contract(jits: dict) -> None:
-  """Reject an artifact that is not the Scarab graph this runner was written for."""
+  """Reject an artifact that is not the Sharp Cheddar graph this runner was written for."""
   specs = {name: (tuple(shape), np.dtype(dtype).name) for name, (shape, dtype, _) in jits['input_specs'].items()}
   expected = {'new_img': ((2, 6, 128, 256), 'uint8')} | {k: (v, 'float32') for k, v in HOST_INPUTS.items()} | STATE_INPUTS
   if specs != expected:
-    raise ValueError(f'unexpected Scarab inputs: {specs}')
+    raise ValueError(f'unexpected Sharp Cheddar inputs: {specs}')
+  if jits['metadata']['metadata'].get('model_checkpoint') != rt.CHECKPOINT:
+    raise ValueError('unexpected Sharp Cheddar checkpoint')
   output_shapes = jits['metadata']['output_shapes']
-  if tuple(output_shapes.get('outputs', ())) != (1, rt.OUTPUT_COUNT) or any(f'next_{k}' not in output_shapes for k in STATE_INPUTS):
-    raise ValueError(f'unexpected Scarab outputs: {output_shapes}')
+  if tuple(output_shapes.get('outputs', ())) != (1, rt.OUTPUT_COUNT) or any(
+      tuple(output_shapes.get(f'next_{k}', ())) != shape for k, (shape, _) in STATE_INPUTS.items()):
+    raise ValueError(f'unexpected Sharp Cheddar outputs: {output_shapes}')
 
 
-class ScarabModelState:
+class SharpCheddarModelState:
   prev_desire: np.ndarray  # for tracking the rising edge of the pulse
 
   def __init__(self, cam_w: int, cam_h: int, model_pkl: Path = rt.MODEL_PKL, warp_pkl: Path | None = None):
@@ -78,9 +80,6 @@ class ScarabModelState:
     self.run_model.captured._linear = lower_and_compile(self.run_model.captured._linear)
     self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize()
                     for name, (shape, dtype, device) in jits['output_specs'].items()}
-    for name, next_name in self.state_pairs.items():
-      state = self.input_queues[name]
-      self.outputs[next_name] = input_view(state._buffer(), state.shape, state.dtype, 0)
     self.copy_outputs = compile_copy(self.outputs['outputs'].to('CPU'))
     self.parser = Parser()
 
@@ -125,6 +124,9 @@ class ScarabModelState:
     self.copy_inputs()
     self.input_queues['new_img'] = self.run_warp(**self.warp_inputs)
     self.run_model(output_buffers=self.outputs, **self.input_queues)
+    # Preserve all previous state tensors until inference finishes.
+    for name, next_name in self.state_pairs.items():
+      self.input_queues[name], self.outputs[next_name] = self.outputs[next_name], self.input_queues[name]
     model_output = self.copy_outputs().numpy()[0]
     raw = model_output.copy() if raw_pred else None  # the parser rewrites the sliced views in place
     outputs_dict = self.parser.parse_supercombo_outputs(self.slice_outputs(model_output))

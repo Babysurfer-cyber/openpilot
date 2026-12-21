@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run the built-in Scarab model outside openpilot (preflight check).
+"""Compile and run the built-in Sharp Cheddar model outside openpilot (preflight check).
 
 Run it from a checkout of this branch. On a comma device run it while the car
 is off (offroad), before switching to the branch:
@@ -7,11 +7,11 @@ is off (offroad), before switching to the branch:
   python3 selfdrive/modeld/scarab_check.py            # QCOM on a comma device, CPU:LLVM elsewhere
   python3 selfdrive/modeld/scarab_check.py --pc       # CPU:LLVM even on a comma device
 
-It writes only to --out. It does not read or write openpilot params,
+It caches verified weights in models/ and writes compiled files to --out. It does not read or write openpilot params,
 /data/openpilot or /data/models, and it starts no openpilot process.
 The compile steps are the ones SCons runs (scarab_runtime.py), and they run the
 model on the target device themselves. The runtime steps then drive the same
-ScarabModelState that modeld uses with synthetic camera frames.
+SharpCheddarModelState that modeld uses with synthetic camera frames.
 """
 import argparse
 import gc
@@ -91,6 +91,7 @@ def check_environment(rep: Report, rt, qcom: bool) -> None:
   count, bad = verify_manifest(rt.RUNTIME_DIR)
   rep.check(not bad, f'tinygrad_scarab matches tinygrad {rt.REVISION[:8]} ({count} files)', f'tinygrad_scarab differs from the manifest: {bad[:5]}')
   try:
+    rt.fetch_model()
     rt.check_onnx(rt.ONNX_PATH)
     rep.ok(f'{rt.ONNX_PATH.name} sha256 {rt.ONNX_SHA256[:12]}')
   except (OSError, ValueError) as e:
@@ -166,7 +167,7 @@ def check_outputs(rep: Report, outs) -> None:
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
   parser.add_argument('--pc', action='store_true', help='use the CPU:LLVM backend even on a comma device')
-  parser.add_argument('--out', type=Path, default=REPO / '.scarab_check', help='directory for the compiled artifacts')
+  parser.add_argument('--out', type=Path, default=REPO / '.sharp_cheddar_check', help='directory for the compiled artifacts')
   parser.add_argument('--skip-compile', action='store_true', help='reuse the artifacts already in --out')
   parser.add_argument('--camera', choices=sorted(CAMERAS), default='1928x1208', help='road camera size to run (both warps are compiled)')
   parser.add_argument('--frames', type=int, default=200, help='synthetic frames for the timing run')
@@ -176,7 +177,7 @@ def main() -> int:
   from openpilot.selfdrive.modeld import scarab_runtime as rt
   qcom = rt.is_qcom() and not args.pc
   rep = Report()
-  print(f'== Scarab check ({rt.REVISION[:8]}), artifacts in {args.out}', flush=True)
+  print(f'== Sharp Cheddar check ({rt.REVISION[:8]}), artifacts in {args.out}', flush=True)
   check_environment(rep, rt, qcom)
   if rep.failed:
     return finish(rep)
@@ -188,7 +189,7 @@ def main() -> int:
   rt.activate(qcom)
   import tinygrad
   from tinygrad import Device
-  from openpilot.selfdrive.modeld.scarab_model import ScarabModelState
+  from openpilot.selfdrive.modeld.scarab_model import SharpCheddarModelState
   rep.ok(f'tinygrad {Path(tinygrad.__file__).parent} on {Device.DEFAULT}')
 
   if args.realtime:
@@ -201,7 +202,7 @@ def main() -> int:
 
   cam_w, cam_h = CAMERAS[args.camera]
   st = time.monotonic()
-  model = ScarabModelState(cam_w, cam_h, model_pkl=args.out / rt.MODEL_PKL.name, warp_pkl=args.out / rt.warp_pkl_path(cam_w, cam_h).name)
+  model = SharpCheddarModelState(cam_w, cam_h, model_pkl=args.out / rt.MODEL_PKL.name, warp_pkl=args.out / rt.warp_pkl_path(cam_w, cam_h).name)
   model.warmup()
   rep.ok(f'model {model.model_checkpoint} loaded and warmed up in {time.monotonic() - st:.1f} s ({args.camera})')
 
@@ -236,7 +237,7 @@ def main() -> int:
 def finish(rep: Report) -> int:
   for w in rep.warned:
     print(f'warning: {w}')
-  print('SCARAB CHECK:', 'FAIL' if rep.failed else 'PASS', flush=True)
+  print('SHARP_CHEDDAR CHECK:', 'FAIL' if rep.failed else 'PASS', flush=True)
   return 1 if rep.failed else 0
 
 

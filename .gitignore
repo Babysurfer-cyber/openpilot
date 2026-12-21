@@ -129,3 +129,5 @@ docs/MODEL_SELECTOR_FEATURE.md
 # Verified CI dependency cache
 tools/ci_deps/wheels/
 /.scarab_check/
+/.sharp_cheddar_check/
+/selfdrive/modeld/models/sharp_cheddar.onnx

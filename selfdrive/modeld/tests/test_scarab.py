@@ -1,8 +1,8 @@
-"""Tests for the built-in Scarab driving model path.
+"""Tests for the built-in Sharp Cheddar driving model path.
 
 Anything that imports tinygrad runs in a subprocess: the pinned runtime
 (tinygrad_scarab/) and the legacy tinygrad_repo must never share an interpreter.
-Set SCARAB_E2E=1 to also compile and run the model on the CPU (a few minutes).
+Set SHARP_CHEDDAR_E2E=1 to also compile and run the model on the CPU (a few minutes).
 """
 import ast
 import base64
@@ -50,8 +50,14 @@ def test_vendored_runtime_revision_documented():
   assert rt.REVISION in (rt.RUNTIME_DIR / 'README_OPENPILOT.md').read_text()
 
 
-def test_onnx_is_scarab():
-  rt.check_onnx(rt.ONNX_PATH)
+@pytest.fixture(scope='module')
+def sharp_weights():
+  rt.fetch_model()
+  return rt.ONNX_PATH
+
+
+def test_onnx_is_sharp_cheddar(sharp_weights):
+  rt.check_onnx(sharp_weights)
 
 
 def test_split_models_removed():
@@ -155,7 +161,7 @@ def test_compile_env_puts_pinned_runtime_first():
 
 def test_artifact_paths():
   assert rt.MODEL_PKL.parent == rt.MODELS_DIR
-  assert rt.warp_pkl_path(1928, 1208).name == 'scarab_warp_1928x1208_tinygrad.pkl'
+  assert rt.warp_pkl_path(1928, 1208).name == 'sharp_cheddar_warp_1928x1208_tinygrad.pkl'
 
 
 # *** runtime isolation ***
@@ -207,7 +213,7 @@ def test_activate_refuses_after_legacy_import():
 # *** outputs ***
 
 @pytest.fixture(scope='module')
-def output_slices():
+def output_slices(sharp_weights):
   # read the ONNX metadata with the pinned runtime's parser, as compile_onnx.py does
   r = run_python(dedent("""
     import json
@@ -221,7 +227,7 @@ def output_slices():
   assert r.returncode == 0, r.stderr
   meta = json.loads(r.stdout.strip().splitlines()[-1])
   assert meta['shape'] == [1, rt.OUTPUT_COUNT]
-  assert meta['checkpoint'].startswith('22843c35-')
+  assert meta['checkpoint'] == rt.CHECKPOINT
   return rt.decode_output_slices(meta['slices'])
 
 
@@ -283,9 +289,23 @@ def test_fill_model_msg_accepts_outputs(output_slices):
 
 # *** end to end on the CPU ***
 
-@pytest.mark.skipif(os.environ.get('SCARAB_E2E') != '1', reason='set SCARAB_E2E=1 to compile and run Scarab on the CPU')
+@pytest.mark.skipif(os.environ.get('SHARP_CHEDDAR_E2E') != '1', reason='set SHARP_CHEDDAR_E2E=1 to compile and run Sharp Cheddar on the CPU')
 def test_scarab_check_cpu(tmp_path):
   r = subprocess.run([sys.executable, str(MODELD_DIR / 'scarab_check.py'), '--pc', '--out', str(tmp_path), '--frames', '20'],
                      capture_output=True, text=True, timeout=1800, cwd=tmp_path)
   assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
-  assert 'SCARAB CHECK: PASS' in r.stdout
+  assert 'SHARP_CHEDDAR CHECK: PASS' in r.stdout
+
+
+def test_fetch_rejects_wrong_digest_without_replacing_cache(tmp_path, monkeypatch):
+  import io
+  import urllib.request
+  candidate = tmp_path / 'model.onnx'
+  candidate.write_bytes(b'old')
+  monkeypatch.setattr(rt, 'ONNX_SIZE', 3)
+  monkeypatch.setattr(urllib.request, 'urlopen', lambda *a, **kw: io.BytesIO(b'bad'))
+  monkeypatch.setattr('time.sleep', lambda _: None)
+  with pytest.raises(ValueError, match='sha256'):
+    rt.fetch_model(candidate)
+  assert candidate.read_bytes() == b'old'
+  assert list(tmp_path.iterdir()) == [candidate]

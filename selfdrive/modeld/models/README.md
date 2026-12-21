@@ -1,13 +1,18 @@
 ## Neural networks in openpilot
 To view the architecture of the ONNX networks, you can use [netron](https://netron.app/)
 
-## Driving Model: Scarab (`driving_supercombo.onnx`)
+## Driving Model: Sharp Cheddar (`sharp_cheddar.onnx`)
+The [November 17, 2026 Sharp Cheddar graph](https://github.com/commaai/openpilot/commit/da491579b8ea8be37c8f14e79beb1d87ead5dbb6) is pinned by SHA-256 and checkpoint.
+The first build needs internet access to download the 69.7 MB ONNX from the commaai Hugging Face bucket.
+Run `python3 selfdrive/modeld/scarab_check.py --frames 200` offroad with openpilot stopped to check device performance.
+The filename follows the inherited runtime. Check the Sharp Cheddar checkpoint and 50 ms frame budget.
+
 A single graph that keeps its own temporal history. modeld feeds it the current frames and
-desire pulse; the recurrent state outputs are written back into the state inputs on the GPU.
+desire pulse; the recurrent state outputs are swapped with the state inputs on the GPU.
 It is compiled and run with the pinned tinygrad in `tinygrad_scarab/` (see `selfdrive/modeld/scarab_runtime.py`).
 
-* sha256 `586696c9557db8523c1bf47d21e6dcb6bfd7a6076eab39e550dbaa21cf80840c`, 69,699,274 bytes
-* checkpoint `22843c35-4236-4971-bc3b-934fb0cddfc2/40960/b387361f-2abe-4fd3-b341-2f920dcd4aea/1`
+* sha256 `350a47ea36e554fb71634c7361b2c2a2a3da07ecb211a4c6cff3d2c3013d1d82`, 69,671,018 bytes
+* checkpoint `c8198a2a-674c-4c0b-af1d-e7c4bb28cbf8/40960/26ada517-d522-4c97-b358-c91c34bf40b1/16384`
 
 ### Inputs
 * **new_img** uint8 2 * 6 * 128 * 256: the warped road and wide road frames, YUV420 in 6 channels

@@ -839,8 +839,8 @@ CarrotPanel::CarrotPanel(QWidget* parent) : QWidget(parent) {
 
   startToggles->addItem(selectCarBtn);
 
-  // 모델 선택 버튼: this branch runs only the built-in Scarab model, so the selector is not offered
-  QPushButton* selectModelBtn = new QPushButton(tr("Driving Model: ") + "Scarab");
+  // 모델 선택 버튼: this branch runs only the built-in Sharp Cheddar model, so the selector is not offered
+  QPushButton* selectModelBtn = new QPushButton(tr("Driving Model: ") + "Sharp Cheddar");
   selectModelBtn->setObjectName("selectModelBtn");
   selectModelBtn->setEnabled(false);
   selectModelBtn->setStyleSheet(R"(

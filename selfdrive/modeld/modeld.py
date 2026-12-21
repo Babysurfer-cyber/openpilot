@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Driving model daemon for the built-in Scarab model.
+"""Driving model daemon for the built-in Sharp Cheddar model.
 
-Scarab is the only driving model on this branch. It runs on the pinned
+Sharp Cheddar is the only driving model on this branch. It runs on the pinned
 tinygrad in tinygrad_scarab/ (see scarab_runtime.py); custom models in
 /data/models are not used. Everything after inference (action, DesireHelper,
 carrot meta fields, message filling) is the same as on the base branch.
@@ -33,7 +33,7 @@ from openpilot.selfdrive.modeld import scarab_runtime
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
-FRESH_INTERPRETER_ENV = 'SCARAB_MODELD_FRESH'
+FRESH_INTERPRETER_ENV = 'SHARP_CHEDDAR_MODELD_FRESH'
 
 LAT_SMOOTH_SECONDS = 0.13
 LONG_SMOOTH_SECONDS = 0.3
@@ -49,7 +49,7 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
                                                      action_t=long_action_t,
                                                      vEgoStopping=vEgoStopping)
     if 'action' in model_output:
-      # Scarab outputs the lateral acceleration and acceleration for the requested action_t, as upstream reads them
+      # Sharp Cheddar outputs the lateral acceleration and acceleration for the requested action_t, as upstream reads them
       desired_accel = float(model_output['action'][0, 1])
       desired_curvature = float(model_output['action'][0, 0]) / max(2.5, v_ego) ** 2
     else:
@@ -117,7 +117,7 @@ def main(demo=False):
   ensure_fresh_interpreter(demo)
   cloudlog.warning("modeld init")
   scarab_runtime.activate()
-  from openpilot.selfdrive.modeld.scarab_model import ScarabModelState  # needs the pinned tinygrad
+  from openpilot.selfdrive.modeld.scarab_model import SharpCheddarModelState  # needs the pinned tinygrad
 
   # visionipc clients
   while True:
@@ -146,9 +146,9 @@ def main(demo=False):
   cam_w, cam_h = vipc_client_main.width, vipc_client_main.height
   st = time.monotonic()
   cloudlog.warning("loading model")
-  model = ScarabModelState(cam_w, cam_h)
+  model = SharpCheddarModelState(cam_w, cam_h)
   model.warmup()
-  cloudlog.warning(f"Scarab {model.model_checkpoint} loaded in {time.monotonic() - st:.1f}s " +
+  cloudlog.warning(f"Sharp Cheddar {model.model_checkpoint} loaded in {time.monotonic() - st:.1f}s " +
                    f"(tinygrad {scarab_runtime.REVISION[:8]}), modeld starting")
 
   config_realtime_process(7, 54)
@@ -375,5 +375,5 @@ if __name__ == "__main__":
     cloudlog.warning("got SIGINT")
   except Exception:
     # after the exec the manager's launcher no longer reports the crash
-    cloudlog.exception("modeld: Scarab model failed")
+    cloudlog.exception("modeld: Sharp Cheddar model failed")
     raise
