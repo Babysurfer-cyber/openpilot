@@ -34,8 +34,8 @@ export function createRoadOverlayPolicy(options = {}) {
       laneMode,
     };
 
-    let mode = finiteNumber(laneMode ? params.ShowPathModeLane : params.ShowPathMode, 0);
-    let colorIndex = finiteNumber(laneMode ? params.ShowPathColorLane : params.ShowPathColor, 13);
+    let mode = finiteNumber(params.ShowPathMode, 0);
+    let colorIndex = finiteNumber(params.ShowPathColor, 13);
     const isCruiseOff = !hudModel.isLongActive(overlayState);
 
     if (isCruiseOff) {

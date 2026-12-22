@@ -117,12 +117,12 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **202 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **195 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
 | ATC · Auto Turn | 16 | General ATC, Stock Navi ATC |
-| Driving | 116 | Start & Auto, Buttons & Presets, Steering, Speed & Decel, Stock Navi (vNAVI), Cruise & Gap |
+| Driving | 109 | Start & Auto, Buttons & Presets, Steering, Speed & Decel, Stock Navi (vNAVI), Cruise & Gap |
 | Vehicle & Hardware | 22 | Hyundai·Kia, Indicator Control, CANFD·HDA, Radar, Camera & Chimes, Vehicle Aux, Device Hardware |
 | Display | 31 | On-screen Info, Path Display, Brightness & View, External HUD |
 | System | 9 | Record & Power, Camera, Network & Map, Sound, Software |
@@ -202,7 +202,7 @@ Select a section title for the code-based state machine, units, and application 
 The result depends heavily on whether the car uses stock SCC and which button message the vehicle accepts. Diagnose unexpected behavior with the normal `CruiseButtonMode=0` behavior first.
 
 <a id="vehicle-steering"></a>
-### Steering — 43 settings
+### Steering — 36 settings
 
 | Section | Parameter | Title | Default | Range |
 |---|---|---|---:|---|
@@ -213,8 +213,7 @@ The result depends heavily on whether the car uses stock SCC and which button me
 |  | `OnnxBsdThreshold` | BSD Confidence Threshold | 94 | 0~100 (±1) |
 |  | `OnnxBsdSmoothingMs` | BSD Hold Time | 200 | 100~500 (±100) |
 |  | `OnnxBsdIntervalMs` | BSD Inference Interval | 250 | 50~1000 (±50) |
-| Centering | `PathOffset` | Lane Deviation Left/Right Correction | 0 | -150~150 (±1) |
-|  | `CameraYawTrimDeg` | Camera YAW Correction | 0 | -200~200 (±1) |
+| Centering | `CameraYawTrimDeg` | Camera YAW Correction | 0 | -200~200 (±1) |
 | Steering Feel | `SteerActuatorDelay` | SteerActuatorDelay | 30 | 0~300 (±1) |
 |  | `CenterToFrontRatio` | Center of gravity ratio | 0 | 0~69 (±1) |
 |  | `LatSmoothSec` | LatSmoothSec | 13 | 1~30 (±1) |
@@ -229,12 +228,6 @@ The result depends heavily on whether the car uses stock SCC and which button me
 |  | `HumanLikeLaneChanges` | Human-like Lane Change Speed | off | on/off |
 | Auto Overtake | `AutoOvertake` | ATC: Auto overtake | 0 | 0~2 (±1) |
 |  | `BusLaneSchedule` | ATC: Bus-only lane schedule | 0 | 0~1 (±1) |
-| Lane Mode | `LatMpcPathCost` | *LATMPC.PathCost | 200 | 0~500 (±10) |
-|  | `LatMpcMotionCost` | *LATMPC.MotionCost | 7 | 0~500 (±1) |
-|  | `LatMpcAccelCost` | *LATMPC.AccelCost | 100 | 0~500 (±10) |
-|  | `LatMpcJerkCost` | *LATMPC.JerkCost | 1 | 0~200 (±1) |
-|  | `LatMpcSteeringRateCost` | *LATMPC.SteerRateCost | 7 | 0~1000 (±100) |
-|  | `AdjustLaneOffset` | LaneLine: AdjustLaneOffset (0)cm | 0 | 0~500 (±10) |
 | Torque Coefficients | `NNFF` | NNFF Torque Control | off | on/off |
 |  | `NNFFLite` | NNFF-Lite Torque Control | off | on/off |
 |  | `LateralTorqueCustom` | _LateralTorqueCustom | 1 | 0~1 (±1) |
@@ -474,8 +467,8 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 |  | `ShowRadarInfo` | Show Radar Info | 0 | 0~3 (±1) |
 |  | `ShowPlotMode` | Show Debug Plot | 0 | 0~8 (±1) |
 | Path Display | `CarrotTireTrajectory` | Tire Trajectory | 0 | 0~1 (±1) |
-|  | `ShowPathMode` | Show Path Mode:LaneLess | 9 | 0~15 (±1) |
-|  | `ShowPathColor` | Show Path Color:LaneLess | 12 | 0~20 (±1) |
+|  | `ShowPathMode` | Show Path Mode | 9 | 0~15 (±1) |
+|  | `ShowPathColor` | Show Path Color | 12 | 0~20 (±1) |
 |  | `ShowPathColorCruiseOff` | Show Path Color:CruiseOFF | 1 | 0~19 (±1) |
 | Brightness & View | `ShowCustomBrightness` | Onroad Screen Brightness | 100 | 0~100 (±5) |
 |  | `ShowModelView` | Driving Screen Layout | 0 | 0~3 (±1) |

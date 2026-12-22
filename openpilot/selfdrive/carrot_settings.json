@@ -175,7 +175,6 @@
               "en": "Centering",
               "zh": "居中校正",
               "params": [
-                "PathOffset",
                 "CameraYawTrimDeg"
               ]
             },
@@ -215,20 +214,6 @@
               "params": [
                 "AutoOvertake",
                 "BusLaneSchedule"
-              ]
-            },
-            {
-              "id": "STEER_LANEMODE",
-              "ko": "레인모드",
-              "en": "Lane Mode",
-              "zh": "车道模式",
-              "params": [
-                "LatMpcPathCost",
-                "LatMpcMotionCost",
-                "LatMpcAccelCost",
-                "LatMpcJerkCost",
-                "LatMpcSteeringRateCost",
-                "AdjustLaneOffset"
               ]
             },
             {
@@ -1066,23 +1051,6 @@
     },
     {
       "group": "조향일반",
-      "name": "PathOffset",
-      "title": "차선치우침 좌우보정(0)",
-      "descr": "레인 모드에서 주행 위치를 좌우로 보정함.\n−: 왼쪽 / +: 오른쪽",
-      "egroup": "LAT",
-      "etitle": "Lane Deviation Left/Right Correction(0)",
-      "edescr": "Lane mode offset. Negative moves left, positive moves right.",
-      "cgroup": "转向",
-      "ctitle": "车道偏移左右修正(0)",
-      "cdescr": "车道模式下的横向偏移。负值偏左，正值偏右。",
-      "min": -150,
-      "max": 150,
-      "default": 0,
-      "unit": 1,
-      "display_unit": "distanceCm"
-    },
-    {
-      "group": "조향일반",
       "name": "CameraYawTrimDeg",
       "title": "카메라YAW보정*0.01deg(0)",
       "descr": "카메라 방향을 미세 조정함.\n−: 왼쪽 / +: 오른쪽",
@@ -1247,86 +1215,6 @@
       "max": 10000,
       "default": 0,
       "unit": 10
-    },
-    {
-      "group": "레인모드",
-      "name": "LatMpcPathCost",
-      "title": "*LATMPC.PathCost(200)",
-      "descr": "높을수록 레인 모드에서 목표 경로를 더 가깝게 따라감.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.PathCost(200)",
-      "edescr": "Higher values prioritize path tracking in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC路径代价(200)",
-      "cdescr": "车道模式下，值越大越优先跟随目标路径。",
-      "min": 0,
-      "max": 500,
-      "default": 200,
-      "unit": 10
-    },
-    {
-      "group": "레인모드",
-      "name": "LatMpcMotionCost",
-      "title": "*LATMPC.MotionCost(7)",
-      "descr": "레인 모드에서 진행 방향에 주는 가중치.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.MotionCost(7)",
-      "edescr": "Heading weight in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC运动代价(7)",
-      "cdescr": "车道模式下的航向权重。",
-      "min": 0,
-      "max": 500,
-      "default": 7,
-      "unit": 1
-    },
-    {
-      "group": "레인모드",
-      "name": "LatMpcAccelCost",
-      "title": "*LATMPC.AccelCost(120)",
-      "descr": "낮을수록 레인 모드에서 민첩해지지만 안정성이 떨어짐.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.AccelCost(120)",
-      "edescr": "Lower values improve agility but reduce stability in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC加速代价(120)",
-      "cdescr": "车道模式下，值越小越灵敏，稳定性越低。",
-      "min": 0,
-      "max": 500,
-      "default": 100,
-      "unit": 10
-    },
-    {
-      "group": "레인모드",
-      "name": "LatMpcJerkCost",
-      "title": "*LATMPC.JerkCost(4)",
-      "descr": "낮을수록 레인 모드에서 조향이 빨라지지만 부드러움이 줄어듦.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.JerkCost(4)",
-      "edescr": "Lower values allow quicker, less smooth steering in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC冲击代价(4)",
-      "cdescr": "车道模式下，值越小转向越快，平顺性越低。",
-      "min": 0,
-      "max": 200,
-      "default": 1,
-      "unit": 1
-    },
-    {
-      "group": "레인모드",
-      "name": "LatMpcSteeringRateCost",
-      "title": "*LATMPC.SteerRateCost(7)",
-      "descr": "낮을수록 레인 모드에서 조향을 더 빠르게 바꿈.",
-      "egroup": "LANE",
-      "etitle": "*LATMPC.SteerRateCost(7)",
-      "edescr": "Lower values allow faster steering changes in lane mode.",
-      "cgroup": "转向",
-      "ctitle": "横向MPC转向速率代价(7)",
-      "cdescr": "车道模式下，值越小转向变化越快。",
-      "min": 0,
-      "max": 1000,
-      "default": 7,
-      "unit": 100
     },
     {
       "group": "조향토크",
@@ -2741,13 +2629,13 @@
     {
       "group": "화면패스",
       "name": "ShowPathMode",
-      "title": "패스종류,레인리스(9)",
+      "title": "패스종류(9)",
       "descr": "0: 일반\n1·2·5·6: 사각형\n3·4·7·8: 화살표\n9~11: 부드러운 화살표\n12: 부드러운 화살표 2\n13·14·15: 각각 3줄·2줄·1줄",
       "egroup": "DISP",
-      "etitle": "Show Path Mode:LaneLess(9)",
+      "etitle": "Show Path Mode(9)",
       "edescr": "0: Standard\n1–2, 5–6: Blocks\n3–4, 7–8: Chevrons\n9–11: Smooth chevrons\n12: Smooth chevrons 2\n13–15: Three, two or one line",
       "cgroup": "显示设置",
-      "ctitle": "显示路径模式: 无车道 (9)",
+      "ctitle": "显示路径模式(9)",
       "cdescr": "0: 普通\n1–2、5–6: 方块\n3–4、7–8: 箭头\n9–11: 平滑箭头\n12: 平滑箭头 2\n13–15: 依次为三线、双线、单线",
       "min": 0,
       "max": 15,
@@ -2758,13 +2646,13 @@
     {
       "group": "화면패스",
       "name": "ShowPathColor",
-      "title": "패스색상,레인리스(12)",
+      "title": "패스색상(12)",
       "descr": "0~4: 빨강·주황·노랑·초록·파랑\n5~9: 남색·보라·고동색·흰색·검정\n10~19: 같은 색에 띠 추가\n20: 자동",
       "egroup": "DISP",
-      "etitle": "Show Path Color:LaneLess(12)",
+      "etitle": "Show Path Color(12)",
       "edescr": "0–4: Red, orange, yellow, green, blue\n5–9: Navy, violet, brown, white, black\n10–19: Same colors with outline\n20: Auto",
       "cgroup": "显示设置",
-      "ctitle": "显示路径颜色: 无车道 (12)",
+      "ctitle": "显示路径颜色(12)",
       "cdescr": "0–4: 红、橙、黄、绿、蓝\n5–9: 深蓝、紫、棕、白、黑\n10–19: 同色加描边\n20: 自动",
       "min": 0,
       "max": 20,
@@ -2805,23 +2693,6 @@
       "default": 0,
       "unit": 1,
       "control": "select"
-    },
-    {
-      "group": "레인모드",
-      "name": "AdjustLaneOffset",
-      "title": "레인모드: 차선조절옵셋 (0)cm",
-      "descr": "주행 위치를 도로 경계 쪽이나 커브 안쪽으로 보정함.",
-      "egroup": "LANE",
-      "etitle": "LaneLine: AdjustLaneOffset (0)cm",
-      "edescr": "Shift toward the road edge or the inside of a curve.",
-      "cgroup": "转向",
-      "ctitle": "车道线: 车道偏移调整 (0)cm",
-      "cdescr": "向道路边缘或弯道内侧偏移。",
-      "min": 0,
-      "max": 500,
-      "default": 0,
-      "unit": 10,
-      "display_unit": "distanceCm"
     },
     {
       "group": "조향일반",

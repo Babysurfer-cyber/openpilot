@@ -35,10 +35,7 @@ class Desire(IntEnum):
 
 class Settings:
   def __init__(self, **values):
-    self.values = dict(PathOffset=12, AdjustLaneOffset=0, LatMpcPathCost=100,
-                       LatMpcMotionCost=11, LatMpcAccelCost=0,
-                       LatMpcJerkCost=4, LatMpcSteeringRateCost=700)
-    self.values.update(values)
+    self.values = dict(values)
 
   def get_int(self, key):
     return int(self.values.get(key, 0))
@@ -89,8 +86,7 @@ def planner_namespace(settings, sources=None):
                    messaging=NS(new_message=lambda *_: NS(lateralPlan=NS(position=NS()))))
   paths = ("common/filter_simple.py", "selfdrive/controls/lib/lane_planner_2.py",
            "selfdrive/controls/lib/lateral_planner.py")
-  # Keep module globals separate: the original planner and lane geometry had
-  # different CAMERA_OFFSET constants. Merging their namespaces changes paths.
+  # Keep module globals separate, as in the real imports.
   for path in paths:
     module = dict(namespace)
     load_definitions((REPO / path).read_text() if sources is None else sources[path], path, module)
@@ -214,7 +210,8 @@ class LanelessPlannerStandalone(unittest.TestCase):
               self.assertEqual(cc.latActive, active and speed > .3)
 
   def test_geometry_and_stale_lane_settings_cannot_replace_model_path_or_yaw(self):
-    settings = Settings(UseLaneLineSpeed=1, UseLaneLineCurveSpeed=1, LatMpcInputOffset=10000)
+    settings = Settings(UseLaneLineSpeed=1, UseLaneLineCurveSpeed=1, LatMpcInputOffset=10000, PathOffset=12,
+                        AdjustLaneOffset=20, LatMpcPathCost=100, LatMpcSteeringRateCost=700)
     for speed in (0., 1., 5., 15., 35.):
       for desire in (Desire.none, Desire.laneChangeLeft, Desire.laneChangeRight, Desire.turnLeft):
         for line_prob, width in ((0., 3.6), (.9, 2.2), (.99, 6.5)):
@@ -225,9 +222,10 @@ class LanelessPlannerStandalone(unittest.TestCase):
             for _ in range(24):
               planner.update(sm, NS(atc_active=desire != Desire.none))
             _, parameters, path, heading, yaw_rate = planner.lat_mpc.inputs
-            np.testing.assert_array_equal(path, original + .12)
+            np.testing.assert_array_equal(path, original)
             np.testing.assert_array_equal(heading, sm["modelV2"].orientation.z)
             np.testing.assert_array_equal(yaw_rate, sm["modelV2"].orientationRate.z)
+            self.assertEqual(planner.lat_mpc.weights, (2., .07, 1.2, .04, 7.))
             np.testing.assert_array_equal(parameters[:, 0], np.full(33, max(speed, 1.)))
             np.testing.assert_array_equal(sm["modelV2"].position.y, original)
             messages = []
@@ -238,32 +236,6 @@ class LanelessPlannerStandalone(unittest.TestCase):
             self.assertEqual(message.lateralPlan.modelMonoTime, 123456789)
             self.assertTrue(message.lateralPlan.mpcSolutionValid)
             np.testing.assert_array_equal(message.lateralPlan.dPathPoints, path)
-
-  def test_active_path_offset_and_mpc_settings_still_refresh(self):
-    settings = Settings()
-    planner = create_planner(settings)
-    sm = Inputs()
-    planner.update(sm, NS(atc_active=False))
-    self.assertEqual(planner.lat_mpc.weights, (1., .11, 0., .04, 700.))
-    settings.values.update(PathOffset=-17, LatMpcPathCost=125, LatMpcMotionCost=20,
-                           LatMpcAccelCost=5, LatMpcJerkCost=7, LatMpcSteeringRateCost=800)
-    for _ in range(100):
-      planner.update(sm, NS(atc_active=False))
-    np.testing.assert_array_equal(planner.lat_mpc.inputs[2], sm["modelV2"].position.y - .17)
-    self.assertEqual(planner.lat_mpc.weights, (1.25, .2, .05, .07, 800.))
-
-  def test_existing_curve_offset_is_retained_and_frozen_during_lane_change(self):
-    planner = create_planner(Settings(PathOffset=0, AdjustLaneOffset=20))
-    sm = Inputs()
-    sm["carrotMan"].vTurnSpeed = 50.
-    planner.update(sm, NS(atc_active=False))
-    offset = planner.LP.offset_total
-    self.assertGreater(offset, 0.)
-    sm["modelV2"].meta.desire = Desire.laneChangeRight
-    sm["carrotMan"].vTurnSpeed = -50.
-    for _ in range(24):
-      planner.update(sm, NS(atc_active=True))
-      np.testing.assert_array_equal(planner.lat_mpc.inputs[2], sm["modelV2"].position.y + offset)
 
 
 if __name__ == "__main__":

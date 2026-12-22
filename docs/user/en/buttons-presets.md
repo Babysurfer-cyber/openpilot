@@ -89,7 +89,7 @@ A **long cancel press always disengages lateral control**, regardless of this mo
 
 Mode `1` does not immediately command a fixed deceleration. It enables an internal paddle-deceleration waiting state; subsequent stop, lead, and cruise states determine Ready and reactivation behavior. Treat it as experimental because the current code still marks this flow for further work.
 
-A **long LFA press** temporarily toggles the speed condition used by lane mode, independently of `LfaButtonMode`.
+A **long LFA press** turns ATC on or off, independently of `LfaButtonMode`. The mode saved in `AutoTurnControl` does not change.
 
 ### `PaddleMode`
 
@@ -111,7 +111,7 @@ Vehicles that do not report paddle events will not respond. Left and right paddl
 |---|---|
 | RES/+ or SET/- | Move repeatedly to the next or previous 10 km/h grid point |
 | Following-gap | Cycle `MyDrivingMode`: eco → safe → normal → high speed |
-| LFA | Temporarily toggle lane-mode speed application |
+| LFA | Turn ATC on or off |
 | Cancel | Cancel cruise and disengage lateral control |
 
 <a id="speed-units"></a>

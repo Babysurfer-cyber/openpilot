@@ -33,7 +33,7 @@ test("road overlay mode follows planner output rather than request alone", () =>
   }), true);
 });
 
-test("road overlay selects matching geometry and style without mixing user intent", () => {
+test("recordings made in lane mode keep the planner path in the one path style", () => {
   const policy = createRoadOverlayPolicy();
   const modelPath = { x: [0, 10, 20], y: [0, 0, 0] };
   const lanePath = { x: [0, 10, 20], y: [0, 0.1, 0.2] };
@@ -45,8 +45,6 @@ test("road overlay selects matching geometry and style without mixing user inten
   const params = {
     ShowPathMode: 1,
     ShowPathColor: 11,
-    ShowPathModeLane: 2,
-    ShowPathColorLane: 12,
   };
 
   const requestedOnly = policy.resolve(overlayState, {
@@ -65,6 +63,6 @@ test("road overlay selects matching geometry and style without mixing user inten
     controlsState: { activeLaneLine: false },
   }, params);
   assert.equal(planned.selectedPath.pathSource, "lateralPlan");
-  assert.equal(planned.pathStyle.mode, 2);
+  assert.equal(planned.pathStyle.mode, 1);
   assert.equal(planned.pathStyle.laneMode, true);
 });

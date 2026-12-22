@@ -191,8 +191,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ShowPathMode", {PERSISTENT, INT, "9"}},
     {"ShowPathColor", {PERSISTENT, INT, "13"}},
     {"ShowPathColorCruiseOff", {PERSISTENT, INT, "19"}},
-    {"ShowPathModeLane", {PERSISTENT, INT, "14"}},
-    {"ShowPathColorLane", {PERSISTENT, INT, "13"}},
     {"ShowPlotMode", {PERSISTENT, INT, "0"}},
     {"TimezoneName", {PERSISTENT, STRING, ""}},                // 로컬 타임존 IANA 이름 (예: "Asia/Seoul"), 앱/WiFi/GPS로 해석되면 기록
     {"TimezoneSource", {PERSISTENT, STRING, ""}},              // 타임존 출처 우선순위 추적 ("app" > "wifi" > "gps")
@@ -360,7 +358,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     {"HapticFeedbackWhenSpeedCamera", {PERSISTENT, INT, "0"}},
 
-    {"AdjustLaneOffset", {PERSISTENT, INT, "0"}},
     {"LaneChangeNeedTorque", {PERSISTENT, INT, "0"}},
     {"LaneChangeDelay", {PERSISTENT, INT, "0"}},
     {"LaneChangeBsd", {PERSISTENT, INT, "0"}},
@@ -368,13 +365,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AutoBlinkerControl", {PERSISTENT, INT, "0"}},
     {"MaxAngleFrames", {PERSISTENT, INT, "89"}},
 
-    {"LatMpcPathCost", {PERSISTENT, INT, "200"}},
-    {"LatMpcMotionCost", {PERSISTENT, INT, "7"}},
-    {"LatMpcAccelCost", {PERSISTENT, INT, "120"}},
-    {"LatMpcJerkCost", {PERSISTENT, INT, "4"}},
-    {"LatMpcSteeringRateCost", {PERSISTENT, INT, "7"}},
 
-    {"PathOffset", {PERSISTENT, INT, "0"}},
     {"CameraYawTrimDeg", {PERSISTENT, INT, "0"}},
 
     {"LateralTorqueCustom", {PERSISTENT, INT, "0"}},

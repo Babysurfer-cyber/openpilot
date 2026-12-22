@@ -9,17 +9,16 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, MIN_SPEED,
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 
-from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.lane_planner_2 import LanePlanner
 
 TRAJECTORY_SIZE = 33
-LATERAL_ACCEL_COST = 0.0
+# Steering follows the model's curvature (controlsd). lateralPlan is only shown and logged, so these weights, the
+# defaults of the removed lane-mode settings, are fixed.
+PATH_COST = 2.0
+LATERAL_MOTION_COST = 0.07
+LATERAL_ACCEL_COST = 1.2
 LATERAL_JERK_COST = 0.04
-# Extreme steering rate is unpleasant, even
-# when it does not cause bad jerk.
-# TODO this cost should be lowered when low
-# speed lateral control is stable on all cars
-STEERING_RATE_COST = 700.0
+STEERING_RATE_COST = 7.0
 
 
 class LateralPlanner:
@@ -40,13 +39,8 @@ class LateralPlanner:
     self.v_ego = MIN_SPEED
     self.debug_mode = debug
 
-    self.params = Params()
-
-    # Lane geometry only supplies the existing laneless offset and width estimate.
+    # Lane geometry only supplies the width estimate.
     self.LP = LanePlanner()
-    self.readParams = 0
-
-    self.pathOffset = float(self.params.get_int("PathOffset")) * 0.01
     self.plan_a = np.zeros((TRAJECTORY_SIZE, ))
     self.plan_yaw = np.zeros((TRAJECTORY_SIZE,))
     self.plan_yaw_rate = np.zeros((TRAJECTORY_SIZE,))
@@ -55,7 +49,6 @@ class LateralPlanner:
 
     self.lat_mpc = LateralMpc()
     self.reset_mpc(np.zeros(4))
-    self.curve_speed = 0
 
   def reset_mpc(self, x0=None):
     if x0 is None:
@@ -64,25 +57,14 @@ class LateralPlanner:
     self.lat_mpc.reset(x0=self.x0)
 
   def update(self, sm, carrot):
-    global LATERAL_ACCEL_COST, LATERAL_JERK_COST, STEERING_RATE_COST
     if self.geometry.update(getattr(sm['liveParameters'], 'centerToFrontRatio', 0.0)):
       self.factor1 = self.geometry.wheelbase - self.geometry.center_to_front
       self.factor2 = self.geometry.center_to_front * self.mass / (self.geometry.wheelbase * self.geometry.stiffness_rear)
-    self.readParams -= 1
-    if self.readParams <= 0:
-      self.readParams = 100
-      self.pathOffset = float(self.params.get_int("PathOffset")) * 0.01
-      self.lateralPathCost = self.params.get_float("LatMpcPathCost") * 0.01
-      self.lateralMotionCost = self.params.get_float("LatMpcMotionCost") * 0.01
-      LATERAL_ACCEL_COST = self.params.get_float("LatMpcAccelCost") * 0.01
-      LATERAL_JERK_COST = self.params.get_float("LatMpcJerkCost") * 0.01
-      STEERING_RATE_COST = self.params.get_float("LatMpcSteeringRateCost")
 
     # clip speed , lateral planning is not possible at 0 speed
     measured_curvature = sm['controlsState'].curvature
     v_ego_car = max(sm['carState'].vEgo, MIN_SPEED)
     self.v_ego = v_ego_car
-    self.curve_speed = sm['carrotMan'].vTurnSpeed
 
     # Parse model predictions
     md = sm['modelV2']
@@ -97,7 +79,7 @@ class LateralPlanner:
       self.v_ego = self.v_plan[0]
       self.plan_a = np.array(md.acceleration.x)
 
-    # Preserve lane-width and offset estimation without blending a lane-line path.
+    # Lane-width estimation without blending a lane-line path.
     self.LP.parse_model(md)
     if md.meta.desire != log.Desire.none or carrot.atc_active:
       self.LP.lane_change_multiplier = 0.0 #md.meta.laneChangeProb
@@ -106,11 +88,9 @@ class LateralPlanner:
 
     self.LP.lane_width_left = md.meta.laneWidthLeft
     self.LP.lane_width_right = md.meta.laneWidthRight
-    self.path_xyz = self.LP.get_d_path(v_ego_car, self.path_xyz, self.curve_speed)
+    self.LP.update_lane_width(v_ego_car)
 
-    self.path_xyz[:, 1] += self.pathOffset
-
-    self.lat_mpc.set_weights(self.lateralPathCost, self.lateralMotionCost,
+    self.lat_mpc.set_weights(PATH_COST, LATERAL_MOTION_COST,
                              LATERAL_ACCEL_COST, LATERAL_JERK_COST,
                              STEERING_RATE_COST)
 

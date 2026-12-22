@@ -117,12 +117,12 @@ Carrot Web 설정 화면에서는 다음 기능을 사용할 수 있습니다.
 
 ## 전체 설정 지도
 
-ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 모두 아래 메뉴에 표시됩니다. 검색 전용 항목은 없습니다. 아래 표는 설정 파일에서 생성한 목록이며, 값의 자세한 의미는 Carrot Web의 상세 설명을 확인하세요.
+ms-xy1.0의 `carrot_settings.json`에는 **195개 파라미터**가 있으며 모두 아래 메뉴에 표시됩니다. 검색 전용 항목은 없습니다. 아래 표는 설정 파일에서 생성한 목록이며, 값의 자세한 의미는 Carrot Web의 상세 설명을 확인하세요.
 
 | 대분류 | 항목 수 | 중분류 |
 |---|---:|---|
 | ATC · 자동회전 | 16 | 공통 ATC, 순정 내비 ATC |
-| 주행 제어 | 116 | 시작·오토, 버튼·프리셋, 차량 조향, 속도·감속, 순정 내비 (vNAVI), 크루즈·차간 |
+| 주행 제어 | 109 | 시작·오토, 버튼·프리셋, 차량 조향, 속도·감속, 순정 내비 (vNAVI), 크루즈·차간 |
 | 차량·하드웨어 | 22 | 현대·기아, 깜박이 제어, CANFD·HDA, 레이더, 카메라·알림, 차량 보조, 기기 하드웨어 |
 | 화면 표시 | 31 | 정보 표시, 경로 표시, 밝기·주행화면, 외부 HUD |
 | 시스템 | 9 | 녹화·전원, 카메라, 네트워크·지도, 사운드, 소프트웨어 |
@@ -202,7 +202,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 버튼 설정은 순정 SCC 사용 여부와 차량 버튼 메시지에 따라 체감이 크게 다릅니다. 버튼이 예상과 다르게 작동하면 사용자 모드보다 `CruiseButtonMode=0`의 일반 동작에서 먼저 확인하세요.
 
 <a id="vehicle-steering"></a>
-### 차량 조향 — 43개
+### 차량 조향 — 36개
 
 | 세부 구역 | 파라미터 | 화면 제목 | 기본값 | 범위 |
 |---|---|---|---:|---|
@@ -213,8 +213,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 |  | `OnnxBsdThreshold` | BSD 신뢰도 기준 | 94 | 0~100 (±1) |
 |  | `OnnxBsdSmoothingMs` | BSD 유지 시간 | 200 | 100~500 (±100) |
 |  | `OnnxBsdIntervalMs` | BSD 계산 간격 | 250 | 50~1000 (±50) |
-| 중앙 보정 | `PathOffset` | 차선치우침 좌우보정 | 0 | -150~150 (±1) |
-|  | `CameraYawTrimDeg` | 카메라YAW보정*0.01deg | 0 | -200~200 (±1) |
+| 중앙 보정 | `CameraYawTrimDeg` | 카메라YAW보정*0.01deg | 0 | -200~200 (±1) |
 | 조향감 | `SteerActuatorDelay` | SteerActuatorDelay | 30 | 0~300 (±1) |
 |  | `CenterToFrontRatio` | 무게중심 비율 | 0 | 0~69 (±1) |
 |  | `LatSmoothSec` | LatSmoothSec(13)x0.01 | 13 | 1~30 (±1) |
@@ -229,12 +228,6 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 |  | `HumanLikeLaneChanges` | 차선변경 속도 미리 맞춤 | 꺼짐 | 켜기/끄기 |
 | 자동 추월 | `AutoOvertake` | ATC: 자동 추월 | 0 | 0~2 (±1) |
 |  | `BusLaneSchedule` | ATC: 버스전용차로 운영시간 적용 | 0 | 0~1 (±1) |
-| 레인모드 | `LatMpcPathCost` | *LATMPC.PathCost | 200 | 0~500 (±10) |
-|  | `LatMpcMotionCost` | *LATMPC.MotionCost | 7 | 0~500 (±1) |
-|  | `LatMpcAccelCost` | *LATMPC.AccelCost | 100 | 0~500 (±10) |
-|  | `LatMpcJerkCost` | *LATMPC.JerkCost | 1 | 0~200 (±1) |
-|  | `LatMpcSteeringRateCost` | *LATMPC.SteerRateCost | 7 | 0~1000 (±100) |
-|  | `AdjustLaneOffset` | 레인모드: 차선조절옵셋 (0)cm | 0 | 0~500 (±10) |
 | 토크 계수 | `NNFF` | NNFF 토크 제어 | 꺼짐 | 켜기/끄기 |
 |  | `NNFFLite` | NNFF-Lite 토크 제어 | 꺼짐 | 켜기/끄기 |
 |  | `LateralTorqueCustom` | _LateralTorqueCustom | 1 | 0~1 (±1) |
@@ -474,8 +467,8 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 |  | `ShowRadarInfo` | 레이더감지정보 | 0 | 0~3 (±1) |
 |  | `ShowPlotMode` | 디버그플롯 | 0 | 0~8 (±1) |
 | 경로 표시 | `CarrotTireTrajectory` | 타이어 궤적 | 0 | 0~1 (±1) |
-|  | `ShowPathMode` | 패스종류,레인리스 | 9 | 0~15 (±1) |
-|  | `ShowPathColor` | 패스색상,레인리스 | 12 | 0~20 (±1) |
+|  | `ShowPathMode` | 패스종류 | 9 | 0~15 (±1) |
+|  | `ShowPathColor` | 패스색상 | 12 | 0~20 (±1) |
 |  | `ShowPathColorCruiseOff` | 패스색상,크루즈OFF | 1 | 0~19 (±1) |
 | 밝기·주행화면 | `ShowCustomBrightness` | 주행중 화면밝기 | 100 | 0~100 (±5) |
 |  | `ShowModelView` | 주행화면 구성 | 0 | 0~3 (±1) |
