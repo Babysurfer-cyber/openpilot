@@ -18,6 +18,9 @@ REPEAT_SECONDS = 0.5
 MAX_HOLD_SECONDS = 10
 REPEAT_ACTIONS = ('accelCruise', 'decelCruise', 'accelCruiseLong', 'decelCruiseLong')
 COMMAND_TTL = 0.4
+# Linux input codes. A wheel step and a D-pad (hat axis) are stored as the key codes Linux has for them.
+WHEEL_AXES, SCROLL_UP, SCROLL_DOWN = (8, 11), 177, 178  # REL_WHEEL and its high-resolution twin
+DPAD_AXES = {16: (546, 547), 17: (544, 545)}  # ABS_HAT0X: left/right, ABS_HAT0Y: up/down
 BLUETOOTH_CANCEL = -3  # Explicit driver cancel, including PCM cruise; -1/-2 retain their existing meanings.
 DEFAULT_MAPPING = {'up': 'accelCruise', 'down': 'decelCruise', 'left': 'laneLeft', 'right': 'laneRight',
                    'center': 'paddleDecel', '1': 'gapAdjustCruise', '2': 'none'}
@@ -30,6 +33,11 @@ def address(value):
   if not MAC.fullmatch(value):
     raise ValueError('invalid Bluetooth address')
   return value
+
+
+def is_button(code):
+  """Keys, mouse and gamepad buttons. 320-335 (BTN_DIGI) are the contact states of a touch surface."""
+  return not 320 <= code < 336
 
 
 def read_json(path, default=None):
@@ -147,6 +155,8 @@ class Decoder:
     self.holds = {}
     self.frame_open = False
     self.repeated = set()
+    self.frame_ignored = self.ignored = None  # (type, code) of a completed frame that no mapping can use
+    self.frame_used = False
 
   @property
   def active_longs(self):
@@ -175,7 +185,7 @@ class Decoder:
 
   def synchronize_pressed(self, keys, now):
     """A held key at connect/config reload must be released before fast input."""
-    self.down = {key: now for key in keys if key < 256 or key >= 352}
+    self.down = {key: now for key in keys if is_button(key)}
     self.touch = 330 in keys
     self.dropped = bool(self.down or self.touch)
 
@@ -217,8 +227,15 @@ class Decoder:
       result.append(long_token)
     return result
 
+  def press(self, key, pressed, now):
+    if pressed:
+      self.down.setdefault(key, now)
+    elif key in self.down:
+      self.pending_keys.append((key, now - self.down.pop(key)))
+
   def feed(self, kind, code, value, now):
     self.repeated.clear()
+    self.ignored = None
     self.frame_open = not (kind == 0 and code == 0)
     if kind == 0 and code == 3:  # SYN_DROPPED: ignore until all buttons have been released
       self.start = self.last = None
@@ -233,16 +250,27 @@ class Decoder:
         self.x = value
       else:
         self.y = value
-    elif kind == 1:
+    if kind == 1 and (code == 330 or is_button(code)):
+      self.frame_used = True
       if code == 330:
         self.touch = value != 0
-      elif code < 256 or code >= 352:
-        if value == 1:
-          self.down.setdefault(code, now)
-        elif value == 0 and code in self.down:
-          self.pending_keys.append((code, now - self.down.pop(code)))
+      elif value in (0, 1):
+        self.press(code, value == 1, now)
+    elif kind == 3 and code in DPAD_AXES:
+      self.frame_used = True
+      for key, pressed in zip(DPAD_AXES[code], (value < 0, value > 0), strict=True):
+        self.press(key, pressed, now)
+    elif kind == 2 and code in WHEEL_AXES:
+      self.frame_used = True
+      if code == WHEEL_AXES[0] and value:
+        self.pending_keys.append((SCROLL_UP if value > 0 else SCROLL_DOWN, 0.0))  # one step: pressed and released
+    elif kind in (1, 2, 3):
+      self.frame_ignored = self.frame_ignored or (kind, code)
     if kind != 0 or code != 0:
       return []
+    # Positions belong to a touch; alone they are a stick or a moving pointer.
+    self.ignored = None if self.frame_used or self.touch else self.frame_ignored
+    self.frame_used, self.frame_ignored = False, None
     if self.dropped:
       self.pending_keys.clear()
       if not self.touch and not self.down:

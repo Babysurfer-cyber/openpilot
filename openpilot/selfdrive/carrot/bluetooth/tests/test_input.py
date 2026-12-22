@@ -375,3 +375,66 @@ def test_extended_mappings_and_device_limit():
   devices['00:00:00:00:00:FF'] = devices['00:00:00:00:00:00']
   with pytest.raises(ValueError, match='16'):
     validate_config({'devices': devices})
+
+
+def frames(decoder, *reports, start=1.):
+  """Feed complete reports 0.1 s apart; return the tokens and the last signal that cannot be mapped."""
+  tokens, ignored = [], None
+  for number, events in enumerate(reports):
+    now = start + number * .1
+    for event in (*events, (0, 0, 0)):
+      tokens += decoder.feed(*event, now)
+      ignored = decoder.ignored or ignored
+  return tokens, ignored
+
+
+@pytest.mark.parametrize('code', [256, 272, 273, 274, 288, 304, 305, 311, 315, 318, 336, 544])
+def test_mouse_and_gamepad_buttons_are_ordinary_keys(code):
+  press, release = [(4, 4, 0x90001), (1, code, 1)], [(4, 4, 0x90001), (1, code, 0)]
+  assert frames(Decoder(), press, release) == ([f'key:{code}'], None)
+  # Without double/long the button acts when pressed, once.
+  assert frames(Decoder(gestures={'double': False, 'long': False}), press, release) == ([f'key:{code}'], None)
+  validate_config({'devices': {'00:11:22:33:44:55': {'profile': 'generic', 'mapping': {f'key:{code}': 'accelCruise'}}}})
+
+
+def test_mouse_button_supports_long_press_and_must_be_released_after_connect():
+  options = {'mapping': {'key:272@long': 'accelCruise'}, 'gestures': {'double': False, 'long': True}}
+  assert frames(Decoder(**options), [(1, 272, 1)])[0] == []
+  decoder = Decoder(**options)
+  frames(decoder, [(1, 272, 1)])
+  assert decoder.flush(1.8) == ['key:272@long']
+  assert frames(decoder, [(1, 272, 0)], start=1.9)[0] == []
+  held = Decoder(gestures={'double': False, 'long': False})
+  held.synchronize_pressed({272, 325}, 0)
+  assert frames(held, [(1, 272, 0)], [(1, 272, 1)])[0] == ['key:272']
+
+
+def test_wheel_steps_are_scroll_keys():
+  decoder = Decoder(gestures={'double': False, 'long': False})
+  # Every step also reports its high-resolution value, fine wheels between the steps too.
+  assert frames(decoder, [(2, 8, 1), (2, 11, 120)], [(2, 11, 30)], [(2, 8, -2), (2, 11, -240)]) == (['key:177', 'key:178'], None)
+
+
+def test_dpad_axis_is_four_buttons():
+  decoder = Decoder()
+  reports = [[(3, axis, value)] for axis in (17, 16) for value in (-1, 0, 1, 0)]
+  tokens, ignored = frames(decoder, *reports)
+  assert (tokens, ignored) == (['key:544', 'key:545', 'key:546', 'key:547'], None)
+  assert frames(decoder, [(3, 16, -1)], [(3, 16, 1)], [(3, 16, 0)])[0] == ['key:546', 'key:547']  # rolled over without a centre report
+
+
+@pytest.mark.parametrize('report, signal', [
+  ([(2, 0, 5), (2, 1, -3)], (2, 0)), ([(3, 0, 128), (3, 1, 200)], (3, 0)), ([(3, 2, 7)], (3, 2)),
+  ([(2, 6, 1), (2, 12, 120)], (2, 6)), ([(1, 325, 1)], (1, 325)),
+])
+def test_signal_without_a_button_is_reported_and_never_a_token(report, signal):
+  assert frames(Decoder(), report, report) == ([], signal)
+
+
+def test_touch_reports_no_unusable_signal():
+  start = [(3, 57, 1), (3, 53, 500), (1, 330, 1), (1, 325, 1), (3, 0, 500), (3, 1, 900)]
+  assert frames(Decoder(), start, [(3, 1, 500), (3, 54, 500)], [(3, 57, -1), (1, 330, 0), (1, 325, 0)]) == (['swipe:y-'], None)
+  decoder = Decoder('yiser-j6')
+  for stamp, *event in json.loads(Path(__file__).with_name('yiser_j6.json').read_text()):
+    decoder.feed(*event, stamp)
+    assert decoder.ignored is None
