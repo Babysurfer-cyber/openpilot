@@ -90,7 +90,40 @@ def ramp_reserve_s(v_ego, target_kph, a_ego, decel):
   return 0.5 * build_up * min(1.0, (falling / build_up) ** 2)
 
 
-def route_curve_limit(CS, factor, lower_limit, approach, reserve_decel=None):
+class CurveReserve:
+  """Keep a bounded release tail only for the same approaching ADASIS curve."""
+  RELEASE_TAU_S = 0.6
+  MAX_EXTRA_S = 0.2
+  MAX_GAP_S = 0.25
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self):
+    self.key = self.time = None
+    self.samples = {}
+
+  def begin_frame(self, now, key, speed):
+    dt = now - self.time if self.time is not None else 0.
+    previous = self.samples if key == self.key and 0 < dt <= self.MAX_GAP_S else {}
+    self.key, self.time, self.samples = key, now, {}
+    decay = math.exp(-dt / self.RELEASE_TAU_S) if previous else 0.
+
+    def stabilize(radius, distance, raw):
+      # Signed radii are unique in a profile. Check distance too for a repeated radius farther along.
+      if raw <= 0. or not math.isfinite(raw):
+        return 0.
+      old = previous.get(radius)
+      reserve = raw
+      if old is not None and abs(old[0] - distance - speed * dt) <= 2.:
+        reserve += min(speed * self.MAX_EXTRA_S, max(0., old[1] - raw) * decay)
+      self.samples[radius] = (distance, reserve)
+      return reserve
+
+    return stabilize
+
+
+def route_curve_limit(CS, factor, lower_limit, approach, reserve_decel=None, *, stabilize=None):
   """The lowest speed the stock route's curves allow now (RouteCurveLimit), or None without a valid curve.
 
   approach(distance_m, target_kph) is the speed allowed now that still reaches target_kph at the curve.
@@ -123,6 +156,8 @@ def route_curve_limit(CS, factor, lower_limit, approach, reserve_decel=None):
     else:
       if reserve_decel is not None:
         reserve = v_ego * ramp_reserve_s(v_ego, target, a_ego, reserve_decel)
+        if stabilize is not None:
+          reserve = stabilize(radius, distance, reserve)
       speed = approach(max(distance - reserve, 0.0), target)
     if best is None or speed < best.speed:
       best = RouteCurveLimit(speed, target, distance, radius, reserve)
