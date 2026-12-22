@@ -14,6 +14,8 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.hardware import HARDWARE, PC
 
 BACKLIGHT_OFFROAD = 65 if HARDWARE.get_device_type() == "mici" else 50
+FULL_BRIGHTNESS_START_SECONDS = 10.0  # ms-xy: ShowCustomBrightness applies 10 s after the drive starts
+FULL_BRIGHTNESS_TOUCH_SECONDS = 5.0   # ms-xy: and 5 s after a touch
 
 
 class UIStatus(Enum):
@@ -236,7 +238,7 @@ class Device:
     self._last_brightness: int = 0
     self._brightness_filter = FirstOrderFilter(BACKLIGHT_OFFROAD, 2.00, 1 / gui_app.target_fps)
     self._brightness_thread: threading.Thread | None = None
-    self._brightness_timer: int = 20
+    self._full_brightness_until: float = 0.0
 
   @property
   def awake(self) -> bool:
@@ -274,6 +276,9 @@ class Device:
       brightness = BACKLIGHT_OFFROAD
     self._offroad_brightness = min(max(brightness, 0), 100)
 
+  def _show_full_brightness(self, seconds: float):
+    self._full_brightness_until = max(self._full_brightness_until, time.monotonic() + seconds)
+
   def _update_brightness(self):
     clipped_brightness = self._offroad_brightness
 
@@ -295,13 +300,11 @@ class Device:
           clipped_brightness *= auto_ratio
         except Exception:
           pass
-      elif self._brightness_timer <= 0:
+      elif time.monotonic() >= self._full_brightness_until:
         clipped_brightness *= ratio
-      else:
-        self._brightness_timer -= 1
 
     else:
-      self._brightness_timer = 20
+      self._show_full_brightness(FULL_BRIGHTNESS_START_SECONDS)
 
     brightness = round(self._brightness_filter.update(clipped_brightness))
     if not self._awake:
@@ -320,7 +323,7 @@ class Device:
 
     if ignition_just_turned_off or any(ev.left_down for ev in gui_app.mouse_events):
       self._reset_interactive_timeout()
-      self._brightness_timer = 20
+      self._show_full_brightness(FULL_BRIGHTNESS_TOUCH_SECONDS)
 
     interaction_timeout = time.monotonic() > self._interaction_time
     if interaction_timeout and not self._prev_timed_out:
