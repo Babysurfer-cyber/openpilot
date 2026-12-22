@@ -83,13 +83,15 @@ class BuildMemoryWatch:
         low_since = now
       elif now - low_since >= LOW_MEMORY_SECONDS:
         # Only the compilers: the long model compile keeps running and is not repeated by the retry.
+        # SIGKILL: the compiler handles SIGTERM itself, which can take minutes while its pages keep being dropped.
+        # It writes to a temporary file and renames it, so no partial object is left behind.
         pids = compiler_pids(self.process.pid)
         if pids:
           self.triggered = True
           print(f"Low memory ({available:.0f} MB available) for {now - low_since:.0f}s; stopping {len(pids)} compilers")
           for pid in pids:
             try:
-              os.kill(pid, signal.SIGTERM)
+              os.kill(pid, signal.SIGKILL)
             except OSError:
               pass
         low_since = None
