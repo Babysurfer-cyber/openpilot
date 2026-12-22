@@ -294,6 +294,7 @@ def test_panel_snapshot_uses_xspdtype_and_msxy_carrot_man_defaults(hud_module):
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer.set_speed = 100.0
+  renderer._vehicle_route_until = 0.0
   carrot_man = SimpleNamespace(xSpdLimit=80, xSpdType=1, activeCarrot=2, desiredSpeed=72, desiredSource="cam",
                                nRoadLimitSpeed=90, nGoPosDist=0, trafficState=2, xTurnInfo=0)
   class SM(dict):
@@ -927,6 +928,7 @@ def panel(hud_module, monkeypatch):
   renderer._auto_mode_log_last = ""
   renderer._door_open_last = False
   renderer._door_open_start = 0.0
+  renderer._vehicle_route_until = 0.0
   renderer._n_go_pos_dist = 0
   renderer._longitudinal_personality = 1
   renderer._signal_assist_mode = 0
@@ -1006,9 +1008,13 @@ def test_speed_limit_box_cam_or_limit(panel, snap_kwargs, label, value, box):
 
 
 @pytest.mark.parametrize("snap_kwargs, text, fill", [
-  ({}, "APN", (0, 122, 255, 210)),   # ms-xy default road limit 30 counts as a navigation decel source
-  ({"n_road_limit": 0, "x_turn_info": 1}, "APN", (0, 122, 255, 210)),
-  ({"n_road_limit": 0, "cs_limit": 50}, "APN", (0, 122, 255, 210)),
+  ({"n_road_limit": 0, "vehicle_route": True}, "APN", (0, 122, 255, 210)),
+  ({"n_road_limit": 0, "active_carrot": 1, "vehicle_route": True}, "APN", (0, 122, 255, 210)),
+  # without a stock navigation destination a limit, camera or turn only shows the white box
+  ({}, "APN", (255, 255, 255, 190)),   # ms-xy default road limit 30 counts as a navigation decel source
+  ({"n_road_limit": 0, "x_turn_info": 1}, "APN", (255, 255, 255, 190)),
+  ({"n_road_limit": 0, "x_spd_limit": 80}, "APN", (255, 255, 255, 190)),
+  ({"n_road_limit": 0, "cs_limit": 50, "active_carrot": 1}, "APN", (255, 255, 255, 190)),
   ({"n_road_limit": 0, "active_carrot": 2}, "APN", (255, 255, 255, 190)),
   ({"n_road_limit": 0, "active_carrot": 1}, "APM", (255, 255, 255, 190)),
   ({"n_road_limit": 0, "active_carrot": 0}, None, None),
@@ -1088,11 +1094,12 @@ def test_driving_mode_badge_colors(panel, mode, atc, text, fill, text_color):
   assert (panel.renderer._driving_mode_badge(mode)[2].a == 0) == (mode == 5)
 
 
-def panel_state_sm(mode=5, road="", log="", carrot_cruise=0, door=False, go_pos=0):
+def panel_state_sm(mode=5, road="", log="", carrot_cruise=0, door=False, go_pos=0, vehicle_route=False):
   return PanelSM(alive={"carrotMan": True},
                  longitudinalPlan=SimpleNamespace(myDrivingMode=mode),
                  carrotMan=SimpleNamespace(szPosRoadName=road, nGoPosDist=go_pos),
-                 carState=SimpleNamespace(carrotCruise=carrot_cruise, logCarrot=log, doorOpenAny=door))
+                 carState=SimpleNamespace(carrotCruise=carrot_cruise, logCarrot=log, doorOpenAny=door,
+                                          vehicleNaviRouteActive=vehicle_route))
 
 
 def step_panel(panel, sm, ticks=1.0):
@@ -1165,6 +1172,28 @@ def test_cruise_number_cc_and_disengaged_text(panel):
   r._engaged = True
   step_panel(panel, panel_state_sm(mode=3))
   assert r._cruise_text == "62"
+
+
+def test_stock_navigation_route_survives_a_short_recalculation(panel):
+  r = panel.renderer
+
+  def route():
+    return r._read_panel_snapshot().vehicle_route
+
+  step_panel(panel, panel_state_sm())
+  assert not route()
+  step_panel(panel, panel_state_sm(vehicle_route=True))
+  assert route()
+  # the 2 s recalculation gap never changes the colour; a cancelled route ends after the hold
+  panel.clock[0] += 2.0
+  step_panel(panel, panel_state_sm())
+  assert route()
+  panel.clock[0] += 7.9
+  step_panel(panel, panel_state_sm())
+  assert route()
+  panel.clock[0] += 0.2
+  step_panel(panel, panel_state_sm())
+  assert not route()
 
 
 def test_door_open_start_and_go_pos_distance_are_tracked(panel):

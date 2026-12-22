@@ -100,6 +100,8 @@ def _alpha(color: rl.Color, alpha: int) -> rl.Color:
 AUTO_MODE_LOG_PREFIXES = ("Auto congestion cap:", "Auto target change:", "Auto speed:", "Tollgate IN:")
 AUTO_BLINK_FRAMES = 60
 CRUISE_PUMP_FRAMES = 5
+# The stock navigation drops its route for about 2 s every 5 minutes while it recalculates.
+VEHICLE_ROUTE_HOLD_S = 10.0
 
 
 @dataclass
@@ -127,6 +129,7 @@ class PanelSnapshot:
   traffic_state_carrot: int = 0
   wifi: bool = False
   door_open: bool = False
+  vehicle_route: bool = False
 
 
 class HudRenderer(Widget):
@@ -182,6 +185,7 @@ class HudRenderer(Widget):
     self._auto_text_hidden = False
     self._door_open_last = False
     self._door_open_start = 0.0
+    self._vehicle_route_until = 0.0
     self._n_go_pos_dist = 0
     self._panel_max_x = 2160.0
     self._signal_display_reader = SignalDisplayReader()
@@ -371,6 +375,9 @@ class HudRenderer(Widget):
     if door_open and not self._door_open_last:
       self._door_open_start = time.monotonic()
     self._door_open_last = door_open
+
+    if car_state.vehicleNaviRouteActive:
+      self._vehicle_route_until = time.monotonic() + VEHICLE_ROUTE_HOLD_S
 
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
@@ -619,7 +626,7 @@ class HudRenderer(Widget):
   def _read_panel_snapshot(self) -> PanelSnapshot:
     """One read of every message the ms-xy drawHud panel uses (DrawCarrot::updateState/drawHud)."""
     sm = ui_state.sm
-    snap = PanelSnapshot(v_cruise=float(self.set_speed))
+    snap = PanelSnapshot(v_cruise=float(self.set_speed), vehicle_route=time.monotonic() < self._vehicle_route_until)
     try:
       cs = sm["carState"]
       snap.carrot_cruise = int(cs.carrotCruise) > 0
@@ -764,14 +771,14 @@ class HudRenderer(Widget):
     # traffic lights in the old gear box slot: always drawn, 10% when off, 1.4x when the app reports the light
     self._draw_carrot_traffic_light(bx, by, snap)
 
-    # APN: blue while a limit, camera, bump or turn can slow the car
+    # APN: blue only while the stock navigation has a destination (driver's choice; ms-xy: any limit, camera or turn)
     dx = bx + 200
     dy = by + 175
     has_navi_decel = snap.n_road_limit > 0 or snap.x_spd_limit > 0 or snap.cs_limit > 0 or snap.x_turn_info > 0
-    if has_navi_decel:
+    if snap.vehicle_route:
       self._rbox(dx - 55, dy - 38, 110, 48, _alpha(MSXY.BLUE, 210), 15, 2)
       self._text("APN", dx, dy, 35, rl.WHITE)
-    elif snap.active_carrot >= 2:
+    elif has_navi_decel or snap.active_carrot >= 2:
       self._rbox(dx - 55, dy - 38, 110, 48, rl.Color(255, 255, 255, 190), 15, 2)
       self._text("APN", dx, dy, 35, rl.WHITE)
     elif snap.active_carrot >= 1:
