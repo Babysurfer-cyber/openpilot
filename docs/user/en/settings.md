@@ -119,7 +119,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **201 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **202 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -128,7 +128,7 @@ The ms-xy1.0 `carrot_settings.json` has **201 parameters**, all shown in the men
 | Vehicle & Hardware | 22 | Hyundai·Kia, Indicator Control, CANFD·HDA, Radar, Camera & Chimes, Vehicle Aux, Device Hardware |
 | Display | 31 | On-screen Info, Path Display, Brightness & View, External HUD |
 | System | 9 | Record & Power, Camera, Network & Map, Sound, Software |
-| wip | 7 | Under test |
+| wip | 8 | Under test |
 
 ## ATC · Auto Turn
 
@@ -529,7 +529,8 @@ Items in the wip menu are features under test. Their defaults are off or have no
 
 | Section | Parameter | Title | Default | Range |
 |---|---|---|---:|---|
-| Under test | `VehicleNaviHighwayFork` | Stock navi highway exit/fork | 1 | 0~2 (±1) |
+| Under test | `ModelDecelRatio` | Model longitudinal deceleration ratio % | 0 | 0~200 (±1) |
+|  | `VehicleNaviHighwayFork` | Stock navi highway exit/fork | 1 | 0~2 (±1) |
 |  | `VehicleNaviRouteCurve` | Stock navi route curve slowdown | 1 | 0~3 (±1) |
 |  | `VehicleNaviRouteCurveTime` | Stock navi curve arrival time | 2 | 0~10 (±1) |
 |  | `VehicleNaviRouteCurveReserve` | Stock navi curve response reserve | 0 | 0~1 (±1) |

@@ -19,6 +19,7 @@ from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DIS
 from openpilot.selfdrive.carrot.route_congestion_cruise import traffic_snapshot_reason
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
                                                      GuidanceOdometer, atc_turn_done_type)
+from openpilot.selfdrive.carrot.model_decel import model_decel_target
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
@@ -347,6 +348,7 @@ class CarrotServ:
     self.vehicleNaviRouteCurveTime = float(min(10, max(0, self._get_int_param("VehicleNaviRouteCurveTime", 2))))
     # 0 off (default), 1 start stock-route curve approaches earlier by the planner's decel build-up (all road classes).
     self.vehicleNaviRouteCurveReserve = min(1, max(0, self._get_int_param("VehicleNaviRouteCurveReserve", 0)))
+    self.model_decel_ratio = self._get_int_param("ModelDecelRatio", 0)
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
     self.is_metric = self.params.get_bool("IsMetric")
@@ -1935,6 +1937,12 @@ class CarrotServ:
       model_turn_speed = max(30.0, max(sm['modelV2'].meta.modelTurnSpeed, self.autoCurveSpeedLowerLimit) * 1.25)
       if model_turn_speed < 200 and abs(vturn_speed) < 0:
         speed_n_sources.append((model_turn_speed, "MODEL"))
+
+    # Model longitudinal action is independent of turn-speed prediction and driving mode.
+    if self.model_decel_ratio and CS is not None and sm.valid["carState"]:
+      target = model_decel_target(sm, current_time, v_ego_kph, self.model_decel_ratio)
+      if target is not None:
+        speed_n_sources.append((target, "MODEL"))
 
     desired_speed, source = min(speed_n_sources, key=lambda x: x[0])
     # =========================================================
