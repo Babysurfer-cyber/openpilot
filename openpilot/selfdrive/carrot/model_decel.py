@@ -1,31 +1,65 @@
 """Indirect use of the model longitudinal action through Carrot speed arbitration."""
 import math
 
-PROJECTION_S = 1.5  # Same conversion interval as the planner's cut-in speed target.
+# The planner closes a gap to a speed cap slowly, so the cap has to look further ahead than the deceleration it should
+# cause: with 1.5 s the car did about half of what the model asked for, with 2.5 s about as much (planner simulation).
+PROJECTION_S = 2.5
 MAX_AGE_S = 0.25
+# The request hovers around 0 while cruising. Without this band the cap switched on and off about every second.
+ON_ACCEL = -0.3
+OFF_ACCEL = -0.1
+# In the last metres of a stop the request fades to about 0 while the model still reports the stop.
+STOP_MAX_KPH = 10.
 
 
-def model_decel_target(sm, now, ego_kph, percent):
-  """Return a deceleration-only speed candidate in km/h, or None."""
-  if not (0 < percent <= 200 and math.isfinite(ego_kph) and ego_kph > 0):
+def _model_request(sm, now):
+  """(desiredAcceleration, shouldStop) of a current model frame while openpilot controls the speed, or None."""
+  # A cap below the current speed would otherwise switch the cruise on by itself (AutoCruiseControl).
+  if not (sm.alive['carState'] and sm.valid['carState'] and sm.alive['carControl'] and sm['carControl'].longActive):
     return None
   if not (sm.alive['modelV2'] and sm.valid['modelV2'] and 0 <= now - sm.recv_time['modelV2'] <= MAX_AGE_S):
     return None
   model = sm['modelV2']
   if not model.timestampEof or not 0 <= now - model.timestampEof * 1e-9 <= MAX_AGE_S:
     return None
-
   # desiredVelocity is the maximum of the plan in this fork. Use the
   # longitudinal action, never the lateral/turn speed or a cruise setpoint.
   accel = model.action.desiredAcceleration
-  if not math.isfinite(accel) or accel >= 0:
-    return None
-  projected = max(0., ego_kph + accel * PROJECTION_S * 3.6)
-  target = projected * percent / 100.
-  # Only a confirmed stop can produce a zero speed cap. Never turn a stop
-  # prediction alone into an immediate zero-speed demand at cruising speed.
-  if model.action.shouldStop and projected < 1.:
-    target = 0
-  else:
-    target = max(1, round(target))
-  return target if target < min(ego_kph, 200.) else None
+  return (accel, model.action.shouldStop) if math.isfinite(accel) else None
+
+
+class ModelDecel:
+  """Deceleration-only speed candidate in cluster km/h, the unit of carrot_serv's other speed sources."""
+
+  def __init__(self):
+    self.active = False
+
+  def update(self, sm, now, percent):
+    request = _model_request(sm, now) if 0 < percent <= 200 else None
+    if request is None:
+      self.active = False
+      return None
+    accel, should_stop = request
+    car_state = sm['carState']
+    ego_kph = car_state.vEgo * 3.6
+    if not (math.isfinite(ego_kph) and ego_kph >= 0):
+      self.active = False
+      return None
+
+    # The only zero cap: the model reports a stop at walking pace. It holds until the model wants to go again. A stop
+    # behind a lead stays with the radar, which also decides when to follow the lead away.
+    if should_stop and ego_kph < STOP_MAX_KPH and not sm['radarState'].leadOne.status:
+      self.active = True
+      return 0.
+
+    if accel <= ON_ACCEL:
+      self.active = True
+    elif accel >= OFF_ACCEL:
+      self.active = False
+    target = max(0., ego_kph + accel * PROJECTION_S * 3.6) * percent / 100.
+    if not self.active or target >= ego_kph:
+      return None
+    # The planner multiplies the cruise speed by vCluRatio (vEgo / cluster speed); undo it as it applies it.
+    ratio = car_state.vCluRatio
+    target = max(1., target / ratio if ratio > 0.5 else target)
+    return target if target < 200. else None
