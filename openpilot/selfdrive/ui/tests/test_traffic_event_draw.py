@@ -129,7 +129,7 @@ def test_box_right_of_the_stock_navigation_box_with_the_rect_offset(raylib_calls
   painter = Painter()
   hud.draw(painter, view(30, 30), te.STOCK_BOX, True, True)
 
-  bx, by = 30 + 20 + 330 + 12, 30 + 116
+  bx, by = 30 + 20 + 330 + 12, 30 + te.STOCK_BOX.y
   assert painter.calls[0] == ("rbox", bx, by, 270, 150, (0, 0, 0, 120), 30, 2)
   name, distance = painter.calls[-2:]
   assert name == ("text", "사고", bx + 14 + 84 + 12, by + 48, 42.0, (255, 59, 59, 255), "left_center")

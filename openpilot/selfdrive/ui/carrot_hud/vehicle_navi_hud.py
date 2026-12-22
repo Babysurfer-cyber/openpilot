@@ -6,30 +6,22 @@ from enum import IntEnum
 SAFE_BAR_X = 20
 SAFE_BAR_Y = 24
 SAFE_BAR_H = 80
-SAFE_BAR_GAP = 12  # between the route bar and the stock-navigation box
+SAFE_BAR_GAP = 12  # between the bars and the stock-navigation box
 
-# The stock-navigation box keeps the position it has below the route bar whether or not the bar is drawn,
-# so the bar appearing or disappearing never moves it.
+# The stock-navigation traffic bar: the look and size of the SafeGuiding bar on a fixed 2 km scale, right below the
+# CarrotNavi route bar (the SafeGuiding bar here, the compact panel in turn_info_hud).
+TRAFFIC_BAR_Y = SAFE_BAR_Y + SAFE_BAR_H + SAFE_BAR_GAP
+TRAFFIC_BAR_SCALE_M = 2000
+TRAFFIC_BAR_MARKS_M = (100, 200)
+TRAFFIC_BAR_STEP_M = 5  # distances are drawn in these steps (a pixel is 3.5 m), so the HUD layer is not repainted for less
+
+# The stock-navigation box keeps the position it has below both bars whether or not they are drawn, so a bar
+# appearing or disappearing never moves it.
 BOX_X = SAFE_BAR_X
-BOX_Y = SAFE_BAR_Y + SAFE_BAR_H + SAFE_BAR_GAP
+BOX_Y = TRAFFIC_BAR_Y + SAFE_BAR_H + SAFE_BAR_GAP
 BOX_W = 330
 BOX_H = 150
 ICON_SIZE = 128
-
-# The stock-navigation traffic bar: the look and size of the SafeGuiding bar on a fixed 4 km scale (the horizon the
-# stock navigation describes), drawn right below whatever CarrotNavi or stock-navigation HUD is at the top left.
-TRAFFIC_BAR_SCALE_M = 4000
-TRAFFIC_BAR_MARKS_M = (1000, 2000, 3000)
-TRAFFIC_BAR_STEP_M = 5  # distances are drawn in these steps (a pixel is 7 m), so the HUD layer is not repainted for less
-
-
-def traffic_bar_y(panel_bottom: int | None, box_shown: bool) -> int:
-  """panel_bottom: lower edge of the compact CarrotNavi panel, None without it. box_shown: the stock-navigation box
-  or the traffic event box beside it is drawn. Without either, the bar sits where it is right below the SafeGuiding
-  bar, whether or not that bar is drawn."""
-  if panel_bottom is not None:
-    return panel_bottom + SAFE_BAR_GAP
-  return BOX_Y + BOX_H + SAFE_BAR_GAP if box_shown else BOX_Y
 
 
 def traffic_sections(level: int, level_end: float, next_level: int, next_end: float) -> list[tuple[int, int, int]]:

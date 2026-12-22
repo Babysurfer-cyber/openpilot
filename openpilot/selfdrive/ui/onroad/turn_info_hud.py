@@ -1,6 +1,6 @@
 """ms-xy TurnInfoDrawer (carrot.cc): the compact CarrotNavi HUD at the top left (maneuver icon, distance, arrival
-time, remaining distance, route bar), the SafeGuiding 1 km traffic bar, the stock-navigation ATC box and the
-stock navigation's own 4 km traffic bar below them.
+time, remaining distance, route bar), the SafeGuiding 1 km traffic bar, the stock navigation's own 2 km traffic
+bar right below either of them, and the stock-navigation ATC box below the bars.
 
 update() runs on every UI frame, so the cluster lane blink (uiDebug.atcLaneDirection/atcIconVisible) follows the
 icon even on frames that reuse the HUD layer; draw() only paints the state of the last update. Display only.
@@ -409,12 +409,12 @@ class TurnInfoHud:
       segment.start_m, segment.length_m = clipped.start_m, clipped.length_m
     self._route_state = preview
     self.frame.safe_bar = self._route_bar(True)
-    # A stock-navigation turn sits below the bar, where it also is without the bar.
+    # A stock-navigation turn sits below the bars, where it also is without them.
     self._vehicle_navi_turn(sm, width)
 
   # ---- paint ----------------------------------------------------------------------------------------------------
 
-  def draw(self, painter, rect, is_metric: bool, korean: bool, traffic_event_shown: bool = False) -> None:
+  def draw(self, painter, rect, is_metric: bool, korean: bool) -> None:
     """Coordinates are ms-xy's, relative to the camera view inside the border (the HUD rect)."""
     frame = self.frame
     ox, oy = int(rect.x), int(rect.y)
@@ -422,13 +422,12 @@ class TurnInfoHud:
       self._draw_traffic_box(painter, frame.safe_bar, ox, oy + vehicle_navi_hud.SAFE_BAR_Y, "1km" if is_metric else "0.6mi")
     if frame.panel is not None:
       self._draw_panel(painter, frame.panel, ox, oy, is_metric, korean)
+    if frame.vnavi_traffic is not None:
+      y = vehicle_navi_hud.TRAFFIC_BAR_Y if frame.panel is None else PANEL_Y + PANEL_H + vehicle_navi_hud.SAFE_BAR_GAP
+      label = f"{'순정' if korean else 'OEM'} {'2km' if is_metric else '1.2mi'}"
+      self._draw_traffic_box(painter, frame.vnavi_traffic, ox, oy + y, label)
     if frame.vnavi is not None:
       self._draw_vehicle_navi(painter, frame.vnavi, ox, oy, is_metric)
-    if frame.vnavi_traffic is not None:
-      y = vehicle_navi_hud.traffic_bar_y(None if frame.panel is None else PANEL_Y + PANEL_H,
-                                         frame.vnavi is not None or traffic_event_shown)
-      label = f"{'순정' if korean else 'OEM'} {'4km' if is_metric else '2.5mi'}"
-      self._draw_traffic_box(painter, frame.vnavi_traffic, ox, oy + y, label)
 
   def _draw_traffic_box(self, painter, bar: RouteBar, ox: int, y: int, label: str) -> None:
     """A traffic bar of fixed length from the car, in its own box, with the length at its right end."""

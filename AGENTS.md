@@ -30,7 +30,8 @@
 
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
-  4 km bar below the CarrotNavi route bar. Display and log only: the owner is
+  2 km bar right below the CarrotNavi route bar, above the stock-navigation box
+  (the log keeps the received 4 km). Display and log only: the owner is
   checking it on the road before deciding whether Auto Mode may use it, so no
   speed or cruise code reads it. DISTANCE*5 is the END of the next section
   from the car, not its length. A horizon reset voids the last frame.

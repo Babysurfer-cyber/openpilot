@@ -590,7 +590,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   monkeypatch.setattr(renderer, "_refresh_hud_params", lambda now: calls.append(("params", now)))
   monkeypatch.setattr(renderer, "_draw_tpms", lambda rect: calls.append("tpms"))
   renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: None, traffic_event_anchor="anchor"),
-                                        draw=lambda painter, rect, metric, korean, event_shown: calls.append("navigation"))
+                                        draw=lambda painter, rect, metric, korean: calls.append("navigation"))
   renderer._traffic_event = SimpleNamespace(key=lambda: None, draw=lambda painter, rect, anchor, korean, metric:
                                             calls.append(f"event:{anchor}"))
   monkeypatch.setattr(renderer, "_draw_lane_info_hud", lambda rect: calls.append("lanes"))

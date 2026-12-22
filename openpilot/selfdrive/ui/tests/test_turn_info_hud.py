@@ -298,7 +298,7 @@ def stock_traffic(level=1, level_end=1000.0, next_level=3, next_end=1500.0, *, v
 def test_stock_traffic_bar_follows_car_state_whatever_carrot_navi_does(navi, man):
   frame = hud.TurnInfoHud().update(stock_traffic(navi=navi, man=man), 10.0, WIDTH)
   bar = frame.vnavi_traffic
-  assert bar.state == Snapshot(True, 4000, 0, 4000, 0.0) and bar.marks_m == (1000, 2000, 3000)
+  assert bar.state == Snapshot(True, 2000, 0, 2000, 0.0) and bar.marks_m == (100, 200)
   assert bar.segments == [hud.Segment(0.0, 1000.0, 1), hud.Segment(1000.0, 500.0, 3)]
   assert not bar.safe_marks and bar.atc_fraction is None
   # The CarrotNavi bars themselves are untouched.
@@ -519,34 +519,36 @@ def test_safe_bar_and_stock_box_paint_with_the_rect_offset(raylib_calls):
   assert [c[0] for c in painter.calls[3:]] == ["rbox", "text"] and painter.calls[-1][1] == "1.0 mi"
 
 
-def test_stock_traffic_bar_paints_like_the_safe_bar_below_the_drawn_hud(raylib_calls):
-  bar = hud.RouteBar(Snapshot(True, 4000, 0, 4000, 0.0), [hud.Segment(0.0, 1000.0, 1), hud.Segment(1000.0, 500.0, 3)],
-                     marks_m=(1000, 2000, 3000))
+def test_stock_traffic_bar_paints_like_the_safe_bar_right_below_the_route_bar(raylib_calls):
+  bar = hud.RouteBar(Snapshot(True, 2000, 0, 2000, 0.0), [hud.Segment(0.0, 1000.0, 1), hud.Segment(1000.0, 500.0, 3)],
+                     marks_m=(100, 200))
   safe = hud.RouteBar(Snapshot(True, 1000, 0, 1000, 0.0), [], None, True)
   panel = hud.CompactPanel(go_pos_dist_m=12000, go_pos_time_s=900)
   box = hud.VehicleNaviBox(vehicle_navi_hud.Icon.TURN_L, True, 1.0, 800)
 
-  def paint(event=False, metric=True, korean=True, **drawn):
+  def paint(metric=True, korean=True, **drawn):
     raylib_calls.clear()
     turn_info = hud.TurnInfoHud()
     turn_info.frame = hud.Frame(vnavi_traffic=bar, **drawn)
     painter = Painter()
-    turn_info.draw(painter, rect(10, 20), metric, korean, event)
-    return painter.calls[-3:]
+    turn_info.draw(painter, rect(10, 20), metric, korean)
+    return painter.calls
 
-  outer, base, label = paint(safe_bar=safe)
+  outer, base, label = paint(safe_bar=safe)[-3:]
   assert outer[:5] == ("rbox", 30, 20 + 116, 640, 80)
   assert base[:5] == ("rbox", 67, 20 + 159, 566, 20)
-  assert label == ("text", "순정 4km", 10 + 623, 20 + 148, 22, "right_bottom", 2.0)
-  assert paint(metric=False, korean=False)[2][1] == "OEM 2.5mi"
+  assert label == ("text", "순정 2km", 10 + 623, 20 + 148, 22, "right_bottom", 2.0)
+  assert paint(metric=False, korean=False)[2][1] == "OEM 1.2mi"
   rects = [c for c in raylib_calls if c[0] == "rect"]
-  assert [(c[1], c[3]) for c in rects] == [(67, 142), (209, 70)]
+  assert [(c[1], c[3]) for c in rects] == [(67, 283), (350, 142)]
   assert same_color(rects[0][5], hud.CONGESTION_COLORS[1]) and same_color(rects[1][5], hud.CONGESTION_COLORS[3])
-  assert [c[1] for c in raylib_calls if c[0] == "line"] == [209, 350, 492]
+  assert [c[1] for c in raylib_calls if c[0] == "line"] == [95, 124]
 
-  def top(**kwargs):
-    return paint(**kwargs)[0][2] - 20
+  def boxes(**drawn):
+    return [(c[2] - 20, c[2] - 20 + c[4]) for c in paint(**drawn) if c[0] == "rbox" and c[4] >= 80]
 
-  assert top() == 116  # nothing else drawn: the place below the SafeGuiding bar
-  assert top(vnavi=box) == top(safe_bar=safe, event=True) == 278  # below the stock box / the traffic event box
-  assert top(panel=panel) == top(panel=panel, event=True) == 289  # below the CarrotNavi panel; the event box is beside it
+  # Always right below the CarrotNavi route bar; the stock-navigation box is below it and never moves either.
+  assert boxes() == [(116, 196)]
+  assert boxes(safe_bar=safe, vnavi=box) == [(24, 104), (116, 196), (208, 358)]
+  assert boxes(vnavi=box) == [(116, 196), (208, 358)]
+  assert boxes(panel=panel) == [(24, 277), (289, 369)]

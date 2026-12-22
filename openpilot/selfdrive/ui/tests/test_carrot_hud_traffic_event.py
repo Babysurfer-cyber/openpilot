@@ -38,11 +38,13 @@ def test_layout():
   fb_w = 2160
   # SafeGuiding / stock navigation: right of the stock box, same top and height.
   b = hud.box(hud.STOCK_BOX, fb_w)
-  assert (b.x, b.y, b.w, b.h) == (20 + 330 + 12, 116, 270, 150)
+  assert (b.x, b.y, b.w, b.h) == (20 + 330 + 12, 208, 270, 150)
   assert b.x == hud.STOCK_BOX.x + hud.STOCK_BOX.w + hud.GAP and b.y == hud.STOCK_BOX.y and b.h == hud.STOCK_BOX.h
   assert not overlap(b, hud.STOCK_BOX)
   safe_bar = Rect(vehicle_navi_hud.SAFE_BAR_X, vehicle_navi_hud.SAFE_BAR_Y, 640, vehicle_navi_hud.SAFE_BAR_H)
   assert not overlap(b, safe_bar)
+  traffic_bar = Rect(vehicle_navi_hud.SAFE_BAR_X, vehicle_navi_hud.TRAFFIC_BAR_Y, 640, vehicle_navi_hud.SAFE_BAR_H)
+  assert not overlap(b, traffic_bar) and not overlap(safe_bar, traffic_bar)
   assert b.x + b.w <= safe_bar.x + safe_bar.w  # within the bar's width
   # The three-digit current speed (283 px, centered) keeps clear of the box.
   speed = Rect(fb_w // 2 - 142, 60, 284, 150)
