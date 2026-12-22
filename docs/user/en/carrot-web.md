@@ -161,6 +161,23 @@ notice for physical validation limits of each installation path.
 
 In **Tools → Bluetooth** (Bluetooth connections) choose a use for each device: a Bluetooth remote or the OBD2 dongle.
 
+Remote buttons follow the same rules as the wheel buttons and the indicator lever. They are accepted only with valid CAN in D, and the wheel buttons and the lever have priority.
+
+| Remote action | What it does |
+| --- | --- |
+| Cruise +/− | The same speed steps as the wheel +/−. Engages when cruise is off, but not with the brake or gas pressed, a large steering angle, AVH or the parking brake. |
+| Long +/− | 30 km/h steps, about one a second while held |
+| Cruise cancel | Disengages openpilot. The automatic cruise setting does not turn it back on. |
+| Gap, LFA | The same as the wheel buttons |
+| Carrot Cruise | Each press turns it on or off. Off returns to the saved speed. |
+| Paddle decel | Cruise off and ready with paddle deceleration (the same as `PaddleMode` 2) |
+| Lane change left/right | Turns the signal on, waits until it is really lit, then changes lanes under the lever one-touch conditions (torque, blind spot, lane line and delay settings). Canceled if the signal is not seen within 3 seconds. |
+| Indicator left/right | Three flashes only. Never changes lanes. |
+
+- The lane change and indicator buttons need **Panda/SPAS Indicator Output** (`CanfdBlinkerKick`) to be on.
+- Using the indicator lever or hazard lights, or steering the other way, ends the lane change at once. One press is one lane.
+- Holding a button never turns a disengaged cruise back on.
+
 - Plug a Bluetooth ELM327 dongle into the OBD port and close the phone app. The dongle accepts one device at a time.
 - Stationary with cruise off, scan and press `Use as OBD2 dongle`. A BLE dongle needs no pairing.
   A dongle that asked your phone for a PIN uses `Use as OBD2 dongle (PIN pairing)`.

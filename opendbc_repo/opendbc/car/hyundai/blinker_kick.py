@@ -430,8 +430,10 @@ class BlinkerKick:
 
   # ---------------------------------------------------------------- update
   def update(self, now_nanos: int, frame: int, CS, request: int, engaged: bool, stopped: bool,
-             lamps: tuple[bool, bool, bool]) -> list[CanData]:
+             lamps: tuple[bool, bool, bool], driver_request: bool = False) -> list[CanData]:
     """`request`: OFF/LEFT/RIGHT from the ATC policy. `engaged`: openpilot may signal for itself now.
+    `driver_request`: the request is the driver's (Bluetooth remote). It needs no engagement and ends with the request:
+    a tap at a standstill or with the wheel turned is not kept on.
     `stopped`: engaged and slow enough to be waiting. `lamps`: raw (left, right, valid) lamp feedback.
     Returns the frames to send."""
     if not self.configured:
@@ -492,8 +494,12 @@ class BlinkerKick:
       # a request still in its UDS handshake has not lit a lamp and must not survive its cancellation.
       lamp_on = bool(lamps[2] and ((self.side == LEFT and lamps[0]) or (self.side == RIGHT and lamps[1])))
       confirmed_side = self.side if lamps[2] and (self.lamp_confirmed or lamp_on) else OFF
-      want = self.signal_hold.update(now, model, confirmed_side, stopped, float(out.steeringAngleDeg),
-                                     driver_active or hazard)
+      if driver_request:
+        self.signal_hold.reset()
+        want = request if request in (LEFT, RIGHT) else OFF
+      else:
+        want = self.signal_hold.update(now, model, confirmed_side, stopped, float(out.steeringAngleDeg),
+                                       driver_active or hazard)
       if want == OFF:
         self.consumed = OFF
 

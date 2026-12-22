@@ -98,7 +98,7 @@ class Sim:
     phase_on = (self.t % 0.8) < 0.4
     return (lit == LEFT and phase_on, lit == RIGHT and phase_on)
 
-  def step(self, request=OFF, engaged=True, stopped=False, lamp_valid=True):
+  def step(self, request=OFF, engaged=True, stopped=False, lamp_valid=True, driver_request=False):
     frames = []
     if self.frame % 2 == 0:
       if self.stock_on:
@@ -113,7 +113,8 @@ class Sim:
     self.kick.observe([(int(self.t * 1e9), frames)])
     left, right = self.lamps()
     self.out.leftBlinker, self.out.rightBlinker = left, right
-    out = self.kick.update(int(self.t * 1e9), self.frame, self.CS, request, engaged, stopped, (left, right, lamp_valid))
+    out = self.kick.update(int(self.t * 1e9), self.frame, self.CS, request, engaged, stopped, (left, right, lamp_valid),
+                           driver_request=driver_request)
     for f in out:
       if f.address == SPAS2 and f.dat[16] >> 5 in (LEFT, RIGHT):
         self.lit_side, self.lit_until = f.dat[16] >> 5, self.t + 0.5
@@ -460,6 +461,68 @@ def test_wrong_side_lamp_already_on_blocks_the_start():
   s.lamp_source = lambda t: (True, True)
   s.run(0.5)
   assert spas(s.run(1., request=LEFT)) == []
+
+
+# ---------------------------------------------------------------- Bluetooth remote (driver_request)
+
+def test_remote_request_needs_no_engagement_but_keeps_the_other_conditions():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  assert set(directions(s.run(1., request=LEFT, engaged=False, driver_request=True))) == {LEFT}
+  s.lever = 2
+  s.run(0.1, request=LEFT, engaged=False, driver_request=True)
+  assert s.kick.ended == "driver"
+
+  for change in ({"lever_valid": False}, {"stock_on": False}, {"gear": GearShifter.reverse}, {"lever": 1}):
+    s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+    s.out.gearShifter = change.pop("gear", GearShifter.drive)
+    for key, value in change.items():
+      setattr(s, key, value)
+    s.run(0.5)
+    assert spas(s.run(1., request=LEFT, engaged=False, driver_request=True)) == []
+
+
+@pytest.mark.parametrize("stopped,wheel", [(True, 0.), (False, 90.)])
+def test_remote_signal_is_not_kept_after_its_request(stopped, wheel):
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  s.out.vEgo = 0. if stopped else 5.
+  s.out.steeringAngleDeg = wheel
+  assert spas(s.run(1., request=LEFT, stopped=stopped, driver_request=True))
+  s.run(0.05, request=OFF, stopped=stopped)
+  assert s.kick.ended == "request_ended"
+  assert spas(s.run(2., request=OFF, stopped=stopped)) == []
+
+
+def test_remote_side_change_waits_for_the_first_lamp_to_go_dark():
+  s = Sim(**{bk.MODE_PARAM: bk.MODE_PIGGYBACK})
+  s.run(0.5)
+  dark_at = s.t + 1.5  # carState's blinker: the left lamp is reported until 0.5 s after its last flash
+  s.lamp_source = lambda t: (100.6 <= t < dark_at, False)
+  s.run(1., request=LEFT)
+  assert s.kick.side == LEFT
+  assert directions(s.run(dark_at - s.t - 0.05, request=RIGHT, driver_request=True)) == []
+  assert set(directions(s.run(1., request=RIGHT, driver_request=True))) == {RIGHT}
+
+
+@pytest.mark.parametrize("remote,atc,enabled,expected", [
+  (0, 0, True, (OFF, True, False)), (0, 1, True, (LEFT, True, False)), (2, 1, True, (RIGHT, True, True)),
+  (1, 0, False, (LEFT, False, True)), (0, 2, False, (RIGHT, False, False)),
+])
+def test_carcontroller_gives_the_remote_priority_over_atc(remote, atc, enabled, expected, monkeypatch):
+  from opendbc.car.hyundai import carcontroller
+  calls = []
+
+  def update(_now, _frame, _cs, request, engaged, _stopped, _lamps, driver_request=False):
+    calls.append((request, engaged, driver_request))
+    return []
+  monkeypatch.setattr(carcontroller, "read_blinker_feedback", lambda *_: (False, False, True, None))
+  controller = NS(blinker_kick=NS(configured=True, update=update), frame=0)
+  cs = NS(out=NS(vEgo=20.), MD=NS(meta=NS(remoteBlinker=remote, atcBlinker=atc)), MD_valid=True)
+  carcontroller.CarController._update_blinker_kick(controller, NS(enabled=enabled, latActive=enabled), cs, 0)
+  cs.MD_valid = False  # a stopped model requests nothing
+  carcontroller.CarController._update_blinker_kick(controller, NS(enabled=enabled, latActive=enabled), cs, 0)
+  assert calls == [expected, (OFF, enabled, False)]
 
 
 # ---------------------------------------------------------------- SignalHold

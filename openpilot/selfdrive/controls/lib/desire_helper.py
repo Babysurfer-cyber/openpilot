@@ -29,6 +29,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
+from openpilot.selfdrive.controls.lib.desire_lib.remote_signal import RemoteSignal
 from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TYPES, AtcTurnTracker
 from openpilot.selfdrive.controls.lib.desire_lib.blinker_owner import SOURCE_ATC, SOURCE_OVERTAKE, BlinkerOwnership
 
@@ -188,6 +189,12 @@ class DesireHelper:
     self.stalk_max_level = 0
     self.one_touch_triggered = False
     self.one_touch_lamp_guard = OneTouchLampGuard()
+    # 블루투스 리모컨의 방향지시등·차선변경 버튼(remote_signal.py). 차선변경 버튼은 램프가 켜진 프레임에 레버 원터치와
+    # 같은 요청이 됩니다. taps는 그 요청을 레버 카운트처럼 세어 같은 방향의 다음 차로 요청도 구분합니다.
+    self.remote_signal = RemoteSignal()
+    self.remote_left_taps = 0
+    self.remote_right_taps = 0
+    self.remote_blinker = 0  # modelV2.meta.remoteBlinker: 0 없음, 1 좌, 2 우
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     # BSD로 취소한 입력은 새로운 레버 조작/ATC 요청 전까지 다시 사용하지 않습니다.
@@ -708,8 +715,18 @@ class DesireHelper:
     self._make_model_turn_speed(modeldata)
 
     # ▼▼▼ [수정] 깜빡이 레버 물리 상태(Debounce) 추적 로직 ▼▼▼
-    left_stalk_changed = carstate.leftBlinkerStalkCount != self.prev_left_stalk_count
-    right_stalk_changed = carstate.rightBlinkerStalkCount != self.prev_right_stalk_count
+    lever_changed = (carstate.leftBlinkerStalkCount + self.remote_left_taps != self.prev_left_stalk_count
+                     or carstate.rightBlinkerStalkCount + self.remote_right_taps != self.prev_right_stalk_count)
+    self.remote_signal.update(carstate, lateral_active=lateral_active,
+                              lane_change_allowed=lateral_active and carstate.vEgo >= LANE_CHANGE_SPEED_MIN,
+                              lever_used=lever_changed or carstate.blinkerLever != 0)
+    if self.remote_signal.one_touch:
+      self.remote_left_taps += self.remote_signal.side == BLINKER_LEFT
+      self.remote_right_taps += self.remote_signal.side == BLINKER_RIGHT
+    left_stalk_count = carstate.leftBlinkerStalkCount + self.remote_left_taps
+    right_stalk_count = carstate.rightBlinkerStalkCount + self.remote_right_taps
+    left_stalk_changed = left_stalk_count != self.prev_left_stalk_count
+    right_stalk_changed = right_stalk_count != self.prev_right_stalk_count
 
     # 새로운 레버 조작(Count 변화)이 감지되면 타이머 및 상태 갱신
     if left_stalk_changed or right_stalk_changed:
@@ -725,12 +742,12 @@ class DesireHelper:
       )
       self.manual_crossing.reset()
       self.manual_crossed = False
-      self.prev_left_stalk_count = carstate.leftBlinkerStalkCount
-      self.prev_right_stalk_count = carstate.rightBlinkerStalkCount
+      self.prev_left_stalk_count = left_stalk_count
+      self.prev_right_stalk_count = right_stalk_count
       self.atc_canceled.driver_asked(LaneChangeDirection.left if self.stalk_direction == BLINKER_LEFT else
                                       LaneChangeDirection.right if self.stalk_direction == BLINKER_RIGHT else None)
       self.stalk_press_timer = 0.0
-      self.stalk_max_level = 0
+      self.stalk_max_level = 1 if self.remote_signal.one_touch else 0
 
       # 💡 핵심: 톡 칠 때마다 즉시 다시 트리거를 살림 (연속 차선 변경 허용)
       if self.lane_change_state != LaneChangeState.off:
@@ -852,7 +869,8 @@ class DesireHelper:
                      and self.autoTurnControlEnabled),
         mode=overtake_mode(self.autoOvertake),
         need_torque=self.laneChangeNeedTorque, lane_change_delay=self.laneChangeDelay,
-        driver_lever=left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0,
+        driver_lever=(left_stalk_changed or right_stalk_changed or carstate.blinkerLever != 0
+                      or self.remote_signal.tapped),
         fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,
         crossing_window_open=bool(self.bsd_abort_allowed
                                   and previous_lane_change_state == LaneChangeState.laneChangeStarting),
@@ -867,7 +885,8 @@ class DesireHelper:
     self.atc_owner_event = ""
     self.blinker_owner.update(left_on=bool(carstate.leftBlinker), right_on=bool(carstate.rightBlinker),
                               feedback_valid=bool(getattr(carstate, 'blinkerLampFeedbackValid', False)),
-                              lever=carstate.blinkerLever, stalk_pressed=left_stalk_changed or right_stalk_changed,
+                              lever=carstate.blinkerLever,
+                              stalk_pressed=left_stalk_changed or right_stalk_changed or self.remote_signal.tapped,
                               dt=DT_MDL)
     driver_st, driver_changed, driver_enabled = self._update_driver_blinker(carstate)
     # 1단을 실제로 누르는 중에는 램프의 순간 소등과 무관하게 그 방향 입력을 유지합니다.
@@ -876,6 +895,12 @@ class DesireHelper:
       driver_enabled = self.laneChangeNeedTorque >= 0
     atc_st, atc_enabled = self._update_atc_blinker(carrotMan, driver_st, atc_type_now,
                                                    item_changed=atc_item_changed and not atc_executing)
+    # 리모컨으로 반대 방향을 켜면 레버처럼 운전자가 우선입니다. 새 램프가 켜질 때까지 기다리지 않고 ATC 요청을 끝냅니다.
+    if self.remote_signal.side != BLINKER_NONE and atc_st not in (BLINKER_NONE, self.remote_signal.side):
+      if self.atc_active != 2:
+        self.atc_owner_event = "ATC: canceled, Bluetooth remote signals the other side"
+      atc_st, atc_enabled = BLINKER_NONE, False
+      self.atc_active = 2
     # A type change ("fork right" <-> "... prepare", "atc right" -> "turn right") is not a new maneuver:
     # the guidance item whose ATC change was canceled stays canceled (no request). Only its turn signal is judged on
     # its own once the item becomes a turn after a BSD cancel: lamp only, never a lane change or a turn desire.
@@ -1454,6 +1479,16 @@ class DesireHelper:
       self._consume_lane_change_request(carrotMan, "Lane change request ended")
       self.prev_desire_enabled = False
 
+    # 리모컨 차선변경 버튼의 요청이 끝나면(완료, BSD·반대 토크 취소, 시작하지 못함) 램프도 놓습니다. 남은 램프나
+    # 이후의 ATC 램프가 같은 원터치로 다시 쓰이지 않도록 요청을 소비한 것으로 둡니다.
+    remote_requested = (self.lane_change_state != LaneChangeState.off or
+                        (self.one_touch_triggered and driver_enabled and self.turn_direction != TurnDirection.none))
+    if self.remote_signal.finish(requested=remote_requested and not self.one_touch_completed,
+                                 canceled=self.one_touch_completed or steering_pressed_cancel):
+      self.one_touch_triggered = False
+      self.one_touch_completed = True
+      self.stalk_max_level = 0
+
     # 시작으로 전환된 그 프레임부터 관측합니다. 뒤늦게 정상 차선이 보여도 재무장하지 않습니다.
     if self.lane_change_state == LaneChangeState.laneChangeStarting:
       if previous_lane_change_state != LaneChangeState.laneChangeStarting:
@@ -1556,8 +1591,12 @@ class DesireHelper:
           or (self.auto_overtake.state == OvertakeState.SIGNAL_LEFT
               and (not ovt_enabled or self.atc_blinker != BLINKER_LEFT or not getattr(carstate, "blinkerLampFeedbackValid", False)))):
         self.auto_overtake_accel_state = OVERTAKE_ACCEL_INHIBIT
+    # 리모컨이 켜는 램프는 ATC·추월과 따로 보내고(modelV2.meta.remoteBlinker) 차량 측에서 먼저 적용합니다.
+    self.remote_blinker = int(self.remote_signal.side)
+    if self.remote_blinker and self.atc_blinker != self.remote_blinker:
+      self.atc_blinker = 0
     if atc_turn_request != self.atc_blinker:
-      atc_turn_request = 0  # the overtake lamp took the output
+      atc_turn_request = 0  # the overtake or remote lamp took the output
     # 이번 프레임에 차량에 요청한 램프와 그 주체(다음 점등의 주체 판정용).
     if self.atc_blinker in (BLINKER_LEFT, BLINKER_RIGHT):
       overtake_owned = ovt_enabled or self.atc_blinker != (int(atc_st) if atc_lamp else 0)
@@ -1581,6 +1620,8 @@ class DesireHelper:
       gate = f"{self.atc_lane_gate[0]}: {self.atc_lane_gate[1]}" if self.atc_lane_gate[0] else "ok"
       self.desireLog = (f"ATC lane change {direction} | {self.lane_context.summary} | gate {gate} | " +
                         self.bus_lane_schedule.summary)
+    elif self.remote_signal.log_event:
+      self.desireLog = self.remote_signal.log_event
     elif self.atc_owner_event:
       self.desireLog = self.atc_owner_event
     elif self.atc_turn_tracker.log_event:

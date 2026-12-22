@@ -435,6 +435,7 @@ def main(demo=False):
       modelv2_send.modelV2.meta.oneTouchObstacleDirection = DH.one_touch_obstacle_direction
       modelv2_send.modelV2.meta.clusterLaneIntentDirection = DH.cluster_lane_intent_direction
       modelv2_send.modelV2.meta.atcBlinker = DH.atc_blinker
+      modelv2_send.modelV2.meta.remoteBlinker = DH.remote_blinker
       modelv2_send.modelV2.meta.autoOvertakeState = DH.auto_overtake_state
       modelv2_send.modelV2.meta.autoOvertakeAccelState = DH.auto_overtake_accel_state
       modelv2_send.modelV2.meta.laneChangeWaitReason = DH.lane_change_wait_reason
