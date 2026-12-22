@@ -7,6 +7,8 @@
 .carrot-bt-dialog label { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 12px 0; }
 .carrot-bt-dialog select, .carrot-bt-dialog input:not([type=checkbox]) { max-width: 70%; padding: 10px; background: #1b2937; color: #edf4fa; border: 1px solid #526476; border-radius: 8px; }
 .carrot-bt-dialog [data-bt=error], .carrot-bt-dialog [data-bt=service] { color: #ffbf9c; overflow-wrap: anywhere; }
+/* An error belongs to the button just pressed, wherever the dialog is scrolled: pin it to the visible edge. */
+.carrot-bt-dialog [data-bt=error]:not(:empty) { position: sticky; top: 0; bottom: 0; z-index: 1; padding: 10px 12px; background: #3a2418; border: 1px solid #ffbf9c80; border-radius: 8px; }
 .carrot-bt-dialog [data-bt=event] { display: block; padding: 12px 0; color: #a8e6c8; }
 .carrot-bt-dialog [data-bt=notice] { color: #f9da86; line-height: 1.6; }
 .carrot-bt-dialog button:disabled { opacity: .45; }

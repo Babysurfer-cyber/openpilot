@@ -29,3 +29,14 @@ export function gestureOptions(device) {
   return device.gestures || Object.fromEntries(["double", "long"].map(kind =>
     [kind, Object.entries(device.mapping || {}).some(([key, action]) => key.endsWith(`@${kind}`) && action !== "none")]));
 }
+
+// The messages under the remote editor's buttons, as word keys. Edits are lost without a save, so the
+// reminder also shows during a test; a result (flash) shows only when nothing needs attention.
+export function editorNotice({ stationary, testing, dirty, flash }) {
+  const keys = [];
+  if (testing) keys.push("testing");
+  else if (!stationary) keys.push("blocked");
+  if (dirty) keys.push("unsaved");
+  if (!keys.length && flash) keys.push(flash);
+  return keys;
+}

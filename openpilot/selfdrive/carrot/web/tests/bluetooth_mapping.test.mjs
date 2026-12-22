@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mappingButtons, gestureToken, splitGesture, learnEvents, BUTTON_ACTIONS, REMOTE_ACTIONS, gestureOptions } from "../src/features/tools/bluetooth_mapping.js";
+import { mappingButtons, gestureToken, splitGesture, learnEvents, BUTTON_ACTIONS, REMOTE_ACTIONS, gestureOptions, editorNotice } from "../src/features/tools/bluetooth_mapping.js";
 
 test("physical indicators and optional gestures preserve independent mappings", () => {
   assert.ok(REMOTE_ACTIONS.includes("blinkerLeft"));
@@ -41,4 +41,15 @@ test("all test events between polls are learned without changing assigned action
   ]));
   assert.deepEqual(mapping, { "key:115": "accelCruise", "key:115@double": "carrotCruise", "key:114": "none", "key:114@long": "none", "key:30": "none" });
   assert.equal(learnEvents(mapping, [{ button: "key:114@long", reason: "test" }]), false);
+});
+
+test("the editor says what happened to the last button and what still has to be done", () => {
+  const idle = { stationary: true, testing: false, dirty: false, flash: "" };
+  assert.deepEqual(editorNotice(idle), []);
+  assert.deepEqual(editorNotice({ ...idle, flash: "saved" }), ["saved"]);
+  assert.deepEqual(editorNotice({ ...idle, flash: "waiting" }), ["waiting"]);
+  assert.deepEqual(editorNotice({ ...idle, dirty: true, flash: "saved" }), ["unsaved"]);
+  assert.deepEqual(editorNotice({ ...idle, testing: true }), ["testing"]);
+  assert.deepEqual(editorNotice({ ...idle, testing: true, dirty: true }), ["testing", "unsaved"]);
+  assert.deepEqual(editorNotice({ ...idle, stationary: false, flash: "saved" }), ["blocked"]);
 });

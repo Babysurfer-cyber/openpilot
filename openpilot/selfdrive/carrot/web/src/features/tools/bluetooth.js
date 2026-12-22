@@ -1,4 +1,4 @@
-import { mappingButtons, gestureToken, splitGesture, learnEvents, REMOTE_ACTIONS, gestureOptions } from "./bluetooth_mapping.js";
+import { mappingButtons, gestureToken, splitGesture, learnEvents, REMOTE_ACTIONS, gestureOptions, editorNotice } from "./bluetooth_mapping.js";
 
 const WORDS = {
   ko: {
@@ -131,6 +131,9 @@ const SPP_SERVICE = "00001101-0000-1000-8000-00805f9b34fb";  // classic serial p
 const DEFAULTS = { up: "accelCruise", down: "decelCruise", left: "laneLeft", right: "laneRight", center: "paddleDecel", "1": "gapAdjustCruise", "2": "none" };
 const ACTIONS = REMOTE_ACTIONS;
 let dialog, state, selected, draft, timer, devicesSignature, busy = false, promptId, dirty = false, openAfterPair = null, obdAfterPair = null;
+// The poll rewrites the notice four times a second, so a result such as "Saved" needs a time to stay readable.
+let flash = { key: "", until: 0 };
+const showFlash = (key) => { flash = { key, until: Date.now() + 4000 }; };
 const t = (key) => WORDS[typeof LANG !== "undefined" && (LANG === "ko" || LANG === "zh") ? LANG : "en"][key] || key;
 const actionLabel = (action) => t(action === "cancel" ? "cancelCruise" : action);
 const buttonLabel = (base) => {
@@ -186,15 +189,21 @@ async function run(action) {
 function lock() {
   dialog?.querySelectorAll('[data-mutation="true"]').forEach(e => { e.disabled = busy || !state?.runtime?.stationary || e.dataset.gestureDisabled === "true"; });
 }
+// The editor sits below the device list, several phone screens away after a scan: always bring it into view.
 function selectDevice(device) {
-  if (dirty) { part("error").textContent = t("unsaved"); return; }
-  selected = device.address;
+  part("error").textContent = "";
+  if (dirty) {  // keep the edits: go back to them, and say so when another device was asked for
+    if (selected !== device.address) part("error").textContent = t("unsaved");
+    part("editor").scrollIntoView({ block: "start" }); return;
+  }
+  selected = device.address; showFlash("");
   const stored = state.config.devices[selected];
   draft = stored ? structuredClone(stored) : { name: device.name, profile: /yiser-j6/i.test(device.name) ? "yiser-j6" : "generic", enabled: false, mapping: {}, gestures: { double: false, long: false } };
   if (!stored && draft.profile === "yiser-j6") draft.mapping = { ...DEFAULTS };
   draft.gestures = { ...gestureOptions(draft) };
   dirty = false;
   seenEvents = new Set((state.runtime.recent_events || []).map(e => e.id)); renderEditor();
+  part("editor").scrollIntoView({ block: "start" });
 }
 function renderEditor() {
   const editor = part("editor"); editor.replaceChildren(); if (!draft) return;
@@ -217,13 +226,14 @@ function renderEditor() {
   const actions = element("div", null, "bt-actions");
   actions.append(button("save", async () => {
     await api("device-config", { address: selected, device: draft });
-    dirty = false; part("notice").textContent = t("saved");
+    dirty = false; showFlash("saved");
   }), button("test", async () => {
     if (dirty || !state.config.devices[selected]) throw new Error(t("unsaved"));
     seenEvents = new Set((state.runtime.recent_events || []).map(e => e.id));
-    await api("learn", { address: selected, enabled: true }); part("notice").textContent = t("waiting");
+    await api("learn", { address: selected, enabled: true }); showFlash("waiting");
   }), button("stop", async () => { await api("learn", { address: selected, enabled: false }); }));
-  editor.append(actions, element("p", t("learnHelp")), element("p", t("gestures")), element("p", t("buttonHelp")), element("p", t("carrotHelp")), region("notice"), region("capture"), region("event", "output")); lock();
+  editor.append(actions, region("notice"), region("capture"), region("event", "output"),
+    element("p", t("learnHelp")), element("p", t("gestures")), element("p", t("buttonHelp")), element("p", t("carrotHelp"))); lock();
 }
 function renderMappings() {
   const rows = part("mapping"); rows.replaceChildren();
@@ -324,7 +334,10 @@ async function refresh() {
   const learning = state.runtime.learning;
   if (draft) {
     part("capture").textContent = (state.runtime.grabbed || []).includes(selected) ? t("grabbed") : t("inactive");
-    part("notice").textContent = learning?.address === selected ? `${t("testing")} (${Math.max(0, Math.ceil(learning.until - state.runtime.time))}s)` : dirty ? t("unsaved") : "";
+    const testing = learning?.address === selected;
+    if (testing && flash.key === "waiting") showFlash("");
+    part("notice").textContent = editorNotice({ stationary: state.runtime.stationary, testing, dirty, flash: Date.now() < flash.until ? flash.key : "" })
+      .map(key => key === "testing" ? `${t(key)} (${Math.max(0, Math.ceil(learning.until - state.runtime.time))}s)` : t(key)).join(" · ");
     const events = state.runtime.recent_events || (state.runtime.last_event ? [state.runtime.last_event] : []);
     const fresh = events.filter(e => e.address === selected && !seenEvents.has(e.id));
     for (const event of fresh) {
@@ -339,7 +352,7 @@ async function refresh() {
 }
 function open() {
   if (dialog?.open) return;
-  dialog?.remove(); state = selected = draft = promptId = devicesSignature = openAfterPair = obdAfterPair = null; dirty = false; seenEvents = new Set();
+  dialog?.remove(); state = selected = draft = promptId = devicesSignature = openAfterPair = obdAfterPair = null; dirty = false; showFlash(""); seenEvents = new Set();
   dialog = element("dialog", null, "carrot-bt-dialog"); dialog.setAttribute("aria-label", t("title"));
   const header = element("div", null, "bt-actions"); header.append(element("h2", t("title")), button("close", () => dialog.close(), false));
   const actions = element("div", null, "bt-actions"), radio = button("on", () => api("radio", { enabled: !state.radioEnabled })); radio.dataset.bt = "radio";
