@@ -8,6 +8,7 @@ from aiohttp import web
 from openpilot.selfdrive.carrot.bluetooth.b1_monitor import ENROLLMENT, SETUP, Monitor, compatible
 from openpilot.selfdrive.carrot.bluetooth.bluez import Bluez, radio_enabled
 from openpilot.selfdrive.carrot.bluetooth.model import CONFIG_PATH, RUNTIME, ACTIONS, DEFAULT_MAPPING, address, atomic_json, config, read_json, validate_config
+from openpilot.selfdrive.carrot.bluetooth.remote_status import run as publish_remote_status
 
 CLIENT = web.AppKey('bluetooth', Bluez)
 B1 = web.AppKey('b1_monitor', Monitor)
@@ -182,7 +183,8 @@ def register(app):
 
   async def monitor_context(app):
     from tools.carrot_b1.auto_update import run as auto_update  # noqa: TID251 -- board release package
-    tasks = [asyncio.create_task(app[B1].run()), asyncio.create_task(auto_update(app[B1]))]
+    tasks = [asyncio.create_task(app[B1].run()), asyncio.create_task(auto_update(app[B1])),
+             asyncio.create_task(publish_remote_status())]
     try:
       yield
     finally:

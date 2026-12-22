@@ -360,6 +360,7 @@ def test_device_info_updates_only_on_first_frame_or_new_service_frame(hud_module
   navigation_updates = []
   renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
   renderer._traffic_event = SimpleNamespace(update=lambda sm, now: navigation_updates.append("event"))
+  renderer._remote_battery = SimpleNamespace(update=lambda now: None)
   renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
@@ -403,6 +404,7 @@ def test_device_display_cache_follows_service_receive_frames(hud_module):
   navigation_updates = []
   renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
   renderer._traffic_event = SimpleNamespace(update=lambda sm, now: navigation_updates.append("event"))
+  renderer._remote_battery = SimpleNamespace(update=lambda now: None)
   renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
@@ -576,6 +578,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   renderer._auto_text_hidden = False
   renderer._korean = True
   renderer._show_debug_ui = 0
+  renderer._remote_battery = SimpleNamespace(key=lambda: None)
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: None if reuse else callback(rect))
   calls = []
 
@@ -860,8 +863,9 @@ def panel(hud_module, monkeypatch):
   renderer._panel_max_x = 2160
   renderer._show_device_state = 1
   renderer._show_tpms = 0
+  renderer._remote_battery = SimpleNamespace(connected=False, battery=None)
   for name in ("_txt_speed_bg", "_traffic_red_icon", "_traffic_green_icon", "_ic_lfa_engaged", "_ic_car",
-               "_ic_car_door_open"):
+               "_ic_car_door_open", "_ic_bluetooth"):
     setattr(renderer, name, SimpleNamespace(width=10, height=10, name=name))
   fake_ui_state.sm = PanelSM()
   fake_ui_state.is_metric = True
@@ -959,13 +963,43 @@ def test_lower_status_apn_box(panel, snap_kwargs, text, fill):
   assert not panel.has_text("Wi-Fi") and not panel.has_text("GPS")
 
 
-def test_lower_status_wifi_gps_labels(panel):
+def test_lower_status_shows_wifi_and_no_gps_label(panel):
   module = panel.module
   panel.ui.sm = PanelSM(gpsLocationExternal=SimpleNamespace(hasFix=True))
   panel.renderer._draw_carrot_lower_status(140, 850, module.PanelSnapshot(wifi=True))
-  wifi, gps = panel.text("Wi-Fi"), panel.text("GPS")
+  wifi = panel.text("Wi-Fi")
   assert (wifi.x, wifi.y, wifi.size) == (340, 980, 30)
-  assert (gps.x, gps.y, gps.size) == (90, 980, 30)
+  assert not panel.has_text("GPS")
+
+
+@pytest.mark.parametrize("connected, battery, text, color", [
+  (False, None, None, None),
+  (True, None, None, None),
+  (True, 100, "100%", "WHITE"),
+  (True, 21, "21%", "WHITE"),
+  (True, 20, "20%", "ORANGE"),
+  (True, 11, "11%", "ORANGE"),
+  (True, 10, "10%", "RED"),
+  (True, 0, "0%", "RED"),
+])
+def test_remote_battery_takes_the_gps_place(panel, connected, battery, text, color):
+  module = panel.module
+  panel.renderer._remote_battery = SimpleNamespace(connected=connected, battery=battery)
+  panel.renderer._draw_carrot_lower_status(140, 850, module.PanelSnapshot())
+  icons = [t for t in panel.textures if t.name == "_ic_bluetooth"]
+  labels = [t for t in panel.texts if t.text.endswith("%")]
+  assert len(icons) == connected
+  if text is None:
+    assert not labels
+    if connected:  # the symbol alone sits centred over the driving mode
+      assert icons[0].x + icons[0].w / 2 == 90
+    return
+  (label,) = labels
+  width = len(text) * 30  # the stub's text width
+  assert (label.text, label.y, label.size) == (text, 980, 30)
+  assert label.color == (module.rl.WHITE if color == "WHITE" else getattr(module.MSXY, color))
+  assert icons[0].x + icons[0].w < label.x - width / 2  # no overlap
+  assert icons[0].x + label.x + width / 2 == 2 * 90  # symbol and number are centred together
 
 
 @pytest.mark.parametrize("personality, bars", [(0, 1), (1, 2), (2, 3), (3, 4)])
@@ -1393,6 +1427,8 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: nav_key[0]))
   event_key = [None]
   renderer._traffic_event = SimpleNamespace(key=lambda: event_key[0])
+  remote_key = [(False, None)]
+  renderer._remote_battery = SimpleNamespace(key=lambda: remote_key[0])
   keys = []
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: keys.append(key))
   renderer._refresh_hud_params = lambda now: None
@@ -1410,7 +1446,9 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._render(rect)
   event_key[0] = (1, "850 m", "2790 ft")
   renderer._render(rect)
-  assert len(set(keys)) == 5
+  remote_key[0] = (True, 85)
+  renderer._render(rect)
+  assert len(set(keys)) == 6
 
 
 IMAGES = Path(__file__).parents[2] / "assets" / "images"

@@ -21,6 +21,13 @@
   field is still published. The APN box is blue only while the stock
   navigation has a destination (vehicleNaviRouteActive, held 10 s).
 
+- 2026-12-22: The onroad panel has no "GPS" label. While a Bluetooth remote is
+  connected its symbol and battery are drawn there instead (white, orange from
+  20 %, red from 10 %; the symbol alone if the remote does not report it). The
+  web server's bluetooth/remote_status.py writes it to
+  /dev/shm/carrot-bluetooth/remote.json; keep names and addresses out of that
+  file. Owner request.
+
 - 2026-12-22: The sidebar's connect box shows whether the device has a network
   (deviceState.networkType) because comma connect, whose ping it used to show,
   is off by default. With COMMA_CONNECT_ENABLED=1 it follows the ping again.

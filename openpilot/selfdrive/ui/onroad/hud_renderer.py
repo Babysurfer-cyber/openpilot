@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, navi_signal_hud
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import atc_mode_background_yellow
+from openpilot.selfdrive.ui.carrot_hud.remote_battery import CRITICAL, LOW, RemoteBattery
 from openpilot.selfdrive.ui.carrot_hud.signal_display import SignalDisplayReader
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
 from openpilot.selfdrive.ui.onroad.traffic_event_draw import TrafficEventHud
@@ -22,6 +23,7 @@ SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 HUD_PARAM_REFRESH_INTERVAL = 1.0
+REMOTE_ICON_W, REMOTE_ICON_H = 26, 36  # bluetooth.png is twice this size
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,7 @@ class HudRenderer(Widget):
     self._traffic_red_icon = gui_app.texture('images/hud_traffic_red.png')
     self._traffic_green_icon = gui_app.texture('images/hud_traffic_green.png')
     self._ic_lfa_engaged = gui_app.texture('images/LFA_Engaged.png')
+    self._ic_bluetooth = gui_app.texture('images/bluetooth.png')
     self._ic_car = gui_app.texture('images/car.png')
     self._ic_car_door_open = gui_app.texture('images/car_door_open.png')
 
@@ -187,6 +190,7 @@ class HudRenderer(Widget):
     self._vehicle_route_until = 0.0
     self._panel_max_x = 2160.0
     self._signal_display_reader = SignalDisplayReader()
+    self._remote_battery = RemoteBattery()
     self._atc_enabled = False
     self._signal_assist_mode = 0
 
@@ -285,6 +289,7 @@ class HudRenderer(Widget):
     self._turn_info.update(sm, now_s, float(self._rect.width))
     self._traffic_event.update(sm, now_s)
     self._update_carrot_debug_text(sm)
+    self._remote_battery.update(now_s)
 
     if sm.recv_frame["carState"] < ui_state.started_frame:
       self.is_cruise_set = False
@@ -372,7 +377,8 @@ class HudRenderer(Widget):
     self._plot_renderer.update(self._show_plot_mode)
     state = self._overlay_state
     key = (state.key if state else None, self._blink_timer <= 8, self._disp_timer < 32, self._show_plot_mode,
-           self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key())
+           self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key(),
+           self._remote_battery.key())
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
     # The debug text changes every frame, so it stays out of the cached layer.
@@ -577,21 +583,6 @@ class HudRenderer(Widget):
       self._text(self._carrot_debug_text, rect.x + rect.width, rect.y + rect.height - 10, 25, rl.WHITE,
                  border=1.0, align="right_bottom")
 
-  def _gps_has_fix(self) -> bool:
-    sm = ui_state.sm
-
-    try:
-      return bool(sm["gpsLocationExternal"].hasFix)
-    except Exception:
-      pass
-
-    try:
-      return bool(sm["gpsLocation"].hasFix)
-    except Exception:
-      pass
-
-    return False
-
   def _read_panel_snapshot(self) -> PanelSnapshot:
     """One read of every message the ms-xy drawHud panel uses (DrawCarrot::updateState/drawHud)."""
     sm = ui_state.sm
@@ -726,8 +717,7 @@ class HudRenderer(Widget):
     dy = by + 175
     self._rbox(dx - 55, dy - 38, 110, 48, mode_color, 15, 2)
     self._text(mode_text, dx, dy - 2, 32, text_color)
-    if self._gps_has_fix():
-      self._text("GPS", dx, dy - 45, 30, rl.WHITE)
+    self._draw_remote_battery(dx, dy - 45)
 
     # gap bars (no gap number, as ms-xy)
     gap = self._get_cruise_gap()
@@ -755,6 +745,20 @@ class HudRenderer(Widget):
       self._text("APM", dx, dy, 35, rl.WHITE)
     if snap.wifi:
       self._text("Wi-Fi", dx, dy - 45, 30, rl.WHITE)
+
+  def _draw_remote_battery(self, cx: float, bottom: float) -> None:
+    """Bluetooth remote where ms-xy shows "GPS": the symbol and its battery, only while a remote is connected."""
+    if not self._remote_battery.connected:
+      return
+    battery = self._remote_battery.battery
+    text = "" if battery is None else f"{battery}%"
+    text_width = measure_text_cached(self._font_display, text, 30).x if text else 0.0
+    gap = 4 if text else 0
+    left = cx - (REMOTE_ICON_W + gap + text_width) / 2
+    self._draw_texture_rect(self._ic_bluetooth, left, bottom - REMOTE_ICON_H + 6, REMOTE_ICON_W, REMOTE_ICON_H)
+    if text:
+      color = MSXY.RED if battery <= CRITICAL else MSXY.ORANGE if battery <= LOW else rl.WHITE
+      self._text(text, left + REMOTE_ICON_W + gap + text_width / 2, bottom, 30, color)
 
   def _draw_carrot_traffic_light(self, bx: int, by: int, snap: PanelSnapshot):
     red_light = snap.traffic_state == 1
