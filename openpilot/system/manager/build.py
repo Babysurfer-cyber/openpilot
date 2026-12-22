@@ -11,6 +11,7 @@ from openpilot.common.spinner import Spinner
 from openpilot.common.text_window import TextWindow
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.system.hardware import HARDWARE, AGNOS
+from openpilot.system.manager.build_memory import BuildMemoryWatch, LOW_MEMORY_MESSAGE, first_build_jobs
 from openpilot.system.version import get_build_metadata
 
 MAX_CACHE_SIZE = 4e9 if "CI" in os.environ else 2e9
@@ -37,12 +38,14 @@ def build(spinner: Spinner, dirty: bool = False, minimal: bool = False) -> None:
   # building with all cores can result in using too
   # much memory, so retry with less parallelism
   compile_output: list[bytes] = []
-  attempts = [nproc, nproc/2, 1]
+  jobs = first_build_jobs(nproc) if AGNOS else nproc
+  attempts = [jobs, jobs/2, 1]
   for attempt, n in enumerate(attempts):
     compile_output.clear()
     scons: subprocess.Popen = subprocess.Popen(["scons", f"-j{int(n)}", cache_option, *extra_args], cwd=BASEDIR, env=env,
                                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert scons.stdout is not None
+    memory_watch = BuildMemoryWatch(scons) if AGNOS and int(n) > 1 else None
 
     # Read progress and build output from scons and update spinner.
     while scons.poll() is None:
@@ -60,10 +63,12 @@ def build(spinner: Spinner, dirty: bool = False, minimal: bool = False) -> None:
           compile_output.append(line)
           line_text = line.decode('utf8', 'replace')
           print(line_text)
-          spinner.update(line_text)
+          spinner.update(LOW_MEMORY_MESSAGE if memory_watch is not None and memory_watch.triggered else line_text)
       except Exception:
         pass
 
+    if memory_watch is not None:
+      memory_watch.stop()
     if scons.returncode == 0:
       break
     compile_output += scons.stdout.read().split(b'\n')

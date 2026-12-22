@@ -30,7 +30,9 @@ class CacheExclusionTests(unittest.TestCase):
     names = {'prunable_cache_files', 'prune_cache', 'is_cache_lock_failure', 'build', 'remove_empty_build_outputs'}
     body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
     self.ns = {'Path': Path, 'Spinner': object, 'acquire_cache_lock': acquire_cache_lock,
-               'MAX_CACHE_SIZE': 0, 'os': os, 'stat': stat, 'BASEDIR': str(ROOT), 'AGNOS': False, 'CACHE_DIR': self.cache}
+               'MAX_CACHE_SIZE': 0, 'os': os, 'stat': stat, 'BASEDIR': str(ROOT), 'AGNOS': False, 'CACHE_DIR': self.cache,
+               'first_build_jobs': lambda nproc: nproc, 'LOW_MEMORY_MESSAGE': 'low memory',
+               'BuildMemoryWatch': lambda scons: SimpleNamespace(triggered=False, stop=lambda: None)}
     exec(compile(ast.Module(body=body, type_ignores=[]), '<cache>', 'exec'), self.ns)
 
   def test_empty_output_cleanup_preserves_sources_nonempty_files_and_links(self):
