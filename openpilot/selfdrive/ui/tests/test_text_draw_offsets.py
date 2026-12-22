@@ -1,5 +1,6 @@
 import importlib.util
 import math
+import re
 import sys
 import types
 from dataclasses import dataclass
@@ -114,6 +115,28 @@ def test_text_outline_positions_match_legacy_geometry(text_draw_module, monkeypa
   assert draw_calls[8][5] == shadow_color
   assert (draw_calls[9][2].x, draw_calls[9][2].y) == (base_x, base_y)
   assert draw_calls[9][5] == main_color
+
+
+def test_text_has_an_outline_but_no_shadow_by_default(text_draw_module, monkeypatch):
+  module, draw_calls = text_draw_module
+  main_color = module.rl.Color(1, 2, 3, 4)
+  monkeypatch.setattr(module, "get_text_draw_pos", lambda *args, **kwargs: (10.0, 20.0, None))
+
+  module.draw_text_ui_style("speed", 0, 0, 50, main_color, font="font")
+
+  assert len(draw_calls) == 9
+  # the outline is even on every side, so nothing sticks out at the lower right
+  assert sum(call[2].x - 10.0 for call in draw_calls) == pytest.approx(0.0, abs=1e-6)
+  assert sum(call[2].y - 20.0 for call in draw_calls) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_no_screen_asks_for_a_text_shadow():
+  root = TEXT_DRAW_PATH.parents[3]
+  sources = [path for folder in ("selfdrive/ui", "system/ui") for path in (root / folder).rglob("*.py")
+             if "tests" not in path.parts and path.name not in ("text_draw.py", "native_text.py")]
+  assert len(sources) > 50
+  assert [path.name for path in sources
+          if re.search(r"shadow_offset\s*=\s*(?!0(\.0)?\b)", path.read_text(encoding="utf-8"))] == []
 
 
 def test_zero_border_and_shadow_draw_only_main_text(text_draw_module, monkeypatch):

@@ -67,7 +67,7 @@ def draw_text_ui_style(text: str,
                        color: rl.Color,
                        font=None,
                        border_width: float = 3.0,
-                       shadow_offset: float = 8.0,
+                       shadow_offset: float = 0.0,  # ms-xy draws an outline only
                        border_color: rl.Color = rl.BLACK,
                        shadow_color: rl.Color = rl.BLACK,
                        align: str = "center_bottom",

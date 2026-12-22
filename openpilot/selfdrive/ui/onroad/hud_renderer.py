@@ -1205,7 +1205,6 @@ class HudRenderer(Widget):
       rl.WHITE,
       font=self._font_display,
       border_width=2.0,
-      shadow_offset=4.0,
       align="center_bottom",
     )
 
@@ -1436,7 +1435,7 @@ class PlotRenderer:
     if latest_x is not None and latest_y is not None:
       draw_text_ui_style(
         f'{latest_value:.2f}', latest_x + 50, latest_y + (40 if index > 0 else 0), 40, color,
-        font=font, border_width=2.0, shadow_offset=4.0, align='center_bottom',
+        font=font, border_width=2.0, align='center_bottom',
       )
 
   def draw(self, rect: rl.Rectangle, font, show_plot_mode: int) -> None:
@@ -1479,5 +1478,5 @@ class PlotRenderer:
 
     draw_text_ui_style(
       self._title, x_base + 400, y_base - 20, 25, rl.WHITE,
-      font=font, border_width=2.0, shadow_offset=4.0, align='center_bottom',
+      font=font, border_width=2.0, align='center_bottom',
     )

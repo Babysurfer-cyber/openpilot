@@ -766,7 +766,6 @@ class ModelRenderer(Widget):
       align="center",
       y_offset=0.0,
       border_width=3.0,
-      shadow_offset=8.0,
     )
 
 
