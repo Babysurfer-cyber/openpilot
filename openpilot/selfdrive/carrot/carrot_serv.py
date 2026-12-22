@@ -22,7 +22,7 @@ from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIE
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
-                                                           route_curve_gate, route_curve_limit, target_bucket)
+                                                           CurveReserve, route_curve_gate, route_curve_limit, target_bucket)
 
 # Stock navigation (vNAVI): the car's ADASIS selected route (CarState.vehicleNaviTurn*).
 VEHICLE_NAVI_TURN_SOURCE_ADASIS = 2
@@ -210,6 +210,7 @@ class CarrotServ:
     # Stock-route curve speed (vehicle_navi_curve.py): shadow by default; "route" only with 2 or 3.
     self.vehicleNaviRouteCurve = ROUTE_CURVE_SHADOW
     self.vehicleNaviRouteCurveTime = 2.0
+    self.curve_reserve = CurveReserve()
     self.vehicle_navi_curve_gate = "off"
     self.vehicle_navi_curve = None  # RouteCurveLimit of this frame, None without a usable curve
     self.vehicle_navi_curve_reference = 0.0  # km/h the limit is compared with in the log
@@ -1216,10 +1217,17 @@ class CarrotServ:
     self.vehicle_navi_curve_gate = route_curve_gate(self.vehicleNaviRouteCurve, CS, self.vehicle_navi_blocker)
     limit = None
     if self.vehicle_navi_curve_gate == "":
+      stabilize = None
+      if self.vehicleNaviRouteCurveReserve:
+        key = (self.vehicleNaviRouteCurve, getattr(CS, 'vehicleNaviRoutePathIndex', None),
+               self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit, self.autoNaviSpeedDecelRate, self.vehicleNaviRouteCurveTime)
+        stabilize = self.curve_reserve.begin_frame(time.monotonic(), key, v_ego_kph / 3.6)
       limit = route_curve_limit(
         CS, self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit,
         lambda dist, kph: self.calculate_current_speed(dist, kph, self.vehicleNaviRouteCurveTime, self.autoNaviSpeedDecelRate),
-        reserve_decel=self.autoNaviSpeedDecelRate if self.vehicleNaviRouteCurveReserve else None)
+        reserve_decel=self.autoNaviSpeedDecelRate if self.vehicleNaviRouteCurveReserve else None, stabilize=stabilize)
+    if limit is None or not self.vehicleNaviRouteCurveReserve:
+      self.curve_reserve.reset()
     self.vehicle_navi_curve = limit
     try:
       cruise = float(CS.vCruiseCluster) if CS is not None else 0.0
