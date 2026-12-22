@@ -45,6 +45,10 @@ def test_required_agnos_19_python_dependency_is_available_offline() -> None:
   assert "Name: pyserial" in _wheel_metadata(pyserial)
 
 
+def test_agnos_updater_ui_dependency_is_available_offline() -> None:
+  _assert_locked_wheels({"jeepney": "0.9.0"})
+
+
 def test_optional_shapely_dependency_is_available_for_agnos_19() -> None:
   wheel_dir = Path(BASEDIR) / "third_party/wheels"
   wheels = list(wheel_dir.glob("shapely-*-cp312-*aarch64.whl"))

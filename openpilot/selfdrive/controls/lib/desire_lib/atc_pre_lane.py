@@ -1,4 +1,4 @@
-"""Freeway pre-lane move toward an ATC fork/exit within 2 km (carrot-wip _atc_pre_lane_direction).
+"""Freeway pre-lane move toward an ATC fork/exit within 1 km (carrot-wip _atc_pre_lane_direction).
 
 AtcPreLaneChange, default off: not to be enabled on public roads before simulation and closed-course validation.
 
@@ -30,10 +30,10 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMITTED_D
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import ATC_HOLD_NONE, ATC_LANE_CHANGE_TYPES
 from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT
 
-ATC_PRE_LANE_MAX_DIST_M = 2000.0
+ATC_PRE_LANE_MAX_DIST_M = 1000.0
 ATC_PRE_LANE_ON_S = 1.0
 # A canceled pre-lane move stays canceled up to its guidance point (plus the passed margin).
-ATC_PRE_LANE_CANCEL_TRAVEL_M = ATC_PRE_LANE_MAX_DIST_M + 100.0
+ATC_PRE_LANE_CANCEL_TRAVEL_M = 2100.0  # Keep the existing cancellation horizon independent of the start distance.
 
 
 def freeway_confirmed(carrot_man, carstate, now_ns) -> bool:
