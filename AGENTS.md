@@ -6,6 +6,11 @@
   still exist. Notes about other brands, Jetson, eGPU or comma four describe
   code that is not in this branch.
 
+- 2026-12-22: ms-xy1.0 removed the IMU impact detection, its ten-second notice
+  and the automatic OpenpilotEnabledToggle=false reboot (2026-09-29 note below)
+  because the owner asked for it. Do not port it back from carrot-wip. The
+  schema events impactDetected and impactDashcamReboot stay for old logs.
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests

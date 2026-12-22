@@ -135,9 +135,7 @@ def test_actual_step_schedules_ready_chime_before_nnff(session):
   ready = ready_check()
   step = ready_check(method_name='step')
   state.data_sample = lambda: cs
-  state.update_impact_dashcam = lambda cs: None
   state.update_events = lambda cs: state.events.clear()
-  state.impact_dashcam = SimpleNamespace(pending=False, committed=False)
   state.state_machine.update = lambda _: (False, False)
   state.update_system_ready_alert = lambda cs: ready(state, cs)
   published = []

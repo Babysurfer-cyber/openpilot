@@ -1541,10 +1541,6 @@ msgid "Park safely before rebooting your device"
 msgstr "请安全停车后再重启设备"
 
 #: openpilot/selfdrive/selfdrived/events.py
-msgid "Rebooting into Dashcam Mode"
-msgstr "正在重启进入行车记录仪模式"
-
-#: openpilot/selfdrive/selfdrived/events.py
 msgid "CAN Controller Fault"
 msgstr "CAN 控制器故障"
 
