@@ -3,7 +3,7 @@ import time
 import pyray as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
-from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, navi_signal_hud
+from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, esa_banner, navi_signal_hud
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import atc_mode_background_yellow
 from openpilot.selfdrive.ui.carrot_hud.remote_battery import CRITICAL, LOW, RemoteBattery
 from openpilot.selfdrive.ui.carrot_hud.signal_display import SignalDisplayReader
@@ -191,6 +191,7 @@ class HudRenderer(Widget):
     self._panel_max_x = 2160.0
     self._signal_display_reader = SignalDisplayReader()
     self._remote_battery = RemoteBattery()
+    self._esa_banner = esa_banner.NONE
     self._atc_enabled = False
     self._signal_assist_mode = 0
 
@@ -290,6 +291,7 @@ class HudRenderer(Widget):
     self._traffic_event.update(sm, now_s)
     self._update_carrot_debug_text(sm)
     self._remote_battery.update(now_s)
+    self._update_esa_banner(sm, now_s)
 
     if sm.recv_frame["carState"] < ui_state.started_frame:
       self.is_cruise_set = False
@@ -378,7 +380,7 @@ class HudRenderer(Widget):
     state = self._overlay_state
     key = (state.key if state else None, self._blink_timer <= 8, self._disp_timer < 32, self._show_plot_mode,
            self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key(),
-           self._remote_battery.key())
+           self._remote_battery.key(), self._esa_banner)
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
     # The debug text changes every frame, so it stays out of the cached layer.
@@ -414,6 +416,28 @@ class HudRenderer(Widget):
     self._traffic_event.draw(self, rect, self._turn_info.frame.traffic_event_anchor, self._korean, ui_state.is_metric)
     self._draw_lane_info_hud(rect)
     self._draw_reverse_dim(rect)
+    self._draw_esa_banner(rect)
+
+  def _update_esa_banner(self, sm, now_s: float) -> None:
+    fresh = sm.seen["emergencyStopAssist"] and now_s - sm.recv_time["emergencyStopAssist"] <= esa_banner.STALE_S
+    self._esa_banner = esa_banner.banner(sm["emergencyStopAssist"], fresh=fresh, korean=self._korean)
+
+  def _draw_esa_banner(self, rect: rl.Rectangle) -> None:
+    """Emergency stop state below the current speed, over everything else."""
+    banner = self._esa_banner
+    lines = [(text, size, color) for text, size, color in (
+      (banner.title, 68, MSXY.RED), (banner.state, 52, MSXY.ORANGE if banner.warning else rl.WHITE),
+      (banner.detail, 34, MSXY.ORANGE), (banner.simulation, 34, rl.WHITE)) if text]
+    if not lines:
+      return
+    width = max(measure_text_cached(self._font_display, text, size).x for text, size, _ in lines) + 60
+    height = sum(size + 8 for _, size, _ in lines) + 24
+    cx, y = rect.x + rect.width / 2, rect.y + 262
+    self._rbox(int(cx - width / 2), int(y), int(width), int(height), COLORS.BLACK_TRANSLUCENT, 30, 5, MSXY.RED)
+    y += 12
+    for text, size, color in lines:
+      y += size + 8
+      self._text(text, cx, y - 4, size, color)
 
   @property
   def lane_blink(self):

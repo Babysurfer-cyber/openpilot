@@ -13,6 +13,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.openpilot_toggle import CruiseMainOpenpilotToggle
+from openpilot.selfdrive.ui.esa_voice import SERVICE as ESA_SERVICE, EsaVoice
 
 from openpilot.system import micd
 from openpilot.system.hardware import HARDWARE
@@ -181,6 +182,7 @@ class Soundd:
 
     self.lang = read_sound_language_setting(self.params)
     self.next_language_check_time = 0.0
+    self.esa_voice = EsaVoice(SAMPLE_RATE)
     self.load_sounds()
 
     self.current_alert = AudibleAlert.none
@@ -243,6 +245,10 @@ class Soundd:
 
     ret = np.zeros(frames, dtype=np.float32)
     alert, alert_type, volume = self.current_alert, self.current_alert_type, self.current_volume
+
+    if alert == AudibleAlert.none:
+      voice = getattr(self, "esa_voice", None)
+      return ret if voice is None else voice.read(frames) * volume
 
     if alert != AudibleAlert.none:
       num_loops = sound_list[alert][1]
@@ -333,7 +339,7 @@ class Soundd:
     # sounddevice must be imported after forking processes
     import sounddevice as sd
 
-    sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'carrotMan', 'carState'])
+    sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'carrotMan', 'carState', ESA_SERVICE])
     cruise_main_toggle = CruiseMainOpenpilotToggle(ButtonType.mainCruise)
 
     with self.get_stream(sd) as stream:
@@ -345,7 +351,8 @@ class Soundd:
         sm.update(0)
         self.update_language()
 
-        if sm.updated['soundPressure'] and self.current_alert == AudibleAlert.none: # only update volume filter when not playing alert
+        # only update volume filter when not playing alert
+        if sm.updated['soundPressure'] and self.current_alert == AudibleAlert.none and self.esa_voice.playing is None:
           self.spl_filter_weighted.update(sm["soundPressure"].soundPressureWeightedDb)
           self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x)) * self.soundVolumeAdjust
 
@@ -353,6 +360,9 @@ class Soundd:
           self.update_alert(AudibleAlert.prompt)
         else:
           self.get_audible_alert(sm)
+        assets = os.path.join(BASEDIR, "openpilot", "selfdrive", "assets")
+        self.esa_voice.update(sm, self.current_alert != AudibleAlert.none, os.path.join(assets, sound_asset_dir_for_language(self.lang)),
+                              os.path.join(assets, "sounds_eng"))
 
         rk.keep_time()
 

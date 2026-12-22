@@ -69,6 +69,7 @@ class UIState:
         "customReservedRawData0",
         "customReservedRawData1",
         "obdData",
+        "emergencyStopAssist",
         "modelManagerSP",  # ms-xy1.0: sunnypilot model download progress (settings/driving_model.py)
       ]
     )

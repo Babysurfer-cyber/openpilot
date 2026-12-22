@@ -361,6 +361,7 @@ def test_device_info_updates_only_on_first_frame_or_new_service_frame(hud_module
   renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
   renderer._traffic_event = SimpleNamespace(update=lambda sm, now: navigation_updates.append("event"))
   renderer._remote_battery = SimpleNamespace(update=lambda now: None)
+  renderer._update_esa_banner = lambda sm, now: None
   renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
@@ -405,6 +406,7 @@ def test_device_display_cache_follows_service_receive_frames(hud_module):
   renderer._turn_info = SimpleNamespace(update=lambda sm, now, width: navigation_updates.append(width))
   renderer._traffic_event = SimpleNamespace(update=lambda sm, now: navigation_updates.append("event"))
   renderer._remote_battery = SimpleNamespace(update=lambda now: None)
+  renderer._update_esa_banner = lambda sm, now: None
   renderer._rect = module.rl.Rectangle(0, 0, 2160, 1080)
   renderer._blink_phase = 0.0
   renderer._device_info_loaded = False
@@ -579,6 +581,7 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   renderer._korean = True
   renderer._show_debug_ui = 0
   renderer._remote_battery = SimpleNamespace(key=lambda: None)
+  renderer._esa_banner = module.esa_banner.NONE
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: None if reuse else callback(rect))
   calls = []
 
@@ -1429,6 +1432,7 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._traffic_event = SimpleNamespace(key=lambda: event_key[0])
   remote_key = [(False, None)]
   renderer._remote_battery = SimpleNamespace(key=lambda: remote_key[0])
+  renderer._esa_banner = module.esa_banner.NONE
   keys = []
   renderer._overlay = SimpleNamespace(draw=lambda rect, callback, key, **kwargs: keys.append(key))
   renderer._refresh_hud_params = lambda now: None
@@ -1448,7 +1452,9 @@ def test_hud_render_key_tracks_pump_size_and_auto_blink(hud_module):
   renderer._render(rect)
   remote_key[0] = (True, 85)
   renderer._render(rect)
-  assert len(set(keys)) == 6
+  renderer._esa_banner = module.esa_banner.Banner(title="EMERGENCY STOP", state="hold")
+  renderer._render(rect)
+  assert len(set(keys)) == 7
 
 
 IMAGES = Path(__file__).parents[2] / "assets" / "images"
