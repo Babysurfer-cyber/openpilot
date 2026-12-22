@@ -233,7 +233,8 @@ class Device:
     self._prev_timed_out = False
     self._awake: bool = True
 
-    self._offroad_brightness: int = BACKLIGHT_OFFROAD
+    self._offroad_brightness: int | None = None
+    self._drive_brightness: int | None = None
     self._last_brightness: int = 0
     self._brightness_filter = FirstOrderFilter(BACKLIGHT_OFFROAD, 2.00, 1 / gui_app.target_fps)
     self._brightness_thread: threading.Thread | None = None
@@ -271,15 +272,23 @@ class Device:
     self._update_wakefulness()
 
   def set_offroad_brightness(self, brightness: int | None):
-    if brightness is None:
-      brightness = BACKLIGHT_OFFROAD
-    self._offroad_brightness = min(max(brightness, 0), 100)
+    self._offroad_brightness = None if brightness is None else min(max(brightness, 0), 100)
 
   def _show_full_brightness(self, seconds: float):
     self._full_brightness_until = max(self._full_brightness_until, time.monotonic() + seconds)
 
   def _update_brightness(self):
-    clipped_brightness = self._offroad_brightness
+    # Keep the last drive command across screen sleep, which writes zero.
+    if ui_state.ignition and not self._ignition:
+      self._drive_brightness = None
+    elif not ui_state.ignition and self._ignition and self._drive_brightness is not None:
+      self._brightness_filter.x = self._drive_brightness
+
+    clipped_brightness = BACKLIGHT_OFFROAD
+    if self._offroad_brightness is not None:
+      clipped_brightness = self._offroad_brightness
+    elif not ui_state.ignition and self._drive_brightness is not None:
+      clipped_brightness = self._drive_brightness
 
     if ui_state.started and ui_state.light_sensor >= 0:
       clipped_brightness = ui_state.light_sensor
@@ -314,6 +323,9 @@ class Device:
         self._brightness_thread = threading.Thread(target=HARDWARE.set_screen_brightness, args=(brightness,))
         self._brightness_thread.start()
         self._last_brightness = brightness
+
+    if ui_state.started and ui_state.light_sensor >= 0 and self._awake:
+      self._drive_brightness = self._last_brightness
 
   def _update_wakefulness(self):
     # Handle interactive timeout
