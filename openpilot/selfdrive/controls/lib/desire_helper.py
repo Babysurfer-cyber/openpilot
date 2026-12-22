@@ -29,6 +29,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
+from openpilot.selfdrive.controls.lib.desire_lib.one_touch_bsd import OneTouchBsd
 from openpilot.selfdrive.controls.lib.desire_lib.remote_signal import RemoteSignal
 from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TYPES, AtcTurnTracker
 from openpilot.selfdrive.controls.lib.desire_lib.blinker_owner import SOURCE_ATC, SOURCE_OVERTAKE, BlinkerOwnership
@@ -177,7 +178,8 @@ class DesireHelper:
     self.lane_change_available_left = False
     self.lane_change_available_right = False
     self.lane_change_blocked = 0  # 0: none, 1: BSD, 2: lane line
-    self.one_touch_obstacle_direction = BLINKER_NONE
+    self.one_touch_bsd = OneTouchBsd()
+    self.one_touch_obstacle_direction = BLINKER_NONE  # display only
     self.cluster_lane_intent_direction = BLINKER_NONE  # display only
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
     self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
@@ -619,8 +621,28 @@ class DesireHelper:
   def _get_selected_side(self, blinker_state: int) -> SideState:
     return self.left if blinker_state == BLINKER_LEFT else self.right
 
-  def _update_lane_change_blocked(self, carstate, side, driver_enabled, blinker_state, *, bsd_start_denied=False):
+  def _update_one_touch_bsd(self, carstate, *, lateral_active, bsd_car_state_fresh):
+    """Side of the driver's one-touch with a car in its blind spot, for the cluster's amber lane. Display only."""
+    request = (self.prev_left_stalk_count, self.prev_right_stalk_count)
+    if (self.lane_change_state == LaneChangeState.laneChangeFinishing
+        or (self.lane_change_state == LaneChangeState.laneChangeStarting and self.lane_crossing.crossed)):
+      if not self._one_touch_held(carstate):
+        self.one_touch_bsd.end(self.lane_change_stalk_counts)
+    # The first 0.3 s with the lever down may still become a latch.
+    one_touch = (self.one_touch_triggered and self.stalk_max_level == 1
+                 and (carstate.blinkerLever == 0 or self.stalk_press_timer >= 0.3))
+    side = self.one_touch_bsd.update(request, one_touch=one_touch, side=self.stalk_direction,
+                                     latched=carstate.blinkerLever == 2,
+                                     left_lamp=bool(carstate.leftBlinker), right_lamp=bool(carstate.rightBlinker))
     self.one_touch_obstacle_direction = BLINKER_NONE
+    if (side == BLINKER_NONE or not lateral_active or not bsd_car_state_fresh or self.maneuver_type == "turn"
+        or carstate.vEgo < LANE_CHANGE_SPEED_MIN):
+      return
+    state = self._get_selected_side(side)
+    if state.bsd_detected_now or state.bsd_hold_counter > 0:
+      self.one_touch_obstacle_direction = side
+
+  def _update_lane_change_blocked(self, carstate, side, driver_enabled, blinker_state):
     # Export a wait reason only for a released physical one-touch request.
     # This observes the final FSM state and does not change its start gates.
     if (self.lane_change_state != LaneChangeState.preLaneChange or side is None
@@ -641,11 +663,6 @@ class DesireHelper:
                    and (self.laneChangeBsd == 1 or not torque_applied))
     if bsd_blocked:
       self.lane_change_blocked = 1
-      # Ordinary taps classify as "none". The start gate, not the maneuver label,
-      # tells us whether BSD refused this request. CarController filters rear BSD.
-      if (bsd_start_denied and self.maneuver_type != "turn" and side.lane_change_available_geom
-          and side.bsd_detected_now):
-        self.one_touch_obstacle_direction = blinker_state
     elif not side.side_object_detected:
       line_blocked = (side.lane_line_info_mod not in (0, 5) if self.laneLineCheck >= 1
                       else side.lane_line_info_raw >= 20)
@@ -688,7 +705,6 @@ class DesireHelper:
              gps_location=None, gps_fresh=False, now_unix_s=None):
     self.lane_change_blocked = 0
     self.torque_start_ready = False
-    bsd_start_denied = False
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
     desire_log_at_start = self.desireLog
@@ -1023,6 +1039,7 @@ class DesireHelper:
         self.manual_crossed = self.manual_crossing.update(modeldata, direction) or self.manual_crossed
       # 계속 누르고 있는 입력은 다음 차로까지 진행하려는 의도이므로 놓을 때만 소비합니다.
       if self.manual_crossed and not self._one_touch_held(carstate):
+        self.one_touch_bsd.end((self.prev_left_stalk_count, self.prev_right_stalk_count))
         self._consume_lane_change_request(carrotMan, "Manual lane change completed")
         driver_enabled = atc_enabled = desire_enabled = False
         blinker_state, side = BLINKER_NONE, None
@@ -1246,8 +1263,6 @@ class DesireHelper:
 
               if gate_starts(torque_applied):
                 self.lane_change_state = LaneChangeState.laneChangeStarting
-              elif driver_enabled and start_gate and physical_lamp_ready and not solid_line_blocked and bsd_active:
-                bsd_start_denied = True
               self.torque_start_ready = gate_starts(True)
 
               if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_owns_request
@@ -1383,6 +1398,7 @@ class DesireHelper:
             if self.held_repeat_pending:
               if not held_same_direction:
                 # None 출력을 낸 뒤 놓았을 때 3/4를 되살리면 새 모델 요청이 되므로 바로 끝냅니다.
+                self.one_touch_bsd.end(self.lane_change_stalk_counts)
                 self._consume_lane_change_request(carrotMan, "Held lane change completed",
                                                   preserve_new_stalk=True, carstate=carstate)
                 desire_enabled = False
@@ -1542,11 +1558,8 @@ class DesireHelper:
       elif self.desire in (log.Desire.keepLeft, log.Desire.keepRight):
         self.desire = log.Desire.none
 
-    self._update_lane_change_blocked(
-      carstate, side, driver_enabled, blinker_state,
-      bsd_start_denied=(bsd_start_denied and lateral_active and desire_enabled
-                        and not steering_pressed_cancel and bsd_car_state_fresh),
-    )
+    self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
+    self._update_one_touch_bsd(carstate, lateral_active=lateral_active, bsd_car_state_fresh=bsd_car_state_fresh)
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
 
     # Display only. Observe the final FSM/request; never influence its gates.

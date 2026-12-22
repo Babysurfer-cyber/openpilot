@@ -11,7 +11,7 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBlinker
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
-from opendbc.car.hyundai.front_bsd_warning import front_bsd_warning
+from opendbc.car.hyundai.one_touch_bsd_warning import OneTouchBsdWarning
 from opendbc.car.hyundai.stop_object import SignalStopObject
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
@@ -227,6 +227,7 @@ class CarController(CarControllerBase):
     self.sm = messaging.SubMaster(['radarState', 'modelV2'] + (['uiDebug'] if self.sync_atc_hud else []))
     self.corner_radar_cutin = False
     self.blocked_lane_change_blinker = BlockedLaneChangeBlinker()
+    self.one_touch_bsd_warning = OneTouchBsdWarning()
     self.blocked_blinker_source = None
     # CanfdBlinkerKick: ATC turn signal through the parking ECU's SPAS2 BLINKER_CONTROL (panda flag set at fingerprint)
     self.blinker_kick = BlinkerKick(CP, self.CAN.ECAN, self.CAN.ACAN, Params()) if CP.flags & HyundaiFlags.CANFD else None
@@ -474,10 +475,10 @@ class CarController(CarControllerBase):
                    and not lfa.get("FCA_SYSWARN") and not CS.out.stockAeb
                    and not CC.hudControl.leftLaneDepart and not CC.hudControl.rightLaneDepart
                    and CC.hudControl.visualAlert == VisualAlert.none)
-          warning = front_bsd_warning(CS, CC.latActive) if ready else 0
+          warning = self.one_touch_bsd_warning.update(CS, CC.latActive and ready)
         can_sends.extend(hyundaicanfd.create_steering_messages_camera_scc(
           self.frame, self.packer, self.CP, self.CAN, CC, apply_steer_req, apply_torque,
-          CS, apply_angle, self.lkas_max_torque, angle_control, front_bsd_direction=warning,
+          CS, apply_angle, self.lkas_max_torque, angle_control, bsd_warning_direction=warning,
         ))
       else:
         can_sends.extend(hyundaicanfd.create_steering_messages(

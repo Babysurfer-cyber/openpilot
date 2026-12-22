@@ -15,7 +15,7 @@ from opendbc.car.hyundai.vehicle_gps import VehicleGPS, register_vehicle_gps
 from opendbc.car.hyundai.blindspot import CornerBsdSupplement
 from opendbc.car.hyundai.blindspot_inputs import (
   CORNER_MESSAGES, MAX_SAMPLE_AGE_NS, STOCK_BSD_MESSAGE, BlindspotInputState, corner_radar_blocked, read_corner_samples,
-  read_stock_blindspots, register_seen_messages,
+  read_stock_blindspots, read_stock_bsd_sound, register_seen_messages,
 )
 from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC, Buttons, CarControllerParams, CAMERA_SCC_CAR, HyundaiExtFlags
 from opendbc.car.interfaces import CarStateBase
@@ -244,6 +244,7 @@ class CarState(CarStateBase):
     self.cp_bsm = None
     self.corner_bsd = CornerBsdSupplement()
     self.stock_bsd = (False, False)
+    self.stock_bsd_sound = (False, False)
     self.bsd_inputs = BlindspotInputState()
     self.bsd_reference_ns = 0
     self.bsd_data_monitor_available = CP.carFingerprint == CAR.KIA_EV6 and bool(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
@@ -1210,6 +1211,7 @@ class CarState(CarStateBase):
     self.bsd_limits = self.corner_bsd.limits.copy()
     stock_left, stock_right, ret.leftBsdStockValid, ret.rightBsdStockValid = read_stock_blindspots(stock_parsers, now_ns, source_timestamps)
     self.stock_bsd = (stock_left, stock_right)
+    self.stock_bsd_sound = read_stock_bsd_sound(stock_parsers, now_ns, source_timestamps)
     # A supplemental expiry or cancellation must never clear a fresh OEM BSD.
     ret.leftBlindspot = stock_left or supplemental["L"]
     ret.rightBlindspot = stock_right or supplemental["R"]
