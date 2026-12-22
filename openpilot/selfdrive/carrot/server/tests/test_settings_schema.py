@@ -188,10 +188,10 @@ def test_longitudinal_comfort_settings_use_driver_facing_language(params):
 
 def test_deceleration_gap_margin_defaults_match_registry(params):
   decel_margin = next(p for p in params if p["name"] == "TFollowDecelBoost")
-  assert decel_margin["default"] == 0
+  assert decel_margin["default"] == 10
   assert "목표 간격" in decel_margin["descr"]
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
-  assert '{"TFollowDecelBoost", {PERSISTENT, INT, "0"}}' in params_keys
+  assert '{"TFollowDecelBoost", {PERSISTENT, INT, "10"}}' in params_keys
 
 
 def test_longitudinal_pid_defaults_match_registry(params):

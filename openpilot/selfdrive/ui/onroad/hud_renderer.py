@@ -22,7 +22,6 @@ SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 HUD_PARAM_REFRESH_INTERVAL = 1.0
-WEEKDAYS_KO = ("일", "월", "화", "수", "목", "금", "토")
 
 
 @dataclass(frozen=True)
@@ -100,6 +99,8 @@ def _alpha(color: rl.Color, alpha: int) -> rl.Color:
 AUTO_MODE_LOG_PREFIXES = ("Auto congestion cap:", "Auto target change:", "Auto speed:", "Tollgate IN:")
 AUTO_BLINK_FRAMES = 60
 CRUISE_PUMP_FRAMES = 5
+# The stock navigation drops its route for about 2 s every 5 minutes while it recalculates.
+VEHICLE_ROUTE_HOLD_S = 10.0
 
 
 @dataclass
@@ -127,6 +128,7 @@ class PanelSnapshot:
   traffic_state_carrot: int = 0
   wifi: bool = False
   door_open: bool = False
+  vehicle_route: bool = False
 
 
 class HudRenderer(Widget):
@@ -182,7 +184,7 @@ class HudRenderer(Widget):
     self._auto_text_hidden = False
     self._door_open_last = False
     self._door_open_start = 0.0
-    self._n_go_pos_dist = 0
+    self._vehicle_route_until = 0.0
     self._panel_max_x = 2160.0
     self._signal_display_reader = SignalDisplayReader()
     self._atc_enabled = False
@@ -192,7 +194,6 @@ class HudRenderer(Widget):
     self._disp_timer = 0
 
     self._cpu_temp = 0.0
-    self._cpu_usage = 0.0
     self._memory_usage = 0
     self._free_space = 0.0
     self._voltage = 0.0
@@ -207,17 +208,11 @@ class HudRenderer(Widget):
 
     self._hud_params_next_refresh_time = 0.0
     self._show_device_state = 0
-    self._show_date_time = 0
     self._show_tpms = 1
     self._show_plot_mode = 0
     self._longitudinal_personality = 7
     self._show_debug_ui = 0
-    self._device_debug_text = ""
     self._carrot_debug_text = ""
-
-    self._date_time_minute_key: tuple[int, int, int, int, int] | None = None
-    self._date_time_text = ""
-    self._date_text = ""
 
   def _refresh_hud_params(self, now: float) -> None:
     if now < self._hud_params_next_refresh_time:
@@ -225,7 +220,6 @@ class HudRenderer(Widget):
 
     try:
       show_device_state = ui_state.params.get_int("ShowDeviceState")
-      show_date_time = ui_state.params.get_int("ShowDateTime")
       show_tpms = ui_state.params.get_int("ShowTpms")
       show_plot_mode = ui_state.params.get_int("ShowPlotMode")
     except Exception:
@@ -241,7 +235,6 @@ class HudRenderer(Widget):
       personality_read_failed = True
 
     self._show_device_state = show_device_state
-    self._show_date_time = show_date_time
     self._show_tpms = show_tpms
     self._show_plot_mode = show_plot_mode
     self._longitudinal_personality = longitudinal_personality
@@ -343,10 +336,8 @@ class HudRenderer(Widget):
       mode = self._driving_mode_last
     try:
       road_name = str(sm['carrotMan'].szPosRoadName or "") if sm.alive['carrotMan'] else ""
-      self._n_go_pos_dist = int(sm['carrotMan'].nGoPosDist) if sm.alive['carrotMan'] else 0
     except Exception:
       road_name = ""
-      self._n_go_pos_dist = 0
     trigger = mode == 5 and self._driving_mode_last != 5
     if mode == 5:
       # The bell marks the cruise speed-change announcement; the log covers events with no new text.
@@ -372,6 +363,9 @@ class HudRenderer(Widget):
       self._door_open_start = time.monotonic()
     self._door_open_last = door_open
 
+    if car_state.vehicleNaviRouteActive:
+      self._vehicle_route_until = time.monotonic() + VEHICLE_ROUTE_HOLD_S
+
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
     self._refresh_hud_params(time.monotonic())
@@ -381,17 +375,13 @@ class HudRenderer(Widget):
            self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key())
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
-    # The debug texts change every frame, so they stay out of the cached layer.
+    # The debug text changes every frame, so it stays out of the cached layer.
     self._draw_debug_info(rect)
 
     # Input handling and the short speed-change popup remain at camera cadence.
     button_x = rect.x + rect.width - UI_CONFIG.border_size - UI_CONFIG.button_size
     button_y = rect.y + UI_CONFIG.border_size
     self._exp_button.render(rl.Rectangle(button_x, button_y, UI_CONFIG.button_size, UI_CONFIG.button_size))
-    from openpilot.common.indicator_display import draw as draw_indicator
-    badge_width = min(500, rect.width * .62)
-    draw_indicator(rect.x + (rect.width-badge_width)/2, rect.y+rect.height*.16,
-                   badge_width, self._font_display, 26 if rect.width > 1200 else 19)
 
   def _paint(self, rect: rl.Rectangle) -> None:
 
@@ -412,9 +402,8 @@ class HudRenderer(Widget):
 
     self._plot_renderer.paint(rect, self._font_display)
 
-    self._draw_date_time(rect)
     self._draw_tpms(rect)
-    # ms-xy draws the navigation HUD after date/time and TPMS, whether or not cruise is available.
+    # ms-xy draws the navigation HUD after TPMS, whether or not cruise is available.
     self._turn_info.draw(self, rect, ui_state.is_metric, self._korean)
     self._traffic_event.draw(self, rect, self._turn_info.frame.traffic_event_anchor, self._korean, ui_state.is_metric)
     self._draw_lane_info_hud(rect)
@@ -522,7 +511,6 @@ class HudRenderer(Widget):
     loaded = True
 
     self._cpu_temp = 0.0
-    self._cpu_usage = 0.0
     self._memory_usage = 0
     self._free_space = 0.0
     self._voltage = 0.0
@@ -539,13 +527,6 @@ class HudRenderer(Widget):
           self._cpu_temp = sum(cpu_temps) / len(cpu_temps)
       except Exception:
         loaded = False
-
-      try:
-        cpu_usages = [float(v) for v in device_state.cpuUsagePercent if float(v) > 0]
-        if len(cpu_usages) > 0:
-          self._cpu_usage = sum(cpu_usages) / len(cpu_usages)
-      except Exception:
-        loaded = False
     except Exception:
       loaded = False
 
@@ -559,9 +540,6 @@ class HudRenderer(Widget):
     self._memory_usage_text = f"{self._memory_usage}%"
     self._disk_usage_text = f"{100 - self._free_space:.0f}%"
     self._voltage_text = f"{self._voltage:.1f}V"
-    # ms-xy drawDeviceInfo: DISK is freeSpacePercent, as ms-xy prints it.
-    self._device_debug_text = (f"MEM:{self._memory_usage}% DISK:{self._free_space:.0f}% " +
-                               f"CPU:{self._cpu_usage:.0f}%,{self._cpu_temp:.0f}°C")
     self._device_info_loaded = loaded
 
   def _update_carrot_debug_text(self, sm) -> None:
@@ -590,13 +568,11 @@ class HudRenderer(Widget):
       self._carrot_debug_text = ""
 
   def _draw_debug_info(self, rect: rl.Rectangle) -> None:
-    """ms-xy drawDeviceInfo (ShowDebugUI >= 1) and drawDebug (ShowDebugUI >= 2), drawn live over the cached HUD."""
-    if self._show_debug_ui <= 0:
-      return
-    if self._device_debug_text:
-      color = MSXY.ORANGE if (self._cpu_temp > 85.0 or self._memory_usage > 85) else rl.WHITE
-      self._text(self._device_debug_text, rect.x + rect.width - 10, rect.y + 2, 30, color, border=3.0,
-                 align="right_top")
+    """ms-xy drawDebug (ShowDebugUI >= 2), drawn live over the cached HUD.
+
+    The ms-xy device line (ShowDebugUI 1) is removed at the owner's request; ShowDeviceState still shows memory,
+    storage and the CPU temperature.
+    """
     if self._show_debug_ui > 1 and self._carrot_debug_text:
       self._text(self._carrot_debug_text, rect.x + rect.width, rect.y + rect.height - 10, 25, rl.WHITE,
                  border=1.0, align="right_bottom")
@@ -619,7 +595,7 @@ class HudRenderer(Widget):
   def _read_panel_snapshot(self) -> PanelSnapshot:
     """One read of every message the ms-xy drawHud panel uses (DrawCarrot::updateState/drawHud)."""
     sm = ui_state.sm
-    snap = PanelSnapshot(v_cruise=float(self.set_speed))
+    snap = PanelSnapshot(v_cruise=float(self.set_speed), vehicle_route=time.monotonic() < self._vehicle_route_until)
     try:
       cs = sm["carState"]
       snap.carrot_cruise = int(cs.carrotCruise) > 0
@@ -764,14 +740,14 @@ class HudRenderer(Widget):
     # traffic lights in the old gear box slot: always drawn, 10% when off, 1.4x when the app reports the light
     self._draw_carrot_traffic_light(bx, by, snap)
 
-    # APN: blue while a limit, camera, bump or turn can slow the car
+    # APN: blue only while the stock navigation has a destination (driver's choice; ms-xy: any limit, camera or turn)
     dx = bx + 200
     dy = by + 175
     has_navi_decel = snap.n_road_limit > 0 or snap.x_spd_limit > 0 or snap.cs_limit > 0 or snap.x_turn_info > 0
-    if has_navi_decel:
+    if snap.vehicle_route:
       self._rbox(dx - 55, dy - 38, 110, 48, _alpha(MSXY.BLUE, 210), 15, 2)
       self._text("APN", dx, dy, 35, rl.WHITE)
-    elif snap.active_carrot >= 2:
+    elif has_navi_decel or snap.active_carrot >= 2:
       self._rbox(dx - 55, dy - 38, 110, 48, rl.Color(255, 255, 255, 190), 15, 2)
       self._text("APN", dx, dy, 35, rl.WHITE)
     elif snap.active_carrot >= 1:
@@ -967,32 +943,6 @@ class HudRenderer(Widget):
       text_color = rl.Color(120, 200, 255, 255)
     self._rbox(x, y, width, height, rl.Color(0, 0, 0, 195), height / 2.0, 2, _alpha(MSXY.GREY, 170))
     self._text(label, x + width / 2.0, y + height / 2.0, 42, text_color, border=0.0, align="center")
-
-  def _draw_date_time(self, rect: rl.Rectangle) -> None:
-    show_datetime = self._show_date_time
-    # Hidden during destination guidance so it never overlaps the top-left navigation HUD.
-    if show_datetime <= 0 or self._n_go_pos_dist > 0:
-      return
-
-    self._refresh_date_time_text(time.localtime())
-
-    x = int(rect.x + 170)
-    y = int(rect.y + 120)
-
-    if show_datetime in (1, 2):
-      self._text(self._date_time_text, x, y, 100, rl.WHITE)
-    if show_datetime in (1, 3):
-      self._text(self._date_text, x, y + 70, 60, rl.WHITE)
-
-  def _refresh_date_time_text(self, now: time.struct_time) -> None:
-    minute_key = (now.tm_year, now.tm_yday, now.tm_hour, now.tm_min, now.tm_isdst)
-    if minute_key == self._date_time_minute_key:
-      return
-
-    weekday = WEEKDAYS_KO[(now.tm_wday + 1) % 7]
-    self._date_time_text = time.strftime("%H:%M", now)
-    self._date_text = f"{time.strftime('%m-%d', now)}({weekday})"
-    self._date_time_minute_key = minute_key
 
   def _get_tpms_color(self, tpms: float) -> rl.Color:
     if tpms < 5 or tpms > 60:

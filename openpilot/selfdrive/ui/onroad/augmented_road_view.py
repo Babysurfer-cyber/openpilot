@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.carrot_param_cache import BorderParamSnapshot, TimedSnapshotCache, read_border_params
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import blinker_pulse
 from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps
+from openpilot.selfdrive.ui.onroad.exp_button import CARROT_EXPERIMENTAL_X_STATE
 from openpilot.selfdrive.ui.onroad.onroad_touch import RapidTapCounter, TouchRegion, next_device_state, touch_region
 from openpilot.selfdrive.ui.onroad.signal_boxes import draw_signal_boxes, frame_boxes
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -220,7 +221,8 @@ class AugmentedRoadView(CameraView):
     rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, UI_BORDER_SIZE, border_color)
 
   def _switch_stream_if_needed(self, sm):
-    if sm['selfdriveState'].experimentalMode and WIDE_CAM in self.available_streams:
+    # ms-xy scene.carrot_experimental_mode, not the ExperimentalMode toggle.
+    if sm['longitudinalPlan'].xState == CARROT_EXPERIMENTAL_X_STATE and WIDE_CAM in self.available_streams:
       v_ego = sm['carState'].vEgo
       if v_ego < WIDE_CAM_MAX_SPEED:
         target = WIDE_CAM
@@ -504,7 +506,6 @@ class AugmentedRoadView(CameraView):
     font_size = 30.0
     line_margin = 2.0
 
-    top = str(car_state.logCarrot)
     top_left = ""
     top_right = ""
     bottom_left = ""
@@ -542,7 +543,8 @@ class AugmentedRoadView(CameraView):
       print("Error accessing live debug data for top right text")
       top_right = ""
 
-    # ms-xy: no bottom centre text (the lateral plan debug line was removed from the border).
+    # No centre texts: ms-xy removed the lateral plan debug line at the bottom, and the cruise log (logCarrot) at the
+    # top is removed at the owner's request.
 
     bottom_left = border_params.bottom_left
     bottom_right = border_params.bottom_right
@@ -550,8 +552,6 @@ class AugmentedRoadView(CameraView):
     # text positions
     top_text_y = y + line_margin
     bottom_text_y = bottom_y + bottom_h - font_size - 2
-    draw_text_ui_style(top, x + w / 2.0, top_text_y, font_size, rl.WHITE,
-                       align="center_top", y_offset=0.0)
     draw_text_ui_style(top_left, x + text_margin, top_text_y, font_size, rl.WHITE,
                        align="left_top", y_offset=0.0)
     draw_text_ui_style(top_right, x + w - text_margin, top_text_y, font_size, rl.WHITE,

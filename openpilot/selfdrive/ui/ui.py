@@ -8,7 +8,6 @@ from openpilot.selfdrive.ui.carrot_ui_sched import ensure_ui_sched_other
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.impact_dashcam import ImpactDashcamPrompt
 
 
 def main():
@@ -27,13 +26,10 @@ def main():
 
   gui_app.init_window("UI")
   MainLayout()   # ms-xy1.0: C3X (tici/tizi) layout only
-  impact_prompt = ImpactDashcamPrompt()
 
-  for rendered in gui_app.render():
+  for _ in gui_app.render():
     ui_state.update()
     scheduler.update(ui_state.started)
-    if rendered:
-      impact_prompt.render()
 
 
 if __name__ == "__main__":

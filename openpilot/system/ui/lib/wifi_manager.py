@@ -35,10 +35,11 @@ except Exception:
 TETHERING_IP_ADDRESS = "192.168.43.1"
 DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
 SIGNAL_QUEUE_SIZE = 10
+DBUS_CONNECT_TIMEOUT = 10.  # a failure disables Wi-Fi until the UI restarts, and D-Bus is slow while the device boots
 SCAN_PERIOD_SECONDS = 5
 BACKGROUND_SCAN_PERIOD_SECONDS = 5
-RECONNECT_CHECK_SECONDS = 5
-RECONNECT_DELAY_SECONDS = 15  # NetworkManager gets this long to connect to a saved network by itself
+RECONNECT_CHECK_SECONDS = 2
+RECONNECT_DELAY_SECONDS = 8  # NetworkManager gets this long to connect to a saved network by itself
 NM_CONNECTION_UNSAVED, NM_CONNECTION_VOLATILE = 0x1, 0x4  # NMSettingsConnectionFlags
 
 DEBUG = False
@@ -164,9 +165,9 @@ class WifiManager:
 
     # DBus connections
     try:
-      self._router_main = DBusRouter(open_dbus_connection_threading(bus="SYSTEM"))  # used by scanner / general method calls
+      self._router_main = DBusRouter(open_dbus_connection_threading(bus="SYSTEM", auth_timeout=DBUS_CONNECT_TIMEOUT))  # used by scanner / general method calls
       _wrap_router(self._router_main)
-      self._conn_monitor = open_dbus_connection_blocking(bus="SYSTEM")  # used by state monitor thread
+      self._conn_monitor = open_dbus_connection_blocking(bus="SYSTEM", auth_timeout=DBUS_CONNECT_TIMEOUT)  # used by state monitor thread
       self._nm = DBusAddress(NM_PATH, bus_name=NM, interface=NM_IFACE)
     except Exception:
       # missing, or too slow to answer: AGNOS starts D-Bus in the background

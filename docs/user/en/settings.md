@@ -23,8 +23,6 @@ Voice Tools operations require separate **Allow Tools panels and actions** permi
 
 Use **Carrot Web** to view and change all carrotpilot-specific settings. The device settings screen remains useful for Wi-Fi, device information, standard openpilot toggles, and software updates. Parameters defined by `carrot_settings.json` belong in the **Settings** screen in Carrot Web.
 
-An accelerometer-detected suspected horizontal impact of at least 1.5g displays a warning and a ten-second cancellation notice. Without a touch, it saves `OpenpilotEnabledToggle` OFF and reboots into Dashcam mode, preventing control until manually enabled again. See [detection, cancellation, recovery, and recording interruption](dashcam-log-sharing.md#automatic-dashcam-mode-after-a-suspected-impact).
-
 > [!IMPORTANT]
 > **Current support status**
 >
@@ -287,7 +285,7 @@ Disabling turns off this NNFF option without changing the separate `NNFFLite` va
 | [Traffic Light](speed-deceleration.md#traffic-light) | `TrafficLightDetectMode` | TrafficLightDetectMode | 2 | 0~2 (±1) |
 |  | `SignalAssistMode` | Signal Assistance Mode | 0 | 0~4 (±1) |
 |  | `LeadBrakeLights` | Lead Brake Lamp Observation | 0 | 0~1 (±1) |
-|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | -150 | -600~600 (±100) |
+|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | 400 | -600~600 (±100) |
 
 Stock-navigation (`vNAVI`) deceleration settings live in the [Stock Navi (vNAVI)](#vnavi) card below. Route and turn settings are in the ATC section at the top of the settings screen.
 
@@ -332,7 +330,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 |  | `CruiseMaxVals5` | AccelSet5:110km/h | 70 | 1~250 (±5) |
 |  | `CruiseMaxVals6` | AccelSet6:140km/h | 60 | 1~250 (±5) |
 | [Stop & Resume](cruise-gap.md#stop-resume) | `StopDistanceCarrot` | StopDistance(600)cm | 600 | 400~1000 (±10) |
-|  | `StoppingAccel` | StoppingStartAccelx0.01 | -50 | -100~-50 (±10) |
+|  | `StoppingAccel` | StoppingStartAccelx0.01 | 0 | -100~0 (±10) |
 |  | `VEgoStopping` | VEgoStopping(50)x0.01 | 50 | 10~100 (±5) |
 |  | `AChangeCostStarting` | AChangeCostStarting | 10 | 0~200 (±10) |
 | [Accel/Brake Tuning](cruise-gap.md#longitudinal-tuning) | `LongTuningKpV` | Long KpV(100)x0.01 | 100 | 0~200 (±5) |
@@ -349,7 +347,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 |  | `DynamicTFollow` | Dynamic TFollow | 0 | 0~100 (±1) |
 |  | `EnableSpeedTF` | Speed-based TFollow | 0 | -3~50 (±1) |
 |  | `DynamicTFollowLC` | Lane Change Response | 100 | 20~100 (±5) |
-|  | `TFollowDecelBoost` | Deceleration Gap Margin | 0 | 0~100 (±10) |
+|  | `TFollowDecelBoost` | Deceleration Gap Margin | 10 | 0~100 (±10) |
 | [Carrot Cruise](cruise-gap.md#carrot-cruise) | `CruiseEcoControl` | CruiseEcoControl | 2 | 0~10 (±1) |
 |  | `CarrotCruiseDecel` | CarrotCruiseDecel | -1 | -1~200 (±10) |
 |  | `CarrotCruiseAtcDecel` | CarrotCruiseDecelATCx0.01 | -1 | -1~200 (±10) |
@@ -358,7 +356,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 
 `CruiseGapLevels` (Gap cycle levels) limits button cycling to 2 through the vehicle-supported maximum, which is the default. 2 uses TF1 and TF2; 3 uses TF1 through TF3. It applies on the next gap-button press and preserves unused TF and following responsiveness values. Applies with openpilot longitudinal control.
 
-`StoppingAccel` is adjustable again: default `-50`, range `-100 to -50`, step `10`. The stored value is multiplied by 0.01, with the same bounds enforced by control. Original stop-entry and braking behavior and vehicle-specific soft hold are restored; changes apply within about one second. See [Stopping and restarting](cruise-gap.md#stop-resume).
+`StoppingAccel`: default `0` (original behavior), range `-100 to 0`, step `10`. A negative value is multiplied by 0.01 and used as the acceleration; changes apply within about one second. See [Stopping and restarting](cruise-gap.md#stop-resume).
 
 `VEgoStopping` has a range of `10–100` and a default of `50`; `10` means `0.10 m/s`. Previously stored values below `10` are automatically raised to `10`, and control enforces the same minimum during driving.
 
@@ -466,9 +464,8 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 
 | Section | Parameter | Title | Default | Range |
 |---|---|---|---:|---|
-| On-screen Info | `ShowDebugUI` | Show Debug Info | 1 | 0~2 (±1) |
+| On-screen Info | `ShowDebugUI` | Show Debug Info | 0 | 0~2 (±1) |
 |  | `ShowTpms` | Show TPMS Info | 1 | 0~3 (±1) |
-|  | `ShowDateTime` | Show Time Info | 1 | 0~3 (±1) |
 |  | `ShowPathEnd` | Show Path End | 1 | 0~1 (±1) |
 |  | `ShowDeviceState` | Show Device Info | 1 | 0~1 (±1) |
 |  | `ShowLaneInfo` | Show Lane Info | 1 | -1~2 (±1) |
@@ -486,6 +483,7 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 |  | `ClusterHudOrientation` | External HUD Screen Rotation | 0 | 0~3 (±1) |
 |  | `ClusterHudMirror` | External HUD Mirror Mode | 0 | 0~1 (±1) |
 |  | `ClusterHudTheme` | External HUD Theme | 0 | 0~2 (±1) |
+|  | `ShowDateTime` | External HUD Clock | 1 | 0~1 (±1) |
 |  | `ClusterNaviMapTheme` | Cluster Navi Map Theme | 1 | 0~2 (±1) |
 |  | `ClusterNaviMapType` | Cluster Navi Map Type | 0 | 0~1 (±1) |
 |  | `ClusterNaviMapFps` | Cluster Navi Map FPS | 1 | 0~3 (±1) |

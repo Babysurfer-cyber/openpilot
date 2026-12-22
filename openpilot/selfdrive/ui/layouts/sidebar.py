@@ -3,6 +3,7 @@ import time
 from dataclasses import dataclass
 from collections.abc import Callable
 from openpilot.cereal import log
+from openpilot.common.api import comma_connect_enabled
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, FONT_SCALE
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -17,6 +18,7 @@ FONT_SIZE = 35
 
 SETTINGS_BTN = rl.Rectangle(50, 35, 200, 117)
 HOME_BTN = rl.Rectangle(60, 860, 180, 180)
+CONNECT_BOX = rl.Rectangle(METRIC_MARGIN, 654, METRIC_WIDTH, METRIC_HEIGHT)
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -83,12 +85,14 @@ class Sidebar(Widget):
     # Callbacks
     self._on_settings_click: Callable | None = None
     self._on_carrot_web_click: Callable | None = None
+    self._on_connect_click: Callable | None = None
     self._open_settings_callback: Callable | None = None
 
   def set_callbacks(self, on_settings: Callable | None = None, on_carrot_web: Callable | None = None,
-                    open_settings: Callable | None = None):
+                    on_connect: Callable | None = None, open_settings: Callable | None = None):
     self._on_settings_click = on_settings
     self._on_carrot_web_click = on_carrot_web
+    self._on_connect_click = on_connect
     self._open_settings_callback = open_settings
 
   def _render(self, rect: rl.Rectangle):
@@ -128,6 +132,13 @@ class Sidebar(Widget):
       self._temp_status.update(tr_noop("TEMP"), tr_noop("HIGH"), Colors.DANGER)
 
   def _update_connection_status(self, device_state):
+    if not comma_connect_enabled():
+      # There is no athena ping without comma connect: show whether the device has a network
+      online = device_state.networkType.raw != NetworkType.none
+      self._connect_status.update(tr_noop("CONNECT"), tr_noop("ONLINE") if online else tr_noop("OFFLINE"),
+                                  Colors.GOOD if online else Colors.WARNING)
+      return
+
     last_ping = device_state.lastAthenaPingTime
     if last_ping == 0:
       self._connect_status.update(tr_noop("CONNECT"), tr_noop("OFFLINE"), Colors.WARNING)
@@ -149,6 +160,9 @@ class Sidebar(Widget):
     elif rl.check_collision_point_rec(mouse_pos, HOME_BTN):
       if self._on_carrot_web_click:
         self._on_carrot_web_click()
+    elif rl.check_collision_point_rec(mouse_pos, CONNECT_BOX):
+      if self._on_connect_click:
+        self._on_connect_click()
     elif self._recording_audio and rl.check_collision_point_rec(mouse_pos, self._mic_indicator_rect):
       if self._open_settings_callback:
         self._open_settings_callback()
@@ -197,7 +211,7 @@ class Sidebar(Widget):
     rl.draw_text_ex(self._font_regular, tr(self._net_type), text_pos, FONT_SIZE, 0, Colors.WHITE)
 
   def _draw_metrics(self, rect: rl.Rectangle):
-    metrics = [(self._temp_status, 338), (self._panda_status, 496), (self._connect_status, 654)]
+    metrics = [(self._temp_status, 338), (self._panda_status, 496), (self._connect_status, CONNECT_BOX.y)]
 
     for metric, y_offset in metrics:
       self._draw_metric(rect, metric, rect.y + y_offset)

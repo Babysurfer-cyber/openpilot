@@ -6,6 +6,26 @@
   still exist. Notes about other brands, Jetson, eGPU or comma four describe
   code that is not in this branch.
 
+- 2026-12-22: ms-xy1.0 removed the IMU impact detection, its ten-second notice
+  and the automatic OpenpilotEnabledToggle=false reboot (2026-09-29 note below)
+  because the owner asked for it. Do not port it back from carrot-wip. The
+  schema events impactDetected and impactDashcamReboot stay for old logs.
+
+- 2026-12-22: Owner decisions for the onroad HUD that differ from ms-xy and
+  carrot-wip. The clock and date are removed; ShowDateTime now only controls
+  the external HUD clock. The MEM/DISK/CPU line of ShowDebugUI 1 is removed;
+  ShowDebugUI 2 still draws the navigation debug line. The automatic indicator
+  badge (common/indicator_display) is no longer drawn on the driving screen;
+  the external HUD and the B1 worker that writes it are unchanged. The cruise
+  log text (logCarrot) at the top centre of the border is no longer drawn; the
+  field is still published. The APN box is blue only while the stock
+  navigation has a destination (vehicleNaviRouteActive, held 10 s).
+
+- 2026-12-22: The sidebar's connect box shows whether the device has a network
+  (deviceState.networkType) because comma connect, whose ping it used to show,
+  is off by default. With COMMA_CONNECT_ENABLED=1 it follows the ping again.
+  A tap on it opens the network settings. Owner request.
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests

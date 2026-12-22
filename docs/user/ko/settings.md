@@ -23,8 +23,6 @@ CarrotAssist 0.2.4에서는 주황색 마이크를 끌어 원하는 곳에 놓�
 
 carrotpilot의 세부 설정은 **Carrot Web에서 모두 확인하고 변경하는 것**을 기준으로 합니다. 장치 자체의 기본 설정 화면은 Wi-Fi, 장치 정보, openpilot 기본 토글과 소프트웨어 업데이트에 사용하고, 아래에서 설명하는 `carrot_settings.json`의 파라미터는 Carrot Web의 **설정** 화면에서 관리합니다.
 
-주행 중 가속도센서로 1.5g 이상의 수평 충격이 의심되면 경고와 10초 취소 안내를 표시합니다. 터치가 없으면 `OpenpilotEnabledToggle`을 꺼짐으로 저장하고 Dashcam 모드로 재부팅하며, 다시 켤 때까지 제어를 사용할 수 없습니다. [감지 조건·취소·복구와 녹화 공백](dashcam-log-sharing.md#충격-의심-시-자동-dashcam-모드)을 확인하세요.
-
 > [!IMPORTANT]
 > **현재 지원 상태**
 >
@@ -287,7 +285,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 | [신호감지](speed-deceleration.md#traffic-light) | `TrafficLightDetectMode` | 신호감지 기능 | 2 | 0~2 (±1) |
 |  | `SignalAssistMode` | 신호보조 모드 | 0 | 0~4 (±1) |
 |  | `LeadBrakeLights` | 앞차 브레이크등 관찰 | 0 | 0~1 (±1) |
-|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | -150 | -600~600 (±100) |
+|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | 400 | -600~600 (±100) |
 
 위 표의 **세부 구역 제목을 누르면** 카메라 감속 계산, 제한속도 연동과 커브·신호 로직을 설명한 페이지로 이동합니다. 순정 내비(`vNAVI`) 전용 설정은 아래 [순정 내비 (vNAVI)](#vnavi) 카드에 별도로 모여 있습니다.
 
@@ -332,7 +330,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 |  | `CruiseMaxVals5` | 가속도설정 5 : 110km/h | 70 | 1~250 (±5) |
 |  | `CruiseMaxVals6` | 가속도설정 6 : 140km/h | 60 | 1~250 (±5) |
 | [정차·재출발](cruise-gap.md#stop-resume) | `StopDistanceCarrot` | StopDistance(600)cm | 600 | 400~1000 (±10) |
-|  | `StoppingAccel` | 정지시작가속도x0.01 | -50 | -100~-50 (±10) |
+|  | `StoppingAccel` | 정지시작가속도x0.01 | 0 | -100~0 (±10) |
 |  | `VEgoStopping` | 정지출발민감도(50)x0.01 | 50 | 10~100 (±5) |
 |  | `AChangeCostStarting` | AChangeCostStarting | 10 | 0~200 (±10) |
 | [가감속 튜닝](cruise-gap.md#longitudinal-tuning) | `LongTuningKpV` | Long KpV(100)x0.01 | 100 | 0~200 (±5) |
@@ -349,7 +347,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 |  | `DynamicTFollow` | 동적 차간거리 설정 | 0 | 0~100 (±1) |
 |  | `EnableSpeedTF` | 속도별 차간거리 설정 | 0 | -3~50 (±1) |
 |  | `DynamicTFollowLC` | 차선변경 반응 | 100 | 20~100 (±5) |
-|  | `TFollowDecelBoost` | 감속 시 차간 여유 | 0 | 0~100 (±10) |
+|  | `TFollowDecelBoost` | 감속 시 차간 여유 | 10 | 0~100 (±10) |
 | [당근 크루즈](cruise-gap.md#carrot-cruise) | `CruiseEcoControl` | 크루즈연비제어 | 2 | 0~10 (±1) |
 |  | `CarrotCruiseDecel` | 당근크루즈감속도x0.01 | -1 | -1~200 (±10) |
 |  | `CarrotCruiseAtcDecel` | 당근크루즈감속도ATCx0.01 | -1 | -1~200 (±10) |
@@ -360,7 +358,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 
 `CruiseGapLevels`(갭 단계 수)는 버튼 순환을 2단계부터 차량 최대 단계까지 줄일 수 있으며 기본값은 차량 최대 단계입니다. 2는 TF1·TF2, 3은 TF1~TF3을 사용합니다. 다음 갭 버튼 조작부터 적용하며 사용하지 않는 TF·추종응답성 값은 보관합니다. openpilot 가감속 제어에 적용합니다.
 
-`StoppingAccel`(정지시작가속도)은 기본 `-50`, 범위 `-100~-50`, 변경 단위 `10`으로 다시 조정할 수 있습니다. 저장값에 0.01을 곱한 가속도를 사용하며, 제어에서도 범위를 제한합니다. 기존 정지 진입·감속 방식과 차종별 소프트홀드를 사용하고 변경은 약 1초 안에 반영됩니다. [정차·재출발](cruise-gap.md#stop-resume)을 참고하세요.
+`StoppingAccel`(정지시작가속도)은 기본 `0`(기존 방식), 범위 `-100~0`, 변경 단위 `10`입니다. 음수면 저장값에 0.01을 곱한 가속도를 사용하고, 변경은 약 1초 안에 반영됩니다. [정차·재출발](cruise-gap.md#stop-resume)을 참고하세요.
 
 `VEgoStopping`(정지출발민감도)은 범위 `10~100`, 기본 `50`이며, `10`은 `0.10m/s`입니다. 기존의 `10` 미만 저장값은 자동으로 `10`으로 올리고, 주행 중에도 같은 최저값을 적용합니다.
 
@@ -466,9 +464,8 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 
 | 세부 구역 | 파라미터 | 화면 제목 | 기본값 | 범위 |
 |---|---|---|---:|---|
-| 정보 표시 | `ShowDebugUI` | 디버그정보 표시 | 1 | 0~2 (±1) |
+| 정보 표시 | `ShowDebugUI` | 디버그정보 표시 | 0 | 0~2 (±1) |
 |  | `ShowTpms` | TPMS정보 표시 | 1 | 0~3 (±1) |
-|  | `ShowDateTime` | 시간정보표시 | 1 | 0~3 (±1) |
 |  | `ShowPathEnd` | 패스끝표시 | 1 | 0~1 (±1) |
 |  | `ShowDeviceState` | 디바이스정보 표시 | 1 | 0~1 (±1) |
 |  | `ShowLaneInfo` | 차선정보 | 1 | -1~2 (±1) |
@@ -486,6 +483,7 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 |  | `ClusterHudOrientation` | 외부 HUD 화면 회전 | 0 | 0~3 (±1) |
 |  | `ClusterHudMirror` | 외부 HUD 미러 모드 | 0 | 0~1 (±1) |
 |  | `ClusterHudTheme` | 외부 HUD 테마 | 0 | 0~2 (±1) |
+|  | `ShowDateTime` | 외부 HUD 시계 표시 | 1 | 0~1 (±1) |
 |  | `ClusterNaviMapTheme` | 클러스터 내비 지도 테마 | 1 | 0~2 (±1) |
 |  | `ClusterNaviMapType` | 클러스터 내비 지도 종류 | 0 | 0~1 (±1) |
 |  | `ClusterNaviMapFps` | 클러스터 내비 지도 FPS | 1 | 0~3 (±1) |
@@ -556,7 +554,7 @@ wip 메뉴의 항목은 시험 중인 기능입니다. 모두 기본값으로 �
 
 - 오토인게이지
 - 버튼 모드와 자동 턴
-- 커브·카메라·신호 감속
+- 커브·카메라·신호 감속, 모델 감속 요청 반영(`ModelDecelRatio`, 100부터 확인)
 - 차간거리, 정지와 가감속 튜닝
 - 조향 지연, 평활화와 토크 계수
 

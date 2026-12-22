@@ -369,27 +369,30 @@ This is not curve-only. It applies the driving model's `desiredVelocity` to crui
 
 ### Model longitudinal deceleration ratio (trial) `ModelDecelRatio`
 
-Found under **Settings → wip → Under test**; the default `0` is off. When the driving model requests deceleration, the speed expected 1.5 seconds later is calculated, scaled by the ratio and added as a slowing candidate.
+Found under **Settings → wip → Under test**; the default `0` is off. When the driving model requests at least 0.3 m/s² of deceleration, the speed expected 2.5 seconds later is calculated, scaled by the ratio and added as a slowing candidate.
 
-    projected speed = current speed + requested acceleration × 1.5 s
+    projected speed = current speed + requested acceleration × 2.5 s
     model candidate = projected speed × setting / 100
 
-At 60 km/h with a -2 m/s² request, the projected speed is about 49 km/h.
+At 60 km/h with a -2 m/s² request, the projected speed is about 42 km/h.
 
 | Value | Candidate at 60 km/h, -2 m/s² | Meaning |
 |---:|---:|---|
 | 0 | None | Off |
-| 80 | 39 km/h | Slows harder than the model asks |
-| 100 | 49 km/h | The model's request as is |
-| 120 | 59 km/h | Slows less than the model asks |
+| 90 | 38 km/h | Slows harder than the model asks |
+| 100 | 42 km/h | Slows about as much as the model asks |
+| 110 | 46 km/h | Slows less than the model asks |
 | 150 | None | Above the current speed, so not applied |
 
+- The ratio scales the whole target speed, not the amount of slowing, so small changes matter more at higher speeds. At 100 km/h, 110 ignores requests of about -1 m/s², while 90 brakes at around -1 m/s² even for a light request.
 - Only the lowest of the camera, bump, ATC, curve and model candidates is applied. The screen shows `MODEL` while this one is in effect.
-- It never requests acceleration. It releases at once when the model stops asking for deceleration or its data is older than 0.25 seconds.
+- The displayed value is in cluster speed, so it can be slightly higher than in the table.
+- It works only while openpilot controls the speed and never requests acceleration. It releases when the request falls below 0.1 m/s² or the model data is older than 0.25 seconds.
+- Without a lead and below 10 km/h, a stop requested by the model sets the target to 0 and holds it until the model wants to go again. Stopping and starting behind a lead stay with the existing lead control.
 - It is independent of the turn speeds (`TurnSpeedControlMode`) and `ApplyModelSpeed`.
 
 > [!CAUTION]
-> Values below 100 can cause abrupt braking: at 80, even a very light deceleration request drops the candidate below 80% of the current speed. Change the setting while parked and start with 100 or 120 in a controlled setting.
+> Values below 100 can cause abrupt braking. Change the setting while parked and start with 100 in a controlled setting.
 
 ### Suggested tuning order
 
@@ -433,9 +436,9 @@ The stored value is divided by 100 and added to the stop-obstacle position in me
 | Stored value | Adjustment | Direction |
 |---:|---:|---|
 | `-200` | -2.0 m | Stop earlier/farther from the line |
-| `-150` | -1.5 m | Initial Params value |
 | `0` | 0 m | Model position |
 | `100` | +1.0 m | Stop later/closer to the line |
+| `400` | +4.0 m | Initial Params value |
 
 Near a complete stop, the current code uses a fixed -2.0 m instead of the user value, so the final position may not exactly match the setting.
 

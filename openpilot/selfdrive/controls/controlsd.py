@@ -162,10 +162,6 @@ class Controls:
     # ms-xy1.0: carrot-wip vehicle faults. Lateral in a driving gear must not bypass a confirmed controller failure.
     inhibit_faulted_controls(CC, self.sm['onroadEvents'])
 
-    # ms-xy1.0: carrot-wip impact dashcam. Lateral must also stop while manager drains workers for this reboot.
-    if self.params.get_bool("ImpactDashcamReboot"):
-      CC.enabled = CC.latActive = CC.longActive = False
-
     actuators = CC.actuators
 
     # Enable blinkers while lane changing

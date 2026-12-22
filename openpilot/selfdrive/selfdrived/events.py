@@ -572,17 +572,9 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   # Retain the schema event for historical logs, without a fallback banner.
   EventName.driverMonitorFallback: {},
 
-  # The global UI renders the cancellable countdown, including over settings.
-  # Keep sound below critical driving alerts and honor normal user volume.
-  EventName.impactDetected: {
-    ET.PERMANENT: Alert("", "", AlertStatus.normal, AlertSize.none, Priority.LOW,
-                        VisualAlert.none, AudibleAlert.prompt, 0.2),
-  },
-  EventName.impactDashcamReboot: {
-    ET.IMMEDIATE_DISABLE: ImmediateDisableAlert("Rebooting into Dashcam Mode"),
-    ET.NO_ENTRY: NoEntryAlert("Dashcam Mode"),
-    ET.PERMANENT: NormalPermanentAlert("Rebooting into Dashcam Mode", priority=Priority.LOW),
-  },
+  # Removed in ms-xy1.0; the schema events stay for historical logs.
+  EventName.impactDetected: {},
+  EventName.impactDashcamReboot: {},
 
   EventName.systemReady: {
     ET.PERMANENT: Alert("", "", AlertStatus.normal, AlertSize.none, Priority.LOWEST,

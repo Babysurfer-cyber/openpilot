@@ -1,7 +1,6 @@
 import ast
 import importlib.util
 import sys
-import time as stdlib_time
 import types
 from dataclasses import dataclass
 from pathlib import Path
@@ -131,7 +130,6 @@ def make_param_renderer(module, *, next_refresh=0.0):
   renderer = object.__new__(module.HudRenderer)
   renderer._hud_params_next_refresh_time = next_refresh
   renderer._show_device_state = 91
-  renderer._show_date_time = 92
   renderer._show_tpms = 93
   renderer._show_plot_mode = 94
   renderer._longitudinal_personality = 95
@@ -158,7 +156,6 @@ def test_direct_hud_param_reads_are_isolated_to_refresh():
 
   assert reads == [
     ("_refresh_hud_params", "ShowDeviceState"),
-    ("_refresh_hud_params", "ShowDateTime"),
     ("_refresh_hud_params", "ShowTpms"),
     ("_refresh_hud_params", "ShowPlotMode"),
     ("_refresh_hud_params", "LongitudinalPersonality"),
@@ -198,7 +195,6 @@ def test_hud_params_are_refreshed_once_per_interval(hud_module):
   module, fake_ui_state = hud_module
   params = FakeParams({
     "ShowDeviceState": 1,
-    "ShowDateTime": 2,
     "ShowTpms": 3,
     "ShowPlotMode": 4,
     "LongitudinalPersonality": 4,
@@ -209,25 +205,23 @@ def test_hud_params_are_refreshed_once_per_interval(hud_module):
   renderer._refresh_hud_params(0.0)
   assert (
     renderer._show_device_state,
-    renderer._show_date_time,
     renderer._show_tpms,
     renderer._show_plot_mode,
     renderer._longitudinal_personality,
-  ) == (1, 2, 3, 4, 4)
+  ) == (1, 3, 4, 4)
   assert renderer._hud_params_next_refresh_time == 1.0
   assert params.calls == [
     "ShowDeviceState",
-    "ShowDateTime",
     "ShowTpms",
     "ShowPlotMode",
     "LongitudinalPersonality",
   ]
 
   renderer._refresh_hud_params(0.999)
-  assert len(params.calls) == 5
+  assert len(params.calls) == 4
 
   renderer._refresh_hud_params(1.0)
-  assert len(params.calls) == 10
+  assert len(params.calls) == 8
   assert renderer._hud_params_next_refresh_time == 2.0
 
 
@@ -235,11 +229,10 @@ def test_show_param_failure_keeps_complete_snapshot_and_retries(hud_module):
   module, fake_ui_state = hud_module
   params = FakeParams({
     "ShowDeviceState": 1,
-    "ShowDateTime": 2,
     "ShowTpms": 3,
     "ShowPlotMode": 4,
     "LongitudinalPersonality": 4,
-  }, failures={"ShowDateTime": 1})
+  }, failures={"ShowTpms": 1})
   fake_ui_state.params = params
   renderer = make_param_renderer(module)
 
@@ -247,22 +240,20 @@ def test_show_param_failure_keeps_complete_snapshot_and_retries(hud_module):
 
   assert (
     renderer._show_device_state,
-    renderer._show_date_time,
     renderer._show_tpms,
     renderer._show_plot_mode,
     renderer._longitudinal_personality,
-  ) == (91, 92, 93, 94, 95)
+  ) == (91, 93, 94, 95)
   assert renderer._hud_params_next_refresh_time == 0.0
-  assert params.calls == ["ShowDeviceState", "ShowDateTime"]
+  assert params.calls == ["ShowDeviceState", "ShowTpms"]
 
   renderer._refresh_hud_params(0.1)
   assert (
     renderer._show_device_state,
-    renderer._show_date_time,
     renderer._show_tpms,
     renderer._show_plot_mode,
     renderer._longitudinal_personality,
-  ) == (1, 2, 3, 4, 4)
+  ) == (1, 3, 4, 4)
   assert renderer._hud_params_next_refresh_time == pytest.approx(1.1)
 
 
@@ -270,7 +261,6 @@ def test_personality_failure_uses_gap_eight_and_retries_next_frame(hud_module):
   module, fake_ui_state = hud_module
   params = FakeParams({
     "ShowDeviceState": 1,
-    "ShowDateTime": 2,
     "ShowTpms": 3,
     "ShowPlotMode": 4,
     "LongitudinalPersonality": 4,
@@ -280,7 +270,7 @@ def test_personality_failure_uses_gap_eight_and_retries_next_frame(hud_module):
 
   renderer._refresh_hud_params(0.0)
 
-  assert (renderer._show_device_state, renderer._show_date_time, renderer._show_tpms, renderer._show_plot_mode) == (1, 2, 3, 4)
+  assert (renderer._show_device_state, renderer._show_tpms, renderer._show_plot_mode) == (1, 3, 4)
   assert renderer._get_cruise_gap() == 8
   assert renderer._hud_params_next_refresh_time == 0.0
 
@@ -294,6 +284,7 @@ def test_panel_snapshot_uses_xspdtype_and_msxy_carrot_man_defaults(hud_module):
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer.set_speed = 100.0
+  renderer._vehicle_route_until = 0.0
   carrot_man = SimpleNamespace(xSpdLimit=80, xSpdType=1, activeCarrot=2, desiredSpeed=72, desiredSource="cam",
                                nRoadLimitSpeed=90, nGoPosDist=0, trafficState=2, xTurnInfo=0)
   class SM(dict):
@@ -423,7 +414,6 @@ def test_device_display_cache_follows_service_receive_frames(hud_module):
     freeSpacePercent=55.0,
     memoryUsagePercent=20,
     cpuTempC=[40.0, 42.0],
-    cpuUsagePercent=[10.0, 20.0],
   )
   peripheral_state = SimpleNamespace(voltage=12_500)
 
@@ -473,7 +463,6 @@ def test_incomplete_device_info_is_retried(hud_module):
   device_state = SimpleNamespace(
     freeSpacePercent=55.0,
     memoryUsagePercent=20,
-    cpuUsagePercent=[10.0, 20.0],
   )
   peripheral_state = SimpleNamespace(voltage=12_500)
   fake_ui_state.sm = {
@@ -488,7 +477,6 @@ def test_incomplete_device_info_is_retried(hud_module):
   renderer._update_device_info()
   assert renderer._device_info_loaded is True
   assert renderer._cpu_temp == pytest.approx(41.0)
-  assert renderer._cpu_usage == pytest.approx(15.0)
   assert renderer._voltage == pytest.approx(12.5)
   assert renderer._cpu_temp_text == "41°C"
   assert renderer._memory_usage_text == "20%"
@@ -575,65 +563,6 @@ def test_tpms_position_follows_show_tpms(hud_module, monkeypatch, show_tpms, exp
   assert icons == ([("car", (795, 580, 180, 180))] if show_tpms in (2, 3) else [])
 
 
-def test_date_text_formats_only_when_minute_key_changes(hud_module, monkeypatch):
-  module, _ = hud_module
-  renderer = object.__new__(module.HudRenderer)
-  renderer._show_date_time = 1
-  renderer._n_go_pos_dist = 0
-  renderer._date_time_minute_key = None
-  renderer._date_time_text = ""
-  renderer._date_text = ""
-  renderer._font_display = object()
-  moments = iter((
-    stdlib_time.struct_time((2026, 7, 16, 12, 1, 1, 3, 197, 0)),
-    stdlib_time.struct_time((2026, 7, 16, 12, 1, 59, 3, 197, 0)),
-    stdlib_time.struct_time((2026, 7, 16, 12, 2, 0, 3, 197, 0)),
-    stdlib_time.struct_time((2026, 7, 16, 13, 2, 0, 3, 197, 0)),
-  ))
-  localtime_calls = []
-  strftime_calls = []
-  draw_calls = []
-
-  def fake_localtime():
-    localtime_calls.append(True)
-    return next(moments)
-
-  def fake_strftime(fmt, now):
-    strftime_calls.append((fmt, now.tm_hour, now.tm_min))
-    return f"{fmt}:{now.tm_hour:02d}:{now.tm_min:02d}"
-
-  monkeypatch.setattr(module.time, "localtime", fake_localtime)
-  monkeypatch.setattr(module.time, "strftime", fake_strftime)
-  monkeypatch.setattr(module, "draw_text_ui_style", lambda *args, **kwargs: draw_calls.append((args, kwargs)))
-  rect = module.rl.Rectangle(0, 0, 1000, 600)
-
-  for _ in range(4):
-    renderer._draw_date_time(rect)
-
-  assert len(localtime_calls) == 4
-  assert len(strftime_calls) == 6
-  assert strftime_calls == [
-    ("%H:%M", 12, 1), ("%m-%d", 12, 1),
-    ("%H:%M", 12, 2), ("%m-%d", 12, 2),
-    ("%H:%M", 13, 2), ("%m-%d", 13, 2),
-  ]
-  assert len(draw_calls) == 8
-  assert renderer._date_time_minute_key == (2026, 197, 13, 2, 0)
-  assert renderer._date_text.endswith(f"({module.WEEKDAYS_KO[4]})")
-
-  renderer._show_date_time = 0
-  monkeypatch.setattr(module.time, "localtime", lambda: pytest.fail("hidden date HUD read the clock"))
-  renderer._draw_date_time(rect)
-  assert len(draw_calls) == 8
-  # ms-xy hides the clock during destination guidance (top-left navigation HUD).
-  renderer._show_date_time = 1
-  renderer._n_go_pos_dist = 1200
-  renderer._draw_date_time(rect)
-  assert len(draw_calls) == 8
-  # no text shadow, black outline 3 px, as ms-xy ui_draw_text
-  assert all(kwargs["shadow_offset"] == 0.0 and kwargs["border_width"] == 3.0 for _, kwargs in draw_calls)
-
-
 @pytest.mark.parametrize("reuse", (False, True))
 def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, reuse):
   module, _ = hud_module
@@ -656,7 +585,6 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
     paint=lambda rect, font: calls.append("plot"),
   )
   monkeypatch.setattr(renderer, "_refresh_hud_params", lambda now: calls.append(("params", now)))
-  monkeypatch.setattr(renderer, "_draw_date_time", lambda rect: calls.append("date"))
   monkeypatch.setattr(renderer, "_draw_tpms", lambda rect: calls.append("tpms"))
   renderer._turn_info = SimpleNamespace(frame=SimpleNamespace(key=lambda: None, traffic_event_anchor="anchor"),
                                         draw=lambda painter, rect, metric, korean: calls.append("navigation"))
@@ -672,7 +600,6 @@ def test_render_keeps_sampling_and_interactions_live(hud_module, monkeypatch, re
   assert calls == [("params", 12.5), ("sample", 6)] + ([] if reuse else [
     "header",
     "plot",
-    "date",
     "tpms",
     "navigation",
     "event:anchor",
@@ -927,7 +854,7 @@ def panel(hud_module, monkeypatch):
   renderer._auto_mode_log_last = ""
   renderer._door_open_last = False
   renderer._door_open_start = 0.0
-  renderer._n_go_pos_dist = 0
+  renderer._vehicle_route_until = 0.0
   renderer._longitudinal_personality = 1
   renderer._signal_assist_mode = 0
   renderer._panel_max_x = 2160
@@ -939,7 +866,7 @@ def panel(hud_module, monkeypatch):
   fake_ui_state.sm = PanelSM()
   fake_ui_state.is_metric = True
   clock = [100.0]
-  monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0], localtime=stdlib_time.localtime))
+  monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
   rec = SimpleNamespace(texts=[], boxes=[], textures=[], circles=[], rings=[], lines=[], rects=[], clock=clock,
                         renderer=renderer, module=module, ui=fake_ui_state)
@@ -1006,9 +933,13 @@ def test_speed_limit_box_cam_or_limit(panel, snap_kwargs, label, value, box):
 
 
 @pytest.mark.parametrize("snap_kwargs, text, fill", [
-  ({}, "APN", (0, 122, 255, 210)),   # ms-xy default road limit 30 counts as a navigation decel source
-  ({"n_road_limit": 0, "x_turn_info": 1}, "APN", (0, 122, 255, 210)),
-  ({"n_road_limit": 0, "cs_limit": 50}, "APN", (0, 122, 255, 210)),
+  ({"n_road_limit": 0, "vehicle_route": True}, "APN", (0, 122, 255, 210)),
+  ({"n_road_limit": 0, "active_carrot": 1, "vehicle_route": True}, "APN", (0, 122, 255, 210)),
+  # without a stock navigation destination a limit, camera or turn only shows the white box
+  ({}, "APN", (255, 255, 255, 190)),   # ms-xy default road limit 30 counts as a navigation decel source
+  ({"n_road_limit": 0, "x_turn_info": 1}, "APN", (255, 255, 255, 190)),
+  ({"n_road_limit": 0, "x_spd_limit": 80}, "APN", (255, 255, 255, 190)),
+  ({"n_road_limit": 0, "cs_limit": 50, "active_carrot": 1}, "APN", (255, 255, 255, 190)),
   ({"n_road_limit": 0, "active_carrot": 2}, "APN", (255, 255, 255, 190)),
   ({"n_road_limit": 0, "active_carrot": 1}, "APM", (255, 255, 255, 190)),
   ({"n_road_limit": 0, "active_carrot": 0}, None, None),
@@ -1088,11 +1019,12 @@ def test_driving_mode_badge_colors(panel, mode, atc, text, fill, text_color):
   assert (panel.renderer._driving_mode_badge(mode)[2].a == 0) == (mode == 5)
 
 
-def panel_state_sm(mode=5, road="", log="", carrot_cruise=0, door=False, go_pos=0):
+def panel_state_sm(mode=5, road="", log="", carrot_cruise=0, door=False, vehicle_route=False):
   return PanelSM(alive={"carrotMan": True},
                  longitudinalPlan=SimpleNamespace(myDrivingMode=mode),
-                 carrotMan=SimpleNamespace(szPosRoadName=road, nGoPosDist=go_pos),
-                 carState=SimpleNamespace(carrotCruise=carrot_cruise, logCarrot=log, doorOpenAny=door))
+                 carrotMan=SimpleNamespace(szPosRoadName=road, nGoPosDist=0),
+                 carState=SimpleNamespace(carrotCruise=carrot_cruise, logCarrot=log, doorOpenAny=door,
+                                          vehicleNaviRouteActive=vehicle_route))
 
 
 def step_panel(panel, sm, ticks=1.0):
@@ -1167,11 +1099,33 @@ def test_cruise_number_cc_and_disengaged_text(panel):
   assert r._cruise_text == "62"
 
 
-def test_door_open_start_and_go_pos_distance_are_tracked(panel):
+def test_stock_navigation_route_survives_a_short_recalculation(panel):
+  r = panel.renderer
+
+  def route():
+    return r._read_panel_snapshot().vehicle_route
+
+  step_panel(panel, panel_state_sm())
+  assert not route()
+  step_panel(panel, panel_state_sm(vehicle_route=True))
+  assert route()
+  # the 2 s recalculation gap never changes the colour; a cancelled route ends after the hold
+  panel.clock[0] += 2.0
+  step_panel(panel, panel_state_sm())
+  assert route()
+  panel.clock[0] += 7.9
+  step_panel(panel, panel_state_sm())
+  assert route()
+  panel.clock[0] += 0.2
+  step_panel(panel, panel_state_sm())
+  assert not route()
+
+
+def test_door_open_start_is_tracked(panel):
   r = panel.renderer
   panel.clock[0] = 50.0
-  step_panel(panel, panel_state_sm(mode=3, door=True, go_pos=1200))
-  assert (r._door_open_start, r._n_go_pos_dist) == (50.0, 1200)
+  step_panel(panel, panel_state_sm(mode=3, door=True))
+  assert r._door_open_start == 50.0
   panel.clock[0] = 51.0
   step_panel(panel, panel_state_sm(mode=3, door=True))
   assert r._door_open_start == 50.0
@@ -1493,7 +1447,7 @@ class _ParamsWithBool(FakeParams):
 def test_show_debug_ui_is_read_with_the_once_a_second_msxy_params(hud_module):
   module, fake_ui_state = hud_module
   fake_ui_state.params = _ParamsWithBool({
-    "ShowDeviceState": 0, "ShowDateTime": 0, "ShowTpms": 1, "ShowPlotMode": 0, "LongitudinalPersonality": 1,
+    "ShowDeviceState": 0, "ShowTpms": 1, "ShowPlotMode": 0, "LongitudinalPersonality": 1,
     "VehicleNaviAtcSeparateSettings": 0, "AutoTurnControlEnabled": 0, "SignalAssistMode": 0, "ShowDebugUI": 2,
   })
   renderer = make_param_renderer(module)
@@ -1506,20 +1460,16 @@ def _debug_renderer(module, level):
   renderer = object.__new__(module.HudRenderer)
   renderer._font_display = object()
   renderer._show_debug_ui = level
-  renderer._cpu_temp = 50.0
-  renderer._memory_usage = 40
-  renderer._device_debug_text = "MEM:40% DISK:61% CPU:12%,50°C"
   renderer._carrot_debug_text = "debug line"
   return renderer
 
 
 @pytest.mark.parametrize("level, expected", (
   (0, []),
-  (1, [("MEM:40% DISK:61% CPU:12%,50°C", 990, 2, 30, "white", "right_top", 3.0)]),
-  (2, [("MEM:40% DISK:61% CPU:12%,50°C", 990, 2, 30, "white", "right_top", 3.0),
-       ("debug line", 1000, 590, 25, "white", "right_bottom", 1.0)]),
+  (1, []),  # the ms-xy device line is removed
+  (2, [("debug line", 1000, 590, 25, "white", "right_bottom", 1.0)]),
 ))
-def test_show_debug_ui_levels_match_msxy_device_info_and_debug_line(hud_module, monkeypatch, level, expected):
+def test_show_debug_ui_draws_only_the_msxy_debug_line(hud_module, monkeypatch, level, expected):
   module, _ = hud_module
   renderer = _debug_renderer(module, level)
   calls = []
@@ -1527,30 +1477,6 @@ def test_show_debug_ui_levels_match_msxy_device_info_and_debug_line(hud_module, 
     (text, x, y, size, "white" if color == module.rl.WHITE else color, kwargs["align"], kwargs["border_width"])))
   renderer._draw_debug_info(module.rl.Rectangle(0, 0, 1000, 600))
   assert calls == expected
-
-
-@pytest.mark.parametrize("cpu_temp, memory, hot", ((85.0, 85, False), (85.5, 10, True), (20.0, 86, True)))
-def test_device_debug_text_turns_orange_like_msxy(hud_module, monkeypatch, cpu_temp, memory, hot):
-  module, _ = hud_module
-  renderer = _debug_renderer(module, 1)
-  renderer._cpu_temp = cpu_temp
-  renderer._memory_usage = memory
-  colors = []
-  monkeypatch.setattr(module, "draw_text_ui_style", lambda text, x, y, size, color, **kwargs: colors.append(color))
-  renderer._draw_debug_info(module.rl.Rectangle(0, 0, 1000, 600))
-  assert colors == [module.MSXY.ORANGE if hot else module.rl.WHITE]
-
-
-def test_device_debug_text_uses_msxy_free_space_and_averages(hud_module):
-  module, fake_ui_state = hud_module
-  renderer = object.__new__(module.HudRenderer)
-  fake_ui_state.sm = {
-    "deviceState": SimpleNamespace(freeSpacePercent=61.4, memoryUsagePercent=40, cpuTempC=[48.0, 52.0],
-                                   cpuUsagePercent=[10, 14, 0]),
-    "peripheralState": SimpleNamespace(voltage=12500),
-  }
-  renderer._update_device_info()
-  assert renderer._device_debug_text == "MEM:40% DISK:61% CPU:12%,50°C"
 
 
 class _SM:

@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.cereal import log
+from openpilot.cereal import car, log
 from openpilot.selfdrive.carrot import carrot_functions
 from openpilot.selfdrive.carrot.tests.test_vehicle_navi_atc import VehicleNaviParams, make_drive
 
 SELFDRIVE = Path(__file__).resolve().parents[2]
 
 
-def model_drive(monkeypatch, ratio, *, accel=-2., speed_kph=60., should_stop=False):
+def model_drive(monkeypatch, ratio, *, accel=-2., speed_kph=60.7, should_stop=False):
   drive = make_drive(monkeypatch)
   drive.params.bools = {}
   drive.params.ints = {} if ratio is None else {'ModelDecelRatio': ratio}
@@ -22,6 +22,8 @@ def model_drive(monkeypatch, ratio, *, accel=-2., speed_kph=60., should_stop=Fal
     drive.params.unknown = {'ModelDecelRatio'}
   drive.cs.vEgo = drive.cs.vEgoCluster = speed_kph / 3.6
   drive.cs.vCruiseCluster = 110.
+  drive.sm.data['carControl'] = car.CarControl.new_message(enabled=True, longActive=True)
+  drive.sm.data['radarState'] = log.RadarState.new_message()
   drive.accel, drive.should_stop, drive.age = accel, should_stop, 0.1
 
   update = drive.update
@@ -39,9 +41,9 @@ def model_drive(monkeypatch, ratio, *, accel=-2., speed_kph=60., should_stop=Fal
   return drive
 
 
-@pytest.mark.parametrize(('ratio', 'expected'), [(100, 49), (80, 39), (120, 59)])
+@pytest.mark.parametrize(('ratio', 'expected'), [(100, 42), (80, 34), (120, 51)])
 def test_model_deceleration_becomes_the_model_source(monkeypatch, ratio, expected):
-  # 60 km/h with -2 m/s^2 for 1.5 s -> 49.2 km/h, then the ratio.
+  # 60.7 km/h with -2 m/s^2 for 2.5 s -> 42.7 km/h, then the ratio.
   result = model_drive(monkeypatch, ratio).model_update()
   assert (result.desiredSource, result.desiredSpeed) == ('MODEL', expected)
 
@@ -70,7 +72,7 @@ def test_a_lower_source_keeps_priority(monkeypatch):
   monkeypatch.setattr(VehicleNaviParams, 'get_float',
                       lambda self, key: 100. if key == 'MapTurnSpeedFactor' else float(self.get_int(key)))
   result = drive.model_update()
-  assert result.desiredSource == 'route' and result.desiredSpeed < 49
+  assert result.desiredSource == 'route' and result.desiredSpeed < 42
 
 
 def test_stale_or_invalid_input_releases_at_once(monkeypatch):
@@ -89,7 +91,22 @@ def test_stale_or_invalid_input_releases_at_once(monkeypatch):
 def test_zero_speed_needs_the_models_stop_at_walking_pace(monkeypatch):
   assert model_drive(monkeypatch, 100, speed_kph=8.).model_update().desiredSpeed == 1
   assert model_drive(monkeypatch, 100, speed_kph=8., should_stop=True).model_update().desiredSpeed == 0
-  assert model_drive(monkeypatch, 100, should_stop=True).model_update().desiredSpeed == 49
+  assert model_drive(monkeypatch, 100, should_stop=True).model_update().desiredSpeed == 42
+
+
+def test_the_cap_stays_at_zero_at_the_standstill(monkeypatch):
+  drive = model_drive(monkeypatch, 100, accel=-.03, speed_kph=0., should_stop=True)
+  result = drive.model_update()
+  assert (result.desiredSource, result.desiredSpeed) == ('MODEL', 0)
+  drive.accel, drive.should_stop = .5, False
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+def test_nothing_is_published_while_openpilot_does_not_control_the_speed(monkeypatch):
+  # cruise.py turns the cruise on when desiredSpeed is below the current speed (AutoCruiseControl).
+  drive = model_drive(monkeypatch, 100)
+  drive.sm.data['carControl'].longActive = False
+  assert drive.model_update().desiredSource != 'MODEL'
 
 
 class PlannerMessages(dict):
