@@ -33,6 +33,8 @@ const WORDS = {
     gestures: "더블클릭은 두 번의 뗌 간격이 350ms 이내일 때 인식합니다. 더블클릭을 지정한 키는 짧게 누르기도 350ms 기다립니다. ‘길게 누르기’에 기능을 지정하면 누른 채 700ms 후 실행합니다. 크루즈 +/−(10단위 동작 포함)는 이후 500ms 간격으로 반복하고, 나머지 기능은 한 번만 실행합니다. 버튼을 떼거나 연결이 끊기면 반복을 멈춥니다. 페달·핸들 버튼 조작, 크루즈 해제 또는 10초 경과 후에는 떼었다 다시 눌러야 합니다. 누름 시간을 보내지 않는 리모컨은 길게 누르기를 구분할 수 없습니다. 시험 중에는 모든 키에서 세 동작을 구분합니다.",
     multi: "여러 장치를 함께 사용할 수 있으며 장치별로 매핑을 저장합니다 (최대 16개 등록, 실제 동시 연결 수는 기기에 따라 다름). 입력은 순서대로 처리하며 400ms 지난 명령은 버립니다. 키 등록 시험은 선택한 한 장치에만 적용됩니다. 다른 활성 장치는 계속 동작합니다.",
     carrotHelp: "CarrotCruise는 기존 가속 제한 모드에 진입합니다. 다시 눌러도 해제되지 않으며 크루즈 +로 해제합니다. 실제 가속 제한은 해당 차종의 기존 지원과 CarrotCruiseDecel 설정을 따릅니다.",
+    emergencyStop: "비상 정차 (3초 누르기)",
+    emergencyHelp: "비상 정차는 어느 칸에 지정해도 그 버튼을 3초 이상 눌러야 요청되고, 다시 3초 누르면 취소됩니다. 짧게 누르기에 다른 기능이 있으면 그대로 작동하고, 같은 버튼의 다른 길게 누르기 기능은 실행하지 않습니다. 설정 > 당근파일럿 > wip > 테스트 중의 ‘비상 정차 기능’도 켜야 합니다. 현재는 시뮬레이션 단계라 화면·음성 안내와 기록만 하며 차를 세우지 않습니다.",
     mappingOn: "매핑 켜짐", mappingOff: "매핑 꺼짐", receiving: "입력 수신 중",
     accelCruiseLong: "크루즈 + 길게 (10단위 조절)", decelCruiseLong: "크루즈 − 길게 (10단위 조절)",
     gapAdjustCruiseLong: "갭 길게 (주행 모드 순환)", lfaButton: "LFA 버튼", lfaButtonLong: "LFA 길게 (차선 모드 전환)",
@@ -77,6 +79,8 @@ const WORDS = {
     gestures: "Double clicks require releases within 350ms. Assigning a double click delays the short press by 350ms. An assigned Long press fires after holding for 700ms. Cruise +/− (including 10-step actions) then repeat every 500ms; other actions fire once. Release or disconnection stops repetition. After a pedal or steering-wheel button input, cruise disengagement, or 10 seconds, release and press again. Remotes that do not report hold duration cannot distinguish long presses. Test mode recognizes all three gestures on every key.",
     multi: "Use multiple devices with separate mappings (up to 16 saved; simultaneous connections depend on hardware). Commands are processed in order and expire after 400ms. Learning tests only the selected device; other enabled devices continue operating.",
     carrotHelp: "CarrotCruise enters the existing acceleration-limiting mode. Repeating it keeps the mode on; Cruise + exits it. Actual limiting follows existing vehicle support and CarrotCruiseDecel.",
+    emergencyStop: "Emergency stop (hold 3 s)",
+    emergencyHelp: "Whichever row it is assigned to, the emergency stop is requested by holding that button for 3 seconds; another 3-second hold cancels it. A short press keeps its own action; any other long-press action of the same button does not run. Turn on ‘Emergency stop assist’ under the carrot settings, wip, as well. It is a simulation for now: screen, voice and log only. It does not stop the car.",
     mappingOn: "Mapping on", mappingOff: "Mapping off", receiving: "Receiving input",
     accelCruiseLong: "Cruise + long (10-step adjustment)", decelCruiseLong: "Cruise − long (10-step adjustment)",
     gapAdjustCruiseLong: "Gap long (cycle driving mode)", lfaButton: "LFA button", lfaButtonLong: "LFA long (toggle lane-line mode)",
@@ -122,6 +126,8 @@ const WORDS = {
     gestures: "两次松开间隔在 350ms 内识别为双击。若为按键指定了双击，短按也会延迟 350ms 触发。指定“长按”后需按住 700ms 触发；巡航 +/−（含 10 单位调节）随后每 500ms 重复一次，其余功能仅触发一次。松开按键或断开连接会停止重复。踩踏板、操作方向盘按键、退出巡航或超过 10 秒后需松开重按。不上报按住时长的遥控器无法区分长按。测试模式下所有按键均会区分三种手势。",
     multi: "可同时使用多个设备并分别保存映射（最多保存 16 个，实际并发连接数取决于硬件）。指令按顺序处理，超过 400ms 的指令会被丢弃。按键学习仅针对当前选中的设备，其他已启用设备继续正常工作。",
     carrotHelp: "CarrotCruise 会进入现有加速限制模式。再次按下不会退出，需按巡航 + 退出。实际加速限制遵循车辆支持及 CarrotCruiseDecel 设置。",
+    emergencyStop: "紧急停车（按住 3 秒）",
+    emergencyHelp: "无论分配到哪一栏，都需按住该按键 3 秒以上才会请求紧急停车，再次按住 3 秒则取消。短按仍执行原有功能，同一按键的其他长按功能不会执行。还需在设置的 wip 中开启“紧急停车功能”。目前为模拟阶段，仅提供画面、语音提示和记录，不会让车辆停下。",
     mappingOn: "映射已开启", mappingOff: "映射已关闭", receiving: "正在接收输入",
     accelCruiseLong: "巡航 + 长按（10 单位调节）", decelCruiseLong: "巡航 − 长按（10 单位调节）",
     gapAdjustCruiseLong: "时距长按（切换驾驶模式）", lfaButton: "LFA 按键", lfaButtonLong: "LFA 长按（切换车道线模式）",
@@ -242,7 +248,7 @@ function renderEditor() {
     await api("learn", { address: selected, enabled: true }); showFlash("waiting");
   }), button("stop", async () => { await api("learn", { address: selected, enabled: false }); }));
   editor.append(actions, region("notice"), region("capture"), region("event", "output"), region("unsupported"),
-    element("p", t("learnHelp")), element("p", t("gestures")), element("p", t("buttonHelp")), element("p", t("carrotHelp"))); lock();
+    element("p", t("learnHelp")), element("p", t("gestures")), element("p", t("buttonHelp")), element("p", t("carrotHelp")), element("p", t("emergencyHelp"))); lock();
 }
 function renderMappings() {
   const rows = part("mapping"); rows.replaceChildren();

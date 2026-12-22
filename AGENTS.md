@@ -28,6 +28,16 @@
   /dev/shm/carrot-bluetooth/remote.json; keep names and addresses out of that
   file. Owner request.
 
+- 2026-12-22: Emergency Stop Assist (selfdrive/carrot/esa, setting
+  EmergencyStopAssist, default 0) decides, shows, speaks and logs only. The
+  owner's work order keeps real control closed until a closed-course safety
+  review: leave CONTROL_OUTPUT_ENABLED False in esa/output.py, and let no
+  controller, car or panda code read emergencyStopAssist (test_esad.py guards
+  both). Shoulder obstacles are never "verified clear" on this car, so the live
+  adapter cannot reach the entry. 0x4A3 Frwinfo 1, 2 and 3 are all exits or
+  forks on the right, 4 a rest area; TunnelExist gives no advance notice and no
+  signal announces a merge. selfdrive/debug/esa_replay.py replays rlogs.
+
 - 2026-12-22: The sidebar's connect box shows whether the device has a network
   (deviceState.networkType) because comma connect, whose ping it used to show,
   is off by default. With COMMA_CONNECT_ENABLED=1 it follows the ping again.

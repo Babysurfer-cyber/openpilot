@@ -173,6 +173,7 @@ Remote buttons follow the same rules as the wheel buttons and the indicator leve
 | Paddle decel | Cruise off and ready with paddle deceleration (the same as `PaddleMode` 2) |
 | Lane change left/right | Turns the signal on, waits until it is really lit, then changes lanes under the lever one-touch conditions (torque, blind spot, lane line and delay settings). Canceled if the signal is not seen within 3 seconds. |
 | Indicator left/right | Three flashes only. Never changes lanes. |
+| Emergency stop (hold 3 s) | On a highway, requested by holding the button for 3 seconds whichever row it is assigned to; another 3-second hold cancels it. `EmergencyStopAssist` (wip settings) must be on as well. It is a simulation for now: screen, voice and log only, the car is not stopped. |
 
 - The lane change and indicator buttons need **Panda/SPAS Indicator Output** (`CanfdBlinkerKick`) to be on.
 - Using the indicator lever or hazard lights, or steering the other way, ends the lane change at once. One press is one lane.
