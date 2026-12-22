@@ -2,8 +2,15 @@ const KST_OFFSET_SECONDS = 9 * 60 * 60;
 const DOWNLOAD_KINDS = [
   ["road", "dashcam_download_road", "Front video (fcamera)"],
   ["wide", "dashcam_download_wide", "Wide video (ecamera)"],
+  ["qcamera", "dashcam_download_qcamera", "Standard video (qcamera)"],
   ["rlog", "dashcam_download_rlog", "Full log (rlog)"],
 ];
+const SELECTED_DOWNLOAD_KINDS = [
+  ...DOWNLOAD_KINDS,
+  ["qlog", "dashcam_download_qlog", "Small log (qlog)"],
+  ["driver", "dashcam_download_driver", "Driver video (dcamera)"],
+];
+const SELECTED_DOWNLOAD_DEFAULTS = new Set(["road", "rlog"]);
 
 export function dashcamDownloadFields(epochSeconds) {
   const local = new Date((epochSeconds + KST_OFFSET_SECONDS) * 1000).toISOString();
@@ -28,6 +35,33 @@ function dateTimeLabel(epochSeconds) {
 
 function rangeLabels(ranges) {
   return ranges.map(({ startEpoch, endEpoch }) => `${dateTimeLabel(startEpoch)} – ${dateTimeLabel(endEpoch)}`).join("\n");
+}
+
+function sizeLabel(bytes) {
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+// "0-5,9": a whole drive of picked segments still fits in a download link.
+export function dashcamSegmentNumbers(segments) {
+  const numbers = [...new Set(segments.map((name) => Number(name.slice(name.lastIndexOf("--") + 2))))]
+    .sort((a, b) => a - b);
+  const ranges = [];
+  for (const number of numbers) {
+    const last = ranges.at(-1);
+    if (last && number === last[1] + 1) last[1] = number;
+    else ranges.push([number, number]);
+  }
+  return ranges.map(([first, last]) => (first === last ? `${first}` : `${first}-${last}`)).join(",");
+}
+
+export function dashcamSelectedDownloadUrl(route, segments, kinds) {
+  // One file needs no ZIP around it.
+  if (segments.length === 1 && kinds.length === 1) {
+    return `/api/dashcam/download/${encodeURIComponent(segments[0])}/${kinds[0]}`;
+  }
+  const query = new URLSearchParams({ route, segments: dashcamSegmentNumbers(segments) });
+  for (const kind of kinds) query.append("kind", kind);
+  return `/api/dashcam/download-selected?${query}`;
 }
 
 export function dashcamDownloadLabel() {
@@ -122,9 +156,7 @@ export function openDashcamDownload({ bounds, source, selectedCount = 0 } = {}) 
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const plan = await response.json();
       if (controller.signal.aborted) return;
-      const size = plan.bytes >= 1024 ** 3
-        ? `${(plan.bytes / 1024 ** 3).toFixed(1)} GB`
-        : `${(plan.bytes / 1024 ** 2).toFixed(1)} MB`;
+      const size = sizeLabel(plan.bytes);
       const segments = plan.segments.filter((segment) => Object.keys(segment.files).length).length;
       show("status", plan.fileCount
         ? t("dashcam_download_count", "{segments} segments · {files} files · {size}", { segments, files: plan.fileCount, size })
@@ -168,5 +200,82 @@ export function openDashcamDownload({ bounds, source, selectedCount = 0 } = {}) 
   document.body.append(dialog);
   dialog.showModal();
   if (bounds) void checkFiles();
+  return completion;
+}
+
+// Downloads exactly the picked segments. The time-range dialog above also takes
+// every recording between them.
+export function openSelectedSegmentsDownload({ route, segments }) {
+  const t = (key, fallback, vars) => getUIText(key, fallback, vars);
+  const dialog = document.createElement("dialog");
+  dialog.className = "dashcam-download-dialog";
+  dialog.setAttribute("aria-labelledby", "dashcamDownloadTitle");
+  dialog.innerHTML = `
+    <form class="dashcam-download-form" method="dialog">
+      <h2 id="dashcamDownloadTitle" tabindex="-1" autofocus>${escapeHtml(t("download", "Download"))}</h2>
+      <p class="dashcam-download-source">${escapeHtml(t("dashcam_download_selected", "{count} segments selected", { count: segments.length }))}</p>
+      <fieldset class="dashcam-download-kinds dashcam-download-kinds--rows">
+        <legend>${escapeHtml(t("dashcam_download_files", "Original files"))}</legend>
+        ${SELECTED_DOWNLOAD_KINDS.map(([kind, key, fallback]) => `<label><input type="checkbox" name="kind" value="${kind}" disabled> <span>${escapeHtml(t(key, fallback))}</span> <small data-download-size="${kind}"></small></label>`).join("")}
+      </fieldset>
+      <div class="dashcam-download-result" aria-live="polite"><p data-download-status></p></div>
+      <div class="dashcam-download-actions">
+        <button type="submit" class="smallBtn">${escapeHtml(t("dashcam_download_close", "Close"))}</button>
+        <a class="smallBtn btn--filled" data-download-link download hidden>${escapeHtml(t("download", "Download"))}</a>
+      </div>
+    </form>`;
+
+  const status = dialog.querySelector("[data-download-status]");
+  const link = dialog.querySelector("[data-download-link]");
+  const inputs = [...dialog.querySelectorAll('input[name="kind"]')];
+  const controller = new AbortController();
+  let available = {};
+
+  const update = () => {
+    const kinds = inputs.filter((input) => input.checked).map((input) => input.value);
+    const files = kinds.reduce((total, kind) => total + available[kind].files, 0);
+    const bytes = kinds.reduce((total, kind) => total + available[kind].bytes, 0);
+    link.hidden = !files;
+    if (files) link.href = dashcamSelectedDownloadUrl(route, segments, kinds);
+    else link.removeAttribute("href");
+    status.textContent = files
+      ? t("dashcam_download_total", "{files} files · {size}", { files, size: sizeLabel(bytes) })
+      : t("dashcam_download_pick_file", "Select at least one file type.");
+  };
+  const load = async () => {
+    status.textContent = t("dashcam_download_checking", "Checking recordings…");
+    try {
+      const query = new URLSearchParams({ route, segments: dashcamSegmentNumbers(segments) });
+      const response = await fetch(`/api/dashcam/download-selected-preview?${query}`, { signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      available = (await response.json()).kinds;
+      for (const input of inputs) {
+        const { files, bytes } = available[input.value];
+        input.disabled = !files;
+        input.checked = files > 0 && SELECTED_DOWNLOAD_DEFAULTS.has(input.value);
+        dialog.querySelector(`[data-download-size="${input.value}"]`).textContent = files
+          ? t("dashcam_download_total", "{files} files · {size}", { files, size: sizeLabel(bytes) })
+          : t("dashcam_download_none", "None");
+      }
+      update();
+    } catch {
+      if (!controller.signal.aborted) {
+        status.textContent = t("dashcam_download_failed", "Could not check recordings. Try again.");
+      }
+    }
+  };
+  dialog.querySelector("fieldset").addEventListener("change", update);
+  // The browser takes over the download, so the dialog is done after the tap.
+  link.addEventListener("click", () => setTimeout(() => dialog.close()));
+  const completion = new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      controller.abort();
+      dialog.remove();
+      resolve();
+    }, { once: true });
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  void load();
   return completion;
 }

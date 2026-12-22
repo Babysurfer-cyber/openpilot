@@ -9,7 +9,7 @@ from aiohttp import web
 from openpilot.selfdrive.carrot.web_upload import check_web_upload_health, create_web_upload_session
 
 from ...config import DASHCAM_ROOT
-from . import downloads, upload, upload_jobs
+from . import download_selected, downloads, upload, upload_jobs
 from .catalog import (
   build_routes,
   compute_segment_times,
@@ -589,6 +589,8 @@ def register(app: web.Application) -> None:
   app.router.add_get("/api/dashcam/download/{segment}/{kind}", downloads.download_artifact)
   app.router.add_get("/api/dashcam/download-preview", api_dashcam_download_preview, allow_head=False)
   app.router.add_get("/api/dashcam/download-range", api_dashcam_download_range, allow_head=False)
+  app.router.add_get("/api/dashcam/download-selected-preview", download_selected.preview_selected, allow_head=False)
+  app.router.add_get("/api/dashcam/download-selected", download_selected.download_selected, allow_head=False)
   app.router.add_post("/api/dashcam/upload/summary", api_dashcam_upload_summary)
   app.router.add_post("/api/dashcam/upload/test", api_dashcam_upload_test)
   app.router.add_post("/api/dashcam/upload/start", api_dashcam_upload_start)

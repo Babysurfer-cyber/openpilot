@@ -44,9 +44,9 @@ Dashcam logs are shown as drive cards containing segments of about one minute ea
 1. Expand the drive card containing the occurrence date and time.
 2. Use the displayed segment times to locate the event.
 3. Select a segment to play its video, or use `Replay` from its menu to inspect it with recorded driving data.
-4. Check the affected segment.
-5. When possible, also select the segment immediately before and after it. Analysis often depends on what happened around the symptom.
-6. Use `Upload selected`, Select all, or range selection for multiple segments. Range input accepts forms such as `1`, `1-3`, or `1, 3-5`.
+4. Choose `Upload Logs` from the menu of the affected segment.
+5. When possible, upload the segment immediately before and after it the same way. Analysis often depends on what happened around the symptom.
+6. To hand over the files yourself, check the segments and use `Download`. Select all and range selection work too. Range input accepts forms such as `1`, `1-3`, or `1, 3-5`.
 7. In the confirmation dialog, review the file count, total size, and mobile-data warning.
 8. Start the upload and keep the device online until it completes. You can cancel from the progress dialog if necessary.
 
@@ -98,7 +98,7 @@ A screen recording alone may not contain enough data to determine the control ca
 | Only some files succeeded | Read the completion result and resend the segment containing the failed item. |
 | The required log is gone | Check whether `Tools > delete all logs` or storage cleanup was used. Deleted logs cannot be restored or uploaded from Carrot Web. |
 
-Use the segment menu's `qcamera`, `rlog`, or `qlog` download only when a specialist asks for a particular original file. For a normal analysis request, use `Upload Logs` or `Upload selected`.
+Use the segment menu's `qcamera`, `rlog`, or `qlog` download only when a specialist asks for a particular original file. For a normal analysis request, use `Upload Logs`.
 
 ## Privacy and sharing
 
