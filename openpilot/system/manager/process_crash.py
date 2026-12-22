@@ -1,7 +1,8 @@
-"""Crash notification in manager; capture/upload in the independent tombstoned.
+"""Crash notification in manager; capture in the independent tombstoned.
 
-The supervisor only sends bounded nonblocking local datagrams. Files, tmux,
-Params, DNS, session creation and HTTP retries belong to the diagnostic process.
+The supervisor only sends bounded nonblocking local datagrams. Files and tmux
+belong to the diagnostic process.
+ms-xy1.0: reports stay on the device (REPORT_DIR). Nothing here opens a network connection.
 """
 import faulthandler
 import json
@@ -21,7 +22,6 @@ REPORT_DIR = '/data/carrot/process_crashes'
 MAX_PENDING = 32
 MAX_REPORTS = 20
 MAX_TEXT = 256 * 1024
-RETRY_SECONDS = 60
 
 
 def enable_fault_handler():
@@ -91,50 +91,13 @@ def capture_tmux(event):
     return f'Tmux capture unavailable: {type(e).__name__}. Exit metadata retained.\n'
 
 
-def device_payload(event):
-  from openpilot.common.params import Params
-  params = Params()
-  keys = {'car_name': 'CarName', 'git_branch': 'GitBranch', 'git_commit': 'GitCommit',
-          'git_commit_date': 'GitCommitDate', 'github_id': 'GithubUsername',
-          'git_remote': 'GitRemote', 'dongle_id': 'DongleId', 'device_serial': 'HardwareSerial'}
-  payload = {'tmux_why': 'process_crash'}
-  for field, key in keys.items():
-    value = event.get(field) or params.get(key) or ''
-    payload[field] = value.decode('utf-8', errors='replace') if isinstance(value, bytes) else str(value)
-  return payload
-
-
-def upload_report(target, payload, path):
-  # Reuse the two existing tmux destinations; no new endpoint or settings dump.
-  import requests
-  from openpilot.selfdrive.carrot.web_upload import (
-    carrot_logs_web_target, create_web_upload_session_sync, post_tmux_web, tmux_web_target, web_upload_settings,
-  )
-  if os.environ.get('FAKEUPLOAD') == '1':
-    return False
-  if target == 'dsm':
-    from openpilot.selfdrive.carrot.server.services.web_settings import read_web_settings
-    try:
-      settings = read_web_settings()
-    except Exception:
-      settings = {}
-    base, token = web_upload_settings(settings)
-    token = token or create_web_upload_session_sync(base, payload, requests.post, 'tmux')
-    url, headers = tmux_web_target(settings, token)
-  else:
-    url, headers = carrot_logs_web_target()
-  response = post_tmux_web(url, headers, payload, str(path), post=requests.post)
-  return 200 <= response.status_code < 300
-
-
 class CrashCollector:
-  def __init__(self, root=REPORT_DIR, address=SOCKET_PATH, capture=capture_tmux, payload=device_payload, upload=upload_report):
+  def __init__(self, root=REPORT_DIR, address=SOCKET_PATH, capture=capture_tmux):
     self.root, self.address = Path(root), address
-    self.capture, self.payload, self.upload = capture, payload, upload
+    self.capture = capture
     self.stop_event = threading.Event()
     self.lock = threading.Lock()
     self.threads = []
-    self.retry_at = {}
     self.sock = None
 
   @staticmethod
@@ -157,53 +120,18 @@ class CrashCollector:
       except ValueError:
         event['signal'] = 'unknown'
     event['captured_at'] = time.time()  # noqa: TID251 - compare capture and incident wall time
-    # Capture first, before any Params read or upload can wait on I/O.
     text = self.capture(event).encode('utf-8')[-MAX_TEXT:].decode('utf-8', errors='replace')
-    try:
-      payload = self.payload(event)
-    except Exception:
-      payload = {k: event.get(k, '') for k in ('git_branch', 'git_commit', 'dongle_id')}
-      payload['tmux_why'] = 'process_crash'
     path = self.root / event['id']
     with self.lock:
       self.root.mkdir(parents=True, exist_ok=True)
       if path.with_suffix('.json').exists():
         return
       path.with_suffix('.txt').write_text('PROCESS_EXIT ' + json.dumps(event) + '\n\n' + text, encoding='utf-8')
-      self.write_json(path.with_suffix('.json'), {'event': event, 'payload': payload, 'sent': []})
+      self.write_json(path.with_suffix('.json'), {'event': event})
       reports = sorted(self.root.glob('*.json'), key=lambda p: p.stat().st_mtime_ns)
       for old in reports[:-MAX_REPORTS]:
         old.with_suffix('.txt').unlink(missing_ok=True)
         old.unlink(missing_ok=True)
-        self.retry_at.pop(old.name, None)
-
-  def upload_pending(self, now=None):
-    now = time.monotonic() if now is None else now
-    with self.lock:
-      paths = list(self.root.glob('*.json'))
-    for path in paths:
-      if self.stop_event.is_set() or now < self.retry_at.get(path.name, 0):
-        continue
-      try:
-        with self.lock:
-          report = json.loads(path.read_text(encoding='utf-8'))
-        for target in ('dsm', 'carrot_logs'):
-          if target in report['sent']:
-            continue
-          try:
-            delivered = self.upload(target, report['payload'], path.with_suffix('.txt'))
-          except Exception:
-            delivered = False
-          if delivered:
-            with self.lock:
-              if path.exists():
-                report['sent'].append(target)
-                self.write_json(path, report)
-      except (OSError, ValueError, KeyError):
-        pass
-      with self.lock:
-        if path.exists():
-          self.retry_at[path.name] = now + RETRY_SECONDS
 
   def _receive(self):
     while not self.stop_event.is_set():
@@ -217,14 +145,6 @@ class CrashCollector:
         if not self.stop_event.is_set():
           print(f'[process_crash] capture failed: {type(e).__name__}', flush=True)
 
-  def _upload(self):
-    while not self.stop_event.is_set():
-      try:
-        self.upload_pending()
-      except Exception as e:
-        print(f'[process_crash] upload retry: {type(e).__name__}', flush=True)
-      self.stop_event.wait(1)
-
   def start(self):
     self.root.mkdir(parents=True, exist_ok=True)
     self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -236,10 +156,9 @@ class CrashCollector:
     except Exception:
       self.sock.close()
       raise
-    for target in (self._receive, self._upload):
-      thread = threading.Thread(target=target, daemon=True)
-      thread.start()
-      self.threads.append(thread)
+    thread = threading.Thread(target=self._receive, daemon=True)
+    thread.start()
+    self.threads.append(thread)
     return self
 
   def close(self):

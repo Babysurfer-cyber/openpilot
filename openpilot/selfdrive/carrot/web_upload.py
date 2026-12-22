@@ -5,14 +5,12 @@ import os
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
 from typing import Any
 
 from aiohttp import ClientSession, ClientTimeout
 
 
 DEFAULT_WEB_UPLOAD_URL = "https://upload.shind0.synology.me"
-DEFAULT_TMUX_WEB_UPLOAD_URL = "https://tmux.carrotpilot.app/upload"
 
 
 def normalize_base_url(value: Any, default: str = "") -> str:
@@ -45,36 +43,6 @@ def api_url(base_url: str, *parts: str) -> str:
     raise ValueError("web upload URL is not configured")
   quoted = "/".join(urllib.parse.quote(str(part), safe="") for part in parts)
   return f"{base_url}/api/v1/{quoted}"
-
-
-def tmux_web_target(
-  settings: Mapping[str, Any] | None = None,
-  session_token: str = "",
-) -> tuple[str, dict[str, str]]:
-  base_url, token = web_upload_settings(settings)
-  token = str(session_token or token).strip()
-  if token:
-    return api_url(base_url, "tmux", "upload"), {"Authorization": f"Bearer {token}"}
-
-  direct_url = normalize_base_url(
-    os.environ.get("CARROT_TMUX_WEB_UPLOAD_URL", ""),
-    DEFAULT_TMUX_WEB_UPLOAD_URL,
-  )
-  return direct_url, {}
-
-
-def carrot_logs_web_target() -> tuple[str, dict[str, str]]:
-  """Return the independent Carrot Logs receiver used by the Discord forum.
-
-  This target must not depend on the DSM upload token. Diagnostics are sent to
-  both destinations, so a configured DSM token must never redirect this copy
-  away from the Carrot Logs service.
-  """
-  direct_url = normalize_base_url(
-    os.environ.get("CARROT_TMUX_WEB_UPLOAD_URL", ""),
-    DEFAULT_TMUX_WEB_UPLOAD_URL,
-  )
-  return direct_url, {}
 
 
 def upload_device_id(metadata: Mapping[str, Any]) -> str:
@@ -116,54 +84,6 @@ async def create_web_upload_session(
         error = str((body or {}).get("error") or text or "")[:300]
         raise RuntimeError(f"upload session HTTP {resp.status}: {error}")
       return _session_token(body)
-
-
-def create_web_upload_session_sync(
-  base_url: str,
-  metadata: Mapping[str, Any],
-  post: Callable[..., Any],
-  purpose: str = "tmux",
-) -> str:
-  response = post(
-    api_url(base_url, "session"),
-    json=_session_payload(metadata, purpose),
-    timeout=12,
-  )
-  try:
-    body = response.json()
-  except Exception:
-    body = None
-  status = int(getattr(response, "status_code", 0) or 0)
-  if not 200 <= status < 300 or not (body or {}).get("ok"):
-    text = str(getattr(response, "text", "") or "")[:300]
-    error = str((body or {}).get("error") or text)[:300]
-    raise RuntimeError(f"upload session HTTP {status}: {error}")
-  return _session_token(body)
-
-
-def post_tmux_web(
-  url: str,
-  headers: Mapping[str, str],
-  payload: Mapping[str, Any],
-  tmux_path: str,
-  settings_path: str | None = None,
-  post: Callable[..., Any] | None = None,
-):
-  if post is None:
-    raise ValueError("web POST function is required")
-  with ExitStack() as stack:
-    tmux_file = stack.enter_context(open(tmux_path, "rb"))
-    files = [("files[0]", ("tmux.log", tmux_file, "text/plain"))]
-    if settings_path and os.path.isfile(settings_path):
-      settings_file = stack.enter_context(open(settings_path, "rb"))
-      files.append(("files[1]", ("toggle_values.json", settings_file, "application/json")))
-    return post(
-      url,
-      headers=dict(headers),
-      data=dict(payload),
-      files=files,
-      timeout=30,
-    )
 
 
 async def check_web_upload_health(base_url: str, token: str) -> dict[str, Any]:

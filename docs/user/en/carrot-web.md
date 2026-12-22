@@ -191,9 +191,9 @@ The EV values were checked on an Ioniq 5 PE. Other cars read the OBD standard (M
 
 - `Reset Calib`: clear camera calibration and start calibration again.
 - `capture tmux`: capture the current tmux log and download it through the browser.
-- `send tmux`: request a server-log upload.
 
-CAN diagnostics are uploaded automatically only when a currently received `carState` or `radarState` from the present onroad session reports a real CAN error. A timeout left over from the previous drive is not used, and capture is delayed for five seconds after detection so the log includes the immediate aftermath. In an automatic diagnostic log, `CarrotException can_error queued` means the upload was queued; the preceding `current onroad CAN error detected from ...` line identifies the source used for the decision.
+This build does not send diagnostic logs to a server. When a process exits abnormally, its tmux log is stored on the device in `/data/carrot/process_crashes` (the latest 20). Nothing reports the device's local IP address to an external server.
+
 - `install required`: check and install packages used by optional Carrot Web features.
 - `delete all videos`: delete screen recordings.
 - `delete all logs`: delete stored driving logs.

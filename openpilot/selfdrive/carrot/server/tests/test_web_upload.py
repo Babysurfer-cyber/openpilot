@@ -271,6 +271,24 @@ def test_carrot_man_sends_no_automatic_web_diagnostics():
   assert "using tmux web fallback" not in carrot_man
 
 
+def test_no_background_sender_reports_crashes_or_the_device_address():
+  # The driver removed the crash-log upload and every sender of the device's local IP (cweb_push, the server heartbeat,
+  # the recovery page's CWP registration). None of them may come back with a carrot-wip sync.
+  openpilot_root = Path(__file__).resolve().parents[4]
+  for removed in ("selfdrive/carrot/cweb_push.py", "selfdrive/carrot/server/services/heartbeat.py"):
+    assert not (openpilot_root / removed).exists(), removed
+  terms = ("cweb_push", "CwebPush", "CWEB_PUSH", "_cwp_", "register_my_ip", "api_heartbeat.php", "tmux.carrotpilot.app",
+           "post_tmux_web", "carrot_logs_web_target")
+  findings = []
+  for folder in ("selfdrive/carrot", "system/manager", "common"):
+    for path in (openpilot_root / folder).rglob("*"):
+      if path.suffix not in {".py", ".h", ".sh"} or {"tests", "test"} & set(path.parts):
+        continue
+      text = path.read_text(encoding="utf-8", errors="ignore")
+      findings += [(str(path.relative_to(openpilot_root)), term) for term in terms if term in text]
+  assert findings == []
+
+
 def test_web_upload_settings_support_legacy_values_and_environment_override(monkeypatch):
   clear_upload_env(monkeypatch)
   assert web_upload.web_upload_settings({
@@ -443,61 +461,6 @@ def test_dashcam_upload_completion_notifies_web_server_and_discord(monkeypatch, 
   upload_jobs.jobs().clear()
 
 
-def test_tmux_target_uses_automatic_session_token(monkeypatch):
-  clear_upload_env(monkeypatch)
-  url, headers = web_upload.tmux_web_target({
-    "web_upload_url": "https://upload.example",
-  }, "automatic-session")
-  assert url == "https://upload.example/api/v1/tmux/upload"
-  assert headers == {"Authorization": "Bearer automatic-session"}
-
-
-def test_tmux_target_falls_back_to_direct_web_endpoint_without_token(monkeypatch):
-  clear_upload_env(monkeypatch)
-  monkeypatch.setenv("CARROT_TMUX_WEB_UPLOAD_URL", "https://tmux.example/upload/")
-  assert web_upload.tmux_web_target({}) == ("https://tmux.example/upload", {})
-
-
-def test_carrot_logs_target_is_independent_from_dsm_token(monkeypatch):
-  clear_upload_env(monkeypatch)
-  monkeypatch.setenv("CARROT_WEB_UPLOAD_TOKEN", "dsm-token")
-  monkeypatch.setenv("CARROT_TMUX_WEB_UPLOAD_URL", "https://tmux.example/upload/")
-  assert web_upload.carrot_logs_web_target() == ("https://tmux.example/upload", {})
-
-
-def test_sync_session_is_issued_automatically_from_device_metadata():
-  captured = {}
-
-  class Response:
-    status_code = 200
-    text = '{"ok":true}'
-
-    @staticmethod
-    def json():
-      return {"ok": True, "token": "short-lived-session"}
-
-  def fake_post(url, *, json, timeout):
-    captured.update({"url": url, "json": json, "timeout": timeout})
-    return Response()
-
-  token = web_upload.create_web_upload_session_sync(
-    "https://upload.example",
-    {"dongle_id": "0123456789abcdef", "car_name": "TEST"},
-    fake_post,
-  )
-  assert token == "short-lived-session"
-  assert captured == {
-    "url": "https://upload.example/api/v1/session",
-    "json": {
-      "dongle_id": "0123456789abcdef",
-      "car_name": "TEST",
-      "deviceId": "0123456789abcdef",
-      "purpose": "tmux",
-    },
-    "timeout": 12,
-  }
-
-
 def test_async_session_is_issued_automatically(monkeypatch):
   captured = {}
 
@@ -535,36 +498,6 @@ def test_async_session_is_issued_automatically(monkeypatch):
   assert token == "dashcam-session"
   assert captured["json"]["deviceId"] == "0123456789abcdef"
   assert captured["json"]["purpose"] == "dashcam"
-
-
-def test_tmux_web_post_sends_multipart_and_closes_files(tmp_path: Path):
-  tmux_path = tmp_path / "tmux.log"
-  settings_path = tmp_path / "toggle_values.json"
-  tmux_path.write_bytes(b"tmux-data")
-  settings_path.write_bytes(b'{"enabled": true}')
-  captured = {}
-
-  def fake_post(url, *, headers, data, files, timeout):
-    captured.update({"url": url, "headers": headers, "data": data, "files": files, "timeout": timeout})
-    captured["contents"] = [item[1][1].read() for item in files]
-    return "response"
-
-  response = web_upload.post_tmux_web(
-    "https://upload.example/api/v1/tmux/upload",
-    {"Authorization": "Bearer token"},
-    {"tmux_why": "exception"},
-    str(tmux_path),
-    str(settings_path),
-    fake_post,
-  )
-
-  assert response == "response"
-  assert captured["headers"] == {"Authorization": "Bearer token"}
-  assert captured["data"] == {"tmux_why": "exception"}
-  assert [item[0] for item in captured["files"]] == ["files[0]", "files[1]"]
-  assert captured["contents"] == [b"tmux-data", b'{"enabled": true}']
-  assert captured["timeout"] == 30
-  assert all(item[1][1].closed for item in captured["files"])
 
 
 def test_web_settings_migrate_previous_upload_keys():

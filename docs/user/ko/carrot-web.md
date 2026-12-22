@@ -185,9 +185,9 @@ SSID·비밀번호 변경 때문에 SD카드를 꺼낼 필요는 없습니다. P
 
 - `Reset Calib`: 카메라 보정값을 초기화하고 다시 보정하게 합니다.
 - `capture tmux`: 현재 tmux 로그를 파일로 캡처해 브라우저로 다운로드합니다.
-- `send tmux`: 서버 로그 전송을 요청합니다.
 
-차량 CAN 통신 오류는 현재 온로드에서 새로 수신 중인 `carState` 또는 `radarState`가 실제 오류를 보고할 때만 tmux 진단 로그를 자동 전송합니다. 이전 주행 종료 때 남은 timeout은 사용하지 않으며, 오류 확인 후 5초를 기다려 후속 로그까지 캡처합니다. 자동 전송 로그의 `CarrotException can_error queued`는 오류 원인이 아니라 진단 로그 전송이 예약되었다는 표시이며, 바로 앞의 `current onroad CAN error detected from ...`에서 판정 소스를 확인할 수 있습니다.
+이 빌드는 진단 로그를 서버로 보내지 않습니다. 프로세스가 비정상 종료되면 그때의 tmux 로그를 기기의 `/data/carrot/process_crashes`에 최근 20건까지 저장합니다. 기기의 내부 IP를 외부 서버에 알리는 기능도 없습니다.
+
 - `install required`: Carrot Web 부가기능에 필요한 패키지를 확인·설치합니다.
 - `delete all videos`: 화면녹화 파일을 삭제합니다.
 - `delete all logs`: 저장된 주행 로그를 삭제합니다.
