@@ -71,6 +71,16 @@ def source_video(segment_dir_path: str) -> tuple[str, str]:
   raise web.HTTPNotFound(text="qcamera video not found")
 
 
+def source_road_video(segment_dir_path: str) -> str:
+  """Return the finished full-resolution road camera recording."""
+  for name in ("fcamera.mp4", "fcamera.hevc"):
+    path = os.path.join(segment_dir_path, name)
+    if (os.path.isfile(path) and os.path.getsize(path) > 0
+        and not any(os.path.lexists(os.path.join(segment_dir_path, lock)) for lock in artifact_locks(name))):
+      return path
+  raise web.HTTPNotFound(text="fcamera video not found")
+
+
 def source_rlog(segment_dir_path: str) -> tuple[str, str]:
   """Return the canonical recorded log without parsing or decompressing it."""
   for name in RLOG_SOURCE_NAMES:

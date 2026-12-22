@@ -19,9 +19,10 @@ from .catalog import (
   segment_is_complete,
   source_qlog,
   source_rlog,
+  source_road_video,
   source_video,
 )
-from .ffmpeg import browser_video, ensure_preview, ensure_thumbnail
+from .ffmpeg import browser_video, ensure_preview, ensure_thumbnail, road_video
 from .report import build_route_report
 from .read_state import read_dashcam_read_state, write_dashcam_recent_segment
 from .summary_sources import build_route_summary_source
@@ -60,6 +61,11 @@ def client_replay_source_description(segment: str) -> dict:
   rlog_path, rlog_name = source_rlog(segment_path)
   video_path, video_name = source_video(segment_path)
   encoded_segment = quote(segment, safe="")
+  try:
+    source_road_video(segment_path)
+    road_url = f"/api/dashcam/video/{encoded_segment}?camera=road"
+  except web.HTTPNotFound:
+    road_url = None
   return {
     "ok": True,
     "mode": "client",
@@ -76,6 +82,8 @@ def client_replay_source_description(segment: str) -> dict:
       "size": os.path.getsize(video_path),
       "container": "mp4" if video_name.endswith(".mp4") else "mpegts",
       "url": f"/api/dashcam/replay-source/{encoded_segment}/video",
+      "mp4Url": f"/api/dashcam/video/{encoded_segment}",
+      "roadUrl": road_url,
     },
   }
 
@@ -395,7 +403,10 @@ async def api_dashcam_preview(request: web.Request) -> web.StreamResponse:
 
 async def api_dashcam_video(request: web.Request) -> web.StreamResponse:
   segment = request.match_info.get("segment", "")
-  path, content_type = await asyncio.to_thread(browser_video, segment)
+  if request.query.get("camera") == "road":
+    path, content_type = await asyncio.to_thread(road_video, segment), "video/mp4"
+  else:
+    path, content_type = await asyncio.to_thread(browser_video, segment)
   headers = {
     "Content-Type": content_type,
     "Cache-Control": "private, max-age=3600",

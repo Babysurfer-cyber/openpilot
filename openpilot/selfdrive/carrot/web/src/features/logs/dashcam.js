@@ -523,6 +523,7 @@ function dashcamPlayerSegment(entry, route, segment) {
     title: `${dashcamRouteTitle(route)} · ${getUIText("segment_label", "Segment")} ${segmentIndex}`,
     subtitle: formatDashcamTimeRange(time?.startEpoch, time?.endEpoch),
     src: dashcamApiPath("video", segment),
+    roadSrc: `${dashcamApiPath("video", segment)}?camera=road`,
     thumbnailSrc: dashcamApiPath("thumbnail", segment),
   });
 }

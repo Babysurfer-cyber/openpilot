@@ -1,11 +1,17 @@
 import os
+from pathlib import Path
 import shutil
 import subprocess
+import threading
 
 from aiohttp import web
 
-from .catalog import source_video
+from .catalog import source_road_video, source_video
 from .paths import cache_path, segment_dir
+
+
+ROAD_VIDEO_CACHE_SEGMENTS = 5  # about 75 MB each
+_road_video_lock = threading.Lock()
 
 
 def run_ffmpeg(args: list[str], timeout: float = 90.0) -> subprocess.CompletedProcess:
@@ -116,3 +122,30 @@ def browser_video(segment: str) -> tuple[str, str]:
 
   # Last-resort fallback: some browsers can still handle TS, and this preserves access.
   return source, "video/mp2t"
+
+
+def road_video(segment: str) -> str:
+  """fcamera.hevc in an MP4 container, for browsers that decode HEVC. The video itself is copied, not re-encoded."""
+  source = source_road_video(segment_dir(segment))
+  if source.endswith(".mp4"):
+    return source
+
+  out = Path(cache_path("road", segment, ".mp4"))
+  # A player asks for several ranges at once. Only the first request makes the file, and none sees it half-written.
+  with _road_video_lock:
+    if out.is_file():
+      os.utime(out)
+      return str(out)
+    for stale in out.parent.glob("*.part"):
+      stale.unlink(missing_ok=True)
+    part = out.with_suffix(".part")
+    # The recording has no timestamps: road frames are 1/20 s apart.
+    result = run_ffmpeg(["-f", "hevc", "-framerate", "20", "-i", source, "-c", "copy", "-tag:v", "hvc1",
+                         "-movflags", "+faststart", "-f", "mp4", str(part)], timeout=180.0)
+    if result.returncode != 0:
+      part.unlink(missing_ok=True)
+      raise web.HTTPInternalServerError(text="fcamera video could not be prepared")
+    part.replace(out)
+    for old in sorted(out.parent.glob("*.mp4"), key=lambda path: path.stat().st_mtime)[:-ROAD_VIDEO_CACHE_SEGMENTS]:
+      old.unlink(missing_ok=True)
+  return str(out)
