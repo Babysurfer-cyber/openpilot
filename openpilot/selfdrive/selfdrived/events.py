@@ -18,7 +18,7 @@ from openpilot.selfdrive.locationd.calibrationd import MIN_SPEED_FILTER
 from openpilot.system.micd import SAMPLE_RATE, SAMPLE_BUFFER
 from openpilot.selfdrive.ui.feedback.feedbackd import FEEDBACK_MAX_DURATION
 from openpilot.system.hardware import HARDWARE
-from openpilot.system.ui.lib.multilang import tr, trn, tr_noop
+from openpilot.system.ui.lib.multilang import multilang, tr, trn, tr_noop
 
 AlertSize = log.SelfdriveState.AlertSize
 AlertStatus = log.SelfdriveState.AlertStatus
@@ -1320,6 +1320,74 @@ if HARDWARE.get_device_type() == 'mici':
       ET.NO_ENTRY: NoEntryAlert("Reverse"),
     },
   })
+
+
+# ms-xy: the Korean build used its own alert settings (scripts/add/events_ko.py), not only Korean text. The driver
+# asked for them back, so they apply while the device language is Korean. The language is read once when this module
+# loads, like the launch script did: a language change takes effect after a restart.
+# Text stays in the catalog (app_ko.po). Two blank ms-xy banners (preLaneChange*, laneChange) are left hidden.
+KOREAN_ALERTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
+  EventName.stockAeb: EVENTS[EventName.stockAeb] | {
+    ET.PERMANENT: Alert(
+      "BRAKE!",
+      "Stock AEB: Risk of Collision",
+      AlertStatus.critical, AlertSize.full,
+      Priority.HIGHEST, VisualAlert.fcw, AudibleAlert.warningSoft, 2.),
+  },
+  EventName.fcw: {
+    ET.PERMANENT: Alert(
+      "BRAKE!",
+      "Risk of Collision",
+      AlertStatus.critical, AlertSize.full,
+      Priority.HIGHEST, VisualAlert.fcw, AudibleAlert.warningSoft, 2.),
+  },
+  # The blind-spot text is shown without a sound.
+  EventName.laneChangeBlocked: {
+    ET.PERMANENT: Alert(
+      "Car Detected in Blindspot",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, .1),
+  },
+  EventName.steerSaturated: {
+    ET.PERMANENT: Alert(
+      "Turn Exceeds Steering Limit",
+      "",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.HIGH, VisualAlert.none, AudibleAlert.warningSoft, 2.),
+  },
+  # Reverse disengages at once instead of after the 3 s soft-disable time.
+  EventName.reverseGear: {
+    ET.PERMANENT: Alert(
+      "Reverse Gear",
+      "",
+      AlertStatus.normal, AlertSize.full,
+      Priority.LOWEST, VisualAlert.none, AudibleAlert.reverseGear, 2.),
+    ET.USER_DISABLE: SoftDisableAlert("Reverse Gear"),
+    ET.NO_ENTRY: NoEntryAlert("Reverse Gear"),
+  },
+  # AutoHold taking over the stop disengages; carrot-wip's no-entry reason is kept.
+  EventName.brakeHold: {
+    ET.USER_DISABLE: EngagementAlert(AudibleAlert.disengage),
+    ET.NO_ENTRY: EVENTS[EventName.brakeHold][ET.NO_ENTRY],
+  },
+  EventName.espActive: EVENTS[EventName.espActive] | {
+    ET.SOFT_DISABLE: ImmediateDisableAlert("Electronic Stability Control Active"),
+  },
+  EventName.steerUnavailable: EVENTS[EventName.steerUnavailable] | {
+    ET.PERMANENT: NormalPermanentAlert("LKAS Fault: Restart the car to engage"),
+  },
+  # Sound only, also while openpilot is not engaged.
+  EventName.trafficSignGreen: {
+    ET.PERMANENT: EngagementAlert(AudibleAlert.trafficSignGreen),
+  },
+  EventName.trafficSignChanged: {
+    ET.PERMANENT: EngagementAlert(AudibleAlert.trafficSignChanged),
+  },
+}
+
+if multilang.language == "ko":
+  EVENTS.update(KOREAN_ALERTS)
 
 
 if __name__ == '__main__':

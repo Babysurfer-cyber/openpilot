@@ -1074,7 +1074,7 @@ msgstr "조향비 불일치"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Assist Temporarily Unavailable"
-msgstr "조향제어 일시적 사용불가"
+msgstr "조향제어 일시적 불가능"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Pressed"
@@ -1082,7 +1082,7 @@ msgstr "스티어링 감지됨"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering Temporarily Unavailable"
-msgstr "조향제어 일시적 사용불가"
+msgstr "조향제어 일시적 불가능"
 
 #: openpilot/selfdrive/selfdrived/events.py
 msgid "Steering misalignment detected"
@@ -1127,7 +1127,7 @@ msgstr "핸들을 잡아주세요"
 #: openpilot/selfdrive/selfdrived/events.py
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "TAKE CONTROL IMMEDIATELY"
-msgstr "즉시 수동 조작하세요"
+msgstr "핸들을 즉시 잡아주세요"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "TEMP"
@@ -1372,7 +1372,7 @@ msgstr "openpilot 롱컨 제어(알파)"
 #: openpilot/selfdrive/selfdrived/events.py
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "openpilot Unavailable"
-msgstr "openpilot 사용 불가"
+msgstr "오픈파일럿 사용불가"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "openpilot longitudinal control may come in a future update."
