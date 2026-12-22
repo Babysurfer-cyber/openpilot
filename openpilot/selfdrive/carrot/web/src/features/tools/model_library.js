@@ -1,5 +1,5 @@
 ﻿"use strict";
-// ms-xy1.0: built-in driving models (Scarab / K-model Nav / CD210) and downloadable sunnypilot models; no eGPU or Jetson.
+// ms-xy1.0: built-in driving models (Scarab / K-model Nav) and downloadable sunnypilot models; no eGPU or Jetson.
 // The list and its rules come from openpilot/sunnypilot/models/selection.py (library.models).
 const EN = {
   title: "Driving models", internal: "Driving model",

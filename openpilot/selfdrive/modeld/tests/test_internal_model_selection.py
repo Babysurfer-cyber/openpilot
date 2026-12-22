@@ -25,11 +25,11 @@ def test_internal_default_is_scarab(monkeypatch, tmp_path):
 def test_internal_selection_is_independent_and_frozen(monkeypatch, tmp_path):
   monkeypatch.setenv('CARROT_BIG_MODEL_DIR', str(tmp_path))
   monkeypatch.setattr(catalog, 'boot_id', lambda: 'first')
-  catalog.select_internal('cd210')
+  catalog.select_internal('k-model')
   catalog.freeze_boot()
   catalog.select_internal('scarab')
   catalog.freeze_boot()
-  assert catalog.internal_id() == 'cd210'      # frozen for this boot
+  assert catalog.internal_id() == 'k-model'    # frozen for this boot
   assert catalog.internal_id(pending=True) == 'scarab'
   monkeypatch.setattr(catalog, 'boot_id', lambda: 'second')
   catalog.freeze_boot()
@@ -38,8 +38,27 @@ def test_internal_selection_is_independent_and_frozen(monkeypatch, tmp_path):
     catalog.select_internal('../model')
   monkeypatch.setattr(cheddar_model, 'CheddarModelState', lambda w, h, path, *, model: (w, h, path, model))
   assert internal_model.load(1344, 760, None, enable_shadow=True) == (1344, 760, internal_model.artifact_for('scarab'), 'scarab')
-  catalog.select_internal('cd210')
+  catalog.select_internal('k-model')
   assert catalog.internal_id() == 'scarab'
+
+
+def test_cd210_is_the_fallback_but_not_a_choice(monkeypatch, tmp_path):
+  from openpilot.selfdrive.carrot.server.features import model_library
+  monkeypatch.setenv('CARROT_BIG_MODEL_DIR', str(tmp_path))
+  monkeypatch.setattr(catalog, 'boot_id', lambda: 'first')
+  assert catalog.INTERNAL_FALLBACK == 'cd210' and list(catalog.CHOICES) == ['scarab', 'k-model']
+  with pytest.raises(ValueError):
+    catalog.select_internal('cd210')
+  assert list(model_library.library_status()['internal_models']) == ['scarab', 'k-model']
+
+  # A CD210 choice saved before this change: the running boot keeps it, the next one starts the default.
+  catalog.atomic_json(tmp_path / 'internal-selection.json', {'selected': 'cd210'})
+  catalog.atomic_json(tmp_path / 'boot-selection.json', {'boot': 'first', 'internal': 'cd210'})
+  assert catalog.freeze_boot() == catalog.internal_id() == 'cd210' and catalog.display_name('cd210') == 'CD210'
+  assert catalog.internal_id(pending=True) == 'scarab'
+  monkeypatch.setattr(catalog, 'boot_id', lambda: 'second')
+  assert catalog.freeze_boot() == catalog.internal_id() == 'scarab'
+  assert catalog.read_json(tmp_path / 'boot-selection.json').get('internal_failed') is None
 
 
 @pytest.mark.parametrize('key', ['scarab', 'k-model'])
@@ -153,6 +172,8 @@ def test_sunnypilot_selection_freezes_its_bundle_for_the_boot(monkeypatch, tmp_p
   internal_model.prepare()
   assert runtimes == [True] and catalog.sunnypilot_bundle() == SP_INFO
   assert catalog.display_name(catalog.SUNNYPILOT) == 'sunnypilot · SP Test'
+  assert [catalog.sunnypilot_name(ref, 'list name') for ref in (*catalog.PINNED_SUNNYPILOT, 'other')] == [
+    'SC Model', 'Chronos 1.1', 'sunnypilot · list name']
 
   # A different download made active during the boot waits for the next one.
   monkeypatch.setattr(internal_model, 'active_sunnypilot_bundle', lambda: SP_INFO | {'file': 'other.pkl'})

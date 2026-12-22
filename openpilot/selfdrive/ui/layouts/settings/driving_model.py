@@ -1,7 +1,7 @@
 """Driving model choice in the device's Software settings (ms-xy1.0).
 
 ms-xy chose the driving model on the device; carrot-wip only on the Tools web page. Both now use
-openpilot/sunnypilot/models/selection.py: Scarab / K-model Nav / CD210 or a downloadable sunnypilot model,
+openpilot/sunnypilot/models/selection.py: Scarab / K-model Nav or a downloadable sunnypilot model,
 applied from the next boot. Download progress comes from models_manager's modelManagerSP messages.
 """
 import time

@@ -1,4 +1,4 @@
-"""Driving model choice for the Tools page: Scarab / K-model Nav / CD210 or a downloaded sunnypilot model.
+"""Driving model choice for the Tools page: Scarab / K-model Nav or a downloaded sunnypilot model.
 
 ms-xy1.0 has no eGPU or Jetson, so this replaces the former /api/egpu/model
 routes. A saved choice applies from the next boot; the running model never changes.
@@ -20,7 +20,7 @@ def library_status() -> dict[str, Any]:
   models = selection.status(Params())
   return {
     'internal': models['effective_name'],
-    'internal_models': catalog.INTERNAL,
+    'internal_models': catalog.CHOICES,
     'internal_noo': list(catalog.INTERNAL_NOO),
     'internal_effective': models['effective'],
     'internal_selected': models['pending'],
