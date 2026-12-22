@@ -1,4 +1,5 @@
 import atexit
+import os
 import threading
 import time
 import uuid
@@ -36,6 +37,9 @@ DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
 SIGNAL_QUEUE_SIZE = 10
 SCAN_PERIOD_SECONDS = 5
 BACKGROUND_SCAN_PERIOD_SECONDS = 5
+RECONNECT_CHECK_SECONDS = 5
+RECONNECT_DELAY_SECONDS = 15  # NetworkManager gets this long to connect to a saved network by itself
+NM_CONNECTION_UNSAVED, NM_CONNECTION_VOLATILE = 0x1, 0x4  # NMSettingsConnectionFlags
 
 DEBUG = False
 _dbus_call_idx = 0
@@ -164,7 +168,8 @@ class WifiManager:
       _wrap_router(self._router_main)
       self._conn_monitor = open_dbus_connection_blocking(bus="SYSTEM")  # used by state monitor thread
       self._nm = DBusAddress(NM_PATH, bus_name=NM, interface=NM_IFACE)
-    except FileNotFoundError:
+    except Exception:
+      # missing, or too slow to answer: AGNOS starts D-Bus in the background
       cloudlog.exception("Failed to connect to system D-Bus")
       self._router_main = None
       self._conn_monitor = None
@@ -183,6 +188,10 @@ class WifiManager:
     self._ipv4_forward = False
 
     self._last_network_scan: float = 0.0
+    self._last_reconnect_check: float = 0.0
+    self._idle_since: float | None = None  # when the wifi device was first seen without a connection
+    self._reconnecting = False  # the current attempt was started by _reconnect_saved_network, not by the user
+    self._reconnect_tried: set[str] = set()
     self._callback_queue: list[Callable] = []
 
     self._tethering_ssid = "weedle"
@@ -201,7 +210,8 @@ class WifiManager:
     self._scan_lock = threading.Lock()
     self._scan_thread = threading.Thread(target=self._network_scanner, daemon=True)
     self._state_thread = threading.Thread(target=self._monitor_state, daemon=True)
-    self._initialize()
+    if not self._exit:
+      self._initialize()
     atexit.register(self.stop)
 
   def _initialize(self):
@@ -452,7 +462,8 @@ class WifiManager:
       # Stale NEED_AUTH from a prior connection during network switching arrives with
       # prev_state=DISCONNECTED and must be ignored to avoid a false wrong-password callback.
       if self._wifi_state.ssid:
-        self._enqueue_callbacks(self._need_auth, self._wifi_state.ssid)
+        if not self._reconnecting:  # nobody is waiting for a password dialog
+          self._enqueue_callbacks(self._need_auth, self._wifi_state.ssid)
         self._set_connecting(None)
 
     elif new_state in (NMDeviceState.NEED_AUTH, NMDeviceState.IP_CONFIG, NMDeviceState.IP_CHECK,
@@ -476,15 +487,13 @@ class WifiManager:
         wifi_state = replace(wifi_state, ssid=next((s for s, p in self._connections.items() if p == conn_path), None))
 
       self._wifi_state = wifi_state
+      self._reconnecting = False
+      self._reconnect_tried.clear()
       self._enqueue_callbacks(self._activated)
       self._update_active_connection_info()
 
-      # Persist volatile connections (created by AddAndActivateConnection2) to disk
       if conn_path is not None:
-        conn_addr = DBusAddress(conn_path, bus_name=NM, interface=NM_CONNECTION_IFACE)
-        save_reply = self._conn_monitor.send_and_get_reply(new_method_call(conn_addr, 'Save'))
-        if save_reply.header.message_type == MessageType.error:
-          cloudlog.warning(f"Failed to persist connection to disk: {save_reply}")
+        self._persist_connection(conn_path)
 
     elif new_state == NMDeviceState.DEACTIVATING:
       # Must clear state when forgetting the currently connected network so the UI
@@ -493,6 +502,72 @@ class WifiManager:
       # Only clear CONNECTED — CONNECTING must be preserved for forget-A-connect-B.
       if change_reason == NMDeviceStateReason.CONNECTION_REMOVED and self._wifi_state.status == ConnectStatus.CONNECTED:
         self._set_connecting(None)
+
+  def _persist_connection(self, conn_path: str):
+    """Write a volatile connection (created by AddAndActivateConnection2) to disk, once.
+
+    Save rewrites the file in place even when nothing changed. Doing that on every connection leaves a cut-off file
+    when the power goes at that moment, and one such file hides all the saved networks from the next boot on.
+    """
+    conn_addr = DBusAddress(conn_path, bus_name=NM, interface=NM_CONNECTION_IFACE)
+    flags_reply = self._conn_monitor.send_and_get_reply(Properties(conn_addr).get('Flags'))
+    if flags_reply.header.message_type != MessageType.error and not (flags_reply.body[0][1] & (NM_CONNECTION_UNSAVED | NM_CONNECTION_VOLATILE)):
+      return
+
+    save_reply = self._conn_monitor.send_and_get_reply(new_method_call(conn_addr, 'Save'))
+    if save_reply.header.message_type == MessageType.error:
+      cloudlog.warning(f"Failed to persist connection to disk: {save_reply}")
+    else:
+      os.sync()  # it's not on the disk yet
+
+  def _reconnect_saved_network(self):
+    """Connect to a saved network in range when NetworkManager doesn't.
+
+    One failed attempt at a protected network stops NetworkManager from connecting to it by itself until someone
+    selects it. It takes a slow access point for a wrong password on the first attempt after a boot, because its
+    record of earlier connections (/var) doesn't survive one.
+    """
+    now = time.monotonic()
+    if self._wifi_state.status == ConnectStatus.CONNECTED or self._wifi_device is None:
+      self._idle_since = None
+      return
+    if now - self._last_reconnect_check < RECONNECT_CHECK_SECONDS:
+      return
+    self._last_reconnect_check = now
+
+    epoch = self._user_epoch
+    dev_addr = DBusAddress(self._wifi_device, bus_name=NM, interface=NM_DEVICE_IFACE)
+    reply = self._router_main.send_and_get_reply(Properties(dev_addr).get('State'))
+    if reply.header.message_type == MessageType.error or reply.body[0][1] != NMDeviceState.DISCONNECTED:
+      self._idle_since = None
+      return
+    if self._idle_since is None:
+      self._idle_since = now
+    if now - self._idle_since < RECONNECT_DELAY_SECONDS:
+      return
+    self._idle_since = now
+
+    strengths = {ssid: max(ap.strength for ap in aps) for ssid, aps in (self._get_access_points() or {}).items()
+                 if ssid in self._connections and ssid != self._tethering_ssid}
+    if self._reconnect_tried.issuperset(strengths):
+      self._reconnect_tried.clear()
+    for ssid in sorted(strengths.keys() - self._reconnect_tried, key=lambda s: -strengths[s]):
+      self._reconnect_tried.add(ssid)
+      conn_path = self._connections.get(ssid)
+      settings = self._get_connection_settings(conn_path) if conn_path is not None else {}
+      if len(settings) == 0 or not settings['connection'].get('autoconnect', ('b', True))[1]:
+        continue
+
+      # The user picked a network during the DBus calls
+      if self._user_epoch != epoch:
+        return
+
+      cloudlog.warning("Connecting to a saved network that NetworkManager left alone")
+      self._reconnecting = True
+      reply = self._router_main.send_and_get_reply(new_method_call(self._nm, 'ActivateConnection', 'ooo', (conn_path, self._wifi_device, "/")))
+      if reply.header.message_type == MessageType.error:
+        cloudlog.warning(f"Failed to activate a saved connection: {reply}")
+      return
 
   def _network_scanner(self):
     while not self._exit:
@@ -503,6 +578,10 @@ class WifiManager:
         if time.monotonic() - self._last_network_scan > scan_period:
           self._request_scan()
           self._last_network_scan = time.monotonic()
+      try:
+        self._reconnect_saved_network()
+      except Exception:
+        cloudlog.exception("Failed to reconnect to a saved network")
       time.sleep(1 / 2.)
 
   def _wait_for_wifi_device(self):
@@ -636,6 +715,7 @@ class WifiManager:
     self._router_main.send_and_get_reply(new_method_call(settings_addr, 'AddConnection', 'a{sa{sv}}', (connection,)))
 
   def connect_to_network(self, ssid: str, password: str, hidden: bool = False):
+    self._reconnecting = False
     self._set_connecting(ssid)
 
     def worker():
@@ -703,6 +783,7 @@ class WifiManager:
       threading.Thread(target=worker, daemon=True).start()
 
   def activate_connection(self, ssid: str, block: bool = False):
+    self._reconnecting = False
     self._set_connecting(ssid)
 
     def worker():
@@ -854,6 +935,43 @@ class WifiManager:
     if reply.header.message_type == MessageType.error:
       cloudlog.warning(f"Failed to request scan: {reply}")
 
+  def _get_access_points(self) -> dict[str, list[AccessPoint]] | None:
+    # Returns the access points in range by ssid
+    # NOTE: AccessPoints property may exclude hidden APs (use GetAllAccessPoints method if needed)
+    wifi_addr = DBusAddress(self._wifi_device, NM, interface=NM_WIRELESS_IFACE)
+    wifi_props_reply = self._router_main.send_and_get_reply(Properties(wifi_addr).get_all())
+    if wifi_props_reply.header.message_type == MessageType.error:
+      cloudlog.warning(f"Failed to get WiFi properties: {wifi_props_reply}")
+      return None
+
+    ap_paths = wifi_props_reply.body[0].get('AccessPoints', ('ao', []))[1]
+
+    aps: dict[str, list[AccessPoint]] = {}
+
+    for ap_path in ap_paths:
+      ap_addr = DBusAddress(ap_path, NM, interface=NM_ACCESS_POINT_IFACE)
+      ap_props = self._router_main.send_and_get_reply(Properties(ap_addr).get_all())
+
+      # some APs have been seen dropping off during iteration
+      if ap_props.header.message_type == MessageType.error:
+        cloudlog.warning(f"Failed to get AP properties for {ap_path}")
+        continue
+
+      try:
+        ap = AccessPoint.from_dbus(ap_props.body[0], ap_path)
+        if ap.ssid == "":
+          continue
+
+        if ap.ssid not in aps:
+          aps[ap.ssid] = []
+
+        aps[ap.ssid].append(ap)
+      except Exception:
+        # catch all for parsing errors
+        cloudlog.exception(f"Failed to parse AP properties for {ap_path}")
+
+    return aps
+
   def _update_networks(self, block: bool = True):
     if not self._active:
       return
@@ -864,38 +982,9 @@ class WifiManager:
           cloudlog.warning("No WiFi device found")
           return
 
-        # NOTE: AccessPoints property may exclude hidden APs (use GetAllAccessPoints method if needed)
-        wifi_addr = DBusAddress(self._wifi_device, NM, interface=NM_WIRELESS_IFACE)
-        wifi_props_reply = self._router_main.send_and_get_reply(Properties(wifi_addr).get_all())
-        if wifi_props_reply.header.message_type == MessageType.error:
-          cloudlog.warning(f"Failed to get WiFi properties: {wifi_props_reply}")
+        aps = self._get_access_points()
+        if aps is None:
           return
-
-        ap_paths = wifi_props_reply.body[0].get('AccessPoints', ('ao', []))[1]
-
-        aps: dict[str, list[AccessPoint]] = {}
-
-        for ap_path in ap_paths:
-          ap_addr = DBusAddress(ap_path, NM, interface=NM_ACCESS_POINT_IFACE)
-          ap_props = self._router_main.send_and_get_reply(Properties(ap_addr).get_all())
-
-          # some APs have been seen dropping off during iteration
-          if ap_props.header.message_type == MessageType.error:
-            cloudlog.warning(f"Failed to get AP properties for {ap_path}")
-            continue
-
-          try:
-            ap = AccessPoint.from_dbus(ap_props.body[0], ap_path)
-            if ap.ssid == "":
-              continue
-
-            if ap.ssid not in aps:
-              aps[ap.ssid] = []
-
-            aps[ap.ssid].append(ap)
-          except Exception:
-            # catch all for parsing errors
-            cloudlog.exception(f"Failed to parse AP properties for {ap_path}")
 
         self._networks = [Network.from_dbus(ssid, ap_list, ssid == self._tethering_ssid) for ssid, ap_list in aps.items()]
         self._update_active_connection_info()

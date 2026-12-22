@@ -176,9 +176,37 @@ function show_agnos_update_failure {
   python3 "$DIR/openpilot/system/ui/text.py" "$message" || true
 }
 
+function repair_saved_wifi {
+  # Ubuntu's NetworkManager keeps the saved networks in netplan files. One file cut short by a power loss hides
+  # all of them, and NetworkManager aborts when it saves the next one. Move it aside and load the others.
+  local dir="${NETPLAN_DIR:-/data/etc/netplan}"
+  local generate="${NETPLAN_GENERATE:-/usr/libexec/netplan/generate}"
+  local probe file moved=0
+
+  [ -x "$generate" ] && compgen -G "$dir/*.yaml" > /dev/null || return 0
+  probe="$(mktemp -d)" || return 0
+  mkdir -p "$probe/etc/netplan"
+
+  # Judge the files only if the tool itself works.
+  if sudo "$generate" --root-dir "$probe" > /dev/null 2>&1 && sudo cp "$dir"/*.yaml "$probe/etc/netplan/" &&
+      ! sudo "$generate" --root-dir "$probe" > /dev/null 2>&1; then
+    for file in "$dir"/*.yaml; do
+      sudo rm -f "$probe"/etc/netplan/*.yaml
+      sudo cp "$file" "$probe/etc/netplan/" || continue
+      sudo "$generate" --root-dir "$probe" > /dev/null 2>&1 && continue
+      echo "Damaged Wi-Fi settings file moved to $dir-damaged: ${file##*/}"
+      sudo mkdir -p -m 700 "$dir-damaged" && sudo mv -f "$file" "$dir-damaged/" && moved=1
+    done
+  fi
+
+  sudo rm -rf "$probe"
+  [ "$moved" = "0" ] || sudo timeout 10 nmcli connection reload
+}
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
+  repair_saved_wifi || true
   # Cache repair runs under the common cache guard before any Params build.
 
   sudo abctl --set_success

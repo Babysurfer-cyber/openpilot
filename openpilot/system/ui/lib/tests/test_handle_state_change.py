@@ -4,7 +4,7 @@ Tests the state machine in isolation by constructing a WifiManager with mocked
 DBus, then calling _handle_state_change directly with NM state transitions.
 """
 import pytest
-from jeepney.low_level import MessageType
+from jeepney.low_level import HeaderFields, MessageType
 from pytest_mock import MockerFixture
 
 from openpilot.system.ui.lib.networkmanager import NMDeviceState, NMDeviceStateReason
@@ -20,6 +20,8 @@ def _make_wm(mocker: MockerFixture, connections=None):
   wm._connections = dict(connections or {})
   wm._wifi_state = WifiState()
   wm._user_epoch = 0
+  wm._reconnecting = False
+  wm._reconnect_tried = set()
   wm._callback_queue = []
   wm._need_auth = []
   wm._activated = []
@@ -219,6 +221,29 @@ class TestNeedAuth:
     wm.process_callbacks()
     cb.assert_called_once_with("WeakNet")
 
+  @pytest.mark.parametrize("state, reason, prev", [
+    (NMDeviceState.NEED_AUTH, NMDeviceStateReason.SUPPLICANT_DISCONNECT, NMDeviceState.CONFIG),
+    (NMDeviceState.FAILED, NMDeviceStateReason.NO_SECRETS, NMDeviceState.NEED_AUTH),
+  ])
+  def test_failed_background_reconnect_does_not_ask(self, mocker, state, reason, prev):
+    """No password dialog for an attempt the user didn't start; the next one by the user asks again."""
+    wm = _make_wm(mocker, connections={"Net": "/path/net"})
+    cb = mocker.MagicMock()
+    wm.add_callbacks(need_auth=cb)
+    wm._reconnecting = True
+    wm._wifi_state = WifiState(ssid="Net", status=ConnectStatus.CONNECTING)
+
+    fire(wm, state, prev_state=prev, reason=reason)
+    wm.process_callbacks()
+    cb.assert_not_called()
+    assert wm._wifi_state == WifiState()
+
+    mocker.patch("openpilot.system.ui.lib.wifi_manager.threading.Thread")
+    wm.activate_connection("Net")
+    fire(wm, state, prev_state=prev, reason=reason)
+    wm.process_callbacks()
+    cb.assert_called_once_with("Net")
+
   def test_need_auth_then_failed_no_double_fire(self, mocker):
     """Real device sends NEED_AUTH(SUPPLICANT_DISCONNECT) then FAILED(NO_SECRETS) back-to-back.
 
@@ -320,15 +345,21 @@ class TestActivated:
     assert wm._wifi_state.status == ConnectStatus.CONNECTED
     assert wm._wifi_state.ssid == "MyNet"
 
-  def test_activated_side_effects(self, mocker):
-    """ACTIVATED persists the volatile connection to disk and updates active connection info."""
+  @pytest.mark.parametrize("flags, saved", [(0x1 | 0x4, True), (0x1, True), (0x0, False)])
+  def test_activated_side_effects(self, mocker, flags, saved):
+    """ACTIVATED persists a volatile connection to disk, only then, and updates active connection info."""
     wm = _make_wm(mocker, connections={"Net": "/path/net"})
     wm._set_connecting("Net")
     wm._get_active_wifi_connection.return_value = ("/path/net", {})
+    wm._conn_monitor.send_and_get_reply.return_value = mocker.MagicMock(body=(("u", flags),))
+    sync = mocker.patch("openpilot.system.ui.lib.wifi_manager.os.sync")
 
     fire(wm, NMDeviceState.ACTIVATED)
 
-    wm._conn_monitor.send_and_get_reply.assert_called_once()
+    calls = [call.args[0].header.fields for call in wm._conn_monitor.send_and_get_reply.call_args_list]
+    assert [fields[HeaderFields.member] for fields in calls] == (["Get", "Save"] if saved else ["Get"])
+    assert all(fields[HeaderFields.path] == "/path/net" for fields in calls)
+    assert sync.called == saved
     wm._update_active_connection_info.assert_called_once()
     wm._update_networks.assert_not_called()
 
