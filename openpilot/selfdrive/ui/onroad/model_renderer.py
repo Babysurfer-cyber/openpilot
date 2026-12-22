@@ -511,7 +511,6 @@ class ModelRenderer(Widget):
     self._carrot_show_path_width = SHOW_PATH_WIDTH
     self._carrot_show_path_end = 1
     self._carrot_long_active = False
-    self._carrot_use_lane_line_speed_apply = 0
     self._carrot_tire_trajectory = 0
 
     self._carrot_path_draw_seq = 0.0
@@ -1454,11 +1453,6 @@ class ModelRenderer(Widget):
       return
 
     self._update_path_end_carrot(sm)
-
-    car_state = sm['carState']
-    temp = int(car_state.useLaneLineSpeed)
-    if temp != self._carrot_use_lane_line_speed_apply:
-      self._carrot_use_lane_line_speed_apply = temp
 
     brake_valid = False  # ms-xy: no red path outline on brake lights
     radar_state = sm['radarState'] if sm.valid['radarState'] else None

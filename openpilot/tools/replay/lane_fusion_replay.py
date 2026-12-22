@@ -21,7 +21,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, 
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import LaneContext
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import _sample_y
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import side_bsd_data_valid
-from openpilot.tools.replay.lane_fusion import LaneFusion, SideEvidence
+from openpilot.tools.replay.lane_fusion import LaneFusion, SideEvidence, numbering_gate
 
 NS = 1_000_000_000
 INPUT_AGE_NS = {"carState": int(0.1 * NS), "carControl": int(0.1 * NS),
@@ -106,7 +106,7 @@ class LaneReplay:
     phase = atc_phase(atc_type)
     side = _selected_side(atc_type)
     active_request = side and phase == AtcPhase.ACTIVE and atc_type in ("atc left", "atc right", "turn left", "turn right")
-    baseline_gate, candidate_gate = (baseline.atc_lane_gate(side), self.fusion.lanes.atc_lane_gate(side)) if side else (None, None)
+    baseline_gate, candidate_gate = (self.context.atc_lane_gate(side), numbering_gate(self.fusion.lanes, side)) if side else (None, None)
     atc = {
       "type": atc_type, "phase": phase.name, "side": side,
       "dist_m": guidance.xDistToTurn if guidance is not None else None,

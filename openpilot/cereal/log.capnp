@@ -1145,7 +1145,7 @@ struct ModelDataV2 {
     atcTurnDone @43 :UInt8;  # 0: none, 1: left, 2: right. AtcTurnBlinkerOff 1: the ATC turn DesireHelper saw completed (atc_turn_tracker); carrot_serv ends that side's current turn item
     clusterLaneIntentDirection @44 :UInt8;  # display only: 0 none, 1 left, 2 right
     autoOvertakeAccelState @45 :UInt8; # longitudinal boost: 0 idle/ramp out, 1 active, 2 inhibit (mode 2)
-    oneTouchObstacleDirection @46 :UInt8;  # display only: 0 none, 1 left, 2 right. Car side filters rear BSD.
+    oneTouchObstacleDirection @46 :UInt8;  # display only: 0 none, 1 left, 2 right. BSD on the side of the driver's one-touch, until its lamp ends or the line is crossed
     remoteBlinker @47 :UInt8;  # 0: none, 1: left, 2: right (Bluetooth remote turn-signal request, CanfdBlinkerKick)
   }
 

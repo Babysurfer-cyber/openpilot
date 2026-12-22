@@ -14,6 +14,7 @@ STOCK_BSD_SIGNALS = (
   (("FL_INDICATOR", 63), ("INDICATOR_LEFT_TWO", 3), ("INDICATOR_LEFT_FOUR", 1)),
   (("FR_INDICATOR", 63), ("INDICATOR_RIGHT_TWO", 3), ("INDICATOR_RIGHT_FOUR", 1)),
 )
+STOCK_BSD_SOUND_SIGNALS = ("WARNING_SOUND_LEFT", "WARNING_SOUND_RIGHT")
 CORNER_SIGNALS = tuple((corner, f"{corner}_DETECT_DISTANCE", f"{corner}_DETECT_LATERAL") for corner in CORNERS)
 
 
@@ -142,3 +143,15 @@ def read_stock_blindspots(parsers, now_ns, source_timestamps=None):
       complete[side] |= all(timestamps.get(name) == timestamp and 0 <= values.get(name, math.nan) <= maximum
                             for name, maximum in indicators)
   return warnings[0], warnings[1], complete[0], complete[1]
+
+
+def read_stock_bsd_sound(parsers, now_ns, source_timestamps=None):
+  """Factory blind spot warning sound per side, on for its 1.75 s."""
+  sound = [False, False]
+  for parser in parsers:
+    timestamps = parser.ts_nanos.get(STOCK_BSD_MESSAGE, {})
+    if _message_timestamp(parser, STOCK_BSD_MESSAGE, timestamps, now_ns, source_timestamps):
+      values = parser.vl[STOCK_BSD_MESSAGE]
+      for side, name in enumerate(STOCK_BSD_SOUND_SIGNALS):
+        sound[side] |= values.get(name, 0) > 0
+  return sound[0], sound[1]

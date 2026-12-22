@@ -11,7 +11,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, 
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import CONFIRM_S, LaneConfidence, lane_min_width
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import LANE1_LINE_CONFIRM_S, LanePosition
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.tools.replay.lane_fusion import LaneFusion, observe
+from openpilot.tools.replay.lane_fusion import LaneFusion, numbering_gate, observe
 
 
 LANE_PROB_BELOW_LIMIT = 0.49
@@ -55,8 +55,8 @@ def test_numbering_is_separate_from_target_space(road, width):
   assert topology.right.shape == "edge"
   assert fusion.lanes.physical_lane == fusion.lanes.general_lane == 2
   assert fusion.lanes.confidence == LaneConfidence.HIGH
-  assert fusion.lanes.atc_lane_gate(BLINKER_LEFT) == ("", "")
-  assert fusion.lanes.atc_lane_gate(BLINKER_RIGHT)[0] == "block"
+  assert numbering_gate(fusion.lanes, BLINKER_LEFT) == ("", "")
+  assert numbering_gate(fusion.lanes, BLINKER_RIGHT)[0] == "block"
   assert position.left_lane_exists == (width >= position.min_width)
   assert position.in_lane2 == position.left_lane_exists
 
@@ -79,7 +79,7 @@ def test_ambiguous_or_disallowed_layout_cannot_infer_narrow_lane(changes, reason
   fusion, _, _, result = _run(_model(width), _car(**changes))
   assert result == reason
   assert fusion.lanes.confidence == LaneConfidence.NONE
-  assert fusion.lanes.atc_lane_gate(BLINKER_LEFT)[0] == "hold"
+  assert numbering_gate(fusion.lanes, BLINKER_LEFT)[0] == "hold"
 
 
 @pytest.mark.parametrize("case", ["wide shoulder", "merge taper", "pocket", "missing stripe", "right lane", "crossed edge", "bad std"])
@@ -103,7 +103,7 @@ def test_no_new_number_from_partial_or_conflicting_vision(case):
   fusion, _, _, reason = _run(model, _car())
   assert reason != "two-lane topology corroborated"
   assert fusion.lanes.physical_lane != 2
-  assert fusion.lanes.atc_lane_gate(BLINKER_LEFT)[0]
+  assert numbering_gate(fusion.lanes, BLINKER_LEFT)[0]
 
 
 def test_prior_confirmation_does_not_clear_missing_geometry():
@@ -113,7 +113,7 @@ def test_prior_confirmation_does_not_clear_missing_geometry():
   next_ns = fusion.last_model_ns + 50_000_000
   fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
                 model_ns=next_ns, bus_operation=BusOperation.UNKNOWN, apply_schedule=True)
-  assert fusion.lanes.atc_lane_gate(BLINKER_LEFT) == ("hold", "ego lane unknown")
+  assert numbering_gate(fusion.lanes, BLINKER_LEFT) == ("hold", "ego lane unknown")
 
   model.laneLineProbs[0] = 0.9
   fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
@@ -129,7 +129,7 @@ def test_count_change_resets_confirmation_and_lane_one_stays_blocked():
   next_ns = fusion.last_model_ns + 50_000_000
   fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
                 model_ns=next_ns, bus_operation=BusOperation.UNKNOWN, apply_schedule=True)
-  assert fusion.lanes.atc_lane_gate(BLINKER_LEFT) == ("hold", "one-lane road (map)")
+  assert numbering_gate(fusion.lanes, BLINKER_LEFT) == ("hold", "one-lane road (map)")
 
   car.leftLaneLine, car.vehicleNaviMapLaneCount = 21, 2
   for _ in range(round(LANE1_LINE_CONFIRM_S / DT_MDL)):   # an OEM lane 1 boundary counts once seen this long
@@ -137,7 +137,7 @@ def test_count_change_resets_confirmation_and_lane_one_stays_blocked():
     position.update(model, car.leftLaneLine, lane_min_width(car))
     fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
                   model_ns=next_ns, bus_operation=BusOperation.UNKNOWN, apply_schedule=True)
-  assert fusion.lanes.atc_lane_gate(BLINKER_LEFT) == ("block", "lane 1: no lane on the left")
+  assert numbering_gate(fusion.lanes, BLINKER_LEFT) == ("block", "lane 1: no lane on the left")
 
 
 def test_same_timestamp_cannot_confirm():
@@ -175,4 +175,4 @@ def test_valid_near_edge_with_dashed_far_side_is_ambiguous():
   assert supported.lanes.confidence == LaneConfidence.HIGH
   uncertain, _, _, reason = _run(model, _car(rightLaneLine=10))
   assert reason == "right road boundary not corroborated"
-  assert uncertain.lanes.atc_lane_gate(BLINKER_LEFT)[0] == "hold"
+  assert numbering_gate(uncertain.lanes, BLINKER_LEFT)[0] == "hold"

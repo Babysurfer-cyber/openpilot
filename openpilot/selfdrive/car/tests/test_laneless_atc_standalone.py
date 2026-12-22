@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parents[3]
 # update_params reads the optional stock-navigation keys through the two helpers.
+RETIRED_LANE_MODE_KEYS = ("UseLaneLineSpeed", "UseLaneLineCurveSpeed", "ShowPathModeLane", "ShowPathColorLane", "PathOffset", "AdjustLaneOffset",
+                          "LatMpcInputOffset", "LatMpcPathCost", "LatMpcMotionCost", "LatMpcAccelCost", "LatMpcJerkCost", "LatMpcSteeringRateCost")
 CARROT_SERV_PARAMS_METHODS = {"update_params", "_get_bool_param", "_get_int_param"}
 
 
@@ -219,7 +221,7 @@ class LanelessAtcStandalone(unittest.TestCase):
         retired_attributes = {"useLaneLineMode", "lanefull_mode", "useLaneLineSpeed", "useLaneLineSpeedApply"}
         self.assertFalse(any(isinstance(node, ast.Attribute) and node.attr in retired_attributes
                              for node in ast.walk(source)))
-        retired_keys = {"UseLaneLineSpeed", "UseLaneLineCurveSpeed", "LatMpcInputOffset"}
+        retired_keys = RETIRED_LANE_MODE_KEYS
         self.assertFalse(any(isinstance(node, ast.Constant) and node.value in retired_keys
                              for node in ast.walk(source) if isinstance(node, ast.Constant) and isinstance(node.value, str)))
 
@@ -227,15 +229,16 @@ class LanelessAtcStandalone(unittest.TestCase):
     # ms-xy1.0: settings live in the web catalogue and the HUD is the raylib Python one.
     import json
     names = {p["name"] for p in json.loads((REPO / "selfdrive/carrot_settings.json").read_text())["params"]}
-    for old_key in ("UseLaneLineSpeed", "UseLaneLineCurveSpeed", "ShowPathModeLane", "ShowPathColorLane"):
+    params = (REPO / "common/params_keys.h").read_text()
+    for old_key in RETIRED_LANE_MODE_KEYS:
       self.assertNotIn(old_key, names)
+      self.assertNotIn(f'"{old_key}"', params)
     for safety_key in ("LaneChangeNeedTorque", "LaneChangeBsd", "LaneLineCheck"):
       self.assertIn(safety_key, names)
     ui = (REPO / "selfdrive/ui/onroad/hud_renderer.py").read_text()
     self.assertIn('atc_enabled = ui_state.params.get_bool("AutoTurnControlEnabled")', ui)
     self.assertIn('rl.Color(169, 118, 0, 210)', ui)
     self.assertIn('rl.Color(255, 228, 158, 210)', ui)
-    params = (REPO / "common/params_keys.h").read_text()
     self.assertIn('"AutoTurnControlEnabled", {PERSISTENT, BOOL, "1"}', params)
 
 

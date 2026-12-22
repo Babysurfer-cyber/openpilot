@@ -14,11 +14,14 @@ Bus-only lane and its operating hours (bus_lane_schedule.BusLaneSchedule, BusLan
 
 Sources (vehicle CAN + camera), every one of them display/decision input only:
   * driving model (camera), through LanePosition: the ego lane, one neighbor lane per side and the road edges.
+  * LaneSides (ATC's LaneContext only): the probability of each number of lanes left and right of ego, from the same
+    camera data, the OEM lines and the map count. The automatic overtake's own LaneNumber runs without it.
   * OEM front camera (carState.leftLaneLine / rightLaneLine, laneLineInfoValid): color and type of the two ego lines.
     On a Korean expressway the bus-only lane is lane 1 and its boundary with lane 2 is painted blue.
   * stock navigation 0x4B4 MAP_LANE_COUNT (carState.vehicleNaviMapLaneCount / Valid): the map's lane count.
     Whether that count includes the bus-only lane is NOT verified: the available drive logs hold no highway or bus-lane
-    segment (see the PR). It therefore never numbers a lane; it is only a consistency check and a layout-change signal.
+    segment (see the PR). It therefore never numbers a lane by itself; it is a consistency check, a layout-change
+    signal and one input of LaneSides.
   * DesireHelper's lane change FSM state and LaneChangeCrossing: completed lane changes, for tracking.
 
 What is confirmed, and how:
@@ -30,7 +33,10 @@ What is confirmed, and how:
                beyond the left neighbor lane (LANE_MIN_WIDTH_M <= left outer space < 2 * LANE_MIN_WIDTH_M) with a
                white ego-left line. That chain ends on any other lane change, a geometry mismatch, a blue ego-left
                line, a map lane count change or BUS_EVIDENCE_MAX_AGE_S.
-  physical 4+  never numbered.
+  physical 4+  never numbered by the camera rules.
+  With LaneSides a camera 1 or 2 stands while the estimate finds it likely (LANE_AGREES). Otherwise the estimate
+  numbers ego from LANE_CONFIDENCE on (source "estimated"), except on a one-lane road of the map; below it
+  physical_lane_min can still say "3 or more".
 
 Bus-only lane:
   PRESENT  (position 1) physical 2 with a blue ego-left line (within BLUE_HOLD_S), or physical 1 with a blue
@@ -42,17 +48,16 @@ Bus-only lane:
 general lane = physical lane - 1 with an excluded bus-only lane at physical 1, = physical lane without one or with
 an included one.
 
-ATC lane change gate (atc_lane_gate, "atc left/right" and the lane changes of "turn left/right", either
-navigation): the same estimate decides whether an ATC lane change toward a side may be evaluated at all. Off the
-highway (0x4A3 navLinkClass not 1..3) the ATC estimate counts a real lane from 2.5 m (lane_min_width). Lane 1 is
-the leftmost lane; the map count only bounds. For a turn only its lane change is held, never its turn signal.
-  hold    no valid map lane count, a one-lane road (map), ego lane unknown, or map and camera disagree
-  block   left from lane 1, right from the map's last lane (with a camera lane on that side: a merging road,
-          a pocket lane or an unmapped lane is suspected)
+ATC lane change gate (LaneContext.atc_lane_gate, "atc left/right" and the lane changes of "turn left/right", either
+navigation): whether a lane exists on the side an ATC lane change would go to (LaneSides.exists). For a turn only its
+lane change is held, never its turn signal.
+  hold    a one-lane road (map), or neither a lane nor its absence is certain enough
+  block   no lane on that side: a road edge, a shoulder, a gore area or oncoming lanes
   ""      the existing safety conditions (lines, BSD, lane width, steering, lamp) decide as before
-The ATC gate evaluates the current estimate on each update. The CONFIRM_S confidence check is used by auto overtake.
-A dropout of the estimate itself (ego lane unknown, map lane count unavailable) keeps the judgment made just before it
-for up to ATC_GATE_DROPOUT_HOLD_S (AtcGateDropoutHold), for the same guidance item and side.
+Fork guidance ("fork left/right") is judged too, but only recorded (AtcForkLaneRecord), also with AtcLaneCountGate 1.
+The gate evaluates the current estimate on each update. The CONFIRM_S confidence check is used by auto overtake.
+An estimate that turns uncertain for a moment keeps the judgment made just before it for up to
+ATC_GATE_DROPOUT_HOLD_S (AtcGateDropoutHold), for the same guidance item and side.
 
 Confidence: HIGH once the same estimate (physical, general, bus lane, map count) has held for CONFIRM_S with fresh OEM
 line data and no count mismatch; LOW for an estimate that has not; NONE without a general lane number.
@@ -65,10 +70,12 @@ from openpilot.cereal import log
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
+from openpilot.selfdrive.controls.lib.desire_lib.atc_request import NO_ITEM, AtcItem, same_item
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (BUS_LANE_HOLD_S, GENERAL_ROAD_LANE_MIN_WIDTH_M,
                                                                        LANE1_LINE_CONFIRM_S, LANE_MIN_WIDTH_M,
                                                                        LanePosition, line_is_blue, line_is_yellow)
+from openpilot.selfdrive.controls.lib.desire_lib.lane_sides import LEFT, RIGHT, LaneSides
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -85,7 +92,9 @@ MAP_LANE_COUNT_RANGE = (1, 14)
 RENUMBER_HOLD_S = 10.0           # a general number changed by the schedule alone: no start for this long
 YELLOW_FLICKER_S = LANE1_LINE_CONFIRM_S  # a white line read as yellow for less than this is still the white line
 ATC_GATE_DROPOUT_HOLD_S = 1.0    # ATC lane gate: an estimate dropout keeps the previous judgment this long
-ATC_GATE_DROPOUT_REASONS = ("ego lane unknown", "map lane count unavailable")
+ATC_GATE_UNKNOWN_REASON = "lane beside ego unknown"
+ATC_GATE_DROPOUT_REASONS = (ATC_GATE_UNKNOWN_REASON,)
+ATC_FORK_RECORD_S = 1.0          # fork guidance: at most one record of the judgment in this time
 
 
 class BusLane(IntEnum):
@@ -157,6 +166,13 @@ class _Change:
   finished: bool = False
 
 
+def map_lane_count(carstate) -> int:
+  """0x4B4 MAP_LANE_COUNT, 0 when not valid."""
+  count = int(getattr(carstate, "vehicleNaviMapLaneCount", 0))
+  valid = bool(getattr(carstate, "vehicleNaviMapLaneCountValid", False))
+  return count if valid and MAP_LANE_COUNT_RANGE[0] <= count <= MAP_LANE_COUNT_RANGE[1] else 0
+
+
 def _camera_lane(lane: LanePosition) -> int:
   """1 or 2: confirmed by the camera; 3: geometry of physical 3 (needs tracking); 4: physical 4 or more; 0: unknown."""
   if lane.in_lane1:
@@ -194,7 +210,7 @@ class LaneNumber:
     self.camera_lane = 0
     self.physical_lane = 0            # 0: unknown
     self._last_numbered: tuple[int, BusLane, int, int] | None = None        # (physical, bus lane, position, general) of the last numbered frame
-    self.physical_lane_source = ""    # "camera" or "tracked"
+    self.physical_lane_source = ""    # "camera", "estimated" (LaneSides) or "tracked"
     self.physical_lane_min = 0        # lower bound when the number itself is unknown (4: four or more)
     self.map_lane_count = 0           # 0x4B4 MAP_LANE_COUNT, 0 when not valid (bus-lane inclusion unverified)
     self.bus_lane = BusLane.UNKNOWN
@@ -221,7 +237,8 @@ class LaneNumber:
   @property
   def summary(self) -> str:
     bus = {BusLane.UNKNOWN: "?", BusLane.ABSENT: "no", BusLane.PRESENT: f"L{self.bus_lane_position}"}[self.bus_lane]
-    parts = [f"P{self.physical_lane or '?'}{self.physical_lane_source[:1]}", f"G{self.general_lane or '?'}",
+    physical = self.physical_lane or (f"{self.physical_lane_min}+" if self.physical_lane_min else "?")
+    parts = [f"P{physical}{self.physical_lane_source[:1]}", f"G{self.general_lane or '?'}",
              f"bus:{bus}", f"op:{OPERATION_TEXT[self.bus_operation]}", f"map:{self.map_lane_count or '?'}",
              self.confidence.name, self.mismatch]
     if not self.schedule_applied and self.scheduled_general_lane != self.general_lane:
@@ -255,24 +272,6 @@ class LaneNumber:
       return "lane number not confirmed"
     return ""
 
-  def atc_lane_gate(self, side: int) -> tuple[str, str]:
-    """("hold" | "block" | "", reason) for an ATC lane change toward side (1 left, 2 right)."""
-    count, physical = self.map_lane_count, self.physical_lane
-    if count == 0:
-      return "hold", "map lane count unavailable"
-    if count == 1:
-      return "hold", "one-lane road (map)" + (", merging space on the right" if self.right_lane_seen else "")
-    if physical == 0:
-      return "hold", "ego lane unknown"
-    if self.mismatch:
-      return "hold", self.mismatch
-    if side == 1 and physical == 1:
-      return "block", "lane 1: no lane on the left"
-    if side == 2 and physical == count:
-      return "block", (f"lane {physical} of {count}: merge/pocket lane suspected on the right" if self.right_lane_seen
-                       else f"lane {physical} of {count}: last lane (map)")
-    return "", ""
-
   def in_lane(self, general_lane: int, physical_lane: int, layout: LaneLayout, operation: BusOperation) -> str:
     """'' when the estimate puts ego in this general and physical lane of this layout, otherwise why not.
 
@@ -291,9 +290,11 @@ class LaneNumber:
 
   # ───────────────────────── update ─────────────────────────
   def update(self, lane: LanePosition, modeldata, carstate, fsm_state, fsm_direction, *,
-             bus_operation: BusOperation = BusOperation.UNKNOWN, apply_schedule: bool = False) -> None:
+             bus_operation: BusOperation = BusOperation.UNKNOWN, apply_schedule: bool = False,
+             sides: LaneSides | None = None) -> None:
     """lane: the LanePosition already updated with this frame. bus_operation: BusLaneSchedule's answer.
-    apply_schedule: number with it (APPLY); otherwise a bus-only lane is always excluded (SHADOW)."""
+    apply_schedule: number with it (APPLY); otherwise a bus-only lane is always excluded (SHADOW).
+    sides: LaneSides already updated with this frame; None keeps the camera rules alone (auto overtake)."""
     self._t += DT_MDL
     self.bus_operation = bus_operation
     self.schedule_applied = apply_schedule
@@ -309,22 +310,24 @@ class LaneNumber:
     white_right = self._white(right_line, "right", info_valid)
     no_blue = self._left_blue_hold <= 0.0 and self._right_blue_hold <= 0.0
 
-    count = int(getattr(carstate, "vehicleNaviMapLaneCount", 0))
-    map_valid = (bool(getattr(carstate, "vehicleNaviMapLaneCountValid", False))
-                 and MAP_LANE_COUNT_RANGE[0] <= count <= MAP_LANE_COUNT_RANGE[1])
-    self.map_lane_count = count if map_valid else 0
+    self.map_lane_count = map_lane_count(carstate)
 
     camera = self.camera_lane = _camera_lane(lane)
     self.right_lane_seen = lane.right_lane_exists
-    physical, source, bus, position, in_bus = 0, "", BusLane.UNKNOWN, 0, False
-    if camera == 1:
-      physical, source = 1, "camera"
+    # The estimate numbers ego where the camera rules do not, and overrides them where it contradicts them. On a
+    # one-lane road of the map (a ramp) its number would only repeat the map, also where the ramp has already merged.
+    numbered = camera if camera in (1, 2) else 0
+    if sides is not None and not (numbered and sides.agrees(numbered)):
+      numbered = sides.lane if self.map_lane_count != 1 else 0
+    by_camera = numbered == camera and camera in (1, 2)
+    physical, source = numbered, ("" if not numbered else "camera" if by_camera else "estimated")
+    bus, position, in_bus = BusLane.UNKNOWN, 0, False
+    if numbered == 1:
       if self._right_blue_hold > 0.0 and self._left_blue_hold <= 0.0:
         bus, position, in_bus = BusLane.PRESENT, 1, True
       elif white_right and no_blue:
         bus = BusLane.ABSENT
-    elif camera == 2:
-      physical, source = 2, "camera"
+    elif numbered == 2:
       if self._left_blue_hold > 0.0 and self._right_blue_hold <= 0.0:
         bus, position = BusLane.PRESENT, 1
         if line_is_blue(left_line):
@@ -333,11 +336,12 @@ class LaneNumber:
         bus = BusLane.ABSENT
 
     self._follow_lane_change(modeldata, fsm_state, fsm_direction)
-    if self._update_track(camera, left_line, white_left) and physical == 0:
+    if self._update_track(camera, left_line, white_left) and physical in (0, 3):
       physical, source, bus, position = 3, "tracked", BusLane.PRESENT, 1
 
     self.physical_lane, self.physical_lane_source = physical, source
-    self.physical_lane_min = physical or (camera if camera >= 3 else 0)
+    beyond = sides.lane_min if sides is not None else camera
+    self.physical_lane_min = physical or (beyond if beyond >= 3 else 0)
     self.bus_lane, self.bus_lane_position, self.in_bus_lane = bus, position, in_bus
 
     general = general_lane_for(physical, bus, position, self.numbering_operation)
@@ -451,18 +455,21 @@ class LaneNumber:
     return track.confirmed and camera not in (1, 2)
 
 
+def on_highway(carstate) -> bool:
+  """Highway / IC / JC link of the stock navigation (0x4A3 navLinkClass 1..3), fresh."""
+  return int(getattr(carstate, "navLinkClass", 0)) in (1, 2, 3) and bool(getattr(carstate, "navDataValid", False))
+
+
 def lane_min_width(carstate) -> float:
-  """The narrowest real lane for ATC's lane judgment: highway / IC / JC links (0x4A3 navLinkClass 1..3, fresh) keep
-  the highway width, every other road (or no link data) uses the general road width."""
-  highway = (int(getattr(carstate, "navLinkClass", 0)) in (1, 2, 3)
-             and bool(getattr(carstate, "navDataValid", False)))
-  return LANE_MIN_WIDTH_M if highway else GENERAL_ROAD_LANE_MIN_WIDTH_M
+  """The narrowest real lane for ATC's lane judgment: a highway keeps the highway width, every other road (or no link
+  data) uses the general road width."""
+  return LANE_MIN_WIDTH_M if on_highway(carstate) else GENERAL_ROAD_LANE_MIN_WIDTH_M
 
 
 class AtcGateDropoutHold:
   """Keeps the ATC lane gate judgment through a short dropout of the lane estimate.
 
-  The estimate drops out for a few frames at a time (a model lane line probability dip, a gap in the map lane count).
+  The estimate can turn uncertain for a few frames at a time (a dip of the model lines, a change of the map count).
   Each dropout turns the gate to hold; an open gate turning to hold uses one of the guidance item's retries
   (DesireHelper ATC_LANE_GATE_MAX_DROPS), so a flicker can use them all in a few seconds. For up to
   ATC_GATE_DROPOUT_HOLD_S the judgment made with an estimate just before stands, for the same side. The caller resets
@@ -493,24 +500,79 @@ class AtcGateDropoutHold:
     return gate
 
 
-class LaneContext:
-  """Physical lane, bus-only lane and its operation for ATC to refer to: updated on every frame on every road.
+class AtcForkLaneRecord:
+  """The gate's judgment during fork guidance ("fork left/right": exits and splits). Record only, never a decision.
 
-  The ATC lane gate (LaneNumber.atc_lane_gate) judges with it; the general-lane-2 rule of the automatic overtake is
-  not applied to ATC. Its own LanePosition uses lane_min_width(): 2.5 m off the highway (the overtake uses 3.0 m)."""
+  AtcLaneCountGate does not reach forks in either mode: the lane of an exit opens just before the fork and the estimate
+  sees it late (more than 3 s in one logged exit). The records tell how it does there. The first judgment of a guidance
+  item and every change of it are recorded, at most one per ATC_FORK_RECORD_S. A record waits in event until
+  DesireHelper logs it.
+  """
+  def __init__(self) -> None:
+    self.gate: tuple[str, str] | None = None   # this frame's judgment, None while no fork is judged
+    self.event = ""
+    self._item = NO_ITEM
+    self._recorded: tuple[int, tuple[str, str]] | None = None
+    self._timer = 0.0
+
+  def update(self, judged: bool, atc_type: str, item: AtcItem, side: int, context: "LaneContext") -> None:
+    self._timer = max(0.0, self._timer - DT_MDL)
+    self.gate = context.atc_lane_gate(side) if judged else None
+    if self.gate is None:
+      return
+    if not same_item(self._item, item):
+      self._item, self._recorded, self._timer = item, None, 0.0
+    if (side, self.gate) != self._recorded and self._timer <= 0.0:
+      self._recorded, self._timer = (side, self.gate), ATC_FORK_RECORD_S
+      self.event = f"ATC lane gate [record only] {atc_type}: {gate_text(self.gate)} | {context.summary}"
+
+  def take(self) -> str:
+    event, self.event = self.event, ""
+    return event
+
+
+def gate_text(gate: tuple[str, str]) -> str:
+  return f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
+
+
+class LaneContext:
+  """The lanes around ego for ATC to refer to: updated on every frame on every road.
+
+  sides  LaneSides: whether a lane exists on each side. The ATC lane gate judges with it.
+  lanes  LaneNumber: physical lane, bus-only lane and its operation, numbered with the estimate of sides.
+  The general-lane-2 rule of the automatic overtake is not applied to ATC, and the overtake keeps its own LaneNumber
+  without the estimate. The LanePosition here uses lane_min_width(): 2.5 m off the highway (the overtake 3.0 m)."""
   def __init__(self) -> None:
     self.lane = LanePosition()
     self.lanes = LaneNumber()
+    self.sides = LaneSides()
 
   def update(self, modeldata, carstate, fsm_state, fsm_direction, *, bus_operation: BusOperation,
              apply_schedule: bool) -> None:
     self.lane.update(modeldata, carstate.leftLaneLine, lane_min_width(carstate))
+    self.sides.update(modeldata, carstate, map_lane_count(carstate), on_highway(carstate))
+    crossings = self.lanes.crossings
     self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
-                      apply_schedule=apply_schedule)
+                      apply_schedule=apply_schedule, sides=self.sides)
+    if self.lanes.crossings > crossings:
+      self.sides.crossed("left" if fsm_direction == LaneChangeDirection.left else "right")
 
   def reset(self) -> None:
     self.lane.reset()
     self.lanes.reset()
+    self.sides.reset()
+
+  def atc_lane_gate(self, side: int) -> tuple[str, str]:
+    """("hold" | "block" | "", reason) for an ATC lane change toward side (1 left, 2 right)."""
+    name = "left" if side == 1 else "right"
+    exists = self.sides.exists(LEFT if side == 1 else RIGHT)
+    if self.lanes.map_lane_count == 1:
+      return "hold", "one-lane road (map)" + (", merging space on the right" if self.lanes.right_lane_seen else "")
+    if exists is None:
+      return "hold", ATC_GATE_UNKNOWN_REASON
+    if not exists:
+      return "block", f"no lane on the {name}"
+    return "", ""
 
   @property
   def physical_lane(self) -> int:
@@ -522,4 +584,4 @@ class LaneContext:
 
   @property
   def summary(self) -> str:
-    return self.lanes.summary
+    return f"{self.lanes.summary} {self.sides.summary}"

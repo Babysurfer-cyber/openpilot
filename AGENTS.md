@@ -52,6 +52,13 @@
   /data/log/wifi_record.txt; the web's "capture tmux" adds it to tmux.log. Keep
   names, addresses and passwords out of it. Remove it once the cause is found.
 
+- 2026-12-22: Lane mode is not used and its settings are gone (owner request):
+  PathOffset, AdjustLaneOffset, the five LatMpc weights, ShowPathModeLane and
+  ShowPathColorLane. Steering follows the model's curvature; lateralPlan is
+  only drawn and logged, with the former default weights fixed in
+  lateral_planner.py. Do not port them back. The cereal fields and the web's
+  handling of recordings made in lane mode stay.
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests

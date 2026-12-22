@@ -183,3 +183,23 @@ class LaneFusion:
     if self.lanes.bus_lane == BusLane.PRESENT:
       reason = "bus lane evidence"
     return topology, reason
+
+
+def numbering_gate(lanes: LaneNumber, side: int) -> tuple[str, str]:
+  """("hold" | "block" | "", reason) for an ATC lane change toward side (1 left, 2 right), from the lane number and
+  the map lane count alone. The candidate's own rule: the car judges with LaneContext.atc_lane_gate."""
+  count, physical = lanes.map_lane_count, lanes.physical_lane
+  if count == 0:
+    return "hold", "map lane count unavailable"
+  if count == 1:
+    return "hold", "one-lane road (map)" + (", merging space on the right" if lanes.right_lane_seen else "")
+  if physical == 0:
+    return "hold", "ego lane unknown"
+  if lanes.mismatch:
+    return "hold", lanes.mismatch
+  if side == 1 and physical == 1:
+    return "block", "lane 1: no lane on the left"
+  if side == 2 and physical == count:
+    return "block", (f"lane {physical} of {count}: merge/pocket lane suspected on the right" if lanes.right_lane_seen
+                     else f"lane {physical} of {count}: last lane (map)")
+  return "", ""
