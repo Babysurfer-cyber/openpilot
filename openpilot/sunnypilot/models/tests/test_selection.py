@@ -1,8 +1,11 @@
 """ms-xy1.0: the driving model list shared by the device settings and the Tools page."""
+from types import SimpleNamespace
+
 import pytest
 
 from openpilot.common import big_model_catalog as catalog
-from openpilot.sunnypilot.models import selection
+from openpilot.common.params import Params
+from openpilot.sunnypilot.models import fetcher, manager, selection
 from openpilot.sunnypilot.models.fetcher import ModelParser
 from openpilot.sunnypilot.models.helpers import REQUIRED_JSON_VERSION
 
@@ -119,3 +122,31 @@ def test_effective_name_of_a_sunnypilot_boot(store, monkeypatch):
   status = selection.status(params)
   assert status['effective'] == catalog.SUNNYPILOT and status['effective_name'] == 'sunnypilot · Model A'
   assert status['pending_name'] == 'sunnypilot · Model A' and not status['sunnypilot_missing']
+
+
+def test_manager_fills_the_list_and_activates_a_download_through_params(store, monkeypatch):
+  # Params, not a stand-in: a call its binding does not accept stops the manager and leaves the list at the built-ins.
+  root, stand_in = store
+  manifest = stand_in.get('ModelManager_ModelsCache')
+  params = Params()
+  for key in ('ModelManager_ModelsCache', 'ModelManager_LastSyncTime', 'ModelManager_ActiveBundle', 'ModelManager_DownloadRef'):
+    params.remove(key)
+  monkeypatch.setattr(manager.messaging, 'PubMaster', lambda services: SimpleNamespace(send=lambda *args: None))
+  monkeypatch.setattr(fetcher.requests, 'get', lambda *args, **kwargs: SimpleNamespace(
+    status_code=200, raise_for_status=lambda: None, json=lambda: manifest))
+  assert len(selection.status(params)['choices']) == 3
+
+  models = manager.ModelManagerSP()
+  models.source_models = {source: models.model_fetcher.get_bundles_for_source(source) for source in models.model_fetcher.MODEL_SOURCES}
+  assert [c['id'] for c in selection.status(params)['choices'][3:]] == ['sunnypilot:a1', 'sunnypilot:b2']
+
+  async def saved(artifact, destination_path):
+    (root / 'sunnypilot' / artifact.fileName).write_bytes(b'model')
+
+  monkeypatch.setattr(models, '_process_artifact', saved)
+  selection.select(params, 'sunnypilot:b2')
+  assert selection.status(params)['downloading'] == 'sunnypilot:b2'
+  models._process_download_requests()
+  status = selection.status(params)
+  assert status['downloading'] == '' and status['active_sunnypilot'] == 'Model B'
+  assert [c['id'] for c in status['choices'] if c['downloaded']] == ['cd210', 'scarab', 'k-model', 'sunnypilot:b2']

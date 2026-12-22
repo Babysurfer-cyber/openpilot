@@ -41,3 +41,17 @@ def test_navigation_starts_with_native_registered_defaults(tmp_path, monkeypatch
   params.put_int("AutoTurnControl", new_mode)
   serv._refresh_params()
   assert serv.autoTurnControl == new_mode
+
+
+@pytest.mark.parametrize('setting, lang', [('ko', 'ko'), ('main_ko', 'ko'), ('zh-CHS', 'zh'), ('en', 'en')])
+def test_camera_descriptions_follow_the_device_language(tmp_path, monkeypatch, setting, lang):
+  params = Params(str(tmp_path / "params"))
+  for key in params.all_keys():
+    value = params.get_default_value(key)
+    if value is not None:
+      params.put(key, value)
+  params.put("LanguageSetting", setting)
+  monkeypatch.setattr(carrot_serv, "Params", lambda *args: params)
+  serv = carrot_serv.CarrotServ()
+  serv.update_params()
+  assert serv.lang == lang
