@@ -187,7 +187,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ShowDebugUI", {PERSISTENT, INT, "0"}},
     {"ShowDateTime", {PERSISTENT, INT, "1"}},
     {"ShowPathEnd", {PERSISTENT, INT, "1"}},
-    {"ShowRouteInfo", {PERSISTENT, INT, "1"}},
     {"ShowLaneInfo", {PERSISTENT, INT, "1"}},
     {"ShowRadarInfo", {PERSISTENT, INT, "1"}},
     {"ShowDeviceState", {PERSISTENT, INT, "1"}},

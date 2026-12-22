@@ -119,7 +119,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **203 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **202 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -412,7 +412,7 @@ Turn-signal output is enabled with **Panda/SPAS Indicator Output** (`CanfdBlinke
 <a id="display"></a>
 ## Display
 
-Display contains 32 settings. External-HUD settings control the layout and output of separate display hardware.
+Display contains 31 settings. External-HUD settings control the layout and output of separate display hardware.
 
 With `CarrotVisionEnabled` on, the external HUD and web camera view can be used together. Simultaneous video use may increase device load. See the [Carrot Web guide](carrot-web.md).
 
@@ -474,8 +474,7 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 |  | `ShowLaneInfo` | Show Lane Info | 1 | -1~2 (±1) |
 |  | `ShowRadarInfo` | Show Radar Info | 0 | 0~3 (±1) |
 |  | `ShowPlotMode` | Show Debug Plot | 0 | 0~8 (±1) |
-| Path Display | `ShowRouteInfo` | Show Route Info | 1 | 0~1 (±1) |
-|  | `CarrotTireTrajectory` | Tire Trajectory | 0 | 0~1 (±1) |
+| Path Display | `CarrotTireTrajectory` | Tire Trajectory | 0 | 0~1 (±1) |
 |  | `ShowPathMode` | Show Path Mode:LaneLess | 9 | 0~15 (±1) |
 |  | `ShowPathColor` | Show Path Color:LaneLess | 12 | 0~20 (±1) |
 |  | `ShowPathColorCruiseOff` | Show Path Color:CruiseOFF | 1 | 0~19 (±1) |
