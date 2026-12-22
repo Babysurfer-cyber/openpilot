@@ -77,6 +77,23 @@
   margin: 0;
 }
 
+.dashcam-download-kinds--rows label {
+  display: flex;
+  margin-inline-end: 0;
+}
+
+.dashcam-download-kinds--rows small {
+  margin-inline-start: auto;
+  color: var(--md-on-surface-var);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.dashcam-download-kinds--rows label:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .dashcam-download-result {
   display: grid;
   gap: var(--sp-xs);
@@ -89,12 +106,14 @@
 
 .dashcam-download-actions {
   position: sticky;
-  inset-block-end: 0;
+  /* Cover the dialog's bottom padding too, so no text shows below the buttons. */
+  inset-block-end: calc(-1 * var(--sp-lg));
+  margin-block-end: calc(-1 * var(--sp-lg));
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--sp-xs);
-  padding-block: var(--sp-xs);
+  padding-block: var(--sp-xs) var(--sp-lg);
   background: var(--md-surface-cont-h);
 }
 

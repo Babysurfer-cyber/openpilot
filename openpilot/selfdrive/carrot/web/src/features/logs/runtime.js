@@ -1,6 +1,6 @@
 "use strict";
 
-import { dashcamDownloadLabel } from "./dashcam_download.js";
+import { dashcamDownloadLabel, openSelectedSegmentsDownload } from "./dashcam_download.js";
 import { createDashcamPlayerSession } from "./dashcam_player_session.js";
 import {
   createLogsPlayerDialog,
@@ -959,10 +959,10 @@ function bindLogsPage() {
       } else if (action === "select-route") {
         const shouldClear = actionEl.dataset.selected === "1";
         toggleDashcamRouteSelectAll(route, shouldClear).catch(() => {});
-      } else if (action === "upload-selected") {
+      } else if (action === "download-selected") {
         const entry = dashcamState.routes.find((item) => item.route === route);
-        const targets = dashcamSelectedForRoute(entry || { segmentFolders: [] });
-        uploadDashcamSegments(targets).catch(() => {});
+        const segments = dashcamSelectedForRoute(entry || { segmentFolders: [] });
+        if (segments.length) void openSelectedSegmentsDownload({ route, segments });
       }
     });
     routesHost.addEventListener("change", (ev) => {

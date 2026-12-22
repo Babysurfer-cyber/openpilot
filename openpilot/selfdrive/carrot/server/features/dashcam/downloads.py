@@ -29,7 +29,7 @@ ARTIFACTS = {
   "rlog": RLOG_SOURCE_NAMES,
   "qlog": QLOG_SOURCE_NAMES,
 }
-RANGE_KINDS = ("road", "wide", "rlog")
+RANGE_KINDS = ("road", "wide", "qcamera", "rlog")
 KST = timezone(timedelta(hours=9))
 CHUNK_SIZE = 1024 * 1024
 DOWNLOAD_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -173,7 +173,7 @@ def _range_query(request: web.Request) -> tuple[int, int, tuple[str, ...]]:
     raise web.HTTPBadRequest(text="end must be after start")
   requested = set(request.query.getall("kind", ()))
   if not requested or requested.difference(RANGE_KINDS):
-    raise web.HTTPBadRequest(text="choose road, wide or rlog")
+    raise web.HTTPBadRequest(text="choose road, wide, qcamera or rlog")
   return start, end, tuple(kind for kind in RANGE_KINDS if kind in requested)
 
 

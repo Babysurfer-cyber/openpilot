@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { dashcamDownloadBounds, dashcamDownloadFields, openDashcamDownload } from "../src/features/logs/dashcam_download.js";
+import {
+  dashcamDownloadBounds,
+  dashcamDownloadFields,
+  dashcamSegmentNumbers,
+  dashcamSelectedDownloadUrl,
+  openDashcamDownload,
+} from "../src/features/logs/dashcam_download.js";
 
 test("download inputs seed fixed KST dates across midnight with seconds", () => {
   const startEpoch = Date.parse("2026-12-11T14:59:13Z") / 1000;
@@ -44,6 +51,10 @@ test("disjoint selections show that recordings between the selected segments are
 
   const multiple = openDashcamDownload({ bounds, selectedCount: 2 });
   assert.match(dialog.innerHTML, /includes any recordings between the selected segments/);
+  assert.deepEqual(
+    [...dialog.innerHTML.matchAll(/name="kind" value="(\w+)" checked/g)].map((match) => match[1]),
+    ["road", "wide", "qcamera", "rlog"],
+  );
   dialog.close();
   await multiple;
 
@@ -51,4 +62,36 @@ test("disjoint selections show that recordings between the selected segments are
   assert.doesNotMatch(dialog.innerHTML, /includes any recordings between the selected segments/);
   dialog.close();
   await single;
+});
+
+test("picked segments become short number ranges in recording order", () => {
+  const names = (numbers) => numbers.map((number) => `00000e3a--3b77d7a29c--${number}`);
+  assert.equal(dashcamSegmentNumbers(names([10, 2, 9, 11, 0, 1, 2])), "0-2,9-11");
+  assert.equal(dashcamSegmentNumbers(names([7])), "7");
+  assert.equal(dashcamSegmentNumbers(names(Array.from({ length: 400 }, (_, index) => index))), "0-399");
+});
+
+test("picked segments download as one ZIP and a single file downloads as it is", () => {
+  const route = "00000e3a--3b77d7a29c";
+  assert.equal(
+    dashcamSelectedDownloadUrl(route, [`${route}--4`, `${route}--5`], ["road", "rlog"]),
+    `/api/dashcam/download-selected?route=${route}&segments=4-5&kind=road&kind=rlog`,
+  );
+  assert.equal(
+    dashcamSelectedDownloadUrl(route, [`${route}--4`], ["road", "rlog"]),
+    `/api/dashcam/download-selected?route=${route}&segments=4&kind=road&kind=rlog`,
+  );
+  assert.equal(
+    dashcamSelectedDownloadUrl(route, [`${route}--4`], ["qcamera"]),
+    `/api/dashcam/download/${route}--4/qcamera`,
+  );
+});
+
+test("the selection row downloads instead of uploading", async () => {
+  const [list, runtime] = await Promise.all(["dashcam.js", "runtime.js"].map((name) => (
+    readFile(new URL(`../src/features/logs/${name}`, import.meta.url), "utf8")
+  )));
+  assert.match(list, /data-action="download-selected"/);
+  assert.match(runtime, /action === "download-selected"[\s\S]{0,300}openSelectedSegmentsDownload\(\{ route, segments \}\)/);
+  assert.doesNotMatch(list + runtime, /upload-selected/);
 });

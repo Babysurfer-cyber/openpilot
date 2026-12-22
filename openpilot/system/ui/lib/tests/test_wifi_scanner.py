@@ -11,6 +11,7 @@ def _run_scanner_once(mocker: MockerFixture, *, active: bool, status: ConnectSta
   wm._last_network_scan = 100.0
   wm._request_scan = mocker.MagicMock()
   wm._reconnect_saved_network = mocker.MagicMock()
+  wm._record_connection = mocker.MagicMock()
 
   mocker.patch("openpilot.system.ui.lib.wifi_manager.time.monotonic", side_effect=[100.0 + elapsed, 100.0 + elapsed])
 

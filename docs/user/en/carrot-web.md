@@ -236,9 +236,10 @@ Logs has `Dashcam` and `Screen Record` tabs.
 - View a card and time range for each drive.
 - Expand a card to see segments of about one minute each.
 - Select a segment to play its road video.
-- The segment menu offers recorded-drive replay, log upload, and `qcamera`, `rlog`, or `qlog` download.
+- The segment menu offers recorded-drive replay, log upload, and original file downloads.
 - `Drive Report` summarizes assisted/manual driving time, distance, speed, hard acceleration/deceleration, interventions, and warnings.
-- Check segments and use `Upload selected`, Select all, or range selection for a multi-segment upload.
+- Pick segments with the checkboxes, Select all, or range selection, then use `Download` to get only those segments as one ZIP. Each file type shows its size. One file type from one segment downloads as the original file.
+- `Download dashcam range` gets the front, wide, and standard videos and the full log between a start and end time as one TAR.
 - The top-right Logs menu provides sorting and quick upload of the newest 2, 5, or 10 completed logs.
 
 See [Sending Dashcam Logs for Analysis](dashcam-log-sharing.md) for the complete problem-selection and upload procedure.

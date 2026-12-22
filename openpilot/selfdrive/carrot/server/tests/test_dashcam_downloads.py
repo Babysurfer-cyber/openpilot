@@ -4,12 +4,13 @@ import io
 import json
 import os
 import tarfile
+import zipfile
 
-from aiohttp import web
+from aiohttp import ClientPayloadError, web
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 import pytest
 
-from openpilot.selfdrive.carrot.server.features.dashcam import catalog, downloads, paths, routes
+from openpilot.selfdrive.carrot.server.features.dashcam import catalog, download_selected, downloads, paths, routes
 
 
 def epoch(local):
@@ -367,3 +368,134 @@ def test_camera_lock_never_caches_the_in_progress_timestamp(recordings):
   os.utime(folder / "fcamera.hevc", (end, end))
   (folder / "fcamera.lock").unlink()
   assert downloads.range_plan(routes_index, start, end, ("road",))[1] == [(folder / "fcamera.hevc", "road")]
+
+
+def test_range_download_includes_the_standard_video(recordings):
+  recordings("route--0", "2026-12-11T13:23:00", **{"qcamera.ts": b"video", "rlog.zst": b"log"})
+
+  async def exercise():
+    app = web.Application()
+    routes.register(app)
+    async with TestClient(TestServer(app)) as client:
+      query = "start=2026-12-11T13:22&end=2026-12-11T13:24&kind=road&kind=qcamera&kind=rlog"
+      plan = await (await client.get(f"/api/dashcam/download-preview?{query}")).json()
+      assert plan["segments"][0]["files"] == {"qcamera": "qcamera.ts", "rlog": "rlog.zst"}
+      assert plan["missing"] == {"road": 1, "qcamera": 0, "rlog": 0}
+      response = await client.get(f"/api/dashcam/download-range?{query}")
+      with tarfile.open(fileobj=io.BytesIO(await response.read())) as archive:
+        assert archive.extractfile("route--0/qcamera.ts").read() == b"video"
+
+  asyncio.run(exercise())
+
+
+def test_selected_download_takes_only_the_picked_segments(recordings):
+  route = "00000496--3b77d7a29c"
+  for index in range(12):
+    recordings(f"{route}--{index}", f"2026-12-11T13:{index:02d}:14", **{
+      "fcamera.hevc": bytes([index]) * 3000, "qcamera.ts": b"small", "rlog.zst": f"log {index}".encode(),
+    })
+  recordings("00000497--3b77d7a29c--2", "2026-12-11T14:00:00", **{"rlog.zst": b"another drive"})
+  folder = recordings(f"{route}--12", "2026-12-11T13:12:14", **{"rlog": b"unfinished", "fcamera.hevc": b"unfinished"})
+  (folder / "rlog.lock").touch()
+
+  async def exercise():
+    app = web.Application()
+    routes.register(app)
+    async with TestClient(TestServer(app)) as client:
+      query = f"route={route}&segments=2,9-12"
+      plan = await (await client.get(f"/api/dashcam/download-selected-preview?{query}")).json()
+      logs = sum(len(f"log {index}") for index in (2, 9, 10, 11))
+      assert plan == {"segments": 5, "kinds": {
+        "road": {"files": 4, "bytes": 12000}, "wide": {"files": 0, "bytes": 0}, "driver": {"files": 0, "bytes": 0},
+        "qcamera": {"files": 4, "bytes": 20}, "rlog": {"files": 4, "bytes": logs}, "qlog": {"files": 0, "bytes": 0},
+      }}
+
+      response = await client.get(f"/api/dashcam/download-selected?{query}&kind=rlog&kind=road")
+      assert response.status == 200
+      assert response.headers["Content-Disposition"] == f'attachment; filename="{route}--2-12.zip"'
+      body = await response.read()
+      assert int(response.headers["Content-Length"]) == len(body)
+      with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        assert archive.testzip() is None
+        assert archive.namelist() == [
+          f"{route}--{index}--{name}" for index in (2, 9, 10, 11) for name in ("fcamera.hevc", "rlog.zst")
+        ]
+        assert archive.read(f"{route}--10--rlog.zst") == b"log 10"
+        assert archive.read(f"{route}--9--fcamera.hevc") == bytes([9]) * 3000
+        assert all(item.flag_bits == 0 and item.compress_type == zipfile.ZIP_STORED for item in archive.infolist())
+        assert archive.getinfo(f"{route}--2--rlog.zst").date_time == (2026, 12, 11, 13, 2, 14)
+
+  asyncio.run(exercise())
+
+
+def test_selected_download_rejects_bad_inputs(recordings):
+  recordings("route--0", "2026-12-11T13:23:00", rlog=b"log")
+
+  async def exercise():
+    app = web.Application()
+    routes.register(app)
+    async with TestClient(TestServer(app)) as client:
+      async def status(query, endpoint="download-selected"):
+        return (await client.get(f"/api/dashcam/{endpoint}?{query}")).status
+
+      assert await status("route=route&segments=0&kind=rlog") == 200
+      for route in ("", "..%2Froute", "route%2F..", "a%20b"):
+        assert await status(f"route={route}&segments=0&kind=rlog") == 400
+      for numbers in ("", "x", "-1", "3-1", "0,", "0-1999999", "0-2000", "0-1999,3000-3999"):
+        assert await status(f"route=route&segments={numbers}&kind=rlog") == 400
+        assert await status(f"route=route&segments={numbers}", "download-selected-preview") == 400
+      for kinds in ("", "&kind=other", "&kind=rlog&kind=other"):
+        assert await status(f"route=route&segments=0{kinds}") == 400
+      assert await status("route=route&segments=0&kind=road") == 404
+      assert await status("route=route&segments=5&kind=rlog") == 404
+
+  asyncio.run(exercise())
+
+
+def test_selected_download_fails_when_a_file_goes_away(recordings, monkeypatch):
+  for index in range(2):
+    recordings(f"route--{index}", "2026-12-11T13:23:00", rlog=b"log")
+  original = downloads._open_recording
+
+  def open_recording(path):
+    if path.parent.name == "route--1":
+      raise FileNotFoundError(path.name)
+    return original(path)
+
+  monkeypatch.setattr(download_selected, "_open_recording", open_recording)
+
+  async def exercise():
+    app = web.Application()
+    routes.register(app)
+    async with TestClient(TestServer(app)) as client:
+      response = await client.get("/api/dashcam/download-selected?route=route&segments=0-1&kind=rlog")
+      assert response.status == 200
+      with pytest.raises(ClientPayloadError):
+        await response.read()
+
+  asyncio.run(exercise())
+
+
+def test_zip_directory_points_past_four_gigabytes(tmp_path):
+  # A sparse file stands in for a long drive; only the archive structure matters.
+  size = 1500 * 1024 * 1024
+  names = [f"route--{index}--fcamera.hevc" for index in range(4)]
+  members = []
+  offset = 0
+  path = tmp_path / "large.zip"
+  with path.open("wb") as file:
+    for name in names:
+      member = download_selected._zip_member(name, size)
+      members.append((member, offset))
+      file.write(download_selected._zip_header(member))
+      file.seek(size, os.SEEK_CUR)
+      offset = file.tell()
+    file.write(download_selected._zip_directory(members, offset))
+  assert offset > 4 * 1024 ** 3
+  assert path.stat().st_size == download_selected._zip_length([(name, path, size) for name in names])
+  with zipfile.ZipFile(path) as archive:
+    assert archive.namelist() == names
+    for (_, start), info in zip(members, archive.infolist(), strict=True):
+      assert (info.header_offset, info.file_size) == (start, size)
+      with archive.open(info) as member:
+        assert member.read(16) == bytes(16)
