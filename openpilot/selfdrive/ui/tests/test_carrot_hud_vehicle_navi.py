@@ -2,6 +2,8 @@
 
 The Qt carrot.cc source checks of that test are replaced by raylib renderer tests where the box is drawn.
 """
+import pytest
+
 from openpilot.selfdrive.ui.carrot_hud import vehicle_navi_hud as hud
 from openpilot.selfdrive.ui.carrot_hud.vehicle_navi_hud import Icon, icon_for
 
@@ -136,6 +138,22 @@ def test_turn_arrow_placement_and_box():
   # The CarrotNavi HUD's 256 px icons move by -60 (left) and +60 (right): the measured offsets reproduce it.
   assert abs(hud.arrow_offset_for_turn(1) * 256.0 / hud.ICON_SIZE - 60.0) < 3.0
   assert abs(hud.arrow_offset_for_turn(2) * 256.0 / hud.ICON_SIZE + 60.0) < 3.0
-  # Fixed box: the position below the SafeGuiding route bar (24 + 80 + 12), with or without the bar.
-  assert hud.BOX_Y == hud.SAFE_BAR_Y + hud.SAFE_BAR_H + hud.SAFE_BAR_GAP
-  assert (hud.BOX_X, hud.BOX_Y, hud.BOX_W, hud.BOX_H, hud.ICON_SIZE) == (20, 116, 330, 150, 128)
+  # Fixed places: SafeGuiding bar, stock-navigation traffic bar, stock-navigation box, whichever of them is drawn.
+  assert hud.TRAFFIC_BAR_Y == hud.SAFE_BAR_Y + hud.SAFE_BAR_H + hud.SAFE_BAR_GAP
+  assert hud.BOX_Y == hud.TRAFFIC_BAR_Y + hud.SAFE_BAR_H + hud.SAFE_BAR_GAP
+  assert (hud.BOX_X, hud.BOX_Y, hud.BOX_W, hud.BOX_H, hud.ICON_SIZE) == (20, 208, 330, 150, 128)
+
+
+@pytest.mark.parametrize("fields,sections", [
+  ((1, 1000.0, 3, 1500.0), [(0, 1000, 1), (1000, 500, 3)]),
+  ((1, 4000.0, 0, 0.0), [(0, 2000, 1)]),  # the received horizon is longer than the bar
+  ((1, 2300.0, 3, 2800.0), [(0, 2000, 1)]),
+  ((2, 803.0, 1, 4000.0), [(0, 805, 2), (805, 1195, 1)]),  # 5 m steps, clipped to the bar
+  ((3, 1.0, 2, 300.0), [(0, 300, 2)]),  # the rest of the first section is less than a step
+  ((0, 500.0, 3, 900.0), [(500, 400, 3)]),  # unknown at the car, known ahead
+  ((1, 700.0, 0, 900.0), [(0, 700, 1)]),
+  ((0, 0.0, 0, 0.0), []),
+  ((7, 500.0, 0, 0.0), []),
+])
+def test_traffic_sections_are_known_road_only(fields, sections):
+  assert hud.traffic_sections(*fields) == sections

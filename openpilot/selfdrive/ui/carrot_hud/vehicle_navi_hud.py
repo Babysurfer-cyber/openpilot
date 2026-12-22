@@ -6,15 +6,33 @@ from enum import IntEnum
 SAFE_BAR_X = 20
 SAFE_BAR_Y = 24
 SAFE_BAR_H = 80
-SAFE_BAR_GAP = 12  # between the route bar and the stock-navigation box
+SAFE_BAR_GAP = 12  # between the bars and the stock-navigation box
 
-# The stock-navigation box keeps the position it has below the route bar whether or not the bar is drawn,
-# so the bar appearing or disappearing never moves it.
+# The stock-navigation traffic bar: the look and size of the SafeGuiding bar on a fixed 2 km scale, right below the
+# CarrotNavi route bar (the SafeGuiding bar here, the compact panel in turn_info_hud).
+TRAFFIC_BAR_Y = SAFE_BAR_Y + SAFE_BAR_H + SAFE_BAR_GAP
+TRAFFIC_BAR_SCALE_M = 2000
+TRAFFIC_BAR_MARKS_M = (100, 200)
+TRAFFIC_BAR_STEP_M = 5  # distances are drawn in these steps (a pixel is 3.5 m), so the HUD layer is not repainted for less
+
+# The stock-navigation box keeps the position it has below both bars whether or not they are drawn, so a bar
+# appearing or disappearing never moves it.
 BOX_X = SAFE_BAR_X
-BOX_Y = SAFE_BAR_Y + SAFE_BAR_H + SAFE_BAR_GAP
+BOX_Y = TRAFFIC_BAR_Y + SAFE_BAR_H + SAFE_BAR_GAP
 BOX_W = 330
 BOX_H = 150
 ICON_SIZE = 128
+
+
+def traffic_sections(level: int, level_end: float, next_level: int, next_end: float) -> list[tuple[int, int, int]]:
+  """(start, length, level) in m from the car of carState's stock traffic fields; unknown road is left out (gray)."""
+  step = TRAFFIC_BAR_STEP_M
+  end = min(max(0, round(level_end / step) * step), TRAFFIC_BAR_SCALE_M)
+  sections = [(0, end, level)]
+  if next_end > level_end:
+    sections.append((end, min(round(next_end / step) * step, TRAFFIC_BAR_SCALE_M) - end, next_level))
+  return [s for s in sections if s[1] > 0 and 1 <= s[2] <= 3]
+
 
 # The icon slot starts 16 px into the box and the text starts 12 px after the slot, left-aligned.
 ICON_SLOT_X = BOX_X + 16

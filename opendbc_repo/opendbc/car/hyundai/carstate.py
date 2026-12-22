@@ -8,6 +8,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs, DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.navi_traffic import NaviTraffic
 from opendbc.car.hyundai.navi_turn import SEGMENT, NaviTurn, accepted_navigation_batch
 from opendbc.car.hyundai.speed_limit_display import SpeedLimitDisplay
 from opendbc.car.hyundai.vehicle_gps import VehicleGPS, register_vehicle_gps
@@ -162,6 +163,7 @@ class CarState(CarStateBase):
     # ▼▼▼ [추가] 순정 내비 방지턱 트래킹 초기화 ▼▼▼
     self.navi_segment_4b9 = None
     self.navi_turn = NaviTurn()
+    self.navi_traffic = NaviTraffic()
     self.vehicle_gps = VehicleGPS()
     self.navi_profile_4be = None
     self.vehicleNaviEvents = []
@@ -1107,6 +1109,7 @@ class CarState(CarStateBase):
     self.update_speed_limit(ret, speed_limit_cam)
     self._update_speed_limit_display(cp, ret)
     self._update_vehicle_navi_turn(cp, ret)
+    self._update_vehicle_navi_traffic(cp, ret)
 
     paddle_button = self.paddle_button_prev
     if self.cruise_btns_msg_canfd == "CRUISE_BUTTONS":
@@ -1152,6 +1155,15 @@ class CarState(CarStateBase):
     ret.vehicleNaviCurveValid = out.curve_valid
     ret.vehicleNaviCurveDistances = out.curve_distances
     ret.vehicleNaviCurveRadii = out.curve_radii
+
+  def _update_vehicle_navi_traffic(self, cp, ret):
+    # Traffic levels of the road ahead, for the screen and the log only: no speed decision reads them.
+    out = self.navi_traffic.update(cp, self.totalDistance, hda_fresh=ret.navDataValid)
+    ret.vehicleNaviTrafficValid = out.valid
+    ret.vehicleNaviTrafficLevel = out.level
+    ret.vehicleNaviTrafficLevelEnd = out.level_end
+    ret.vehicleNaviTrafficNextLevel = out.next_level
+    ret.vehicleNaviTrafficNextEnd = out.next_end
 
   def _lane_line_info_fresh(self, lane_info, parsers):
     parsers = [parser for parser in parsers if parser is not None]
