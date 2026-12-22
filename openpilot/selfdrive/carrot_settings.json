@@ -735,6 +735,7 @@
           "en": "Under test",
           "zh": "测试中",
           "params": [
+            "ModelDecelRatio",
             "VehicleNaviHighwayFork",
             "VehicleNaviRouteCurve",
             "VehicleNaviRouteCurveTime",
@@ -4302,6 +4303,22 @@
           "Speed automatic"
         ]
       }
+    },
+    {
+      "group": "wip",
+      "name": "ModelDecelRatio",
+      "title": "모델 종방향 감속 배율(0)%",
+      "descr": "모델이 감속을 요청하면 1.5초 뒤 예상 속도에 배율을 곱해 감속 목표속도로 사용함. HDA·turn 등 다른 감속과 비교해 가장 낮은 속도를 적용하며, 적용 중 화면에 MODEL로 표시함. 모델 턴 감속과 별개.\n0: 사용 안 함\n100: 모델 예상 속도 그대로\n120: 예상 속도의 1.2배(더 약하게 감속)\n100보다 낮으면 급감속을 유발할 수 있음. 정차 중 설정하고 폐쇄 시험장에서 확인할 것.",
+      "egroup": "wip",
+      "etitle": "Model longitudinal deceleration ratio(0)%",
+      "edescr": "When the model requests deceleration, the speed expected 1.5 seconds later is scaled by this ratio and used as a slowing target. The lowest of all slowing targets (HDA, turn, ...) applies; the screen shows MODEL while this one is in effect. Independent of model turn speed.\n0: off\n100: the model's expected speed as is\n120: 1.2 times the expected speed (slows less)\nValues below 100 may cause abrupt braking. Set while parked and test on a closed course.",
+      "cgroup": "wip",
+      "ctitle": "模型纵向减速目标比例(0)%",
+      "cdescr": "模型请求减速时，将1.5秒后的预计车速乘以该比例作为减速目标。与HDA、turn等其他目标比较后取最低值，生效时画面显示MODEL。独立于模型弯道减速。\n0: 不使用\n100: 按模型预计车速\n120: 预计车速的1.2倍(减速更弱)\n低于100可能导致急减速。请停车设置并在封闭场地验证。",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "unit": 1
     },
     {
       "group": "wip",

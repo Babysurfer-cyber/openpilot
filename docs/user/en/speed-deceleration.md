@@ -39,6 +39,7 @@ The code collects several candidates and selects their minimum as `desired_speed
 | Vision curve | `AutoCurveSpeedFactor`, `TurnSpeedControlMode` |
 | Route turn | `MapTurnSpeedFactor`, `TurnSpeedControlMode` |
 | Separate automatic turn control | `AutoTurnControl*` |
+| Model-requested deceleration (trial, off by default) | `ModelDecelRatio` |
 
 If raising one value produces no change, another source may already be lower. Check the displayed source, event type, target limit, and remaining distance together.
 
@@ -365,6 +366,32 @@ This is not curve-only. It applies the driving model's `desiredVelocity` to crui
 
 > [!WARNING]
 > A negative value is a strong continuous overwrite, not a “deceleration only” switch. Without a valid road limit, the ceiling can become zero. Leave it at `0` unless you fully understand the input path and behavior.
+
+### Model longitudinal deceleration ratio (trial) `ModelDecelRatio`
+
+Found under **Settings → wip → Under test**; the default `0` is off. When the driving model requests deceleration, the speed expected 1.5 seconds later is calculated, scaled by the ratio and added as a slowing candidate.
+
+    projected speed = current speed + requested acceleration × 1.5 s
+    model candidate = projected speed × setting / 100
+
+At 60 km/h with a -2 m/s² request, the projected speed is about 49 km/h.
+
+| Value | Candidate at 60 km/h, -2 m/s² | Meaning |
+|---:|---:|---|
+| 0 | None | Off |
+| 80 | 39 km/h | Slows harder than the model asks |
+| 100 | 49 km/h | The model's request as is |
+| 120 | 59 km/h | Slows less than the model asks |
+| 150 | None | Above the current speed, so not applied |
+
+- Only the lowest of the camera, bump, ATC, curve and model candidates is applied. The screen shows `MODEL` while this one is in effect.
+- It never requests acceleration. It releases at once when the model stops asking for deceleration or its data is older than 0.25 seconds.
+- It is independent of the turn speeds (`TurnSpeedControlMode`) and `ApplyModelSpeed`.
+
+> [!CAUTION]
+> Values below 100 can cause abrupt braking: at 80, even a very light deceleration request drops the candidate below 80% of the current speed. Change the setting while parked and start with 100 or 120 in a controlled setting.
+
+### Suggested tuning order
 
 For isolated tuning, start with mode 1 and `ApplyModelSpeed=0`; adjust the curve factor, then the floor, and then check route-turn control. Test `ApplyModelSpeed` separately because it changes cruise set speed.
 

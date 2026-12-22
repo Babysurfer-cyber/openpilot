@@ -521,7 +521,10 @@ class CarrotPlanner:
       atc_active = self.activeCarrot > 1 and 0 < self.xDistToTurn < 100
       self.atcType = carrot_man.atcType
 
-      v_cruise_kph = min(v_cruise_kph, carrot_man.desiredSpeed)
+      # carrotMan is on-demand. Do not retain a MODEL cap if its publisher stalls.
+      if (getattr(carrot_man, "desiredSource", "") != "MODEL" or
+          (sm.valid['carrotMan'] and 0 <= time.monotonic() - sm.recv_time['carrotMan'] <= 0.25)):
+        v_cruise_kph = min(v_cruise_kph, carrot_man.desiredSpeed)
 
     return v_cruise_kph, atc_active
 
