@@ -2,6 +2,8 @@
 
 The Qt carrot.cc source checks of that test are replaced by raylib renderer tests where the box is drawn.
 """
+import pytest
+
 from openpilot.selfdrive.ui.carrot_hud import vehicle_navi_hud as hud
 from openpilot.selfdrive.ui.carrot_hud.vehicle_navi_hud import Icon, icon_for
 
@@ -139,3 +141,23 @@ def test_turn_arrow_placement_and_box():
   # Fixed box: the position below the SafeGuiding route bar (24 + 80 + 12), with or without the bar.
   assert hud.BOX_Y == hud.SAFE_BAR_Y + hud.SAFE_BAR_H + hud.SAFE_BAR_GAP
   assert (hud.BOX_X, hud.BOX_Y, hud.BOX_W, hud.BOX_H, hud.ICON_SIZE) == (20, 116, 330, 150, 128)
+
+
+@pytest.mark.parametrize("fields,sections", [
+  ((1, 1000.0, 3, 1500.0), [(0, 1000, 1), (1000, 500, 3)]),
+  ((1, 4000.0, 0, 0.0), [(0, 4000, 1)]),
+  ((2, 803.0, 1, 4100.0), [(0, 805, 2), (805, 3195, 1)]),  # 5 m steps, clipped to the bar
+  ((3, 1.0, 2, 300.0), [(0, 300, 2)]),  # the rest of the first section is less than a step
+  ((0, 500.0, 3, 900.0), [(500, 400, 3)]),  # unknown at the car, known ahead
+  ((1, 700.0, 0, 900.0), [(0, 700, 1)]),
+  ((0, 0.0, 0, 0.0), []),
+  ((7, 500.0, 0, 0.0), []),
+])
+def test_traffic_sections_are_known_road_only(fields, sections):
+  assert hud.traffic_sections(*fields) == sections
+
+
+def test_traffic_bar_is_below_everything_drawn_at_the_top_left():
+  assert hud.traffic_bar_y(None, False) == hud.SAFE_BAR_Y + hud.SAFE_BAR_H + hud.SAFE_BAR_GAP
+  assert hud.traffic_bar_y(None, True) == hud.BOX_Y + hud.BOX_H + hud.SAFE_BAR_GAP
+  assert hud.traffic_bar_y(277, True) == hud.traffic_bar_y(277, False) == 277 + hud.SAFE_BAR_GAP

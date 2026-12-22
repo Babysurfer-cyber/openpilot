@@ -98,6 +98,17 @@ def accepted_navigation_batch(cp, address, key, now):
       yield timestamp, {k: samples[i] for k, samples in values.items()}
 
 
+def position_live(cp, now):
+  """(live, values) of the 0x4B4 POSITION stream: the car's place on the stock navigation's horizon."""
+  state = cp.message_states.get(POSITION)
+  position_time = state.timestamps[-1] if state is not None and state.timestamps else 0
+  position = cp.vl.get(POSITION, {})
+  live = (position_time > 0 and 0 <= now - position_time <= POSITION_TIMEOUT_NS and
+          int(position.get("POS_OFFSET", INVALID_OFFSET)) != INVALID_OFFSET and
+          int(position.get("POS_RANGE_AVG_SPEED", 511)) < 510)
+  return live, position
+
+
 def turn_side(angle):
   return 1 if angle < 0 else 2
 
@@ -208,15 +219,6 @@ class NaviTurn:
     self.reset_time = now
     self.seen = {address: max(seen, now) for address, seen in self.seen.items()}
 
-  def _position_live(self, cp, now):
-    state = cp.message_states.get(POSITION)
-    position_time = state.timestamps[-1] if state is not None and state.timestamps else 0
-    position = cp.vl.get(POSITION, {})
-    live = (position_time > 0 and 0 <= now - position_time <= POSITION_TIMEOUT_NS and
-            int(position.get("POS_OFFSET", INVALID_OFFSET)) != INVALID_OFFSET and
-            int(position.get("POS_RANGE_AVG_SPEED", 511)) < 510)
-    return live, position
-
   def update(self, cp, distance, *, hda_fresh, link_class, tbt_present=False, reverse=False):
     now = cp._last_update_nanos
     out = self.output = NaviTurnOutput()
@@ -239,8 +241,8 @@ class NaviTurn:
       # targets would move the wrong way. Keep the route, drop its points.
       self._reset(now, keep_path=True)
 
-    position_live, position = self._position_live(cp, now)
-    live = hda_fresh and position_live
+    on_horizon, position = position_live(cp, now)
+    live = hda_fresh and on_horizon
     if not live or self.explicit_tbt_seen:
       self.points = []
       self.branches = []

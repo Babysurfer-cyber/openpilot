@@ -410,7 +410,8 @@ class HudRenderer(Widget):
 
     self._draw_tpms(rect)
     # ms-xy draws the navigation HUD after TPMS, whether or not cruise is available.
-    self._turn_info.draw(self, rect, ui_state.is_metric, self._korean)
+    self._turn_info.draw(self, rect, ui_state.is_metric, self._korean,
+                         self._traffic_event.key() is not None)
     self._traffic_event.draw(self, rect, self._turn_info.frame.traffic_event_anchor, self._korean, ui_state.is_metric)
     self._draw_lane_info_hud(rect)
     self._draw_reverse_dim(rect)

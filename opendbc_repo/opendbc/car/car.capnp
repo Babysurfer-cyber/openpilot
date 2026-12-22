@@ -376,6 +376,13 @@ struct CarState {
   vehicleNaviCurveRadii @191 :List(Float32);  # m, + right / - left; each tighter than every nearer entry
   speedLimitDisplay @192 :Float32;  # km/h
   speedLimitDisplayCamera @193 :Bool;  # speedLimitDisplay is a camera/section limit
+  # Stock-navigation road traffic ahead (0x4BA type 16 kind 3), for the screen and the log only.
+  # Levels: 0 unknown, 1 free, 2 slow, 3 jam. The road beyond the last known end is unknown.
+  vehicleNaviTrafficValid @194 :Bool;  # stock navigation live and traffic received this drive; the levels may be 0
+  vehicleNaviTrafficLevel @195 :UInt8;  # at the car
+  vehicleNaviTrafficLevelEnd @196 :Float32;  # m ahead up to which the level at the car holds
+  vehicleNaviTrafficNextLevel @197 :UInt8;  # of the section from vehicleNaviTrafficLevelEnd to vehicleNaviTrafficNextEnd
+  vehicleNaviTrafficNextEnd @198 :Float32;  # m ahead, 0 without a next section
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)

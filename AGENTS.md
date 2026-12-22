@@ -28,6 +28,13 @@
   /dev/shm/carrot-bluetooth/remote.json; keep names and addresses out of that
   file. Owner request.
 
+- 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
+  opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
+  4 km bar below the CarrotNavi route bar. Display and log only: the owner is
+  checking it on the road before deciding whether Auto Mode may use it, so no
+  speed or cruise code reads it. DISTANCE*5 is the END of the next section
+  from the car, not its length. A horizon reset voids the last frame.
+
 - 2026-12-22: The sidebar's connect box shows whether the device has a network
   (deviceState.networkType) because comma connect, whose ping it used to show,
   is off by default. With COMMA_CONNECT_ENABLED=1 it follows the ping again.

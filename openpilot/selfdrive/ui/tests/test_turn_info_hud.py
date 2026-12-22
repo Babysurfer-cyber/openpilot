@@ -1,6 +1,7 @@
 """ms-xy TurnInfoDrawer port (selfdrive/ui/onroad/turn_info_hud.py): the compact CarrotNavi HUD at the top left,
 the SafeGuiding 1 km bar, the stock-navigation ATC box and the cluster lane blink they feed (uiDebug)."""
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -266,7 +267,7 @@ def test_frame_key_tracks_drawn_state_only():
   blink = FakeSM(carrot_navi(), carrot_man(atc_type="turn left"))
   assert turn_info.update(blink, pulse_times(True), WIDTH).key() != hud.TurnInfoHud().update(blink, pulse_times(False),
                                                                                              WIDTH).key()
-  assert hud.Frame().key() == (None, None, None)
+  assert hud.Frame().key() == (None, None, None, None)
 
 
 def test_update_failure_yields_an_empty_frame_with_the_pulse():
@@ -277,6 +278,59 @@ def test_update_failure_yields_an_empty_frame_with_the_pulse():
   t = pulse_times(True)
   frame = hud.TurnInfoHud().update(BrokenSM(None, carrot_man()), t, WIDTH)
   assert frame == hud.Frame(pulse=True)
+
+
+# ---- stock-navigation traffic bar -------------------------------------------------------------------------------------
+
+def stock_traffic(level=1, level_end=1000.0, next_level=3, next_end=1500.0, *, valid=True, **kwargs):
+  sm = FakeSM(**kwargs)
+  sm.msgs["carState"] = SimpleNamespace(
+    vEgo=20.0, vehicleNaviTrafficValid=valid, vehicleNaviTrafficLevel=level, vehicleNaviTrafficLevelEnd=level_end,
+    vehicleNaviTrafficNextLevel=next_level, vehicleNaviTrafficNextEnd=next_end)
+  return sm
+
+
+@pytest.mark.parametrize("navi,man", [
+  (None, None),  # no CarrotNavi and no destination
+  (carrot_navi(), carrot_man()),
+  (carrot_navi(safe=True, total=3000, remaining=3000, traffic=[section(0, 1000, 1)], received_s=10.0), carrot_man()),
+])
+def test_stock_traffic_bar_follows_car_state_whatever_carrot_navi_does(navi, man):
+  frame = hud.TurnInfoHud().update(stock_traffic(navi=navi, man=man), 10.0, WIDTH)
+  bar = frame.vnavi_traffic
+  assert bar.state == Snapshot(True, 4000, 0, 4000, 0.0) and bar.marks_m == (1000, 2000, 3000)
+  assert bar.segments == [hud.Segment(0.0, 1000.0, 1), hud.Segment(1000.0, 500.0, 3)]
+  assert not bar.safe_marks and bar.atc_fraction is None
+  # The CarrotNavi bars themselves are untouched.
+  without = hud.TurnInfoHud().update(FakeSM(navi=navi, man=man, v_ego=20.0), 10.0, WIDTH)
+  assert (frame.panel, frame.safe_bar, frame.vnavi) == (without.panel, without.safe_bar, without.vnavi)
+
+
+def test_stock_traffic_bar_is_gray_while_unknown_and_hidden_without_live_data():
+  assert hud.TurnInfoHud().update(stock_traffic(0, 0.0, 0, 0.0), 10.0, WIDTH).vnavi_traffic.segments == []
+  assert hud.TurnInfoHud().update(stock_traffic(valid=False), 10.0, WIDTH).vnavi_traffic is None
+  assert hud.TurnInfoHud().update(stock_traffic(), 10.0, hud.MIN_WIDTH - 1).vnavi_traffic is None
+  for flags in ("alive", "valid"):
+    sm = stock_traffic()
+    getattr(sm, flags)["carState"] = False
+    assert hud.TurnInfoHud().update(sm, 10.0, WIDTH).vnavi_traffic is None
+  # A carState without the fields (an old log) draws nothing.
+  assert hud.TurnInfoHud().update(FakeSM(None, None), 10.0, WIDTH).vnavi_traffic is None
+
+
+def test_stock_traffic_bar_repaints_only_for_a_visible_change():
+  key = hud.TurnInfoHud().update(stock_traffic(level_end=1000.0, next_end=1500.0), 10.0, WIDTH).key()
+  assert hud.TurnInfoHud().update(stock_traffic(level_end=999.0, next_end=1499.0), 10.0, WIDTH).key() == key
+  assert hud.TurnInfoHud().update(stock_traffic(level_end=990.0, next_end=1490.0), 10.0, WIDTH).key() != key
+  assert hud.TurnInfoHud().update(stock_traffic(level=2), 10.0, WIDTH).key() != key
+
+
+def test_stock_traffic_fields_feed_no_control_code():
+  """Display and log only, until the owner decides otherwise."""
+  selfdrive = Path(hud.__file__).parents[2]
+  users = {p.relative_to(selfdrive).parts[0] for p in selfdrive.rglob("*.py")
+           if "tests" not in p.parts and "vehicleNaviTraffic" in p.read_text(encoding="utf-8")}
+  assert users == {"ui"}
 
 
 # ---- text -------------------------------------------------------------------------------------------------------------
@@ -463,3 +517,36 @@ def test_safe_bar_and_stock_box_paint_with_the_rect_offset(raylib_calls):
   turn_info.draw(painter, rect(), False, False)
   assert painter.calls[2][1] == "0.6mi"
   assert [c[0] for c in painter.calls[3:]] == ["rbox", "text"] and painter.calls[-1][1] == "1.0 mi"
+
+
+def test_stock_traffic_bar_paints_like_the_safe_bar_below_the_drawn_hud(raylib_calls):
+  bar = hud.RouteBar(Snapshot(True, 4000, 0, 4000, 0.0), [hud.Segment(0.0, 1000.0, 1), hud.Segment(1000.0, 500.0, 3)],
+                     marks_m=(1000, 2000, 3000))
+  safe = hud.RouteBar(Snapshot(True, 1000, 0, 1000, 0.0), [], None, True)
+  panel = hud.CompactPanel(go_pos_dist_m=12000, go_pos_time_s=900)
+  box = hud.VehicleNaviBox(vehicle_navi_hud.Icon.TURN_L, True, 1.0, 800)
+
+  def paint(event=False, metric=True, korean=True, **drawn):
+    raylib_calls.clear()
+    turn_info = hud.TurnInfoHud()
+    turn_info.frame = hud.Frame(vnavi_traffic=bar, **drawn)
+    painter = Painter()
+    turn_info.draw(painter, rect(10, 20), metric, korean, event)
+    return painter.calls[-3:]
+
+  outer, base, label = paint(safe_bar=safe)
+  assert outer[:5] == ("rbox", 30, 20 + 116, 640, 80)
+  assert base[:5] == ("rbox", 67, 20 + 159, 566, 20)
+  assert label == ("text", "순정 4km", 10 + 623, 20 + 148, 22, "right_bottom", 2.0)
+  assert paint(metric=False, korean=False)[2][1] == "OEM 2.5mi"
+  rects = [c for c in raylib_calls if c[0] == "rect"]
+  assert [(c[1], c[3]) for c in rects] == [(67, 142), (209, 70)]
+  assert same_color(rects[0][5], hud.CONGESTION_COLORS[1]) and same_color(rects[1][5], hud.CONGESTION_COLORS[3])
+  assert [c[1] for c in raylib_calls if c[0] == "line"] == [209, 350, 492]
+
+  def top(**kwargs):
+    return paint(**kwargs)[0][2] - 20
+
+  assert top() == 116  # nothing else drawn: the place below the SafeGuiding bar
+  assert top(vnavi=box) == top(safe_bar=safe, event=True) == 278  # below the stock box / the traffic event box
+  assert top(panel=panel) == top(panel=panel, event=True) == 289  # below the CarrotNavi panel; the event box is beside it

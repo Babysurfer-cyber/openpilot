@@ -16,6 +16,32 @@ BOX_W = 330
 BOX_H = 150
 ICON_SIZE = 128
 
+# The stock-navigation traffic bar: the look and size of the SafeGuiding bar on a fixed 4 km scale (the horizon the
+# stock navigation describes), drawn right below whatever CarrotNavi or stock-navigation HUD is at the top left.
+TRAFFIC_BAR_SCALE_M = 4000
+TRAFFIC_BAR_MARKS_M = (1000, 2000, 3000)
+TRAFFIC_BAR_STEP_M = 5  # distances are drawn in these steps (a pixel is 7 m), so the HUD layer is not repainted for less
+
+
+def traffic_bar_y(panel_bottom: int | None, box_shown: bool) -> int:
+  """panel_bottom: lower edge of the compact CarrotNavi panel, None without it. box_shown: the stock-navigation box
+  or the traffic event box beside it is drawn. Without either, the bar sits where it is right below the SafeGuiding
+  bar, whether or not that bar is drawn."""
+  if panel_bottom is not None:
+    return panel_bottom + SAFE_BAR_GAP
+  return BOX_Y + BOX_H + SAFE_BAR_GAP if box_shown else BOX_Y
+
+
+def traffic_sections(level: int, level_end: float, next_level: int, next_end: float) -> list[tuple[int, int, int]]:
+  """(start, length, level) in m from the car of carState's stock traffic fields; unknown road is left out (gray)."""
+  step = TRAFFIC_BAR_STEP_M
+  end = min(max(0, round(level_end / step) * step), TRAFFIC_BAR_SCALE_M)
+  sections = [(0, end, level)]
+  if next_end > level_end:
+    sections.append((end, min(round(next_end / step) * step, TRAFFIC_BAR_SCALE_M) - end, next_level))
+  return [s for s in sections if s[1] > 0 and 1 <= s[2] <= 3]
+
+
 # The icon slot starts 16 px into the box and the text starts 12 px after the slot, left-aligned.
 ICON_SLOT_X = BOX_X + 16
 TEXT_X = ICON_SLOT_X + ICON_SIZE + 12
