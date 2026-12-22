@@ -311,6 +311,8 @@ function logsEmptyStateHtml(type = "dashcam") {
     </div>`;
 }
 
+const REPLAY_ROAD_CAMERA_SETTING_KEY = "replay_road_camera";
+
 function openLogsVideoPlayer(title, src, options = {}) {
   const overlay = document.createElement("div");
   const kind = String(options.kind || "video").replace(/[^a-z0-9_-]/gi, "");
@@ -325,6 +327,9 @@ function openLogsVideoPlayer(title, src, options = {}) {
     : null;
   const hasSendAction = typeof options.onSegmentSend === "function" || typeof options.onSend === "function";
   const hasMenuAction = typeof options.onSegmentMenu === "function" || typeof options.onMenu === "function";
+  const cameraButton = playerSegments.some((segment) => segment.roadSrc)
+    ? `<button class="dashcam-player-action dashcam-player-camera" type="button" aria-pressed="false" title="${escapeHtml(getUIText("replay_road_camera", "Play the full-resolution front video (fcamera)"))}">fcamera</button>`
+    : "";
   const sendButton = hasSendAction
     ? `<button class="dashcam-menu-btn dashcam-player-action dashcam-player-send" type="button" aria-label="${escapeHtml(getUIText("log_upload", "Upload Logs"))}" title="${escapeHtml(getUIText("log_upload", "Upload Logs"))}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
@@ -366,6 +371,7 @@ function openLogsVideoPlayer(title, src, options = {}) {
         <div class="dashcam-player-title">${escapeHtml(currentMedia.title)}</div>
         <div class="dashcam-player-subtitle"${currentMedia.subtitle ? "" : " hidden"}>${escapeHtml(currentMedia.subtitle)}</div>
       </div>
+      ${cameraButton}
       ${sendButton}
       ${menuButton}
       <button class="dashcam-player-close c-close" type="button" aria-label="${escapeHtml(getUIText("close", "Close"))}" title="${escapeHtml(getUIText("close", "Close"))}">
@@ -381,6 +387,17 @@ function openLogsVideoPlayer(title, src, options = {}) {
   const videoEl = overlay.querySelector("video");
   videoEl.controls = false;
   videoEl.removeAttribute("controls");
+  const cameraButtonEl = overlay.querySelector(".dashcam-player-camera");
+  const supportsRoadCamera = Boolean(window.CarrotReplayClient?.supportsRoadCamera?.(videoEl));
+  let roadCamera = Boolean(
+    cameraButtonEl && supportsRoadCamera && window.getWebSettingByKey?.(REPLAY_ROAD_CAMERA_SETTING_KEY, false),
+  );
+  const mediaSrc = (media) => (roadCamera && media.roadSrc) || media.src;
+  const syncCameraButton = () => {
+    cameraButtonEl?.classList.toggle("is-active", roadCamera);
+    cameraButtonEl?.setAttribute("aria-pressed", String(roadCamera));
+  };
+  syncCameraButton();
   const toastEl = overlay.querySelector(".dashcam-player-toast");
   const subtitleEl = overlay.querySelector(".dashcam-player-subtitle");
   const downloadUrl = src + (src.includes("?") ? "&" : "?") + "download=1";
@@ -391,6 +408,7 @@ function openLogsVideoPlayer(title, src, options = {}) {
   let navigationPending = false;
   let closed = false;
   let mediaSwitchToken = 0;
+  let cameraResume = null;
   let inputController = null;
   let segmentList = null;
   const transportEl = overlay.querySelector(".dashcam-player-transport");
@@ -525,16 +543,55 @@ function openLogsVideoPlayer(title, src, options = {}) {
       player.source = {
         type: "video",
         title: currentMedia.title || currentMedia.name,
-        sources: [{ src: currentMedia.src, type: "video/mp4" }],
+        sources: [{ src: mediaSrc(currentMedia), type: "video/mp4" }],
       };
-      player.download = downloadUrlFor(currentMedia.src);
+      player.download = downloadUrlFor(mediaSrc(currentMedia));
     } else {
-      videoEl.src = currentMedia.src;
+      videoEl.src = mediaSrc(currentMedia);
       videoEl.load();
     }
+    cameraResume = optionsForChange.resume || null;
+    if (cameraResume) resumeCurrentMedia(token);
     if (autoplay) requestCurrentPlayback(token);
     return true;
   };
+  const resumeCurrentMedia = (token) => {
+    window.setTimeout(() => {
+      const media = player?.media || videoEl;
+      const resume = () => {
+        if (closed || token !== mediaSwitchToken) return;
+        const { seconds } = cameraResume;
+        cameraResume = null;
+        media.currentTime = Math.min(seconds, Math.max(0, (Number(media.duration) || seconds) - 0.05));
+      };
+      if (media.readyState >= 1) resume();
+      else media.addEventListener("loadedmetadata", resume, { once: true });
+    }, 0);
+  };
+  // Plays the other camera from the same position.
+  const switchCamera = (enabled) => {
+    const media = player?.media || videoEl;
+    // Until the video is ready, its own position and state say nothing.
+    const resume = cameraResume || { seconds: Number(media.currentTime) || 0, play: !media.paused };
+    roadCamera = enabled;
+    window.setWebSettingByKey?.(REPLAY_ROAD_CAMERA_SETTING_KEY, enabled)?.catch?.(() => {});
+    syncCameraButton();
+    applyCurrentMedia(currentMedia, { autoplay: resume.play, resume });
+  };
+  cameraButtonEl?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!supportsRoadCamera) {
+      showAppToast(getUIText("replay_road_camera_unsupported", "This browser cannot play fcamera (HEVC) video. Playing qcamera instead."), { tone: "error" });
+      return;
+    }
+    switchCamera(!roadCamera);
+  });
+  // Media errors do not bubble. Plyr reports them on its <source> element.
+  playerDialog.frame.addEventListener("error", (event) => {
+    if (closed || !roadCamera || !["VIDEO", "SOURCE"].includes(event.target?.tagName)) return;
+    showAppToast(getUIText("replay_road_camera_failed", "The fcamera video could not be played. Playing qcamera instead."), { tone: "error" });
+    switchCamera(false);
+  }, true);
   const applySegmentResult = (result, autoplay = true) => {
     if (!result?.changed) return false;
     const media = segmentItemById.get(result.state.activeSegment);
@@ -672,14 +729,14 @@ function openLogsVideoPlayer(title, src, options = {}) {
         speed: { selected: 1, options: [0.5, 1, 1.5, 2] },
         keyboard: { focused: true, global: false },
         fullscreen: { enabled: true, fallback: true, iosNative: true },
-        urls: { download: downloadUrlFor(currentMedia.src) },
+        urls: { download: downloadUrlFor(mediaSrc(currentMedia)) },
       });
       videoEl.controls = false;
       videoEl.removeAttribute("controls");
       player.source = {
         type: "video",
         title: currentMedia.title || currentMedia.name,
-        sources: [{ src: currentMedia.src, type: "video/mp4" }],
+        sources: [{ src: mediaSrc(currentMedia), type: "video/mp4" }],
       };
       player.once("ready", () => {
         const container = player.elements?.container || overlay;
@@ -707,7 +764,7 @@ function openLogsVideoPlayer(title, src, options = {}) {
       // browser's native video transport as the fallback.
       videoEl.controls = true;
       videoEl.setAttribute("controls", "");
-      videoEl.src = currentMedia.src;
+      videoEl.src = mediaSrc(currentMedia);
     }
   });
   const updateSegments = (values) => {

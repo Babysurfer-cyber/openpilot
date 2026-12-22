@@ -2,6 +2,7 @@
 
 window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
   const REPLAY_HUD_SETTING_KEY = "replay_hud_visible";
+  const REPLAY_ROAD_CAMERA_SETTING_KEY = "replay_road_camera";
   const stageEl = document.getElementById("carrotStage");
   const videoEl = document.getElementById("carrotRoadVideo");
   const controlsEl = document.getElementById("carrotReplayControls");
@@ -27,6 +28,8 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
   const hudControlEl = document.getElementById("carrotReplayHudControl");
   const hudToggleEl = document.getElementById("carrotReplayHudToggle");
   const hudToggleLabelEl = document.getElementById("carrotReplayHudToggleLabel");
+  const roadCameraControlEl = document.getElementById("carrotReplayRoadCameraControl");
+  const roadCameraToggleEl = document.getElementById("carrotReplayRoadCameraToggle");
   const segmentPickerEl = document.getElementById("carrotReplaySegmentPicker");
   const segmentSelectEl = document.getElementById("carrotReplaySegmentSelect");
   const segmentNavEl = document.getElementById("carrotReplaySegmentNav");
@@ -82,6 +85,8 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     hudVisible: typeof window.getWebSettingByKey === "function"
       ? Boolean(window.getWebSettingByKey(REPLAY_HUD_SETTING_KEY, false))
       : Boolean(window.CarrotWebSettingsState?.[REPLAY_HUD_SETTING_KEY]),
+    roadCameraPreferred: Boolean(window.getWebSettingByKey?.(REPLAY_ROAD_CAMERA_SETTING_KEY, false)),
+    resume: null,
     timelineReady: false,
   };
 
@@ -210,8 +215,82 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     }
   }
 
+  function showRoadCameraInUse(inUse) {
+    if (roadCameraToggleEl) roadCameraToggleEl.checked = inUse;
+    roadCameraControlEl?.classList.toggle("is-active", inUse);
+  }
+
+  function roadCameraProblem(video) {
+    if (!window.CarrotReplayClient?.supportsRoadCamera?.(videoEl)) {
+      return text("replay_road_camera_unsupported", "This browser cannot play fcamera (HEVC) video. Playing qcamera instead.");
+    }
+    if (!video?.roadUrl) return text("replay_road_camera_missing", "This segment has no fcamera video. Playing qcamera instead.");
+    return "";
+  }
+
+  function reportRoadCameraProblem(message) {
+    if (typeof showAppToast === "function") showAppToast(message, { tone: "error", duration: 5200 });
+  }
+
+  // Changes the video under the running replay. The driving data stays loaded.
+  function switchVideoSource(url) {
+    if (!url || url === state.sourceKey) return;
+    // A second switch before the first video is ready must not take its 0 s as the position.
+    if (!state.resume) {
+      state.resume = {
+        seconds: Number(videoEl.currentTime) || 0,
+        play: !videoEl.paused && !videoEl.ended,
+        rate: Number(videoEl.playbackRate) || 1,
+      };
+    }
+    cancelPlaybackTick();
+    state.sourceKey = url;
+    state.ready = false;
+    setVisionPhase(
+      window.CarrotVisionPhase?.FIRST_FRAME_WAITING || "first-frame-waiting",
+      text("replay_waiting_video", "Waiting for the saved road video..."),
+    );
+    videoEl.src = url;
+    videoEl.load();
+    syncTransport();
+  }
+
+  function resumeAfterSwitch() {
+    const resume = state.resume;
+    state.resume = null;
+    videoEl.currentTime = Math.min(resume.seconds, Math.max(0, replayDuration() - 0.05));
+    transport?.setRate?.(resume.rate);
+    if (resume.play) videoEl.play().catch(() => syncTransport());
+    else videoEl.pause();  // the element has autoplay
+  }
+
+  function useRoadCamera(enabled) {
+    state.roadCameraPreferred = enabled;
+    window.setWebSettingByKey?.(REPLAY_ROAD_CAMERA_SETTING_KEY, enabled)?.catch?.(() => {});
+    showRoadCameraInUse(enabled);
+    switchVideoSource(enabled ? state.manifest.video.roadUrl : state.manifest.video.mp4Url);
+  }
+
+  function selectRoadCamera(enabled) {
+    const video = state.manifest?.video;
+    if (!state.active || state.loading || !video) {
+      showRoadCameraInUse(!enabled);
+      return;
+    }
+    const problem = enabled ? roadCameraProblem(video) : "";
+    if (problem) {
+      showRoadCameraInUse(false);
+      reportRoadCameraProblem(problem);
+      return;
+    }
+    useRoadCamera(enabled);
+  }
+
   function syncReplayHudFromServer(event) {
     const keys = Array.isArray(event?.detail?.keys) ? event.detail.keys : [];
+    if (!keys.length || keys.includes(REPLAY_ROAD_CAMERA_SETTING_KEY)) {
+      state.roadCameraPreferred = Boolean(window.getWebSettingByKey?.(REPLAY_ROAD_CAMERA_SETTING_KEY, false));
+    }
     if (keys.length && !keys.includes(REPLAY_HUD_SETTING_KEY)) return;
     const visible = typeof window.getWebSettingByKey === "function"
       ? window.getWebSettingByKey(REPLAY_HUD_SETTING_KEY, false)
@@ -228,6 +307,9 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     nextSegmentButton?.setAttribute("aria-keyshortcuts", "Shift+N");
     if (hudToggleLabelEl) hudToggleLabelEl.textContent = text("replay_show_hud", "HUD");
     hudToggleEl?.setAttribute("aria-label", text("replay_show_hud", "HUD"));
+    const roadCameraLabel = text("replay_road_camera", "Play the full-resolution front video (fcamera)");
+    roadCameraToggleEl?.setAttribute("aria-label", roadCameraLabel);
+    if (roadCameraControlEl) roadCameraControlEl.title = roadCameraLabel;
     syncSegmentNavigation();
     if (state.ready) setVisionPhase(window.CarrotVisionPhase?.READY || "ready");
   }
@@ -250,6 +332,7 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     }
     if (controlsEl) controlsEl.hidden = !show;
     if (hudControlEl) hudControlEl.hidden = !show;
+    if (roadCameraControlEl) roadCameraControlEl.hidden = !show;
     if (speedButton) speedButton.hidden = !show;
     stageEl?.classList.toggle("is-replay", show);
     stageEl?.classList.toggle("is-replay-loading", show && state.loading);
@@ -843,6 +926,7 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     state.sourceKey = "";
     state.previewSource = null;
     state.previewsRequested = false;
+    state.resume = null;
     if (titleEl) titleEl.textContent = "";
     syncSegmentNavigation();
     transport?.reset();
@@ -915,6 +999,7 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     state.sourceKey = "";
     state.previewSource = null;
     state.previewsRequested = false;
+    state.resume = null;
     state.abortController = new AbortController();
     const workspaceManaged = setReplayUiVisible(true);
     if (!workspaceManaged) {
@@ -954,10 +1039,14 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
 
       const clientSource = startup[3];
       if (clientMode) {
+        // Pressing the fcamera button tells why it is off.
+        const roadCamera = state.roadCameraPreferred && !roadCameraProblem(clientSource.video);
+        showRoadCameraInUse(roadCamera);
         const clientRun = window.CarrotReplayClient.start(
           clientSource,
           videoEl,
           state.abortController.signal,
+          { roadCamera },
         );
         const videoCompletion = clientRun.video.complete;
         videoCompletion.catch(() => {});
@@ -981,9 +1070,10 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
         state.records = timeline.records;
         state.nextRecord = 0;
         state.lastTimeMs = -1;
-        clientRun.video.createPreviewSource?.(state.manifest.durationMs / 1000).then((previewSource) => {
-          if (!state.active || token !== state.token || !previewSource?.url) return;
-          state.previewSource = previewSource;
+        // Switching to fcamera early ends the qcamera packaging, and its preview source with it.
+        clientRun.video.createPreviewSource?.(state.manifest.durationMs / 1000).catch(() => null).then((previewSource) => {
+          if (!state.active || token !== state.token) return;
+          state.previewSource = previewSource?.url ? previewSource : { url: clientSource.video.mp4Url };
           maybeGenerateFilmstrip();
         }).catch(() => {});
         await loadReplayInsights({
@@ -1000,6 +1090,7 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
         state.timelineReady = true;
         videoCompletion.catch((error) => {
           if (!state.active || token !== state.token || error?.name === "AbortError") return;
+          if (state.sourceKey !== videoUrl) return;  // the other camera is playing
           setVisionPhase(
             window.CarrotVisionPhase?.FAILED || "failed",
             text("replay_video_failed", "The saved road video could not be played."),
@@ -1038,8 +1129,12 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     }
   }
 
-  function handleVideoReady() {
+  function handleVideoReady(event) {
     if (!state.active) return;
+    if (state.resume) {
+      if (event?.type !== "loadedmetadata") return;
+      resumeAfterSwitch();
+    }
     transport?.captureFallbackFrame?.();
     maybeGenerateFilmstrip();
     applyAt(Number(videoEl.currentTime || 0) * 1000);
@@ -1049,7 +1144,7 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
   }
 
   function handlePlaybackStateChange(event) {
-    if (!state.active) return;
+    if (!state.active || state.resume) return;
     if (event?.type === "seeked" && !state.scrubbing) {
       state.seekHoldUntilMs = monotonicNowMs() + SEEK_FRAME_HOLD_MS;
     }
@@ -1093,7 +1188,7 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
     text,
     getDuration: replayDuration,
     getStatus: replayStatusText,
-    canInteract: () => state.active && !state.loading && Boolean(state.sourceKey),
+    canInteract: () => state.active && !state.loading && !state.resume && Boolean(state.sourceKey),
     onInteract: revealReplayControls,
     onClose: () => stop({ returnToLogs: true, reason: "replay close" }),
     onSeek: () => {
@@ -1118,6 +1213,12 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
   });
   videoEl?.addEventListener("error", () => {
     if (!state.active || state.loading) return;
+    const video = state.manifest?.video;
+    if (video?.roadUrl && state.sourceKey === video.roadUrl) {
+      reportRoadCameraProblem(text("replay_road_camera_failed", "The fcamera video could not be played. Playing qcamera instead."));
+      useRoadCamera(false);
+      return;
+    }
     state.ready = false;
     setVisionPhase(
       window.CarrotVisionPhase?.FAILED || "failed",
@@ -1136,6 +1237,10 @@ window.CarrotVisionReplay = window.CarrotVisionReplay || (() => {
   });
   hudToggleEl?.addEventListener("change", () => {
     setReplayHudVisible(hudToggleEl.checked, { persist: true });
+    revealReplayControls();
+  });
+  roadCameraToggleEl?.addEventListener("change", () => {
+    selectRoadCamera(roadCameraToggleEl.checked);
     revealReplayControls();
   });
   stageEl?.addEventListener("pointerdown", handleStageScrubStart, { passive: true });

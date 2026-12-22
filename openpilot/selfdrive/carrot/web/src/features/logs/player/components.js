@@ -44,6 +44,7 @@ export function normalizeLogsPlayerSegments(values) {
       title: String(value.title || value.name || id).trim(),
       subtitle: String(value.subtitle || "").trim(),
       src: String(value.src || "").trim(),
+      roadSrc: String(value.roadSrc || "").trim(),
       thumbnailSrc: String(value.thumbnailSrc || "").trim(),
     }));
   }

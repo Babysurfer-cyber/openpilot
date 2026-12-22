@@ -430,6 +430,8 @@ WEB_SETTINGS_SPEC: List[_Field] = [
   _Field("vision_ar_debug", "bool", False, requires_capability="web_lab"),
   _Field("vision_display_mode", "enum", "normal", choices={"fit", "normal", "crop"}),
   _Field("replay_hud_visible", "bool", False),
+  # fcamera instead of qcamera in the log players. Their fcamera button is the UI for it.
+  _Field("replay_road_camera", "bool", False, hidden=True),
   _Field("replay_insights_tab", "enum", "events", choices=WEB_REPLAY_INSIGHTS_TABS),
   # Fresh installs show Carrot Vision full screen in both orientations: area 1
   # is the visible area in the default "area_1" mode, and navigation waits in

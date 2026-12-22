@@ -158,6 +158,21 @@ window.CarrotReplayClient = (() => {
     };
   }
 
+  // The server only puts fcamera (HEVC) into an MP4 container, so the browser has to decode HEVC itself.
+  function supportsRoadCamera(videoEl) {
+    return Boolean(videoEl?.canPlayType?.('video/mp4; codecs="hvc1.1.6.L150.B0"'));
+  }
+
+  function videoFromRoadCamera(source) {
+    return {
+      urlPromise: Promise.resolve(source.video.roadUrl),
+      // qcamera has the same frames and is sharp enough for the small preview images.
+      createPreviewSource: async () => ({ url: source.video.mp4Url, ready: Promise.resolve() }),
+      complete: Promise.resolve(),
+      streaming: false,
+    };
+  }
+
   function videoFromMpegTs(source, videoEl, profile, signal, session) {
     let resolveUrl;
     let rejectUrl;
@@ -321,7 +336,7 @@ window.CarrotReplayClient = (() => {
     return { urlPromise, createPreviewSource, complete, streaming: profile.mse };
   }
 
-  function start(source, videoEl, signal) {
+  function start(source, videoEl, signal, options = {}) {
     const profile = capabilities();
     if (!profile.client) throw new Error("client-replay-unsupported");
     const session = {
@@ -349,9 +364,9 @@ window.CarrotReplayClient = (() => {
     const timelinePromise = logTimeline(source, signal, session);
     let video;
     try {
-      video = container === "mp4"
-        ? videoFromMp4(source)
-        : videoFromMpegTs(source, videoEl, profile, signal, session);
+      if (options.roadCamera) video = videoFromRoadCamera(source);
+      else if (container === "mp4") video = videoFromMp4(source);
+      else video = videoFromMpegTs(source, videoEl, profile, signal, session);
     } catch (error) {
       session.dispose();
       throw error;
@@ -359,5 +374,5 @@ window.CarrotReplayClient = (() => {
     return { profile, session, timelinePromise, video };
   }
 
-  return { capabilities, fetchSource, start };
+  return { capabilities, fetchSource, start, supportsRoadCamera };
 })();

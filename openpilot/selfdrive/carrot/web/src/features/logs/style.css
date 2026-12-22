@@ -1017,6 +1017,21 @@
   color: #fff;
 }
 
+.dashcam-player-camera {
+  width: auto;
+  padding-inline: 10px;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: var(--fs-label-sm);
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.dashcam-player-camera.is-active {
+  border-color: color-mix(in srgb, var(--md-primary) 64%, rgba(255, 255, 255, 0.18));
+  color: var(--md-primary);
+}
+
 .dashcam-player-action:disabled {
   opacity: .55;
   cursor: default;
