@@ -742,7 +742,8 @@
             "VehicleNaviRouteCurveReserve",
             "AutoModeOption",
             "LowSpeedNoseIn",
-            "FarLeadAccelSuppress"
+            "FarLeadAccelSuppress",
+            "EmergencyStopAssist"
           ]
         }
       ]
@@ -4431,6 +4432,24 @@
       "max": 3,
       "default": 0,
       "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "EmergencyStopAssist",
+      "title": "비상 정차 기능(0)",
+      "descr": "시뮬레이션 단계: 화면·음성 안내와 주행 기록만 하며, 조향·감속·깜빡이·정차를 직접 하지 않음. 비상시에는 운전자가 직접 갓길로 옮겨 세워야 함.\n0: 사용 안 함\n1: 사용\n고속도로 주행 중 지정한 블루투스 리모컨 버튼을 3초 이상 누르면 요청됨(버튼을 놓아도 유지). 오픈파일럿의 조향·속도 제어, 순정 내비, BSD, 레이더가 모두 정상일 때만 요청을 받음.\n우측 끝 차로와 폭 2.5m 이상 갓길을 찾으며, 분기점·출구, 졸음쉼터·휴게소, 톨게이트, 터널과 그 통과 직후에는 갓길 진입을 보류함. 사람·낙하물이 없음을 확인할 센서가 없어 실제 주행에서는 진입 단계로 넘어가지 않음.\n취소: 리모컨 3초 다시 누르기, 브레이크, 가속 페달, 핸들 조작, 크루즈 취소 버튼. 취소 후 자동 재개 없음.\n리모컨 버튼 지정: 도구 > 블루투스 > 리모컨 설정에서 원하는 버튼에 '비상 정차 (3초 누르기)'를 선택.\n누르는 시간 3초, 최소 갓길 폭 2.5m, 진입 속도 60km/h는 고정값.",
+      "egroup": "wip",
+      "etitle": "Emergency stop assist(0)",
+      "edescr": "Simulation stage: screen, voice and driving log only. It does not steer, slow down, signal or stop the car. In an emergency the driver has to move to the shoulder and stop.\n0: Off\n1: On\nOn a highway, holding the assigned Bluetooth remote button for 3 seconds makes the request (it stays after the button is released). A request is accepted only while openpilot steering and speed control, the stock navigation, BSD and the radar all work.\nIt looks for the rightmost lane and a shoulder at least 2.5 m wide, and holds the shoulder entry at forks and exits, rest areas, toll gates and tunnels and right after them. No sensor can confirm that people or debris are absent, so on the road it never reaches the entry stage.\nCancel: hold the remote button again for 3 seconds, brake, accelerator, steering input or the cruise CANCEL button. It never resumes by itself.\nAssign the button: Tools > Bluetooth > Remote settings, choose 'Emergency stop (hold 3 s)' for a button.\nThe 3 s hold, the 2.5 m minimum width and the 60 km/h entry speed are fixed.",
+      "cgroup": "wip",
+      "ctitle": "紧急停车功能(0)",
+      "cdescr": "模拟阶段：仅提供画面、语音提示和行车记录，不会转向、减速、打转向灯或停车。紧急情况下必须由驾驶员自行移到路肩停车。\n0: 不使用\n1: 使用\n高速公路行驶中按住指定的蓝牙遥控器按键 3 秒以上即发出请求(松开后仍保持)。仅当 openpilot 的转向与车速控制、原车导航、BSD、雷达全部正常时才接受请求。\n会寻找最右侧车道和宽度 2.5 米以上的路肩，在分岔与出口、休息区、收费站、隧道以及刚通过后暂缓进入路肩。没有传感器能确认无人或无散落物，因此实际行驶中不会进入“驶入路肩”阶段。\n取消：再次按住遥控器按键 3 秒、制动、油门、转动方向盘或巡航取消键。取消后不会自动恢复。\n按键指定：工具 > 蓝牙 > 遥控器设置，为按键选择“紧急停车（按住 3 秒）”。\n按住 3 秒、最小路肩宽度 2.5 米、进入速度 60km/h 为固定值。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "toggle",
+      "risk": "high"
     }
   ]
 }

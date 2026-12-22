@@ -399,7 +399,131 @@ struct ModelManagerSP @0xda96579883444c35 {
   }
 }
 
-struct CustomReserved4 @0x80ae746ee2596b11 {
+# selfdrive/carrot/esa: one record per model frame while the EmergencyStopAssist setting is on. Decisions, HUD, voice and
+# log only: no controller reads it. `requested` is what ESA would ask for, `applied` what passed output.ControlGate
+# (always neutral while controlBlocked can be true).
+struct EmergencyStopAssist @0x80ae746ee2596b11 {
+  state @0 :State;
+  cancelCause @1 :CancelCause;
+  reason @2 :Text;                 # key of const.REASON_TEXT, "" none
+  transition @3 :Text;             # "from>to:cause", only on the frame of a state change
+  requestTime @4 :Float64;         # monotonic s, 0 none
+  endTime @5 :Float64;
+  requestButton @6 :Text;          # mapped remote button token of the last press (no device name or address)
+  remoteConnected @7 :Bool;
+  controlEnabled @8 :Bool;         # source constant; false: simulation
+  controlBlocked @9 :Bool;         # something was requested and stopped at the gate
+  voice @10 :State;                # announced state; a new voiceSeq plays it once
+  voiceSeq @11 :UInt32;
+  # road
+  highway @12 :Bool;
+  linkClass @13 :UInt8;
+  frwinfo @14 :UInt8;              # raw 0x4A3 values
+  tollExist @15 :UInt8;
+  tunnelExist @16 :UInt8;
+  navValid @17 :Bool;
+  frwinfoChangeTime @18 :Float64;  # monotonic s of the last value change
+  tollChangeTime @19 :Float64;
+  tunnelChangeTime @20 :Float64;
+  zone @21 :Zone;
+  zoneLost @22 :Bool;              # a signal disappeared inside its zone
+  clearanceZone @23 :Zone;         # zone passed less than its clearance distance ago
+  clearanceLeft @24 :Float32;      # m
+  trafficEventDistance @25 :Float32;  # m, negative: none
+  # lanes
+  mapLaneCount @26 :UInt8;         # 0 unknown
+  laneChanges @27 :UInt8;          # completed to the right since the request
+  rightLineType @28 :Int16;
+  rightLineProb @29 :Float32;
+  rightLineStd @30 :Float32;
+  farLineProb @31 :Float32;
+  rightLaneWidth @32 :Float32;
+  laneHolds @33 :List(Text);       # why no lane change to the right is asked
+  # shoulder, on shoulder.GRID_M
+  rightLineY @34 :List(Float32);
+  roadEdgeY @35 :List(Float32);
+  roadEdgeStd @36 :Float32;
+  shoulderWidth @37 :Float32;
+  shoulderWidthMin @38 :Float32;   # along the stop length
+  shoulderWidthChange @39 :Float32;
+  shoulderConfidence @40 :Float32;
+  shoulderConfirmed @41 :Float32;  # m driven with a qualified shape
+  shoulderReason @42 :Text;
+  obstacles @43 :List(Obstacle);
+  obstacleVerified @44 :Bool;      # proof that the space is free of people and debris
+  freeFrom @45 :Float32;
+  freeLength @46 :Float32;
+  entryHolds @47 :List(Text);      # why the shoulder is not entered
+  candidate @48 :Bool;             # every entry check passes but the obstacle proof and the speed
+  committed @49 :Bool;
+  barrierClearance @50 :Float32;
+  # right side
+  bsdValid @51 :Bool;
+  cornerValid @52 :Bool;
+  rightBlindspot @53 :Bool;
+  rearBlocked @54 :Bool;
+  rearDistance @55 :Float32;
+  radarValid @56 :Bool;
+  vEgo @57 :Float32;
+  requested @58 :Command;
+  applied @59 :Command;
+
+  enum State {
+    off @0;
+    requested @1;
+    laneWait @2;
+    laneChange @3;
+    searching @4;
+    zoneFork @5;
+    zoneRest @6;
+    zoneToll @7;
+    zoneTunnel @8;
+    hold @9;
+    entering @10;
+    stopped @11;
+    canceled @12;
+    fault @13;
+    rejected @14;
+  }
+
+  enum Zone {
+    none @0;
+    fork @1;
+    rest @2;
+    toll @3;
+    tunnel @4;
+    unknown @5;
+  }
+
+  enum CancelCause {
+    none @0;
+    remote @1;
+    brake @2;
+    gas @3;
+    steering @4;
+    cancelButton @5;
+    disengaged @6;
+    settingOff @7;
+  }
+
+  struct Obstacle {
+    from @0 :Float32;              # m ahead
+    to @1 :Float32;
+    speed @2 :Float32;             # over ground, m/s
+  }
+
+  struct Command {
+    rightBlinker @0 :Bool;
+    laneChangeRight @1 :Bool;
+    targetSpeed @2 :Float32;       # m/s upper cap, NaN none
+    targetAccel @3 :Float32;
+    lateralOffset @4 :Float32;     # m right of the outer lane line, NaN none
+    stopRequest @5 :Bool;
+    stopHold @6 :Bool;
+    suspendAtc @7 :Bool;
+    suspendOvertake @8 :Bool;
+    suspendAutoSpeed @9 :Bool;
+  }
 }
 
 struct CustomReserved5 @0xa5cd762cd951a455 {

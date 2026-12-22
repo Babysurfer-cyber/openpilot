@@ -9,11 +9,13 @@ import uuid
 
 CONFIG_PATH = Path('/data/carrot/bluetooth.json')
 RUNTIME = Path('/dev/shm/carrot-bluetooth')
+EMERGENCY_ACTION = 'emergencyStop'  # selfdrive/carrot/esa: the button must be held for EMERGENCY_HOLD_SECONDS, whatever gesture row it is on
 REMOTE_BUTTONS = ('accelCruise', 'decelCruise', 'gapAdjustCruise', 'lfaButton', 'cancel')
 ACTIONS = ('none', *REMOTE_BUTTONS, *(button + 'Long' for button in REMOTE_BUTTONS),
-           'laneLeft', 'laneRight', 'blinkerLeft', 'blinkerRight', 'paddleDecel', 'carrotCruise')
+           'laneLeft', 'laneRight', 'blinkerLeft', 'blinkerRight', 'paddleDecel', 'carrotCruise', EMERGENCY_ACTION)
 DOUBLE_SECONDS = 0.35
 LONG_SECONDS = 0.7
+EMERGENCY_HOLD_SECONDS = 3.0
 REPEAT_SECONDS = 0.5
 MAX_HOLD_SECONDS = 10
 REPEAT_ACTIONS = ('accelCruise', 'decelCruise', 'accelCruiseLong', 'decelCruiseLong')
@@ -152,6 +154,9 @@ class Decoder:
     self.dropped = False
     self.clicks = Clicks(mapping, learning, gestures)
     self.fast = gestures is not None and not learning
+    # Buttons reserved for the emergency stop. A short press keeps its own action; a hold only ever means the request.
+    self.emergency = set() if learning else {key.split('@')[0] for key, action in (mapping or {}).items() if action == EMERGENCY_ACTION and
+                                             ('@' not in key or gestures is None or gestures.get(key.split('@')[1], False))}
     self.holds = {}
     self.frame_open = False
     self.repeated = set()
@@ -166,9 +171,22 @@ class Decoder:
     for hold in self.holds.values():
       hold['expired'] = True
 
+  def emergency_due(self, hold, now):
+    """Once per press, at 3 s. Pedals, car buttons and disengagement do not block it (cancel_holds): the same press also
+    ends a request. A touch that changed its direction does not count."""
+    if hold.get('token') not in self.emergency or hold.get('moved') or hold.get('emergency') or \
+       not EMERGENCY_HOLD_SECONDS <= now - hold['started'] <= MAX_HOLD_SECONDS:
+      return False
+    hold['emergency'] = hold['fired'] = True
+    return True
+
+  def allowed(self, tokens):
+    return [token for token in tokens if self.clicks.learning or self.clicks.mapping.get(token) != EMERGENCY_ACTION]
+
   def hold(self, source, token, started):
     previous = self.holds.get(source)
     if previous and previous['token'] != token:
+      previous['moved'] = True
       if previous['fired'] or previous['expired'] or previous.get('short_fired'):
         previous['expired'] = True  # Changing direction cannot resume a cancelled or already fired hold.
         return
@@ -181,7 +199,7 @@ class Decoder:
     return '1' if self.profile == 'yiser-j6' and key == 115 else f'key:{key}'
 
   def immediate(self, token):
-    return self.fast and not any(self.clicks.assigned(token, kind) for kind in ('double', 'long'))
+    return self.fast and token not in self.emergency and not any(self.clicks.assigned(token, kind) for kind in ('double', 'long'))
 
   def synchronize_pressed(self, keys, now):
     """A held key at connect/config reload must be released before fast input."""
@@ -207,8 +225,12 @@ class Decoder:
     self.repeated.clear()
     if self.dropped or self.frame_open:
       return []
-    result = self.clicks.flush(now)
+    result = self.allowed(self.clicks.flush(now))
     for source, hold in self.holds.items():
+      if self.emergency_due(hold, now):
+        result.append(hold['token'] + '@emergency')
+      if hold['token'] in self.emergency:
+        continue
       duration = now - hold['started']
       age = now - self.started if source == 'touch' else duration
       if not 0 <= age <= MAX_HOLD_SECONDS:
@@ -279,6 +301,8 @@ class Decoder:
     releases, tokens = [], []
     for key, duration in self.pending_keys:
       hold = self.holds.pop(key, {})
+      if self.emergency_due(hold, now):  # released between two flushes
+        tokens.append(hold['token'] + '@emergency')
       if not hold.get('fired') and not hold.get('expired') and not hold.get('short_fired'):
         releases.append((self.key_token(key), duration))
     self.pending_keys.clear()
@@ -304,13 +328,16 @@ class Decoder:
     elif self.start is not None:
       token = self.touch_token()
       hold = self.holds.pop('touch', {})
+      if self.emergency_due(hold, now):
+        tokens.append(hold['token'] + '@emergency')
       self.start = self.last = None
       duration = now - self.started
       if token and not hold.get('fired') and not hold.get('expired') and not hold.get('short_fired') and 0 <= duration <= MAX_HOLD_SECONDS:
         if duration <= 1.5 or self.clicks.assigned(token, 'long'):
           releases.append((token, duration))
     for token, duration in releases:
-      tokens.extend(self.clicks.release(token, duration, now))
+      if token not in self.emergency or duration < LONG_SECONDS:
+        tokens.extend(self.allowed(self.clicks.release(token, duration, now)))
     return tokens
 
 
@@ -318,7 +345,7 @@ class CommandWriter:
   """One writer, bounded per-channel event journals; devices never overwrite peers."""
   def __init__(self, root=RUNTIME):
     self.root = root
-    self.events = {'cruise': [], 'lane': [], 'attention': [], 'blinker': []}
+    self.events = {'cruise': [], 'lane': [], 'attention': [], 'blinker': [], 'emergency': []}
     self.session = uuid.uuid4().hex
     self.sequence = 0
 
@@ -333,7 +360,10 @@ class CommandWriter:
         self.events[channel] = kept
         self.publish(channel)
 
-  def send(self, mac, action, now, hold=None, repeat=False):
+  def send(self, mac, action, now, hold=None, repeat=False, button=''):
+    if action == EMERGENCY_ACTION:
+      self._append('emergency', mac, action, now, hold, repeat, button)
+      return
     channel = 'blinker' if action in ('blinkerLeft', 'blinkerRight') else 'lane' if action in ('laneLeft', 'laneRight') else 'cruise'
     self._append(channel, mac, action, now, hold, repeat)
 
@@ -341,10 +371,11 @@ class CommandWriter:
     # Independent journal: DM must not consume, synthesize or repeat cruise actions.
     self._append('attention', mac, action, now, None, False)
 
-  def _append(self, channel, mac, action, now, hold, repeat):
+  def _append(self, channel, mac, action, now, hold, repeat, button=''):
     self.sequence += 1
     events = [e for e in self.events[channel] if 0 <= now - e['time'] <= COMMAND_TTL and (not hold or e.get('hold') != hold)]
-    events.append({'id': f'{self.session}:{self.sequence}', 'time': now, 'action': action, 'address': mac, 'hold': hold, 'repeat': repeat})
+    events.append({'id': f'{self.session}:{self.sequence}', 'time': now, 'action': action, 'address': mac, 'hold': hold, 'repeat': repeat,
+                   **({'button': button} if button else {})})
     self.events[channel] = events[-64:]
     self.publish(channel)
 
@@ -360,6 +391,7 @@ class CommandReader:
     self.seen = deque(maxlen=128)
     self.last_check = 0.0
     self.is_repeat = False
+    self.button = ''  # button of the returned emergency request, for its log
 
   def read(self, allowed=True, now=None):
     self.is_repeat = False
@@ -397,5 +429,6 @@ class CommandReader:
           continue
       if allowed and message.get('action') in ACTIONS:
         self.is_repeat = bool(message.get('repeat', False))
+        self.button = str(message.get('button', ''))[:32]
         return message['action']
     return None

@@ -2788,7 +2788,7 @@ struct Event {
     carrotNavi @108 :Custom.CarrotNaviState;
     carrotNaviMedia @109 :Custom.CarrotNaviMedia;
     modelManagerSP @110 :Custom.ModelManagerSP;
-    customReserved4 @111 :Custom.CustomReserved4;
+    emergencyStopAssist @111 :Custom.EmergencyStopAssist;
     customReserved5 @112 :Custom.CustomReserved5;
     customReserved6 @113 :Custom.CustomReserved6;
     customReserved7 @114 :Custom.CustomReserved7;

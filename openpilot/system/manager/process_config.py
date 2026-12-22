@@ -102,6 +102,9 @@ def enable_obd_ble(started, params, CP: car.CarParams) -> bool:
   # Onroad only: offroad stops obdd, which releases the BLE dongle for the phone app.
   return started and bool(params.get("ObdBleAddress"))
 
+def enable_esa(started, params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("EmergencyStopAssist")
+
 def cluster_hud_active(params: Params) -> bool:
   try:
     return params.get_int("ClusterHud") == 1
@@ -204,6 +207,9 @@ procs = [
   PythonProcess("xiaoge_data", "openpilot.selfdrive.carrot.xiaoge_data", enable_xiaoge_data, spawn=True),
   # BLE ELM327 OBD dongle -> obdData (display/logging only). Can start mid-drive, so a fresh interpreter like xiaoge_data.
   PythonProcess("obdd", "openpilot.selfdrive.carrot.obd.obdd", enable_obd_ble, enabled=TICI, spawn=True),
+
+  # Emergency Stop Assist decisions (screen, voice, log; no controller reads them). Can be switched on mid-drive.
+  PythonProcess("esad", "openpilot.selfdrive.carrot.esa.esad", enable_esa, restart_if_crash=True, spawn=True),
 
   # C3x lite has no speaker; mirror alerts to the GPIO buzzer instead.
   PythonProcess("beep", "openpilot.selfdrive.controls.beep", c3x_lite, enabled=TICI),

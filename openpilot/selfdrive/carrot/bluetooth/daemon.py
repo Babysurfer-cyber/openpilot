@@ -10,7 +10,7 @@ import uuid
 
 from openpilot.cereal import messaging
 from openpilot.system.memory_trace import FullGCTrace
-from openpilot.selfdrive.carrot.bluetooth.model import RUNTIME, CommandWriter, Decoder, address, atomic_json, config, read_json
+from openpilot.selfdrive.carrot.bluetooth.model import EMERGENCY_ACTION, RUNTIME, CommandWriter, Decoder, address, atomic_json, config, read_json
 
 EVENT = struct.Struct('@llHHi')
 EVIOCGRAB = 0x40044590
@@ -95,7 +95,8 @@ def run_reader(trace):
     if hold_blocked and not testing:
       decoder.cancel_holds()
     for token in tokens:
-      action = device['mapping'].get(token, 'none')
+      emergency = token.endswith('@emergency')  # held for 3 s: shown as a long press
+      action = EMERGENCY_ACTION if emergency else device['mapping'].get(token, 'none')
       reason = 'test' if testing else 'inactive'
       emitted = False
       if not testing and device['enabled'] and started and car_ok and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
@@ -103,10 +104,11 @@ def run_reader(trace):
           writer.attention(mac, action, now)
         if action != 'none':
           created = input_time if input_time is not None and action in ('blinkerLeft', 'blinkerRight') else now
-          writer.send(mac, action, created, hold=f'{path}:{token}' if token in held else None, repeat=token in decoder.repeated)
+          writer.send(mac, action, created, hold=f'{path}:{token}' if token in held else None, repeat=token in decoder.repeated,
+                      button=token.split('@')[0] if emergency else '')
           last_fire[mac, token] = now
           emitted, reason = True, 'sent'
-      last_event = {'id': uuid.uuid4().hex, 'time': now, 'address': mac, 'button': token,
+      last_event = {'id': uuid.uuid4().hex, 'time': now, 'address': mac, 'button': token.split('@')[0] + '@long' if emergency else token,
                     'action': action, 'emitted': emitted, 'reason': reason}
       last_events[mac] = last_event
       recent_events.append(last_event)

@@ -159,6 +159,7 @@ class SelfdriveD:
     self.ignored_processes = set()
     if HARDWARE.get_device_type() == 'tici' and os.path.exists('/dev/nvme0'):
       self.ignored_processes = {'loggerd', }
+    self.ignored_processes.add('esad')  # display and log only: its failure must not disengage openpilot
 
     # Determine startup event
     self.startup_event = EventName.startup #if build_metadata.openpilot.comma_remote and build_metadata.tested_channel else EventName.startupMaster
