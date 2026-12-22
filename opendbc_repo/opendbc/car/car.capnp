@@ -376,6 +376,7 @@ struct CarState {
   vehicleNaviCurveRadii @191 :List(Float32);  # m, + right / - left; each tighter than every nearer entry
   speedLimitDisplay @192 :Float32;  # km/h
   speedLimitDisplayCamera @193 :Bool;  # speedLimitDisplay is a camera/section limit
+  navTunnelExist @194 :Int8;  # 0x4A3 TunnelExist: 0 no, 1 inside a tunnel (no advance notice), 3 no data
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)
