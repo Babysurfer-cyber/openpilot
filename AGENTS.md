@@ -16,9 +16,10 @@
   the external HUD clock. The MEM/DISK/CPU line of ShowDebugUI 1 is removed;
   ShowDebugUI 2 still draws the navigation debug line. The automatic indicator
   badge (common/indicator_display) is no longer drawn on the driving screen;
-  the external HUD and the B1 worker that writes it are unchanged. The APN
-  box is blue only while the stock navigation has a destination
-  (vehicleNaviRouteActive, held 10 s).
+  the external HUD and the B1 worker that writes it are unchanged. The cruise
+  log text (logCarrot) at the top centre of the border is no longer drawn; the
+  field is still published. The APN box is blue only while the stock
+  navigation has a destination (vehicleNaviRouteActive, held 10 s).
 
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,

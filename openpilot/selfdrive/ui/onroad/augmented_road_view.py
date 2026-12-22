@@ -506,7 +506,6 @@ class AugmentedRoadView(CameraView):
     font_size = 30.0
     line_margin = 2.0
 
-    top = str(car_state.logCarrot)
     top_left = ""
     top_right = ""
     bottom_left = ""
@@ -544,7 +543,8 @@ class AugmentedRoadView(CameraView):
       print("Error accessing live debug data for top right text")
       top_right = ""
 
-    # ms-xy: no bottom centre text (the lateral plan debug line was removed from the border).
+    # No centre texts: ms-xy removed the lateral plan debug line at the bottom, and the cruise log (logCarrot) at the
+    # top is removed at the owner's request.
 
     bottom_left = border_params.bottom_left
     bottom_right = border_params.bottom_right
@@ -552,8 +552,6 @@ class AugmentedRoadView(CameraView):
     # text positions
     top_text_y = y + line_margin
     bottom_text_y = bottom_y + bottom_h - font_size - 2
-    draw_text_ui_style(top, x + w / 2.0, top_text_y, font_size, rl.WHITE,
-                       align="center_top", y_offset=0.0)
     draw_text_ui_style(top_left, x + text_margin, top_text_y, font_size, rl.WHITE,
                        align="left_top", y_offset=0.0)
     draw_text_ui_style(top_right, x + w - text_margin, top_text_y, font_size, rl.WHITE,
