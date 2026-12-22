@@ -405,7 +405,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **201개 파라미터**가 있으며 �
 
 `CanfdBlinkerKickMode`(기본 1: ECU에 먼저 요청하고 거절·무응답이면 순정 신호 직후 송신), `CanfdBlinkerKickHoldMode`(기본 0: 요청하는 동안 계속 송신), `CanfdBlinkerKickSpas2Only`(기본 1: SPAS2만 송신), `CanfdBlinkerKickTest`는 부팅하면 기본값으로 돌아갑니다.
 
-`AutoBlinkerControl`(자동 점등)은 carrot-wip의 블루투스 수신기 연동 설정으로 메뉴에 남아 있지만, 이 빌드의 차량 코드는 이 값을 읽지 않습니다. ATC 회전·차로변경 깜박이는 위 Panda/SPAS 출력으로 동작합니다.
+`AutoBlinkerControl`(자동 점등)은 carrot-wip의 블루투스 수신기 연동 설정으로 메뉴에 남아 있지만, 이 빌드의 차량 코드는 이 값을 읽지 않습니다. ATC 회전·차로변경 깜박이와 [블루투스 리모컨](carrot-web.md)의 차로변경·방향지시등 버튼은 위 Panda/SPAS 출력으로 동작합니다.
 
 <a id="display"></a>
 ## 화면 표시

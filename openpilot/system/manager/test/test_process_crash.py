@@ -1,4 +1,4 @@
-"""Crash diagnostics: no live vehicle, external uploads or native device imports."""
+"""Crash diagnostics: no live vehicle or native device imports."""
 import ast
 import json
 import os
@@ -8,7 +8,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 import traceback
 from types import SimpleNamespace
@@ -24,8 +23,7 @@ def event(index=1):
 
 
 def collector(tmp_path, **kwargs):
-  return crash.CrashCollector(root=tmp_path, capture=lambda _: 'original traceback',
-                              payload=lambda _: {'tmux_why': 'process_crash'}, **kwargs)
+  return crash.CrashCollector(root=tmp_path, capture=lambda _: 'original traceback', **kwargs)
 
 
 def wait_until(predicate, timeout=5):
@@ -81,10 +79,9 @@ def test_diagnostics_failure_cannot_break_manager(monkeypatch):
   crash.flush_crash_reports()
 
 
-def test_snapshot_bounded_and_exit_metadata_survives_missing_params(tmp_path):
+def test_snapshot_bounded_and_keeps_exit_metadata(tmp_path):
   c = collector(tmp_path)
   c.capture = lambda _: 'x' * (crash.MAX_TEXT + 100)
-  c.payload = lambda _: (_ for _ in ()).throw(OSError('params unavailable'))
   for index in range(crash.MAX_REPORTS + 3):
     c.record(event(index))
   reports = sorted(tmp_path.glob('*.json'))
@@ -92,8 +89,7 @@ def test_snapshot_bounded_and_exit_metadata_survives_missing_params(tmp_path):
   assert not (tmp_path / '1-2-0.json').exists()
   data = json.loads(reports[-1].read_text())
   assert data['event']['signal'] == 'SIGABRT'
-  assert data['payload']['git_commit'] == 'test-commit'
-  assert data['payload']['tmux_why'] == 'process_crash'
+  assert data['event']['git_commit'] == 'test-commit'
   text = reports[-1].with_suffix('.txt').read_text()
   assert text.startswith('PROCESS_EXIT ')
   assert len(text.split('\n\n', 1)[1]) == crash.MAX_TEXT
@@ -108,33 +104,24 @@ def test_bad_event_rejected(tmp_path, field, value):
   assert not list(tmp_path.iterdir())
 
 
-def test_saved_capture_retry_and_per_destination_ack_survive_restart(tmp_path):
-  calls = []
-  online = False
-
-  def upload(target, payload, path):
-    calls.append((target, path.read_text()))
-    assert payload['tmux_why'] == 'process_crash'
-    if target == 'dsm' and not online:
-      raise OSError('offline')
-    return True
-
-  c = collector(tmp_path, upload=upload)
+def test_duplicate_event_cannot_replace_the_saved_evidence(tmp_path):
+  c = collector(tmp_path)
   c.record(event())
   original = (tmp_path / '1-2-1.txt').read_text()
-  c.upload_pending(now=0)
-  assert [x[0] for x in calls] == ['dsm', 'carrot_logs']
   c.capture = lambda _: 'new pane contents'
-  c.record(event())  # Duplicate cannot replace evidence or acknowledgements.
-  c.upload_pending(now=1)
-  assert len(calls) == 2
-  online = True
-  restarted = collector(tmp_path, upload=upload)
-  restarted.upload_pending(now=2)
-  restarted.upload_pending(now=100)
-  assert [x[0] for x in calls] == ['dsm', 'carrot_logs', 'dsm']
-  assert all(x[1] == original for x in calls)
-  assert json.loads((tmp_path / '1-2-1.json').read_text())['sent'] == ['carrot_logs', 'dsm']
+  c.record(event())
+  assert (tmp_path / '1-2-1.txt').read_text() == original
+  assert list(json.loads((tmp_path / '1-2-1.json').read_text())) == ['event']
+
+
+def test_reports_stay_on_the_device():
+  # ms-xy1.0: the driver removed the automatic crash upload. The module may import and open local sockets only.
+  tree = ast.parse(Path(crash.__file__).read_text())
+  imported = {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+  imported |= {(n.module or '').split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+  assert not imported & {'requests', 'urllib', 'http', 'aiohttp', 'ftplib'}
+  families = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr.startswith('AF_')}
+  assert families == {'AF_UNIX'}
 
 
 def test_tmux_capture_failure_still_persists_exit(tmp_path, monkeypatch):
@@ -168,20 +155,12 @@ def test_launcher_prints_exception_before_sentry(capsys):
 
 
 @pytest.mark.skipif(os.name != 'posix', reason='device transport requires POSIX Unix datagrams')
-def test_real_socket_captures_while_uploader_is_blocked(tmp_path):
-  blocked, release = threading.Event(), threading.Event()
-
-  def upload(*_):
-    blocked.set()
-    release.wait(5)
-    return True
-
-  c = collector(tmp_path / 'reports', address=str(tmp_path / 'socket'), upload=upload).start()
+def test_real_socket_captures_every_report(tmp_path):
+  c = collector(tmp_path / 'reports', address=str(tmp_path / 'socket')).start()
   sender = crash.CrashSender(c.address)
   try:
-    sender.report('worker', 101, -6)
-    assert blocked.wait(3)
     started = time.monotonic()
+    sender.report('worker', 101, -6)
     sender.report('worker', 102, -9)
     assert time.monotonic() - started < 0.5
     wait_until(lambda: len(list(c.root.glob('*.json'))) == 2)
@@ -190,7 +169,6 @@ def test_real_socket_captures_while_uploader_is_blocked(tmp_path):
     assert not sender.pending
     assert os.stat(c.address).st_mode & 0o777 == 0o600
   finally:
-    release.set()
     c.close()
 
 
@@ -224,35 +202,3 @@ def test_fatal_signal_stack_is_in_real_tmux_snapshot(tmp_path, monkeypatch):
     assert 'File "<string>", line 1' in text
   finally:
     real_run(prefix + ['kill-server'], capture_output=True, timeout=5)
-
-
-def test_upload_uses_existing_tmux_destinations_and_snapshot(tmp_path, monkeypatch):
-  import requests
-  from openpilot.selfdrive.carrot import web_upload
-  from openpilot.selfdrive.carrot.server.services import web_settings
-
-  path = tmp_path / 'crash.txt'
-  path.write_text('saved crash snapshot')
-  calls = []
-
-  def post(url, **kwargs):
-    calls.append(url)
-    if url.endswith('/session'):
-      assert kwargs['json']['purpose'] == 'tmux'
-      return SimpleNamespace(status_code=200, json=lambda: {'ok': True, 'token': 'test-session'})
-    assert kwargs['files'][0][1][1].read() == b'saved crash snapshot'
-    assert kwargs['data']['tmux_why'] == 'process_crash'
-    assert kwargs['timeout'] == 30
-    return SimpleNamespace(status_code=200)
-
-  monkeypatch.delenv('FAKEUPLOAD', raising=False)
-  monkeypatch.delenv('CARROT_WEB_UPLOAD_TOKEN', raising=False)
-  monkeypatch.setenv('CARROT_WEB_UPLOAD_URL', 'https://nas.invalid')
-  monkeypatch.setenv('CARROT_TMUX_WEB_UPLOAD_URL', 'https://logs.invalid/upload')
-  monkeypatch.setattr(web_settings, 'read_web_settings', dict)
-  monkeypatch.setattr(requests, 'post', post)
-  payload = {'tmux_why': 'process_crash', 'dongle_id': 'test'}
-  assert crash.upload_report('dsm', payload, path)
-  assert crash.upload_report('carrot_logs', payload, path)
-  assert calls == ['https://nas.invalid/api/v1/session', 'https://nas.invalid/api/v1/tmux/upload',
-                   web_upload.carrot_logs_web_target()[0]]

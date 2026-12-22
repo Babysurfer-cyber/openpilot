@@ -407,7 +407,7 @@ Turn-signal output is enabled with **Panda/SPAS Indicator Output** (`CanfdBlinke
 
 `CanfdBlinkerKickMode` (default 1: ask the ECU first, piggyback after the stock signal if it refuses or does not answer), `CanfdBlinkerKickHoldMode` (default 0: send for the whole request), `CanfdBlinkerKickSpas2Only` (default 1: SPAS2 only) and `CanfdBlinkerKickTest` reset to their defaults at boot.
 
-`AutoBlinkerControl` (Automatic Indication) is the carrot-wip Bluetooth-receiver setting. It stays in the menu, but the vehicle code of this build does not read it. ATC turn and lane-change signals use the Panda/SPAS output above.
+`AutoBlinkerControl` (Automatic Indication) is the carrot-wip Bluetooth-receiver setting. It stays in the menu, but the vehicle code of this build does not read it. ATC turn and lane-change signals and the lane-change and indicator buttons of a [Bluetooth remote](carrot-web.md) use the Panda/SPAS output above.
 
 <a id="display"></a>
 ## Display

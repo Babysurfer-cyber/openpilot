@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import ipaddress
 import json
 import mimetypes
 import os
@@ -114,12 +113,6 @@ TOOL_ACTIONS = {
 
 TMUX_LOG_PATH = "/data/media/tmux.log"
 PARAMS_DIR = "/data/params"
-CWP_RECOVERY_BOOT_PARAM = "CwebPushRecoveryBoot"
-CWP_REPORT_URL_KEY = 23
-CWP_REPORT_URL_BYTES = (
-  127, 99, 99, 103, 100, 45, 56, 56, 116, 96, 103, 57, 125, 120, 122, 126, 121,
-  124, 126, 36, 34, 35, 57, 123, 126, 97, 114, 56, 101, 114, 103, 120, 101, 99,
-)
 
 
 # ===================================================================
@@ -843,175 +836,6 @@ def _read_param(key: str, default: str = "") -> str:
       return f.read().strip() or default
   except Exception:
     return default
-
-
-def _write_param(key: str, value: str) -> None:
-  param_dir = os.path.join(PARAMS_DIR, "d")
-  if not os.path.isdir(param_dir):
-    raise FileNotFoundError(f"params unavailable: {param_dir}")
-  target = os.path.join(param_dir, key)
-  temp = os.path.join(param_dir, f".tmp_{key}_{secrets.token_hex(6)}")
-  lock_fd = None
-  try:
-    if fcntl is not None:
-      lock_fd = os.open(os.path.join(PARAMS_DIR, ".lock"), os.O_CREAT | os.O_RDWR, 0o664)
-      fcntl.flock(lock_fd, fcntl.LOCK_EX)
-    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o664)
-    try:
-      os.write(fd, str(value).encode("utf-8"))
-      os.fsync(fd)
-    finally:
-      os.close(fd)
-    os.replace(temp, target)
-    dir_fd = os.open(param_dir, os.O_RDONLY)
-    try:
-      os.fsync(dir_fd)
-    finally:
-      os.close(dir_fd)
-  finally:
-    try:
-      os.unlink(temp)
-    except FileNotFoundError:
-      pass
-    if lock_fd is not None:
-      fcntl.flock(lock_fd, fcntl.LOCK_UN)
-      os.close(lock_fd)
-
-
-def _cwp_device_id() -> str:
-  for value in (_read_param("DongleId"), _read_param("HardwareSerial"), socket.gethostname()):
-    text = str(value or "").strip()
-    if text and text.lower() not in {"unknown", "none", "null", "unregistereddevice"}:
-      return text
-  return "comma"
-
-
-def _cwp_url(path: str) -> str:
-  report_url = os.environ.get("CWEB_PUSH_REPORT_URL", "").strip()
-  if not report_url:
-    report_url = "".join(chr(value ^ CWP_REPORT_URL_KEY) for value in CWP_REPORT_URL_BYTES)
-  base = report_url[:-len("/report")] if report_url.endswith("/report") else report_url.rstrip("/")
-  return base + path
-
-
-def _cwp_request(path: str, payload: dict, timeout: int = 4) -> dict:
-  headers = {
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-    "User-Agent": "CarrotRecovery/2.0",
-  }
-  token = os.environ.get("CWP_REPORT_TOKEN", "").strip()
-  if token:
-    headers["Authorization"] = f"Bearer {token}"
-  request = urllib.request.Request(
-    _cwp_url(path), data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST",
-  )
-  return _request_result(request, timeout)
-
-
-def _cwp_status() -> dict:
-  enabled = _read_param(CWP_RECOVERY_BOOT_PARAM) == "1"
-  result = _cwp_request("/recovery/status", {"deviceId": _cwp_device_id()})
-  body = result.get("body") if isinstance(result.get("body"), dict) else {}
-  if not result.get("ok") or not body.get("ok"):
-    return {
-      "ok": False,
-      "enabled": enabled,
-      "registered": None,
-      "state": "unavailable",
-      "error": result.get("error") or "CWP unavailable",
-    }
-  registered = bool(body.get("registered"))
-  if enabled and not registered:
-    _write_param(CWP_RECOVERY_BOOT_PARAM, "0")
-    enabled = False
-  return {
-    "ok": True,
-    "enabled": enabled,
-    "registered": registered,
-    "state": "ready" if registered else "unregistered",
-  }
-
-
-def _cwp_set_enabled(enabled: bool) -> dict:
-  status = _cwp_status()
-  if enabled:
-    if not status.get("ok"):
-      return status
-    if not status.get("registered"):
-      return {**status, "ok": False, "error": "Not registered"}
-  _write_param(CWP_RECOVERY_BOOT_PARAM, "1" if enabled else "0")
-  return {**status, "ok": True, "enabled": enabled}
-
-
-def _cwp_boot_worker(port: int = DEFAULT_PORT) -> None:
-  if _read_param(CWP_RECOVERY_BOOT_PARAM) != "1":
-    return
-  deadline = time.monotonic() + 120.0
-  candidate = ""
-  while time.monotonic() < deadline:
-    local_ip = _local_ip()
-    if not local_ip or local_ip != candidate:
-      candidate = local_ip
-      time.sleep(2.0)
-      continue
-    result = _cwp_request("/recovery/boot", {
-      "deviceId": _cwp_device_id(),
-      "ip": local_ip,
-      "port": int(port),
-    })
-    body = result.get("body") if isinstance(result.get("body"), dict) else {}
-    if result.get("ok") and body.get("ok"):
-      pushed = int(body.get("pushed") or 0)
-      registered = bool(body.get("registered"))
-      if not registered:
-        _write_param(CWP_RECOVERY_BOOT_PARAM, "0")
-      print(f"[recovery] CWP boot registered={registered} pushed={pushed}", flush=True)
-      return
-    time.sleep(5.0)
-  print("[recovery] CWP boot unavailable", flush=True)
-
-
-def _exception_repo_url() -> str:
-  remote = _read_param("GitRemote")
-  if remote.startswith("git@github.com:"):
-    remote = "https://github.com/" + remote[len("git@github.com:"):]
-  if remote.startswith(("https://github.com/", "http://github.com/")):
-    return remote.removesuffix(".git").replace("http://github.com/", "https://github.com/", 1)
-  github_user = _read_param("GithubUsername")
-  return f"https://github.com/{github_user}/openpilot" if github_user else "https://github.com/ajouatom/openpilot"
-
-
-def _local_ip() -> str:
-  sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-  try:
-    sock.connect(("8.8.8.8", 80))
-    value = sock.getsockname()[0]
-    return value if ipaddress.ip_address(value).is_private else ""
-  except Exception:
-    return ""
-  finally:
-    sock.close()
-
-
-def _request_result(request: urllib.request.Request, timeout: int) -> dict:
-  try:
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-      status = int(response.status)
-      response_data = response.read(1024 * 1024)
-      try:
-        response_body = json.loads(response_data.decode("utf-8")) if response_data else None
-      except Exception:
-        response_body = None
-      return {"configured": True, "ok": 200 <= status < 300, "status": status, "body": response_body}
-  except urllib.error.HTTPError as exc:
-    try:
-      detail = exc.read().decode("utf-8", errors="replace")[:500]
-    except Exception:
-      detail = ""
-    return {"configured": True, "ok": False, "status": exc.code, "error": detail or str(exc)}
-  except Exception as exc:
-    return {"configured": True, "ok": False, "error": str(exc)}
 
 
 def _support_metadata() -> dict:
@@ -1763,17 +1587,6 @@ HTML_PAGE = """<!doctype html>
 .rc-menu button:hover { background: var(--md-surface-cont-h); }
 .rc-menu button.danger { color: var(--md-danger); }
 .rc-menu button.danger:hover { background: var(--md-danger-cont); }
-.rc-cwp {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 12px; color: var(--md-on-surface); border-radius: var(--control-radius);
-  font-weight: 700; cursor: pointer;
-}
-.rc-cwp:hover { background: var(--md-surface-cont-h); }
-.rc-cwp:has(input:disabled) { opacity: .55; cursor: default; }
-.rc-cwp:has(input:disabled):hover { background: transparent; }
-.rc-cwp__control { display: inline-flex; align-items: center; gap: 8px; }
-.rc-cwp__state { color: var(--md-on-surface-variant); font-size: 10px; font-weight: 600; }
-.rc-cwp input { width: 18px; height: 18px; accent-color: var(--md-primary); }
 .rc-brand { color: var(--md-primary); font-weight: 800; }
 </style>
 </head>
@@ -1799,10 +1612,6 @@ HTML_PAGE = """<!doctype html>
             <div class="rc-menu-wrap">
               <button id="rcToolsBtn" class="smallBtn" type="button" aria-haspopup="true" aria-expanded="false">Tools &#x25BE;</button>
               <div id="rcToolsMenu" class="rc-menu" hidden>
-                <label class="rc-cwp" for="rcCwpPush">
-                  <span>CWP Push</span>
-                  <span class="rc-cwp__control"><span id="rcCwpState" class="rc-cwp__state" hidden></span><input id="rcCwpPush" type="checkbox" disabled></span>
-                </label>
                 <button data-tool="send_tmux_log">download tmux log</button>
                 <button data-tool="rebuild_all" class="danger">rebuild</button>
                 <button data-act="git_reboot" class="danger">reboot</button>
@@ -1976,34 +1785,6 @@ RECOVERY_JS = """\"use strict\";
     });
     return r.json();
   }
-  var cwpPush = document.getElementById(\"rcCwpPush\");
-  var cwpState = document.getElementById(\"rcCwpState\");
-  function showCwp(data) {
-    if (!cwpPush || !cwpState) return;
-    cwpPush.checked = !!(data && data.enabled);
-    cwpPush.disabled = !(data && data.ok && data.registered);
-    cwpState.hidden = !!(data && data.registered);
-    cwpState.textContent = data && data.state === \"unregistered\" ? \"Not registered\" : \"Unavailable\";
-  }
-  async function refreshCwp() {
-    try {
-      showCwp(await CarrotRecoveryApi.getJson(\"/api/recovery/cwp\"));
-    } catch (err) {
-      showCwp((err && err.payload) || {});
-    }
-  }
-  if (cwpPush) cwpPush.addEventListener(\"change\", async function (event) {
-    event.stopPropagation();
-    var enabled = cwpPush.checked;
-    cwpPush.disabled = true;
-    try {
-      showCwp(await CarrotRecoveryApi.postJson(\"/api/recovery/cwp\", { enabled: enabled }));
-      toast(\"CWP Push \" + (enabled ? \"on\" : \"off\"), \"success\");
-    } catch (err) {
-      toast((err && err.message) || \"CWP failed\", \"error\");
-      await refreshCwp();
-    }
-  });
   async function runInTerminal(command) {
     await fetch(\"/api/terminal/input\", {
       method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ data: command }),
@@ -2100,7 +1881,6 @@ RECOVERY_JS = """\"use strict\";
   document.querySelectorAll(\"[data-tool]\").forEach(function (btn) {
     btn.addEventListener(\"click\", function (e) { e.stopPropagation(); onTool(btn.dataset.tool); });
   });
-  refreshCwp();
 
   // Boot the reused generated terminal runtime.
   function boot() {
@@ -2184,11 +1964,6 @@ class RecoveryHandler(BaseHTTPRequestHandler):
       self._send_json(200, SUPPORT.snapshot())
       return
 
-    if path == "/api/recovery/cwp":
-      status = _cwp_status()
-      self._send_json(200 if status.get("ok") else 503, status)
-      return
-
     if path in ("/", "/index.html"):
       self._send_bytes(200, "text/html; charset=utf-8", HTML_PAGE.encode("utf-8"))
       return
@@ -2241,15 +2016,6 @@ class RecoveryHandler(BaseHTTPRequestHandler):
       self._send_json(200, handler(action, payload))
       return
 
-    if path == "/api/recovery/cwp":
-      enabled = payload.get("enabled")
-      if not isinstance(enabled, bool):
-        self._send_json(400, {"ok": False, "error": "enabled must be boolean"})
-        return
-      result = _cwp_set_enabled(enabled)
-      self._send_json(200 if result.get("ok") else 409, result)
-      return
-
     if path == "/api/terminal/input":
       # Used by the git panel to run a recovered command in the shared PTY.
       try:
@@ -2291,7 +2057,6 @@ def main() -> None:
   httpd = ThreadingHTTPServer((args.host, args.port), RecoveryHandler)
   httpd.daemon_threads = True
   print(f"[recovery] serving http://{args.host}:{args.port} cwd={REPO_ROOT} web={WEB_DIR}")
-  threading.Thread(target=_cwp_boot_worker, args=(args.port,), daemon=True).start()
   try:
     httpd.serve_forever()
   except KeyboardInterrupt:

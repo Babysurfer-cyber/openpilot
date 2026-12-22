@@ -253,19 +253,22 @@ class CarController(CarControllerBase):
     )
 
   def _update_blinker_kick(self, CC, CS, now_nanos):
-    """ATC turn-signal request (modelV2.meta.atcBlinker: 1 left, 2 right) -> SPAS1/SPAS2 (+ APRK UDS) frames."""
+    """ATC or Bluetooth remote turn-signal request (modelV2.meta.atcBlinker / remoteBlinker: 1 left, 2 right) ->
+    SPAS1/SPAS2 (+ APRK UDS) frames. The remote is the driver's button: it comes first and needs no engagement."""
     if self.blinker_kick is None:
       return []
     if not self.blinker_kick.configured:
       # sends nothing; answers the status/test menu with why the flag was withheld on this start
       return self.blinker_kick.update(now_nanos, self.frame, CS, blinker_kick.OFF, False, False, (False, False, False))
-    atc = int(getattr(CS.MD.meta, 'atcBlinker', 0)) if getattr(CS, 'MD_valid', False) else 0
-    request = blinker_kick.LEFT if atc == 1 else blinker_kick.RIGHT if atc == 2 else blinker_kick.OFF
+    meta = CS.MD.meta if getattr(CS, 'MD_valid', False) else None
+    remote = int(getattr(meta, 'remoteBlinker', 0))
+    side = remote or int(getattr(meta, 'atcBlinker', 0))
+    request = blinker_kick.LEFT if side == 1 else blinker_kick.RIGHT if side == 2 else blinker_kick.OFF
     engaged = bool(CC.enabled or CC.latActive)
     stopped = engaged and CS.out.vEgo < blinker_kick.HOLD_STOP_SPEED
     left_lamp, right_lamp, lamp_valid, _ = read_blinker_feedback(CS, now_nanos)
     return self.blinker_kick.update(now_nanos, self.frame, CS, request, engaged, stopped,
-                                    (left_lamp, right_lamp, lamp_valid))
+                                    (left_lamp, right_lamp, lamp_valid), driver_request=remote in (1, 2))
 
   def update(self, CC, CS, now_nanos):
 

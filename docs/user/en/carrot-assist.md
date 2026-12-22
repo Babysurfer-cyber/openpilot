@@ -154,7 +154,7 @@ Keep the CarrotAssist web interface active, either beneath the small voice overl
 
 Voice changes support device-defined integer settings with valid bounds and increments. All supported settings, including driving settings, can be changed while driving on a clear change command. Only initial authorization requires stationary/disengaged state. Each setting retains its existing activation timing; some require a restart. An explicit integer such as “set it to 240” is preserved within the allowed range. A button increment of 5 and minimum of 1 do not force 240 to become 241. Relative calculations are rounded to the nearest integer without an extra confirmation question for a clear command. Restricted settings such as disabling driver monitoring are excluded.
 
-Setting history identifies changes made by the voice assistant. Follow each setting's instructions when a restart is required. Direct indicator control, drive analysis and driving-record uploads remain unsupported. Separate Tools permission enables tmux diagnostic upload requests.
+Setting history identifies changes made by the voice assistant. Follow each setting's instructions when a restart is required. Direct indicator control, drive analysis and driving-record uploads remain unsupported. The tmux diagnostic log can be stored on the device but is never uploaded.
 
 ## Driving commands in the same conversation — experimental
 
@@ -196,7 +196,6 @@ This requires relay 0.7.0 and matching device code. Android 0.2.0 remains compat
 | “Run GitPull” | Explains the effect and starts the existing job after confirmation. Reboot is a separate request. |
 | “Reboot the device”, “Rebuild everything” | Requests the operation after confirmation. Rebuild and calibration reset include reboot. |
 | “Back up settings” | Creates a backup on the device after confirmation. Download it from Tools on the phone. |
-| “Send the tmux diagnostic log to the server” | Confirms the transfer and requests upload through the existing Carrot upload service. This is not a driving-record upload. |
 | “Save the diagnostic log” | Captures tmux to a local device file without server upload. |
 | “Start/stop screen recording” | Confirms and sets the requested recording state. Does not claim a recording file has been created. |
 | “Delete all screen recordings”, “Delete all driving logs” | Confirms the full deletion scope before starting. Deletion cannot be undone. |

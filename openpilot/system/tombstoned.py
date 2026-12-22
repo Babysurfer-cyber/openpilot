@@ -142,7 +142,7 @@ def report_tombstone_apport(fn):
 
 def main() -> NoReturn:
   # Independent of carrot_man and Sentry's upstream-only reporting policy.
-  # Capture and HTTP run in separate diagnostic threads, never in manager.
+  # Capture runs in a separate diagnostic thread, never in manager. Reports stay on the device.
   from openpilot.system.manager.process_crash import start_crash_reporting
   start_crash_reporting()
   should_report = sentry.init(sentry.SentryProject.SELFDRIVE_NATIVE)

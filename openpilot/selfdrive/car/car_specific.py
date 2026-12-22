@@ -6,6 +6,7 @@ from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.hyundai.interface import ENABLE_BUTTONS as HYUNDAI_ENABLE_BUTTONS
 from opendbc.car.hyundai.carstate import PREV_BUTTON_SAMPLES as HYUNDAI_PREV_BUTTON_SAMPLES
 
+from openpilot.selfdrive.carrot.bluetooth.model import BLUETOOTH_CANCEL
 from openpilot.selfdrive.selfdrived.events import Events, ET
 
 from openpilot.common.params import Params
@@ -191,6 +192,9 @@ class CarSpecificEvents:
         events.add(EventName.pcmDisable)
 
 
+    # The Bluetooth remote's cancel is the driver's button on PCM cruise too.
+    if self.CP.pcmCruise and CS.activateCruise == BLUETOOTH_CANCEL and CS_prev.activateCruise != BLUETOOTH_CANCEL:
+      events.add(EventName.buttonCancel)
     if not self.CP.pcmCruise:
       if CS.activateCruise > 0 and CS_prev.activateCruise <= 0:
         if not events.contains(ET.NO_ENTRY):

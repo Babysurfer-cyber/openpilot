@@ -30,6 +30,8 @@ def make_helper():
   helper.camera_pending = False
   helper.button_prev = ButtonType.unknown
   helper.button_cnt = 0
+  helper.bluetooth_commands = SimpleNamespace(read=lambda allowed: None, is_repeat=False)
+  helper._bluetooth_command = None
   helper.carrot_cmd_index = helper.carrot_cmd_index_last = 0
   helper.carrot_cmd = helper.carrot_arg = ""
   helper.autoCruiseControl_cancel_timer = 0
@@ -263,7 +265,7 @@ def test_vturn_automatic_exit_uses_tracked_auto_speed_not_initial_backup():
   helper.v_lead_kph = 30
   helper._paddle_mode = 0
   helper._paddle_decel_active = False
-  helper._prepare_buttons = lambda _cs, speed: (speed, 0, False)
+  helper._prepare_buttons = lambda _cs, speed, _remote=None: (speed, 0, False)
   helper._carrot_command = lambda speed, button, is_long: (speed, button, is_long)
   helper._update_cruise_state = lambda _cs, _cc, speed: speed
 
@@ -305,7 +307,7 @@ def make_carrot_exit_helper():
   helper._v_cruise_kph_at_brake = 0
   helper._paddle_mode = 0
   helper._paddle_decel_active = False
-  helper._prepare_buttons = lambda _cs, speed: (speed, 0, False)
+  helper._prepare_buttons = lambda _cs, speed, _remote=None: (speed, 0, False)
   helper._carrot_command = lambda speed, button, is_long: (speed, button, is_long)
   helper._update_cruise_state = lambda _cs, _cc, speed: speed
   return helper
@@ -376,7 +378,7 @@ def test_lfa_toggle_restores_saved_op_target_without_adding_speed_increment():
   helper.prev_carrot_active = True
   helper._carrot_auto_shadow_target = 95
   helper._v_cruise_kph_at_brake = 100  # Old brake backup must not win.
-  helper._prepare_buttons = lambda _cs, speed: (speed, ButtonType.lfaButton, False)
+  helper._prepare_buttons = lambda _cs, speed, _remote=None: (speed, ButtonType.lfaButton, False)
   result = helper._update_cruise_buttons(CS, CC, 0)
   assert result == pytest.approx(95)
   assert not helper.carrot_cruise_active
@@ -404,7 +406,7 @@ def test_plus_or_lfa_restore_keeps_high_4a3_selection(button):
   helper.auto_prev_limit = 80.
   helper.auto_source_high = True
   helper.auto_speed_offset = 10.
-  helper._prepare_buttons = lambda _cs, speed: (speed, button, False)
+  helper._prepare_buttons = lambda _cs, speed, _remote=None: (speed, button, False)
   assert helper._update_cruise_buttons(CS, CC, 40.) == pytest.approx(80.)
   assert helper.auto_source_high is True
   assert not helper._auto_mode_manual_speed_change
