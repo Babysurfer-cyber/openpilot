@@ -29,6 +29,7 @@ from openpilot.common.reboot import spawn_reboot
 from openpilot.common.rebuild_request import request_full_rebuild
 from openpilot.common.repo_update import RepoBusyError, child_lock_kwargs, repo_lock
 from openpilot.system.hardware import HARDWARE
+from openpilot.system.ui.lib.wifi_record import read_record as read_wifi_record
 
 from ...config import PARAMS_BACKUP_PATH
 from ...services.auto_update import clear_recovered_git_ref_error
@@ -66,6 +67,9 @@ def capture_tmux_log_sync() -> Tuple[int, str]:
   os.makedirs(os.path.dirname(TMUX_LOG_PATH), exist_ok=True)
   with open(TMUX_LOG_PATH, "w", encoding="utf-8") as f:
     f.write(proc.stdout or "")
+    record = read_wifi_record()
+    if record:
+      f.write(f"\n===== Wi-Fi record =====\n{record}")
   return 0, ""
 
 

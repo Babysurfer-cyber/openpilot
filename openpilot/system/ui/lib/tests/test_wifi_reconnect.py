@@ -26,6 +26,8 @@ class Wifi:
     wm._connections = {ssid: f'/{ssid}' for ssid in saved}
     wm._tethering_ssid = 'weedle-1234'
     wm._last_reconnect_check, wm._idle_since, wm._reconnecting, wm._reconnect_tried = 0., None, False, set()
+    self.scans = []
+    wm._record, wm._hidden_frequencies = SimpleNamespace(scan=lambda *args: self.scans.append(args)), []
     wm._get_access_points = lambda: {ssid: [AccessPoint(ssid, '', strength, 0, 0, 0, '')] for ssid, strength in in_range.items()}
     wm._get_connection_settings = lambda path: self.settings[path]
 
@@ -51,6 +53,20 @@ def test_saved_network_in_range_is_activated_after_the_delay(monkeypatch):
   assert wifi.step(2 * RECONNECT_CHECK_SECONDS) == ['/Home'] and wifi.wm._reconnecting
   assert wifi.wm._user_epoch == 0 and wifi.wm._wifi_state == WifiState()  # the signals update the state
   assert wifi.step(RECONNECT_DELAY_SECONDS + RECONNECT_CHECK_SECONDS) == ['/Home', '/Home']  # keeps trying
+
+
+def test_every_list_goes_into_the_record_without_our_own_hotspot(monkeypatch):
+  wifi = Wifi(monkeypatch, ['Home', 'weedle-1234'], {'Neighbour': 90})
+  wifi.wm._hidden_frequencies = [5745]
+  assert wifi.step(RECONNECT_DELAY_SECONDS + RECONNECT_CHECK_SECONDS) == []
+  aps, hidden, saved = wifi.scans[0]
+  assert list(aps) == ['Neighbour'] and hidden == [5745] and saved == ['Home']
+
+
+def test_no_record_when_networkmanager_gives_no_list(monkeypatch):
+  wifi = Wifi(monkeypatch, ['Home'], {})
+  wifi.wm._get_access_points = lambda: None
+  assert wifi.step(60) == [] and wifi.scans == []
 
 
 def test_strongest_first_then_the_others(monkeypatch):

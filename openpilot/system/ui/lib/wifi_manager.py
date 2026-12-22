@@ -26,6 +26,7 @@ from openpilot.system.ui.lib.networkmanager import (NM, NM_WIRELESS_IFACE, NM_80
                                                     NM_SETTINGS_IFACE, NM_CONNECTION_IFACE, NM_DEVICE_IFACE,
                                                     NM_DEVICE_TYPE_WIFI, NM_ACTIVE_CONNECTION_IFACE,
                                                     NM_IP4_CONFIG_IFACE, NM_PROPERTIES_IFACE, NMDeviceState, NMDeviceStateReason)
+from openpilot.system.ui.lib.wifi_record import WifiRecord
 
 try:
   from openpilot.common.params import Params
@@ -124,6 +125,7 @@ class AccessPoint:
   wpa_flags: int
   rsn_flags: int
   ap_path: str
+  frequency: int = 0  # MHz
 
   @classmethod
   def from_dbus(cls, ap_props: dict[str, tuple[str, Any]], ap_path: str) -> "AccessPoint":
@@ -142,6 +144,7 @@ class AccessPoint:
       wpa_flags=wpa_flags,
       rsn_flags=rsn_flags,
       ap_path=ap_path,
+      frequency=int(ap_props.get('Frequency', ('u', 0))[1]),
     )
 
 
@@ -193,6 +196,9 @@ class WifiManager:
     self._idle_since: float | None = None  # when the wifi device was first seen without a connection
     self._reconnecting = False  # the current attempt was started by _reconnect_saved_network, not by the user
     self._reconnect_tried: set[str] = set()
+    self._record = WifiRecord()
+    self._recorded_ssid: str | None = None  # the connection already in the record
+    self._hidden_frequencies: list[int] = []  # access points without a name in the last list
     self._callback_queue: list[Callable] = []
 
     self._tethering_ssid = "weedle"
@@ -397,6 +403,7 @@ class WifiManager:
         while len(state_q):
           new_state, previous_state, change_reason = state_q.popleft().body
 
+          self._record.state(new_state, previous_state, change_reason)
           self._handle_state_change(new_state, previous_state, change_reason)
 
   def _handle_state_change(self, new_state: int, prev_state: int, change_reason: int):
@@ -548,7 +555,10 @@ class WifiManager:
       return
     self._idle_since = now
 
-    strengths = {ssid: max(ap.strength for ap in aps) for ssid, aps in (self._get_access_points() or {}).items()
+    access_points = self._get_access_points()
+    if access_points is not None:
+      self._record.scan(access_points, self._hidden_frequencies, self._saved_ssids())
+    strengths = {ssid: max(ap.strength for ap in aps) for ssid, aps in (access_points or {}).items()
                  if ssid in self._connections and ssid != self._tethering_ssid}
     if self._reconnect_tried.issuperset(strengths):
       self._reconnect_tried.clear()
@@ -570,6 +580,28 @@ class WifiManager:
         cloudlog.warning(f"Failed to activate a saved connection: {reply}")
       return
 
+  def _saved_ssids(self) -> list[str]:
+    return [ssid for ssid in list(self._connections) if ssid != self._tethering_ssid]
+
+  def _record_connection(self):
+    # Write down the channel once per connection
+    wifi_state = self._wifi_state
+    if wifi_state.status != ConnectStatus.CONNECTED:
+      self._recorded_ssid = None
+    if wifi_state.status != ConnectStatus.CONNECTED or wifi_state.ssid in (None, self._tethering_ssid, self._recorded_ssid):
+      return
+    self._recorded_ssid = wifi_state.ssid
+
+    frequency = 0
+    wifi_addr = DBusAddress(self._wifi_device, bus_name=NM, interface=NM_WIRELESS_IFACE)
+    reply = self._router_main.send_and_get_reply(Properties(wifi_addr).get('ActiveAccessPoint'))
+    if reply.header.message_type != MessageType.error and reply.body[0][1] != '/':
+      ap_addr = DBusAddress(reply.body[0][1], bus_name=NM, interface=NM_ACCESS_POINT_IFACE)
+      reply = self._router_main.send_and_get_reply(Properties(ap_addr).get('Frequency'))
+      if reply.header.message_type != MessageType.error:
+        frequency = int(reply.body[0][1])
+    self._record.connected(wifi_state.ssid, frequency, self._saved_ssids())
+
   def _network_scanner(self):
     while not self._exit:
       connected = self._wifi_state.status == ConnectStatus.CONNECTED
@@ -583,6 +615,10 @@ class WifiManager:
         self._reconnect_saved_network()
       except Exception:
         cloudlog.exception("Failed to reconnect to a saved network")
+      try:
+        self._record_connection()
+      except Exception:
+        cloudlog.exception("Failed to record the Wi-Fi connection")
       time.sleep(1 / 2.)
 
   def _wait_for_wifi_device(self):
@@ -948,6 +984,7 @@ class WifiManager:
     ap_paths = wifi_props_reply.body[0].get('AccessPoints', ('ao', []))[1]
 
     aps: dict[str, list[AccessPoint]] = {}
+    hidden_frequencies: list[int] = []
 
     for ap_path in ap_paths:
       ap_addr = DBusAddress(ap_path, NM, interface=NM_ACCESS_POINT_IFACE)
@@ -961,6 +998,7 @@ class WifiManager:
       try:
         ap = AccessPoint.from_dbus(ap_props.body[0], ap_path)
         if ap.ssid == "":
+          hidden_frequencies.append(ap.frequency)
           continue
 
         if ap.ssid not in aps:
@@ -971,6 +1009,7 @@ class WifiManager:
         # catch all for parsing errors
         cloudlog.exception(f"Failed to parse AP properties for {ap_path}")
 
+    self._hidden_frequencies = hidden_frequencies
     return aps
 
   def _update_networks(self, block: bool = True):

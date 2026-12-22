@@ -31,6 +31,12 @@
   it back from carrot-wip. Cut-in detection and slowing are unchanged. The
   event, its sound entry and cutin_alert.py stay for logs and the replay tool.
 
+- 2026-12-22: The owner's car hotspot is not in C3X's Wi-Fi list after a reboot
+  until it is switched off and on; the cause is unknown. wifi_record.py writes
+  when a saved network came into range and on which channel to
+  /data/log/wifi_record.txt; the web's "capture tmux" adds it to tmux.log. Keep
+  names, addresses and passwords out of it. Remove it once the cause is found.
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests
