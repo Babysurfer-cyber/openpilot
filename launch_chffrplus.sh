@@ -217,14 +217,11 @@ function agnos_init {
       return 1
     fi
 
-    if python3 -c "import jeepney" > /dev/null 2>&1; then
-      echo "jeepney already installed."
-    else
-      echo "Installing the AGNOS updater UI dependency."
-      if ! python3 -m pip install --target "$PYDEPS" --upgrade --timeout 15 --retries 2 jeepney; then
-        show_agnos_update_failure "The updater UI dependency could not be installed. Check the network, then retry."
-        return 1
-      fi
+    # AGNOS 12 has no jeepney, and Wi-Fi is usually not connected yet this early in the boot.
+    # Install the bundled wheel; the updater UI itself waits for the network.
+    if ! ensure_python_package jeepney jeepney 1; then
+      show_agnos_update_failure "The bundled updater UI dependency (jeepney) could not be installed."
+      return 1
     fi
 
     local AGNOS_UI_LOG="/data/agnos-updater-ui.log"
