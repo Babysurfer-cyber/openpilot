@@ -4,10 +4,17 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-# ms-xy1.0: only the comma 3X (QCOM) legacy adapter of sunnypilot's model_adapters.py. Every C3X bundle in the
-# sunnypilot model list carries its own camera warps, so the native/chestnut adapters and warp files are left out.
+# ms-xy1.0: the comma 3X (QCOM) adapters of sunnypilot's model_adapters.py; the chestnut (external GPU) paths are left out.
+#   LegacyModelAdapter: the bundle carries its own camera warps next to the policy (most of the model list).
+#   NativeTinygradAdapter: the newest models (Cheddar, Chronos) are one 'run' part that keeps its own history; the
+#   camera warps come from modeld_v2/models and are fused in front of it (frame_fusion.py).
+import codecs
+import io
+
 import numpy as np
 
+from openpilot.sunnypilot.modeld_v2.frame_fusion import SPLIT_FRAMES, host_shapes, pack_layout
+from openpilot.sunnypilot.modeld_v2.helpers import _MetadataUnpickler
 from openpilot.sunnypilot.modeld_v2.input_queues import (POLICY_INPUTS, derive_frame_skip,
                                                          make_split_input_queues, make_supercombo_input_queues)
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
@@ -123,7 +130,90 @@ class LegacyModelAdapter:
     return self.run_policy(**{k: self.input_queues[k] for k in POLICY_INPUTS if k in self.input_queues}, warped=warped)
 
 
+class NativeTinygradAdapter:
+  def __init__(self, jits, cam_w, cam_h, host_frames=False):
+    self.is_native = True
+    self.host_frames = host_frames  # as in LegacyModelAdapter: copy each frame into a device buffer
+    self.input_specs = jits['input_specs']
+    self.model_device = self.input_specs['new_img'][2]
+    self._combined_model_type = 'supercombo'
+    self._policy_slices_list = []
+    self._policy_keys = []
+    self._has_on_policy = False
+    self.policy_output_slices = {}
+
+    metadata = jits['metadata']
+    self.input_shapes = {name: (shape, np.dtype(dtype)) for name, (shape, dtype, _) in self.input_specs.items()}
+    self.state_pairs = {name: f'next_{name}' for name in self.input_shapes if f'next_{name}' in metadata['output_shapes']}
+    encoded = codecs.decode(metadata['metadata']['output_slices'].encode(), 'base64')
+    self.vision_output_slices = _MetadataUnpickler(io.BytesIO(encoded)).load()
+
+    stride, y_height, uv_height, _ = get_nv12_info(cam_w, cam_h)
+    self.warp_frame_size = stride * (y_height + uv_height)
+    self._vision_input_names = ['img', 'big_img']
+    self._road_key, self._wide_key = self._vision_input_names
+
+    self.run_model = jits['run']
+    self.split = [name for name in SPLIT_FRAMES if name in self.run_model.input_names]
+    if len(self.split) != len(SPLIT_FRAMES):
+      raise ValueError('sunnypilot camera warp without split frames')
+    self.input_queues = {name: Tensor(np.zeros(shape, dtype=dtype), device=self.model_device).realize()
+                         for name, (shape, dtype) in self.input_shapes.items() if name in self.state_pairs}
+    shapes = host_shapes({name: shape for name, (shape, _) in self.input_shapes.items()}, self.state_pairs)
+    offsets, packed = pack_layout(shapes, 0)
+    self.packed_input = np.zeros(packed, dtype=np.uint8)
+    self.host = Tensor(self.packed_input, device='NPY')
+    self.numpy_inputs = {name: np.ndarray(shape, dtype=np.float32, buffer=self.packed_input, offset=offsets[name])
+                         for name, shape in ({'tfm': (2, 3, 3)} | shapes).items()}
+    self._desire_key = next((key for key in self.numpy_inputs if key.startswith('desire')), 'desire')
+    self.frame_inputs = {}
+    self._frame_buffers = {}
+    self._host_sources = {}
+    self._blob_cache = {}
+    self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize()
+                    for name, (shape, dtype, device) in jits['output_specs'].items()}
+
+  def get_dummy_inputs(self):
+    dummy_frames = {key: np.zeros(self.warp_frame_size, dtype=np.uint8) for key in self._vision_input_names}
+    transforms = {key: np.eye(3, dtype=np.float32) for key in self._vision_input_names}
+    dummy_inputs = {key: np.zeros(value.shape, dtype=value.dtype) for key, value in self.numpy_inputs.items() if key != 'tfm'}
+    return dummy_frames, transforms, dummy_inputs
+
+  def copy_frames(self, bufs):
+    for key, name in ((self._road_key, 'frame'), (self._wide_key, 'big_frame')):
+      if key not in bufs:
+        continue
+      frame = np.frombuffer(bufs[key].data if hasattr(bufs[key], 'data') else bufs[key], dtype=np.uint8)
+      source_key = (key, frame.ctypes.data)
+      if self.host_frames:
+        if name not in self._frame_buffers:
+          self._frame_buffers[name] = Tensor(np.zeros(self.warp_frame_size, dtype=np.uint8), device=self.model_device).contiguous().realize()
+        if source_key not in self._host_sources:
+          self._host_sources[source_key] = Buffer('NPY', self.warp_frame_size, opaque=frame[:self.warp_frame_size])
+        self._frame_buffers[name].uop.buffer.copy_from(self._host_sources[source_key])
+        self.frame_inputs[name] = self._frame_buffers[name]
+        continue
+      if source_key not in self._blob_cache:
+        self._blob_cache[source_key] = Tensor.from_blob(frame.ctypes.data, (self.warp_frame_size,), dtype='uint8', device=self.model_device)
+      self.frame_inputs[name] = self._blob_cache[source_key]
+
+  def reset_warmup_buffers(self):
+    self.packed_input[:] = 0
+    self.frame_inputs.clear()
+    self._blob_cache.clear()
+    self._host_sources.clear()
+    for key in self.state_pairs:  # a copy: a tensor op here would compile a kernel
+      history = self.input_queues[key].uop.buffer
+      history.copy_from(Buffer('NPY', history.nbytes, opaque=np.zeros(history.nbytes, np.uint8)))
+
+  def run(self):
+    self.run_model(host=self.host, **self.input_queues, **self.frame_inputs, output_buffers=self.outputs)
+    for name, next_name in self.state_pairs.items():
+      self.input_queues[name], self.outputs[next_name] = self.outputs[next_name], self.input_queues[name]
+    return self.outputs['outputs']
+
+
 def get_model_adapter(jits, cam_w, cam_h, model_device, queue_device, warp_device, host_frames=False):
   if 'input_specs' in jits:
-    raise ValueError('native (chestnut) sunnypilot models are not supported on the comma 3X')
+    return NativeTinygradAdapter(jits, cam_w, cam_h, host_frames=host_frames)
   return LegacyModelAdapter(jits, cam_w, cam_h, model_device, queue_device, warp_device, host_frames=host_frames)

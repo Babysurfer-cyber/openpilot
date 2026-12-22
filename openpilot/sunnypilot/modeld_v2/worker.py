@@ -60,11 +60,12 @@ def main():
   from openpilot.sunnypilot.modeld_v2 import sp_runtime
   sp_runtime.activate(os.environ.get('SP_RUNTIME_DIR') or None)
   import numpy as np
+  from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
   from openpilot.sunnypilot.modeld_v2.helpers import load_model
   from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 
   device = os.environ.get('SP_DEVICE', 'CPU')
-  jits = load_model(str(artifact))
+  jits = load_model(str(artifact), extend=fused_with_warp(width, height, os.environ.get('SP_WARP_DIR')))
   warp_device = jits['metadata'].get('warp_dev', device) if device == 'QCOM' else device
   adapter = get_model_adapter(jits, width, height, device, device, warp_device, host_frames=True)
 
@@ -72,8 +73,11 @@ def main():
   frames, transforms, inputs = adapter.get_dummy_inputs()
   for name, value in inputs.items():
     adapter.numpy_inputs[name][:] = value
-  adapter.numpy_inputs['tfm'][:] = transforms[adapter._road_key]
-  adapter.numpy_inputs['big_tfm'][:] = transforms[adapter._wide_key]
+  if adapter.is_native:
+    adapter.numpy_inputs['tfm'][:] = [transforms[adapter._road_key], transforms[adapter._wide_key]]
+  else:
+    adapter.numpy_inputs['tfm'][:] = transforms[adapter._road_key]
+    adapter.numpy_inputs['big_tfm'][:] = transforms[adapter._wide_key]
   adapter.copy_frames(frames)
   counts = [int(np.prod(part.shape)) for part in output_parts(adapter.run())]
   adapter.reset_warmup_buffers()
@@ -103,7 +107,7 @@ def main():
       frame_views = {key: np.ndarray((adapter.warp_frame_size,), np.uint8, buffer=shared, offset=frame_offsets[key]) for key in frame_keys}
       output_views = [np.ndarray((spec['count'],), np.float32, buffer=shared, offset=spec['offset']) for spec in outputs]
       info = {'size': total, 'layout': layout, 'frames': frame_offsets, 'frame_size': adapter.warp_frame_size,
-              'outputs': outputs, 'model_type': adapter._combined_model_type,
+              'outputs': outputs, 'model_type': adapter._combined_model_type, 'native': adapter.is_native,
               'vision_slices': slices_json(adapter.vision_output_slices),
               'policy_slices': [slices_json(slices) for slices in adapter._policy_slices_list],
               'policy_keys': list(adapter._policy_keys), 'has_on_policy': bool(adapter._has_on_policy),

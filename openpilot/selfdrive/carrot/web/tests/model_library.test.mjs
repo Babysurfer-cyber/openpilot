@@ -19,7 +19,7 @@ function setupDocument() {
   globalThis.document = { getElementById: id => elements.get(id), createElement: tag => new Element(tag) };
   return { root: elements.get('externalModelLibrary'), editor: elements.get('modelLibraryEditor'), elements };
 }
-const library = { internal: 'Scarab', internal_models: { cd210: 'CD210', scarab: 'Scarab', 'k-model': 'K-model Nav' },
+const library = { internal: 'Scarab', internal_models: { scarab: 'Scarab', 'k-model': 'K-model Nav' },
   internal_noo: ['k-model'], internal_effective: 'scarab', internal_selected: 'scarab', internal_failed: false };
 function save(t) {
   const old = { document: globalThis.document, postJson: globalThis.postJson, getJson: globalThis.getJson };
@@ -32,8 +32,8 @@ test('summary and dialog show only the built-in models with Scarab selected', t 
   globalThis.getJson = async () => ({ library });
   renderLibrary(library);
   const select = editor.querySelector('select');
-  assert.deepEqual(select.children.map(x => x.value), ['cd210', 'scarab', 'k-model']);
-  assert.deepEqual(select.children.map(x => x.textContent), ['CD210', 'Scarab', 'K-model Nav · NOO supported']);
+  assert.deepEqual(select.children.map(x => x.value), ['scarab', 'k-model']);
+  assert.deepEqual(select.children.map(x => x.textContent), ['Scarab', 'K-model Nav · NOO supported']);
   assert.equal(select.value, 'scarab');
   assert.equal(root.querySelector('strong').textContent, 'Scarab');
   assert.equal(root.querySelector('p').textContent, 'Driving model Scarab');
@@ -57,16 +57,16 @@ test('selection saves the next boot model and keeps the in-flight choice across 
   };
   renderLibrary(library, true);
   const choice = editor.querySelector('select');
-  choice.value = 'cd210';
+  choice.value = 'k-model';
   const saving = choice.events.change();
   renderLibrary({ ...library, internal_failed: false });
   assert.ok(choice.disabled);
   assert.equal(editor.querySelector('select'), choice);
-  finish({ library: { ...library, internal_selected: 'cd210' } });
+  finish({ library: { ...library, internal_selected: 'k-model' } });
   await saving;
-  assert.deepEqual(calls, [{ url: '/api/model/library', body: { action: 'select_internal', model: 'cd210' } }]);
-  assert.equal(editor.querySelector('select').value, 'cd210');
-  assert.match(root.querySelector('p').textContent, /Scarab → CD210/);
+  assert.deepEqual(calls, [{ url: '/api/model/library', body: { action: 'select_internal', model: 'k-model' } }]);
+  assert.equal(editor.querySelector('select').value, 'k-model');
+  assert.match(root.querySelector('p').textContent, /Scarab → K-model Nav/);
   assert.ok(editor.children.some(x => x.textContent === 'Saved. Restart comma to apply.'));
 });
 
@@ -76,7 +76,7 @@ test('failed selection restores the saved choice', async t => {
   globalThis.postJson = async () => { throw new Error('offline'); };
   renderLibrary(library, true);
   const choice = editor.querySelector('select');
-  choice.value = 'cd210';
+  choice.value = 'k-model';
   await choice.events.change();
   assert.equal(editor.querySelector('select').value, 'scarab');
   assert.ok(!editor.querySelector('select').disabled);
@@ -119,10 +119,9 @@ const ACK = 'This project uses software from Haibin Wen and SUNNYPILOT LLC and i
 const models = {
   effective: 'scarab', effective_name: 'Scarab', pending: 'scarab', pending_name: 'Scarab', selected: 'scarab',
   choices: [
-    { id: 'cd210', name: 'CD210', noo: false, downloaded: true },
     { id: 'scarab', name: 'Scarab', noo: false, downloaded: true },
     { id: 'k-model', name: 'K-model Nav', noo: true, downloaded: true },
-    { id: 'sunnypilot:a1', name: 'sunnypilot · Model A', noo: false, downloaded: true },
+    { id: 'sunnypilot:a1', name: 'SC Model', noo: false, downloaded: true },
     { id: 'sunnypilot:b2', name: 'sunnypilot · Model B', noo: false, downloaded: false },
   ],
   downloading: '', downloading_name: '', failed: false, sunnypilot_missing: false, acknowledgment: ACK,
@@ -140,15 +139,15 @@ test('sunnypilot models are listed with the license notice and save for the next
   };
   renderLibrary({ ...library, models }, true);
   const choice = editor.querySelector('select');
-  assert.deepEqual(choice.children.map(x => x.value), ['cd210', 'scarab', 'k-model', 'sunnypilot:a1', 'sunnypilot:b2']);
-  assert.deepEqual(choice.children.slice(3).map(x => x.textContent), ['sunnypilot · Model A', 'sunnypilot · Model B · download']);
+  assert.deepEqual(choice.children.map(x => x.value), ['scarab', 'k-model', 'sunnypilot:a1', 'sunnypilot:b2']);
+  assert.deepEqual(choice.children.slice(2).map(x => x.textContent), ['SC Model', 'sunnypilot · Model B · download']);
   assert.ok(editor.children.some(x => x.textContent === ACK));
   choice.value = 'sunnypilot:b2';
   await choice.events.change();
   assert.deepEqual(calls, [{ action: 'select_internal', model: 'sunnypilot:b2' }]);
   const saved = editor.querySelector('select');
   assert.equal(saved.value, 'sunnypilot:b2');
-  assert.equal(saved.children[4].textContent, 'sunnypilot · Model B');
+  assert.equal(saved.children[3].textContent, 'sunnypilot · Model B');
   assert.match(root.querySelector('p').textContent, /Scarab → sunnypilot · Model B/);
   assert.ok(editor.children.some(x => x.textContent === 'Downloading Model B'));
 });

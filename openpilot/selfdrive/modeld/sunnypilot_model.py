@@ -6,6 +6,7 @@ get_action_from_model and fill_model_msg, and does what sunnypilot's own ModelSt
 adapter: desire rising edge, extra host inputs, output parsing and the recurrent host buffers.
 """
 import json
+import math
 import mmap
 import os
 from pathlib import Path
@@ -77,6 +78,7 @@ class SunnypilotModelState:
       self.policy_keys = info['policy_keys']
       self.has_on_policy = info['has_on_policy']
       self.desire_key = info['desire_key']
+      self.native = info['native']
       self.vision_input_names = (info['road_key'], info['wide_key'])
       self.input_shapes = {name: [self.frame_size] for name in self.vision_input_names}
       self._check_outputs()
@@ -85,16 +87,25 @@ class SunnypilotModelState:
       raise
 
   def _check_contract(self, info):
-    if info['frame_size'] != get_nv12_info(*self.camera_size)[3] or set(info['frames']) != {info['road_key'], info['wide_key']}:
+    stride, y_height, uv_height, buffer_size = get_nv12_info(*self.camera_size)
+    # The warp of a native model reads the picture only; the older ones take the whole camera buffer.
+    frame_size = stride * (y_height + uv_height) if info['native'] else buffer_size
+    if info['frame_size'] != frame_size or set(info['frames']) != {info['road_key'], info['wide_key']}:
       raise ValueError('sunnypilot worker camera contract mismatch')
     if info['model_type'] not in MODEL_TYPES or len(info['outputs']) != 1 + len(info['policy_slices']):
       raise ValueError('sunnypilot worker output contract mismatch')
     if (info['model_type'] == 'supercombo') != (not info['policy_slices']):
       raise ValueError('sunnypilot worker output contract mismatch')
-    for name in ('tfm', 'big_tfm', info['desire_key']):
+    transforms = {'tfm': [2, 3, 3]} if info['native'] else {'tfm': [3, 3], 'big_tfm': [3, 3]}
+    if info['native'] and 'light_tfm' in info['layout']:
+      transforms['light_tfm'] = [1, 3, 3]
+    for name, shape in transforms.items():
+      if info['layout'].get(name, {}).get('shape') != shape:
+        raise ValueError('sunnypilot worker input contract mismatch')
+    for name in (*transforms, info['desire_key']):
       if info['layout'].get(name, {}).get('dtype') != 'float32':
         raise ValueError('sunnypilot worker input contract mismatch')
-    if info['layout'][info['desire_key']]['shape'] != [self.constants.DESIRE_LEN]:
+    if math.prod(info['layout'][info['desire_key']]['shape']) != self.constants.DESIRE_LEN:
       raise ValueError('sunnypilot worker desire contract mismatch')
 
   def _check_outputs(self):
@@ -173,13 +184,18 @@ class SunnypilotModelState:
         copy_camera_frame(self.frames[name], bufs[name], *self.camera_size)
       desire = np.asarray(inputs['desire_pulse'], np.float32).copy()
       desire[0] = 0
-      self.views[self.desire_key][:] = np.where(desire - self.prev_desire > .99, desire, 0)
+      self.views[self.desire_key].reshape(-1)[:] = np.where(desire - self.prev_desire > .99, desire, 0)
       self.prev_desire[:] = desire
       for name in HOST_INPUTS:
         if name in self.views:
           self.views[name][:] = inputs.get(name, 0)
-      self.views['tfm'][:] = transforms[self.vision_input_names[0]].reshape(3, 3)
-      self.views['big_tfm'][:] = transforms[self.vision_input_names[1]].reshape(3, 3)
+      road, wide = (transforms[name].reshape(3, 3) for name in self.vision_input_names)
+      if self.native:
+        self.views['tfm'][:] = road, wide
+        if 'light_tfm' in self.views:
+          self.views['light_tfm'][:] = transforms['light'].reshape(3, 3)
+      else:
+        self.views['tfm'][:], self.views['big_tfm'][:] = road, wide
       results = self._infer()
     except BaseException:
       self.close()

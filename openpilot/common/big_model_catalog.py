@@ -1,7 +1,8 @@
 """Internal driving model selection, frozen for the entire device boot.
 
-ms-xy1.0 runs the models built into the C3X: Scarab (default), K-model Nav and CD210,
-or the downloaded sunnypilot model that sunnypilot/models/manager.py made active.
+ms-xy1.0 runs the models built into the C3X: Scarab (default) and K-model Nav, or the
+downloaded sunnypilot model that sunnypilot/models/manager.py made active. CD210 is not a
+choice; it stays built in for the boots where the chosen model can't start.
 External eGPU/Jetson models are gone. The setting is deliberately separate from
 loaded model status: saving a choice never changes a running model.
 """
@@ -15,12 +16,18 @@ import tempfile
 
 INTERNAL = {'cd210': 'CD210', 'scarab': 'Scarab', 'k-model': 'K-model Nav'}
 INTERNAL_NOO = ('k-model',)   # internal models that take navigation (NOO) inputs
-INTERNAL_DEFAULT = 'scarab'   # ms-xy1.0: Scarab by default; a Scarab or K-model that fails to build or load falls back to CD210
+INTERNAL_DEFAULT = 'scarab'   # ms-xy1.0: Scarab by default; a model that fails to build or load falls back to CD210
+INTERNAL_FALLBACK = 'cd210'   # runs only after such a failure, never offered as a choice
+CHOICES = {key: name for key, name in INTERNAL.items() if key != INTERNAL_FALLBACK}
 # ms-xy1.0: the active sunnypilot download (Params ModelManager_ActiveBundle), frozen with its bundle for the boot.
 # A missing download falls back to the default at launch; a failed load falls back to CD210 like the others.
 SUNNYPILOT = 'sunnypilot'
 SUNNYPILOT_SELECTOR_VERSION = 21  # sunnypilot/models/helpers.py REQUIRED_JSON_VERSION
-
+# The driver's sunnypilot models, offered next to the built-in ones (sunnypilot/models/selection.py): manifest ref -> name
+PINNED_SUNNYPILOT = {
+  'e4a4b4b1adf2d19fedab4d195faa382b061fa754': 'SC Model',     # January 08, 2026
+  'cc2fd49db586d9d01ef97d90a0fb98cbe11f92c2': 'Chronos 1.1',  # December 02, 2026
+}
 
 _LOCK = threading.RLock()
 
@@ -80,16 +87,20 @@ def boot_id():
 
 
 def selectable(key):
-  return isinstance(key, str) and (key in INTERNAL or key == SUNNYPILOT)
+  return isinstance(key, str) and (key in CHOICES or key == SUNNYPILOT)
+
+
+def runnable(key):
+  return selectable(key) or key == INTERNAL_FALLBACK
 
 
 def internal_id(*, pending=False):
   if pending:
     key = read_json(storage() / 'internal-selection.json').get('selected')
-  else:
-    boot = read_json(storage() / 'boot-selection.json')
-    key = boot.get('internal') if boot.get('boot') == boot_id() else None
-  return key if selectable(key) else INTERNAL_DEFAULT
+    return key if selectable(key) else INTERNAL_DEFAULT  # also a CD210 choice saved before ms-xy1.0 dropped it
+  boot = read_json(storage() / 'boot-selection.json')
+  key = boot.get('internal') if boot.get('boot') == boot_id() else None
+  return key if runnable(key) else INTERNAL_DEFAULT
 
 
 @synchronized
@@ -104,8 +115,8 @@ def internal_failed():
   # Never retry a failed worker on every modeld restart during this boot.
   path = storage() / 'boot-selection.json'
   boot = read_json(path)
-  if boot.get('boot') == boot_id() and boot.get('internal') in ('scarab', 'k-model', SUNNYPILOT):
-    atomic_json(path, {**boot, 'internal': 'cd210', 'internal_failed': True})
+  if boot.get('boot') == boot_id() and selectable(boot.get('internal')):
+    atomic_json(path, {**boot, 'internal': INTERNAL_FALLBACK, 'internal_failed': True})
 
 
 @synchronized
@@ -113,7 +124,7 @@ def freeze_boot():
   # Launch freezes the pending choice once per boot, before modeld starts.
   path = storage() / 'boot-selection.json'
   value = read_json(path)
-  if value.get('boot') != boot_id() or not selectable(value.get('internal')):
+  if value.get('boot') != boot_id() or not runnable(value.get('internal')):
     value = {'boot': boot_id(), 'internal': internal_id(pending=True)}
     atomic_json(path, value)
   return value['internal']
@@ -171,10 +182,15 @@ def freeze_sunnypilot(info):
   return info
 
 
+def sunnypilot_name(ref, name=''):
+  """The name shown for a sunnypilot model, the same in the choices, on the driving border and in the settings."""
+  return PINNED_SUNNYPILOT.get(ref) or (f'sunnypilot · {name}' if name else 'sunnypilot')
+
+
 def display_name(key):
   if key == SUNNYPILOT:
     info = sunnypilot_bundle()
-    return f"sunnypilot · {info['name']}" if info else 'sunnypilot'
+    return sunnypilot_name(info['ref'], info['name']) if info else 'sunnypilot'
   return INTERNAL.get(key, INTERNAL[INTERNAL_DEFAULT])
 
 

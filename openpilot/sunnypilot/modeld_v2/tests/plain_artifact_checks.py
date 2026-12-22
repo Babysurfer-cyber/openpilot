@@ -5,8 +5,8 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 # ms-xy1.0: sunnypilot's TestPlainArtifact (modeld_v2/tests/test_plain_artifact.py) as a script, because the pinned
-# sunnypilot tinygrad must be the only tinygrad in its process. test_plain_artifact.py runs it. The fused-frame and
-# compile_warp cases are left out with the code they tested: downloaded models here carry their own warps.
+# sunnypilot tinygrad must be the only tinygrad in its process. test_plain_artifact.py runs it. The compile_warp
+# case is left out with the code it tested; test_sunnypilot_model.py covers the fused camera warps (frame_fusion.py).
 #   python -m openpilot.sunnypilot.modeld_v2.tests.plain_artifact_checks <empty work directory>
 import dataclasses
 import inspect

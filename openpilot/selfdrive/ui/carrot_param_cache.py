@@ -84,7 +84,7 @@ class RealtimeUiParamSnapshot:
 
 
 def running_model_name() -> str:
-  """The driving model this boot runs (Scarab, K-model Nav, CD210 or 'sunnypilot · name')."""
+  """The driving model this boot runs (Scarab, K-model Nav, a sunnypilot model, or CD210 after a failed start)."""
   from openpilot.common import big_model_catalog as catalog
   return catalog.display_name(catalog.internal_id())
 
