@@ -414,7 +414,6 @@ def test_device_display_cache_follows_service_receive_frames(hud_module):
     freeSpacePercent=55.0,
     memoryUsagePercent=20,
     cpuTempC=[40.0, 42.0],
-    cpuUsagePercent=[10.0, 20.0],
   )
   peripheral_state = SimpleNamespace(voltage=12_500)
 
@@ -464,7 +463,6 @@ def test_incomplete_device_info_is_retried(hud_module):
   device_state = SimpleNamespace(
     freeSpacePercent=55.0,
     memoryUsagePercent=20,
-    cpuUsagePercent=[10.0, 20.0],
   )
   peripheral_state = SimpleNamespace(voltage=12_500)
   fake_ui_state.sm = {
@@ -479,7 +477,6 @@ def test_incomplete_device_info_is_retried(hud_module):
   renderer._update_device_info()
   assert renderer._device_info_loaded is True
   assert renderer._cpu_temp == pytest.approx(41.0)
-  assert renderer._cpu_usage == pytest.approx(15.0)
   assert renderer._voltage == pytest.approx(12.5)
   assert renderer._cpu_temp_text == "41°C"
   assert renderer._memory_usage_text == "20%"
@@ -1463,20 +1460,16 @@ def _debug_renderer(module, level):
   renderer = object.__new__(module.HudRenderer)
   renderer._font_display = object()
   renderer._show_debug_ui = level
-  renderer._cpu_temp = 50.0
-  renderer._memory_usage = 40
-  renderer._device_debug_text = "MEM:40% DISK:61% CPU:12%,50°C"
   renderer._carrot_debug_text = "debug line"
   return renderer
 
 
 @pytest.mark.parametrize("level, expected", (
   (0, []),
-  (1, [("MEM:40% DISK:61% CPU:12%,50°C", 990, 2, 30, "white", "right_top", 3.0)]),
-  (2, [("MEM:40% DISK:61% CPU:12%,50°C", 990, 2, 30, "white", "right_top", 3.0),
-       ("debug line", 1000, 590, 25, "white", "right_bottom", 1.0)]),
+  (1, []),  # the ms-xy device line is removed
+  (2, [("debug line", 1000, 590, 25, "white", "right_bottom", 1.0)]),
 ))
-def test_show_debug_ui_levels_match_msxy_device_info_and_debug_line(hud_module, monkeypatch, level, expected):
+def test_show_debug_ui_draws_only_the_msxy_debug_line(hud_module, monkeypatch, level, expected):
   module, _ = hud_module
   renderer = _debug_renderer(module, level)
   calls = []
@@ -1484,30 +1477,6 @@ def test_show_debug_ui_levels_match_msxy_device_info_and_debug_line(hud_module, 
     (text, x, y, size, "white" if color == module.rl.WHITE else color, kwargs["align"], kwargs["border_width"])))
   renderer._draw_debug_info(module.rl.Rectangle(0, 0, 1000, 600))
   assert calls == expected
-
-
-@pytest.mark.parametrize("cpu_temp, memory, hot", ((85.0, 85, False), (85.5, 10, True), (20.0, 86, True)))
-def test_device_debug_text_turns_orange_like_msxy(hud_module, monkeypatch, cpu_temp, memory, hot):
-  module, _ = hud_module
-  renderer = _debug_renderer(module, 1)
-  renderer._cpu_temp = cpu_temp
-  renderer._memory_usage = memory
-  colors = []
-  monkeypatch.setattr(module, "draw_text_ui_style", lambda text, x, y, size, color, **kwargs: colors.append(color))
-  renderer._draw_debug_info(module.rl.Rectangle(0, 0, 1000, 600))
-  assert colors == [module.MSXY.ORANGE if hot else module.rl.WHITE]
-
-
-def test_device_debug_text_uses_msxy_free_space_and_averages(hud_module):
-  module, fake_ui_state = hud_module
-  renderer = object.__new__(module.HudRenderer)
-  fake_ui_state.sm = {
-    "deviceState": SimpleNamespace(freeSpacePercent=61.4, memoryUsagePercent=40, cpuTempC=[48.0, 52.0],
-                                   cpuUsagePercent=[10, 14, 0]),
-    "peripheralState": SimpleNamespace(voltage=12500),
-  }
-  renderer._update_device_info()
-  assert renderer._device_debug_text == "MEM:40% DISK:61% CPU:12%,50°C"
 
 
 class _SM:

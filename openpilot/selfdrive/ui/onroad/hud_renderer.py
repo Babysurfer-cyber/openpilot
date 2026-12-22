@@ -194,7 +194,6 @@ class HudRenderer(Widget):
     self._disp_timer = 0
 
     self._cpu_temp = 0.0
-    self._cpu_usage = 0.0
     self._memory_usage = 0
     self._free_space = 0.0
     self._voltage = 0.0
@@ -213,7 +212,6 @@ class HudRenderer(Widget):
     self._show_plot_mode = 0
     self._longitudinal_personality = 7
     self._show_debug_ui = 0
-    self._device_debug_text = ""
     self._carrot_debug_text = ""
 
   def _refresh_hud_params(self, now: float) -> None:
@@ -377,7 +375,7 @@ class HudRenderer(Widget):
            self._cruise_size, self._auto_text_hidden, self._turn_info.frame.key(), self._traffic_event.key())
     self._overlay.draw(rect, self._paint, key, enabled=state is not None and state.enabled,
                        urgent=state is not None and state.urgent)
-    # The debug texts change every frame, so they stay out of the cached layer.
+    # The debug text changes every frame, so it stays out of the cached layer.
     self._draw_debug_info(rect)
 
     # Input handling and the short speed-change popup remain at camera cadence.
@@ -517,7 +515,6 @@ class HudRenderer(Widget):
     loaded = True
 
     self._cpu_temp = 0.0
-    self._cpu_usage = 0.0
     self._memory_usage = 0
     self._free_space = 0.0
     self._voltage = 0.0
@@ -534,13 +531,6 @@ class HudRenderer(Widget):
           self._cpu_temp = sum(cpu_temps) / len(cpu_temps)
       except Exception:
         loaded = False
-
-      try:
-        cpu_usages = [float(v) for v in device_state.cpuUsagePercent if float(v) > 0]
-        if len(cpu_usages) > 0:
-          self._cpu_usage = sum(cpu_usages) / len(cpu_usages)
-      except Exception:
-        loaded = False
     except Exception:
       loaded = False
 
@@ -554,9 +544,6 @@ class HudRenderer(Widget):
     self._memory_usage_text = f"{self._memory_usage}%"
     self._disk_usage_text = f"{100 - self._free_space:.0f}%"
     self._voltage_text = f"{self._voltage:.1f}V"
-    # ms-xy drawDeviceInfo: DISK is freeSpacePercent, as ms-xy prints it.
-    self._device_debug_text = (f"MEM:{self._memory_usage}% DISK:{self._free_space:.0f}% " +
-                               f"CPU:{self._cpu_usage:.0f}%,{self._cpu_temp:.0f}°C")
     self._device_info_loaded = loaded
 
   def _update_carrot_debug_text(self, sm) -> None:
@@ -585,13 +572,11 @@ class HudRenderer(Widget):
       self._carrot_debug_text = ""
 
   def _draw_debug_info(self, rect: rl.Rectangle) -> None:
-    """ms-xy drawDeviceInfo (ShowDebugUI >= 1) and drawDebug (ShowDebugUI >= 2), drawn live over the cached HUD."""
-    if self._show_debug_ui <= 0:
-      return
-    if self._device_debug_text:
-      color = MSXY.ORANGE if (self._cpu_temp > 85.0 or self._memory_usage > 85) else rl.WHITE
-      self._text(self._device_debug_text, rect.x + rect.width - 10, rect.y + 2, 30, color, border=3.0,
-                 align="right_top")
+    """ms-xy drawDebug (ShowDebugUI >= 2), drawn live over the cached HUD.
+
+    The ms-xy device line (ShowDebugUI 1) is removed at the owner's request; ShowDeviceState still shows memory,
+    storage and the CPU temperature.
+    """
     if self._show_debug_ui > 1 and self._carrot_debug_text:
       self._text(self._carrot_debug_text, rect.x + rect.width, rect.y + rect.height - 10, 25, rl.WHITE,
                  border=1.0, align="right_bottom")

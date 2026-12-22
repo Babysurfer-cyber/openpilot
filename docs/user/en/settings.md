@@ -464,7 +464,7 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 
 | Section | Parameter | Title | Default | Range |
 |---|---|---|---:|---|
-| On-screen Info | `ShowDebugUI` | Show Debug Info | 1 | 0~2 (±1) |
+| On-screen Info | `ShowDebugUI` | Show Debug Info | 0 | 0~2 (±1) |
 |  | `ShowTpms` | Show TPMS Info | 1 | 0~3 (±1) |
 |  | `ShowPathEnd` | Show Path End | 1 | 0~1 (±1) |
 |  | `ShowDeviceState` | Show Device Info | 1 | 0~1 (±1) |
