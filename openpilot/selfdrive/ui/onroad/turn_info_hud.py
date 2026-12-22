@@ -1,6 +1,5 @@
 """ms-xy TurnInfoDrawer (carrot.cc): the compact CarrotNavi HUD at the top left (maneuver icon, distance, arrival
-time, remaining distance, route bar), the SafeGuiding 1 km traffic bar, the stock navigation's own 2 km traffic
-bar right below either of them, and the stock-navigation ATC box below the bars.
+time, remaining distance, route bar), the SafeGuiding 1 km traffic bar and the stock-navigation ATC box.
 
 update() runs on every UI frame, so the cluster lane blink (uiDebug.atcLaneDirection/atcIconVisible) follows the
 icon even on frames that reuse the HUD layer; draw() only paints the state of the last update. Display only.
@@ -44,7 +43,7 @@ VNAVI_TEXTURES = {vehicle_navi_hud.Icon.TURN_L: "_ic_turn_l", vehicle_navi_hud.I
 
 SAFE_W = 640
 SAFE_BAR_X = vehicle_navi_hud.SAFE_BAR_X + BAR_SIDE_MARGIN
-SAFE_BAR_OFFSET_Y = 43
+SAFE_BAR_Y_POS = vehicle_navi_hud.SAFE_BAR_Y + 43
 SAFE_FRESH_S = 3.0
 
 BOX_FILL = rl.Color(0, 0, 0, 120)
@@ -67,7 +66,6 @@ class RouteBar:
   segments: list[Segment] | None  # None: no valid traffic; the original progress is drawn
   atc_fraction: float | None = None
   safe_marks: bool = False
-  marks_m: tuple[int, ...] = ()
 
 
 @dataclass
@@ -93,7 +91,6 @@ class Frame:
   panel: CompactPanel | None = None
   safe_bar: RouteBar | None = None
   vnavi: VehicleNaviBox | None = None
-  vnavi_traffic: RouteBar | None = None
   lane_blink: AtcLaneBlink = field(default_factory=AtcLaneBlink)
   traffic_event_anchor: traffic_event_hud.Rect = traffic_event_hud.STOCK_BOX
   pulse: bool = False
@@ -102,7 +99,7 @@ class Frame:
     p, s, v = self.panel, self.safe_bar, self.vnavi
     return (None if p is None else (p.turn, p.show_icon, p.turn_distance_m, p.go_pos_dist_m, p.go_pos_time_s // 60,
                                     _bar_key(p.bar)),
-            _bar_key(s), _bar_key(self.vnavi_traffic),
+            _bar_key(s),
             None if v is None else (int(v.icon), v.show_icon, v.alpha, v.distance_m))
 
 
@@ -198,27 +195,7 @@ class TurnInfoHud:
       self._navigation(sm, now_s, width)
     except Exception:
       self.frame = Frame(pulse=self.frame.pulse)
-    try:
-      self.frame.vnavi_traffic = self._vehicle_navi_traffic(sm, width)
-    except Exception:
-      self.frame.vnavi_traffic = None
     return self.frame
-
-  @staticmethod
-  def _vehicle_navi_traffic(sm, width: float) -> RouteBar | None:
-    """The stock navigation's traffic ahead (carState, 0x4BA). It needs no CarrotNavi and no destination. Unknown
-    road is gray, and the bar stays while the stock navigation is live, so a horizon rebuild does not blink it."""
-    if width < MIN_WIDTH or not _alive_valid(sm, "carState"):
-      return None
-    cs = sm["carState"]
-    if not bool(cs.vehicleNaviTrafficValid):
-      return None
-    sections = vehicle_navi_hud.traffic_sections(int(cs.vehicleNaviTrafficLevel), float(cs.vehicleNaviTrafficLevelEnd),
-                                                 int(cs.vehicleNaviTrafficNextLevel), float(cs.vehicleNaviTrafficNextEnd))
-    scale = vehicle_navi_hud.TRAFFIC_BAR_SCALE_M
-    return RouteBar(route_progress.Snapshot(True, scale, 0, scale, 0.0),
-                    [Segment(float(start), float(length), level) for start, length, level in sections],
-                    marks_m=vehicle_navi_hud.TRAFFIC_BAR_MARKS_M)
 
   def _update_route_progress(self, sm) -> None:
     """Optional CarrotNM route congestion (display only), cleared on every update."""
@@ -409,7 +386,7 @@ class TurnInfoHud:
       segment.start_m, segment.length_m = clipped.start_m, clipped.length_m
     self._route_state = preview
     self.frame.safe_bar = self._route_bar(True)
-    # A stock-navigation turn sits below the bars, where it also is without them.
+    # A stock-navigation turn sits below the bar, where it also is without the bar.
     self._vehicle_navi_turn(sm, width)
 
   # ---- paint ----------------------------------------------------------------------------------------------------
@@ -419,22 +396,16 @@ class TurnInfoHud:
     frame = self.frame
     ox, oy = int(rect.x), int(rect.y)
     if frame.safe_bar is not None:
-      self._draw_traffic_box(painter, frame.safe_bar, ox, oy + vehicle_navi_hud.SAFE_BAR_Y, "1km" if is_metric else "0.6mi")
+      x, y = ox + vehicle_navi_hud.SAFE_BAR_X, oy + vehicle_navi_hud.SAFE_BAR_Y
+      bar_x, bar_y, bar_w = ox + SAFE_BAR_X, oy + SAFE_BAR_Y_POS, SAFE_W - 2 * BAR_SIDE_MARGIN
+      painter._rbox(x, y, SAFE_W, vehicle_navi_hud.SAFE_BAR_H, BOX_FILL, 30, 2, rl.WHITE)
+      self._draw_route_bar(painter, frame.safe_bar, bar_x, bar_y, bar_w)
+      painter._text("1km" if is_metric else "0.6mi", bar_x + bar_w, bar_y - 11, 22, rl.WHITE, border=2.0,
+                    align="right_bottom")
     if frame.panel is not None:
       self._draw_panel(painter, frame.panel, ox, oy, is_metric, korean)
-    if frame.vnavi_traffic is not None:
-      y = vehicle_navi_hud.TRAFFIC_BAR_Y if frame.panel is None else PANEL_Y + PANEL_H + vehicle_navi_hud.SAFE_BAR_GAP
-      label = f"{'순정' if korean else 'OEM'} {'2km' if is_metric else '1.2mi'}"
-      self._draw_traffic_box(painter, frame.vnavi_traffic, ox, oy + y, label)
     if frame.vnavi is not None:
       self._draw_vehicle_navi(painter, frame.vnavi, ox, oy, is_metric)
-
-  def _draw_traffic_box(self, painter, bar: RouteBar, ox: int, y: int, label: str) -> None:
-    """A traffic bar of fixed length from the car, in its own box, with the length at its right end."""
-    bar_x, bar_y, bar_w = ox + SAFE_BAR_X, y + SAFE_BAR_OFFSET_Y, SAFE_W - 2 * BAR_SIDE_MARGIN
-    painter._rbox(ox + vehicle_navi_hud.SAFE_BAR_X, y, SAFE_W, vehicle_navi_hud.SAFE_BAR_H, BOX_FILL, 30, 2, rl.WHITE)
-    self._draw_route_bar(painter, bar, bar_x, bar_y, bar_w)
-    painter._text(label, bar_x + bar_w, bar_y - 11, 22, rl.WHITE, border=2.0, align="right_bottom")
 
   def _draw_panel(self, painter, panel: CompactPanel, ox: int, oy: int, is_metric: bool, korean: bool) -> None:
     painter._rbox(ox + TBT_X, oy + PANEL_Y, PANEL_W, PANEL_H, BOX_FILL, 30, 2, rl.WHITE)
@@ -502,7 +473,6 @@ class TurnInfoHud:
       marks.append(bar.atc_fraction)
     if bar.safe_marks:
       marks.extend(mark_m / state.total_m for mark_m in route_progress.SAFE_PREVIEW_MARKS_M)
-    marks.extend(mark_m / state.total_m for mark_m in bar.marks_m)
     for fraction in marks:
       # Solid white line from the triangle's top (y - 25) across the bar.
       line_x = x + _lround(width * fraction)
