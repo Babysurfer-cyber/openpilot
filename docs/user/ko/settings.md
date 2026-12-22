@@ -466,7 +466,6 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 |---|---|---|---:|---|
 | 정보 표시 | `ShowDebugUI` | 디버그정보 표시 | 1 | 0~2 (±1) |
 |  | `ShowTpms` | TPMS정보 표시 | 1 | 0~3 (±1) |
-|  | `ShowDateTime` | 시간정보표시 | 1 | 0~3 (±1) |
 |  | `ShowPathEnd` | 패스끝표시 | 1 | 0~1 (±1) |
 |  | `ShowDeviceState` | 디바이스정보 표시 | 1 | 0~1 (±1) |
 |  | `ShowLaneInfo` | 차선정보 | 1 | -1~2 (±1) |
@@ -484,6 +483,7 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 |  | `ClusterHudOrientation` | 외부 HUD 화면 회전 | 0 | 0~3 (±1) |
 |  | `ClusterHudMirror` | 외부 HUD 미러 모드 | 0 | 0~1 (±1) |
 |  | `ClusterHudTheme` | 외부 HUD 테마 | 0 | 0~2 (±1) |
+|  | `ShowDateTime` | 외부 HUD 시계 표시 | 1 | 0~1 (±1) |
 |  | `ClusterNaviMapTheme` | 클러스터 내비 지도 테마 | 1 | 0~2 (±1) |
 |  | `ClusterNaviMapType` | 클러스터 내비 지도 종류 | 0 | 0~1 (±1) |
 |  | `ClusterNaviMapFps` | 클러스터 내비 지도 FPS | 1 | 0~3 (±1) |

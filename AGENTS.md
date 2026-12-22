@@ -11,6 +11,11 @@
   because the owner asked for it. Do not port it back from carrot-wip. The
   schema events impactDetected and impactDashcamReboot stay for old logs.
 
+- 2026-12-22: Two owner decisions for the onroad HUD that differ from ms-xy and
+  carrot-wip. The clock and date are removed; ShowDateTime now only controls
+  the external HUD clock. The APN box is blue only while the stock navigation
+  has a destination (vehicleNaviRouteActive, held 10 s).
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests

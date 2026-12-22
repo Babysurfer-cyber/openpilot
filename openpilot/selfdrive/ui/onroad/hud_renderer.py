@@ -22,7 +22,6 @@ SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 HUD_PARAM_REFRESH_INTERVAL = 1.0
-WEEKDAYS_KO = ("일", "월", "화", "수", "목", "금", "토")
 
 
 @dataclass(frozen=True)
@@ -186,7 +185,6 @@ class HudRenderer(Widget):
     self._door_open_last = False
     self._door_open_start = 0.0
     self._vehicle_route_until = 0.0
-    self._n_go_pos_dist = 0
     self._panel_max_x = 2160.0
     self._signal_display_reader = SignalDisplayReader()
     self._atc_enabled = False
@@ -211,7 +209,6 @@ class HudRenderer(Widget):
 
     self._hud_params_next_refresh_time = 0.0
     self._show_device_state = 0
-    self._show_date_time = 0
     self._show_tpms = 1
     self._show_plot_mode = 0
     self._longitudinal_personality = 7
@@ -219,17 +216,12 @@ class HudRenderer(Widget):
     self._device_debug_text = ""
     self._carrot_debug_text = ""
 
-    self._date_time_minute_key: tuple[int, int, int, int, int] | None = None
-    self._date_time_text = ""
-    self._date_text = ""
-
   def _refresh_hud_params(self, now: float) -> None:
     if now < self._hud_params_next_refresh_time:
       return
 
     try:
       show_device_state = ui_state.params.get_int("ShowDeviceState")
-      show_date_time = ui_state.params.get_int("ShowDateTime")
       show_tpms = ui_state.params.get_int("ShowTpms")
       show_plot_mode = ui_state.params.get_int("ShowPlotMode")
     except Exception:
@@ -245,7 +237,6 @@ class HudRenderer(Widget):
       personality_read_failed = True
 
     self._show_device_state = show_device_state
-    self._show_date_time = show_date_time
     self._show_tpms = show_tpms
     self._show_plot_mode = show_plot_mode
     self._longitudinal_personality = longitudinal_personality
@@ -347,10 +338,8 @@ class HudRenderer(Widget):
       mode = self._driving_mode_last
     try:
       road_name = str(sm['carrotMan'].szPosRoadName or "") if sm.alive['carrotMan'] else ""
-      self._n_go_pos_dist = int(sm['carrotMan'].nGoPosDist) if sm.alive['carrotMan'] else 0
     except Exception:
       road_name = ""
-      self._n_go_pos_dist = 0
     trigger = mode == 5 and self._driving_mode_last != 5
     if mode == 5:
       # The bell marks the cruise speed-change announcement; the log covers events with no new text.
@@ -419,9 +408,8 @@ class HudRenderer(Widget):
 
     self._plot_renderer.paint(rect, self._font_display)
 
-    self._draw_date_time(rect)
     self._draw_tpms(rect)
-    # ms-xy draws the navigation HUD after date/time and TPMS, whether or not cruise is available.
+    # ms-xy draws the navigation HUD after TPMS, whether or not cruise is available.
     self._turn_info.draw(self, rect, ui_state.is_metric, self._korean)
     self._traffic_event.draw(self, rect, self._turn_info.frame.traffic_event_anchor, self._korean, ui_state.is_metric)
     self._draw_lane_info_hud(rect)
@@ -974,32 +962,6 @@ class HudRenderer(Widget):
       text_color = rl.Color(120, 200, 255, 255)
     self._rbox(x, y, width, height, rl.Color(0, 0, 0, 195), height / 2.0, 2, _alpha(MSXY.GREY, 170))
     self._text(label, x + width / 2.0, y + height / 2.0, 42, text_color, border=0.0, align="center")
-
-  def _draw_date_time(self, rect: rl.Rectangle) -> None:
-    show_datetime = self._show_date_time
-    # Hidden during destination guidance so it never overlaps the top-left navigation HUD.
-    if show_datetime <= 0 or self._n_go_pos_dist > 0:
-      return
-
-    self._refresh_date_time_text(time.localtime())
-
-    x = int(rect.x + 170)
-    y = int(rect.y + 120)
-
-    if show_datetime in (1, 2):
-      self._text(self._date_time_text, x, y, 100, rl.WHITE)
-    if show_datetime in (1, 3):
-      self._text(self._date_text, x, y + 70, 60, rl.WHITE)
-
-  def _refresh_date_time_text(self, now: time.struct_time) -> None:
-    minute_key = (now.tm_year, now.tm_yday, now.tm_hour, now.tm_min, now.tm_isdst)
-    if minute_key == self._date_time_minute_key:
-      return
-
-    weekday = WEEKDAYS_KO[(now.tm_wday + 1) % 7]
-    self._date_time_text = time.strftime("%H:%M", now)
-    self._date_text = f"{time.strftime('%m-%d', now)}({weekday})"
-    self._date_time_minute_key = minute_key
 
   def _get_tpms_color(self, tpms: float) -> rl.Color:
     if tpms < 5 or tpms > 60:
