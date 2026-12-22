@@ -91,21 +91,3 @@ def test_a_choice_by_the_user_wins(monkeypatch):
     return settings(path)
   wifi.wm._get_connection_settings = user_taps
   assert wifi.step(RECONNECT_DELAY_SECONDS + RECONNECT_CHECK_SECONDS) == []
-
-
-@pytest.mark.parametrize("arrives, waited", [(0, 0), (3, 3)])
-def test_hotspot_on_boot_waits_for_its_profile(monkeypatch, arrives, waited):
-  wm = Wifi(monkeypatch, ['Home'], {}).wm
-  wm._exit, sleeps, started = False, [], []
-
-  def sleep(seconds):
-    sleeps.append(seconds)
-    if len(sleeps) == arrives:
-      wm._connections[wm._tethering_ssid] = '/hotspot'
-
-  if not arrives:
-    wm._connections[wm._tethering_ssid] = '/hotspot'
-  monkeypatch.setattr(wifi_manager.time, 'sleep', sleep)
-  wm.set_tethering_active = lambda active: started.append((active, wm._connections.get(wm._tethering_ssid)))
-  wm._start_tethering()
-  assert started == [(True, '/hotspot')] and len(sleeps) == waited

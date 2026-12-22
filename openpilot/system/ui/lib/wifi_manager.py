@@ -34,7 +34,6 @@ except Exception:
 
 TETHERING_IP_ADDRESS = "192.168.43.1"
 DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
-TETHERING_PROFILE_WAIT_SECONDS = 10.
 SIGNAL_QUEUE_SIZE = 10
 SCAN_PERIOD_SECONDS = 5
 BACKGROUND_SCAN_PERIOD_SECONDS = 5
@@ -158,8 +157,7 @@ class WifiState:
 
 
 class WifiManager:
-  def __init__(self, tethering_on_start: bool = False):
-    self._tethering_on_start = tethering_on_start
+  def __init__(self):
     self._networks: list[Network] = []  # an unsorted list of available Networks. a Network can be comprised of multiple APs
     self._active = True  # used to not run when not in settings
     self._exit = False
@@ -233,17 +231,7 @@ class WifiManager:
       self._tethering_password = self._get_tethering_password()
       cloudlog.debug("WifiManager initialized")
 
-      if self._tethering_on_start:
-        self._start_tethering()
-
     threading.Thread(target=worker, daemon=True).start()
-
-  def _start_tethering(self):
-    # A hotspot profile that was just added arrives by signal
-    deadline = time.monotonic() + TETHERING_PROFILE_WAIT_SECONDS
-    while self._tethering_ssid not in self._connections and time.monotonic() < deadline and not self._exit:
-      time.sleep(0.5)
-    self.set_tethering_active(True)
 
   def _init_wifi_state(self, block: bool = True):
     def worker():

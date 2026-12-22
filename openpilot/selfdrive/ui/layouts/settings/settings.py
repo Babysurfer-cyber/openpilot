@@ -2,14 +2,11 @@ import pyray as rl
 from dataclasses import dataclass
 from enum import IntEnum
 from collections.abc import Callable
-from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.developer import DeveloperLayout
 from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
 from openpilot.selfdrive.ui.layouts.settings.firehose import FirehoseLayout
 from openpilot.selfdrive.ui.layouts.settings.software import SoftwareLayout
 from openpilot.selfdrive.ui.layouts.settings.toggles import TogglesLayout
-from openpilot.selfdrive.ui.lib.prime_state import PrimeType
-from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -55,9 +52,7 @@ class SettingsLayout(Widget):
     self._current_panel = PanelType.DEVICE
 
     # Panel configuration
-    # HotspotOnBoot: this layout is built once, when the UI starts
-    wifi_manager = WifiManager(tethering_on_start=Params().get_int("HotspotOnBoot") > 0)
-    wifi_manager.set_ipv4_forward(ui_state.prime_state.get_type() in (PrimeType.NONE, PrimeType.LITE))
+    wifi_manager = WifiManager()
     wifi_manager.set_active(False)
 
     self._panels = {
