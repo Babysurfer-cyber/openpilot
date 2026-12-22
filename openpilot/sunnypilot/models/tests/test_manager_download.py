@@ -609,7 +609,7 @@ class TestModelFetcher(unittest.TestCase):
   def test_active_json_has_the_comma_3x_url(self):
     params = mock.MagicMock()
     ModelFetcher(params)
-    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.MODEL_URL}, block=True)
+    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.MODEL_URL})
 
   def test_matching_caches_are_used_without_fetch(self):
     fetcher = ModelFetcher(manifest_params({"bundles": [manifest_bundle("small", "aaa")]}))
