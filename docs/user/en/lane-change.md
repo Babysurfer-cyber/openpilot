@@ -153,7 +153,7 @@ With this option enabled on supported vehicles, a separate observer logs `manual
 
 `AtcLaneCountGate` (Lane count check before a lane change) first judges whether a lane in the same direction exists on the side ATC wants to move to. It gathers the lines and road edges the camera sees, the line types and the stock navigation lane count for about 2 seconds and turns them into a probability, so a briefly missing outer line or lane count does not lose the judgment at once. Shoulders, gore areas and oncoming lanes are not counted as lanes.
 
-The default `0` only logs the result; lane changes behave as before. `1` blocks the lane change when there is no lane on that side, and holds it while the judgment is uncertain or the map shows a one-lane road. Where a lane opens or ends, the judgment can be about 2 seconds late. It was checked against drive logs only; do not set `1` before validating it on the road.
+The default `0` only logs the result; lane changes behave as before. `1` blocks the lane change when there is no lane on that side, and holds it while the judgment is uncertain or the map shows a one-lane road. During fork guidance, such as a highway exit or split, the judgment is only logged, also at `1`: an exit lane opens right before the fork, where the judgment can come late. Where a lane opens or ends, the judgment can be about 2 seconds late. It was checked against drive logs only; do not set `1` before validating it on the road.
 
 ## Stock navigation routes and ATC
 

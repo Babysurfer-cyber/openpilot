@@ -19,7 +19,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import clas
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, MODE_APPROVAL, OvertakeState, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
-from openpilot.selfdrive.controls.lib.desire_lib.lane_number import AtcGateDropoutHold, LaneContext
+from openpilot.selfdrive.controls.lib.desire_lib.lane_number import AtcForkLaneRecord, AtcGateDropoutHold, LaneContext, gate_text
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
                                                                     atc_item, same_item)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
@@ -263,7 +263,8 @@ class DesireHelper:
     self.atc_turn_tracker = AtcTurnTracker()
     self.atc_turn_done_side = BLINKER_NONE
     # ATC 차선변경("atc left/right")의 옆 차로 판단(lane_number.LaneContext.atc_lane_gate). AtcLaneCountGate 0: 섀도
-    # (기록만, 기본), 1: 보류·차단이면 그 ATC 차선변경 요청과 깜빡이를 내지 않습니다.
+    # (기록만, 기본), 1: 보류·차단이면 그 ATC 차선변경 요청과 깜빡이를 내지 않습니다. 분기("fork left/right") 안내의
+    # 판단은 설정값과 무관하게 기록만 합니다(atc_fork_record).
     self.atcLaneCountGate = 0
     self.atc_lane_gate = ("", "")
     self.atc_lane_gate_event = ""
@@ -272,6 +273,7 @@ class DesireHelper:
     self.atc_lane_gate_drops = 0
     self.atc_lane_gate_was_open = False
     self.atc_gate_dropout = AtcGateDropoutHold()
+    self.atc_fork_record = AtcForkLaneRecord()
     self.autoTurnControlEnabled = False
     self.auto_overtake_state = 0  # 0: 없음, 1: 추월 대기, 2: 추월 중, 3: 복귀 대기
     self.auto_overtake_accel_state = OVERTAKE_ACCEL_IDLE
@@ -960,17 +962,20 @@ class DesireHelper:
     if judged and gate != self.atc_lane_gate and (gate[0] or self.atc_lane_gate[0]) and not reason_flicker:
       self.atc_lane_gate_log_frame = self.frame
       mode = "apply" if self.atcLaneCountGate == 1 else "shadow"
-      what = f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
-      self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: {what} | {self.lane_context.summary}"
+      self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: {gate_text(gate)} | {self.lane_context.summary}"
     elif (judged and self.atc_gate_dropout.holding and self.atc_gate_dropout.dropout_timer < DT_MDL * 1.5
           and self.frame - self.atc_lane_gate_log_frame >= 20):
       # 소실을 이어 준 시작 프레임만 기록합니다(1초에 한 번까지).
       self.atc_lane_gate_log_frame = self.frame
       mode = "apply" if self.atcLaneCountGate == 1 else "shadow"
-      kept = f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
       summary = self.lane_context.summary
-      self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: estimate dropout, kept {kept} | {summary}"
+      self.atc_lane_gate_event = f"ATC lane gate [{mode}] {atc_type_now}: estimate dropout, kept {gate_text(gate)} | {summary}"
     self.atc_lane_gate = gate
+    # 분기 안내("fork left/right")는 진출 차로가 새로 열리는 곳이라 설정값과 무관하게 판단을 기록만 합니다.
+    self.atc_fork_record.update(
+      atc_type_now in ("fork left", "fork right") and atc_st in (BLINKER_LEFT, BLINKER_RIGHT)
+      and not atc_executing and self.carrot_lane_change_count == 0,
+      atc_type_now, self.atc_item_now, atc_st, self.lane_context)
     atc_turn_lane_change_held = bool(gate[0] and self.atcLaneCountGate == 1 and atc_turn_type)
     if gate[0] and self.atcLaneCountGate == 1 and not atc_turn_type:
       atc_st, atc_enabled = BLINKER_NONE, False
@@ -1617,7 +1622,8 @@ class DesireHelper:
           and self.lane_change_atc_request and not ovt_enabled):
       # ATC는 일반 2차로 제한 없이 기존대로 동작합니다. 시작 시점의 물리 차로·버스전용차로 운영 상태만 기록합니다.
       direction = "left" if self.lane_change_direction == LaneChangeDirection.left else "right"
-      gate = f"{self.atc_lane_gate[0]}: {self.atc_lane_gate[1]}" if self.atc_lane_gate[0] else "ok"
+      judgment = self.atc_lane_gate if self.atc_fork_record.gate is None else self.atc_fork_record.gate
+      gate = gate_text(judgment) if judgment[0] else "ok"
       self.desireLog = (f"ATC lane change {direction} | {self.lane_context.summary} | gate {gate} | " +
                         self.bus_lane_schedule.summary)
     elif self.remote_signal.log_event:
@@ -1632,4 +1638,7 @@ class DesireHelper:
     elif self.auto_overtake.cancel_event and self.desireLog == desire_log_at_start:
       # 추월 취소 사유(IDLE에는 디버그 줄이 없음). 이번 프레임에 다른 기록(BSD 중단 등)이 있으면 그것을 남깁니다.
       self.desireLog = self.auto_overtake.cancel_event
+    elif self.atc_fork_record.event:
+      # 위의 기록과 겹치면 다음 프레임에 남깁니다.
+      self.desireLog = self.atc_fork_record.take()
     return self.desire

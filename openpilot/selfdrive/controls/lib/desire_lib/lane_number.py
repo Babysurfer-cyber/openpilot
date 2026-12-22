@@ -54,6 +54,7 @@ lane change is held, never its turn signal.
   hold    a one-lane road (map), or neither a lane nor its absence is certain enough
   block   no lane on that side: a road edge, a shoulder, a gore area or oncoming lanes
   ""      the existing safety conditions (lines, BSD, lane width, steering, lamp) decide as before
+Fork guidance ("fork left/right") is judged too, but only recorded (AtcForkLaneRecord), also with AtcLaneCountGate 1.
 The gate evaluates the current estimate on each update. The CONFIRM_S confidence check is used by auto overtake.
 An estimate that turns uncertain for a moment keeps the judgment made just before it for up to
 ATC_GATE_DROPOUT_HOLD_S (AtcGateDropoutHold), for the same guidance item and side.
@@ -69,6 +70,7 @@ from openpilot.cereal import log
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
+from openpilot.selfdrive.controls.lib.desire_lib.atc_request import NO_ITEM, AtcItem, same_item
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import (BUS_LANE_HOLD_S, GENERAL_ROAD_LANE_MIN_WIDTH_M,
                                                                        LANE1_LINE_CONFIRM_S, LANE_MIN_WIDTH_M,
@@ -92,6 +94,7 @@ YELLOW_FLICKER_S = LANE1_LINE_CONFIRM_S  # a white line read as yellow for less 
 ATC_GATE_DROPOUT_HOLD_S = 1.0    # ATC lane gate: an estimate dropout keeps the previous judgment this long
 ATC_GATE_UNKNOWN_REASON = "lane beside ego unknown"
 ATC_GATE_DROPOUT_REASONS = (ATC_GATE_UNKNOWN_REASON,)
+ATC_FORK_RECORD_S = 1.0          # fork guidance: at most one record of the judgment in this time
 
 
 class BusLane(IntEnum):
@@ -495,6 +498,41 @@ class AtcGateDropoutHold:
     self.dropout_timer = 0.0
     self.last = gate
     return gate
+
+
+class AtcForkLaneRecord:
+  """The gate's judgment during fork guidance ("fork left/right": exits and splits). Record only, never a decision.
+
+  AtcLaneCountGate does not reach forks in either mode: the lane of an exit opens just before the fork and the estimate
+  sees it late (more than 3 s in one logged exit). The records tell how it does there. The first judgment of a guidance
+  item and every change of it are recorded, at most one per ATC_FORK_RECORD_S. A record waits in event until
+  DesireHelper logs it.
+  """
+  def __init__(self) -> None:
+    self.gate: tuple[str, str] | None = None   # this frame's judgment, None while no fork is judged
+    self.event = ""
+    self._item = NO_ITEM
+    self._recorded: tuple[int, tuple[str, str]] | None = None
+    self._timer = 0.0
+
+  def update(self, judged: bool, atc_type: str, item: AtcItem, side: int, context: "LaneContext") -> None:
+    self._timer = max(0.0, self._timer - DT_MDL)
+    self.gate = context.atc_lane_gate(side) if judged else None
+    if self.gate is None:
+      return
+    if not same_item(self._item, item):
+      self._item, self._recorded, self._timer = item, None, 0.0
+    if (side, self.gate) != self._recorded and self._timer <= 0.0:
+      self._recorded, self._timer = (side, self.gate), ATC_FORK_RECORD_S
+      self.event = f"ATC lane gate [record only] {atc_type}: {gate_text(self.gate)} | {context.summary}"
+
+  def take(self) -> str:
+    event, self.event = self.event, ""
+    return event
+
+
+def gate_text(gate: tuple[str, str]) -> str:
+  return f"{gate[0]}: {gate[1]}" if gate[0] else "evaluate"
 
 
 class LaneContext:

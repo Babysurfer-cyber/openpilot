@@ -4,6 +4,7 @@ The gate asks LaneSides (test_lane_sides.py) whether a lane exists on the side o
 the map (0x4B4 MAP_LANE_COUNT) always holds. An uncertain estimate holds, a side without a lane blocks.
 Log 00000dbd (06:31, stock navigation): "atc right" on a road whose map count was 1; the ATC lane change toward the
 right started and BSD canceled it.
+Fork guidance ("fork left/right") is judged the same way but only recorded, whatever the setting.
 
 Roads are the model's four lane lines and two road edges, lanes 3.5 m wide, ego centered.
 """
@@ -198,6 +199,114 @@ def test_turn_without_a_lane_change_keeps_its_turn_desire(make, side):
   rig.step(frames(1.))
   assert rig.helper.atc_blinker == (1 if side == 'left' else 2)
   assert rig.helper.maneuver_type == "turn" or side == 'left'  # the right edge is far: a turn, not a lane change
+
+
+# ───────────────────────── fork guidance: recorded, never applied ─────────────────────────
+
+FORK_RECORD = "ATC lane gate [record only] fork "
+
+
+def fork_logs(rig, side, seconds, dist=400):
+  guide(rig, side, dist=dist, atc_type=f"fork {side}")
+  rig.carrot.xTurnInfo = 3 if side == 'left' else 4
+  logs = []
+  for _ in range(frames(seconds)):
+    rig.torque_sign = 0
+    rig.step()
+    logs.append(rig.helper.desireLog)
+  return logs
+
+
+@pytest.mark.parametrize('apply', (0, 1))
+@pytest.mark.parametrize('side, road, count, text', [
+  ('right', P2, 3, 'evaluate'), ('left', P2, 3, 'evaluate'),
+  ('right', P2_LAST, 2, 'block: no lane on the right'), ('left', P1, 2, 'block: no lane on the left'),
+  ('right', P1_ALONE, 1, 'hold: one-lane road (map)')])
+def test_fork_judgment_is_recorded_once(make, apply, side, road, count, text):
+  """An open side is recorded too: whether it was right is what the records are for."""
+  rig = make(road, count, apply=apply)
+  rig.step(frames(CONFIRM_S + 0.5))
+  records = [e for e in fork_logs(rig, side, 3.) if e.startswith(FORK_RECORD)]
+  assert len(records) == 1
+  assert records[0].startswith(f"{FORK_RECORD}{side}: {text} | P")
+
+
+@pytest.mark.parametrize('side, road, count', [('right', P2, 3), ('right', P2_LAST, 2), ('right', P1, 1),
+                                               ('left', P1, 2), ('left', P2, 3)])
+def test_the_setting_does_not_reach_forks(make, side, road, count):
+  def run(apply):
+    rig = make(road, count, apply=apply)
+    rig.step(frames(CONFIRM_S + 0.5))
+    guide(rig, side, dist=400, atc_type=f"fork {side}")
+    rig.carrot.xTurnInfo = 3 if side == 'left' else 4
+    out = []
+    for i in range(frames(6.)):
+      rig.torque_sign = 0 if i < frames(3.) else (1 if side == 'left' else -1)
+      rig.step()
+      helper = rig.helper
+      out.append((helper.atc_blinker, helper.lane_change_state, helper.lane_change_direction, helper.desire))
+      assert helper.atc_lane_gate == ("", ""), "the gate itself stays out of forks"
+    return out
+  shadow = run(0)
+  assert run(1) == shadow
+  assert any(frame[0] == (1 if side == 'left' else 2) for frame in shadow), "the request and its lamp stay"
+
+
+def test_fork_records_changes_at_most_once_a_second(make):
+  rig = make(P2_LAST, 2)
+  rig.step(frames(CONFIRM_S + 0.5))
+  logs = fork_logs(rig, 'right', 1.5)
+  on_road(rig, P2, 3)                       # the exit lane opens
+  logs += fork_logs(rig, 'right', 4.)
+  records = [e for e in logs if e.startswith(FORK_RECORD)]
+  assert "block: no lane on the right" in records[0] and "right: evaluate" in records[-1]
+  assert len(records) <= 3                  # at most one uncertain moment in between
+  events = 0
+  for i in range(frames(4.)):               # a map count that flickers on every second frame
+    on_road(rig, P2, 1 if i // 2 % 2 else 3)
+    rig.step()
+    events += rig.helper.desireLog.startswith(FORK_RECORD)
+  assert 3 <= events <= 5
+
+
+def test_a_new_fork_is_recorded_again_and_other_guidance_is_not(make):
+  rig = make(P2, 3)
+  rig.step(frames(CONFIRM_S + 0.5))
+  assert sum(e.startswith(FORK_RECORD) for e in fork_logs(rig, 'right', 1., dist=400)) == 1
+  assert sum(e.startswith(FORK_RECORD) for e in fork_logs(rig, 'right', 1., dist=900)) == 1  # the next item
+  guide(rig, 'right', dist=300, atc_type="fork right prepare")
+  rig.step()
+  assert rig.helper.atc_fork_record.gate is None
+  guide(rig, 'right', dist=300)
+  rig.step()
+  assert rig.helper.atc_fork_record.gate is None and rig.helper.atc_fork_record.event == ""
+
+
+def test_fork_record_waits_for_a_free_log_frame(make):
+  rig = make(P2, 3)
+  rig.step(frames(CONFIRM_S + 0.5))
+  rig.helper.remote_signal.update, update = (lambda *a, **k: None), rig.helper.remote_signal.update
+  rig.helper.remote_signal.log_event = "Bluetooth remote"
+  assert not any(e.startswith(FORK_RECORD) for e in fork_logs(rig, 'right', 0.2))
+  rig.helper.remote_signal.log_event = ""
+  assert fork_logs(rig, 'right', 0.05)[0].startswith(FORK_RECORD)
+  rig.helper.remote_signal.update = update
+
+
+@pytest.mark.parametrize('count, text', [(3, 'ok'), (1, 'hold: one-lane road (map), merging space on the right')])
+def test_fork_lane_change_logs_its_judgment(make, count, text):
+  """The start of the lane change names the judgment of that moment: it used to say "gate ok" without one."""
+  rig = make(P2, count, apply=1)
+  rig.step(frames(CONFIRM_S + 0.5))
+  rig.state.steeringPressed, rig.state.steeringTorque = True, -1.
+  fork_logs(rig, 'right', 0.05)
+  for _ in range(frames(6.)):
+    rig.torque_sign = -1
+    rig.step()
+    if rig.helper.desireLog.startswith("ATC lane change right"):
+      break
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert f"| gate {text} |" in rig.helper.desireLog
 
 
 # ───────────────────────── lane width: general road vs highway ─────────────────────────
