@@ -134,6 +134,8 @@ Open either card directly under **ATC · Auto Turn** at the top of the first set
 
 With **ATC Settings Source** off, stock navigation follows General ATC values; with it on, dedicated stock-navigation values apply. Ordinary lane-change torque, delay, lane-line and BSD settings remain under **Driving → Steering → Lane Change**. See [ATC behavior and limits](lane-change.md).
 
+`AtcLaneCountGate` judges from the camera and the stock navigation lane count whether a lane exists on the side ATC wants to move to. The default `0` only logs. See [Judging the lane beside the car for ATC](lane-change.md).
+
 | Section | Parameter | Title | Default | Range |
 |---|---|---|---:|---|
 | General ATC | `AutoTurnControl` | ATC: AutoTurnControl | 0 | 0~3 (±1) |

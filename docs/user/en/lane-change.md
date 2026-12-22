@@ -149,6 +149,12 @@ Related: [Understanding Settings](settings.md) · [Cruise and Following Gap](cru
 
 With this option enabled on supported vehicles, a separate observer logs `manualBoundaryObservation` at most once per second to compare manual boundary-approach detection. It briefly remembers driver steering and records approach, hypothetical indication, retreat and tracking failures; it never requests lamps or steering. Observer predictions do not replace the actual indication gates. Clearance uses a provisional 0.9 m half-width, not measured tire contact or confirmed lane-change intent.
 
+## Judging the lane beside the car for ATC
+
+`AtcLaneCountGate` (Lane count check before a lane change) first judges whether a lane in the same direction exists on the side ATC wants to move to. It gathers the lines and road edges the camera sees, the line types and the stock navigation lane count for about 2 seconds and turns them into a probability, so a briefly missing outer line or lane count does not lose the judgment at once. Shoulders, gore areas and oncoming lanes are not counted as lanes.
+
+The default `0` only logs the result; lane changes behave as before. `1` blocks the lane change when there is no lane on that side, and holds it while the judgment is uncertain or the map shows a one-lane road. Where a lane opens or ends, the judgment can be about 2 seconds late. It was checked against drive logs only; do not set `1` before validating it on the road.
+
 ## Stock navigation routes and ATC
 
 `VehicleNaviRouteDrive` (vNAVI Route Driving) is OFF by default. It uses compatible stock TBT turn/fork guidance for ATC and builds a local route from map roads and the current instruction. It does not recover the entire stock route; ambiguous nearby parallel roads or branches suppress route synthesis. Connected external navigation and external destination guidance take priority.

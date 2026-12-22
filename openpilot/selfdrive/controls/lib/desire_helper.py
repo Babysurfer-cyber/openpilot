@@ -262,7 +262,7 @@ class DesireHelper:
     self.atcTurnBlinkerOff = 0
     self.atc_turn_tracker = AtcTurnTracker()
     self.atc_turn_done_side = BLINKER_NONE
-    # ATC 차선변경("atc left/right")의 차로수 판단(lane_number.LaneNumber.atc_lane_gate). AtcLaneCountGate 0: 섀도
+    # ATC 차선변경("atc left/right")의 옆 차로 판단(lane_number.LaneContext.atc_lane_gate). AtcLaneCountGate 0: 섀도
     # (기록만, 기본), 1: 보류·차단이면 그 ATC 차선변경 요청과 깜빡이를 내지 않습니다.
     self.atcLaneCountGate = 0
     self.atc_lane_gate = ("", "")
@@ -938,12 +938,12 @@ class DesireHelper:
     judged = ((atc_type_now in ("atc left", "atc right") or (atc_turn_type and atc_enabled))
               and atc_st in (BLINKER_LEFT, BLINKER_RIGHT) and not atc_executing and self.carrot_lane_change_count == 0)
     if judged:
-      gate = self.lane_context.lanes.atc_lane_gate(atc_st)
+      gate = self.lane_context.atc_lane_gate(atc_st)
       # 같은 안내 항목에서 판단이 허용 -> 보류로 바뀐 횟수. 한도에 이르면 그 항목은 보류로 남겨 무한 재시도하지 않습니다.
       if not same_item(self.atc_lane_gate_item, self.atc_item_now):
         self.atc_lane_gate_item, self.atc_lane_gate_drops = self.atc_item_now, 0
         self.atc_gate_dropout.reset()
-      # 차로 추정 자체의 짧은 소실(내 차로 미상, 지도 차로수 없음)은 직전 판단을 최대 1초 유지해 재시도 횟수를 쓰지 않습니다.
+      # 옆 차로 추정이 잠깐 불확실해지면 직전 판단을 최대 1초 유지해 재시도 횟수를 쓰지 않습니다.
       gate = self.atc_gate_dropout.update(atc_st, gate)
       if gate[0] and not self.atc_lane_gate[0] and self.atc_lane_gate_was_open:
         self.atc_lane_gate_drops += 1
