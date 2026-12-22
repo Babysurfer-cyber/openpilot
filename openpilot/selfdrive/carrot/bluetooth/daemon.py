@@ -78,6 +78,7 @@ def run_reader(trace):
   last_event = None
   last_events = {}
   recent_events = []
+  unsupported = None  # last signal of the tested remote that cannot be mapped, so that a press never looks ignored
   errors = {}
   last_fire = {}
   learning = {}
@@ -130,6 +131,8 @@ def run_reader(trace):
         learning = read_json(RUNTIME / 'learn.json', {}) or {}
         if not isinstance(learning, dict) or not isinstance(learning.get('until', 0), (int, float)) or learning.get('until', 0) < now:
           learning = {}
+        if learning != previous_learning:
+          unsupported = None
         available = devices()
         for path in list(opened):
           fd, mac, decoder = opened[path]
@@ -180,6 +183,8 @@ def run_reader(trace):
             decoder.feed(0, 3, 0, now)
             continue
           emit(path, mac, decoder, decoder.feed(kind, code, value, stamp), now, input_time=stamp)
+          if decoder.ignored and learning.get('address') == mac:
+            unsupported = {'time': now, 'address': mac, 'type': decoder.ignored[0], 'code': decoder.ignored[1]}
         emit(path, mac, decoder, decoder.flush(now), now)
       now = time.monotonic()
       writer.prune({mac for _, mac, _ in opened.values()
@@ -193,7 +198,7 @@ def run_reader(trace):
                        pending_keys=sum(len(decoder.pending_keys) for _, _, decoder in opened.values()))
         atomic_json(RUNTIME / 'status.json', {'time': now, 'stationary': bool(stationary), 'started': bool(started),
                     'grabbed': sorted({entry[1] for entry in opened.values()}), 'errors': errors,
-                    'last_event': last_event, 'last_events': last_events, 'recent_events': recent_events, 'learning': learning})
+                    'last_event': last_event, 'last_events': last_events, 'recent_events': recent_events, 'unsupported': unsupported, 'learning': learning})
   finally:
     for fd, _, _ in opened.values():
       os.close(fd)

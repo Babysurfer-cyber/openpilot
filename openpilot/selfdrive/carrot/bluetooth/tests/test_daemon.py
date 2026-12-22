@@ -155,3 +155,55 @@ def test_held_speed_repeats_and_interruptions_remove_pending_ticks(tmp_path, mon
   assert sent == [('accelCruiseLong', False), ('accelCruiseLong', True)]
   assert len(attention_events) == 1
   assert writer.events['cruise'] == []
+
+
+@pytest.mark.parametrize('learning', [False, True])
+def test_mouse_remote_registers_and_only_a_test_reports_unusable_signals(tmp_path, monkeypatch, learning):
+  mac = '00:11:22:33:44:55'
+  settings = {'devices': {mac: {'profile': 'generic', 'enabled': True, 'mapping': {'key:272': 'accelCruise'}, 'gestures': {'double': False, 'long': False}}}}
+  clock, calls, saved = [10.0], [0], []
+  real_read_json, real_atomic_json = daemon.read_json, daemon.atomic_json
+  monkeypatch.setattr(daemon, 'RUNTIME', tmp_path)
+  monkeypatch.setattr(daemon, 'config', lambda: settings)
+  monkeypatch.setattr(daemon, 'CommandWriter', lambda: CommandWriter(tmp_path))
+  monkeypatch.setattr(daemon, 'initial_buttons', lambda _: set())
+  monkeypatch.setattr(daemon.time, 'monotonic', lambda: clock[0])
+  monkeypatch.setattr(daemon, 'read_json', lambda path, default=None:
+    {'address': mac, 'until': 120} if learning and path.name == 'learn.json' else real_read_json(path, default))
+  monkeypatch.setattr(daemon, 'atomic_json', lambda path, value: (saved.append(value), real_atomic_json(path, value)))
+
+  class State(dict):
+    alive = dict.fromkeys(('carState', 'deviceState', 'selfdriveState'), True)
+    valid = {'carState': True}
+
+    def update(self, _):
+      clock[0] += .01
+
+  state = State(carState=SimpleNamespace(canValid=True, vEgo=0, brakePressed=False, gasPressed=False, gearShifter='drive', buttonEvents=[]),
+                deviceState=SimpleNamespace(started=True), selfdriveState=SimpleNamespace(enabled=False))
+  monkeypatch.setattr(daemon.messaging, 'SubMaster', lambda _: state)
+  fd, output = os.pipe()
+  monkeypatch.setattr(daemon, 'devices', lambda: {'input-0': (mac, 'remote')})
+  monkeypatch.setattr(daemon, 'open_input', lambda _: fd)
+  os.write(output, b''.join(daemon.EVENT.pack(10, 1000, *event) for event in
+    [(1, 272, 1), (0, 0, 0), (1, 272, 0), (0, 0, 0), (2, 0, 4), (2, 1, 9), (0, 0, 0)]))
+
+  class Done(Exception):
+    pass
+
+  def select(fds, *_):
+    calls[0] += 1
+    if calls[0] == 3:
+      raise Done
+    clock[0] += .37 * (calls[0] == 2)  # a test tells double presses apart, so a single press waits 0.35 s
+    return fds if calls[0] == 1 else [], [], []
+
+  monkeypatch.setattr(daemon.select, 'select', select)
+  try:
+    with pytest.raises(Done):
+      daemon.main()
+  finally:
+    os.close(output)
+  status = [value for value in saved if 'recent_events' in value][-1]
+  assert [(e['button'], e['reason']) for e in status['recent_events']] == [('key:272', 'test' if learning else 'sent')]
+  assert status['unsupported'] == ({'time': pytest.approx(10.01), 'address': mac, 'type': 2, 'code': 0} if learning else None)

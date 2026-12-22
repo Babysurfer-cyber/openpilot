@@ -1,4 +1,4 @@
-import { mappingButtons, gestureToken, splitGesture, learnEvents, REMOTE_ACTIONS, gestureOptions, editorNotice } from "./bluetooth_mapping.js";
+import { mappingButtons, gestureToken, splitGesture, learnEvents, REMOTE_ACTIONS, gestureOptions, editorNotice, keyName, unsupportedSignal } from "./bluetooth_mapping.js";
 
 const WORDS = {
   ko: {
@@ -41,6 +41,9 @@ const WORDS = {
     b1State_idle: "대기", b1State_connecting: "연결 중", b1State_ready: "준비됨", b1State_sending: "전송 중",
     b1State_waiting: "응답 대기", b1State_driver_override: "운전자 조작 우선", b1State_error: "오류", b1State_missing: "미연결",
     keyPrefix: "키", swipePrefix: "스와이프", tapPrefix: "터치",
+    wheelUp: "휠 위로", wheelDown: "휠 아래로", mouseLeft: "마우스 왼쪽", mouseRight: "마우스 오른쪽", mouseMiddle: "마우스 가운데", mouseSide: "마우스 옆 1", mouseExtra: "마우스 옆 2",
+    dpadUp: "십자키 위", dpadDown: "십자키 아래", dpadLeft: "십자키 왼쪽", dpadRight: "십자키 오른쪽", gamepad: "게임패드",
+    pointerMove: "마우스 이동", stick: "스틱", unsupported: "등록할 수 없는 신호가 들어왔습니다",
   },
   en: {
     obdHowTitle: "Connecting the OBD2 dongle",
@@ -82,6 +85,9 @@ const WORDS = {
     b1State_idle: "Idle", b1State_connecting: "Connecting", b1State_ready: "Ready", b1State_sending: "Sending",
     b1State_waiting: "Waiting", b1State_driver_override: "Driver override", b1State_error: "Error", b1State_missing: "Missing",
     keyPrefix: "Key", swipePrefix: "Swipe", tapPrefix: "Tap",
+    wheelUp: "Wheel up", wheelDown: "Wheel down", mouseLeft: "Mouse left", mouseRight: "Mouse right", mouseMiddle: "Mouse middle", mouseSide: "Mouse side 1", mouseExtra: "Mouse side 2",
+    dpadUp: "D-pad up", dpadDown: "D-pad down", dpadLeft: "D-pad left", dpadRight: "D-pad right", gamepad: "Gamepad",
+    pointerMove: "pointer movement", stick: "stick", unsupported: "Received a signal that cannot be mapped",
   },
   zh: {
     obdHowTitle: "OBD2 适配器连接步骤",
@@ -124,6 +130,9 @@ const WORDS = {
     b1State_idle: "空闲", b1State_connecting: "连接中", b1State_ready: "就绪", b1State_sending: "发送中",
     b1State_waiting: "等待响应", b1State_driver_override: "驾驶员接管优先", b1State_error: "错误", b1State_missing: "未连接",
     keyPrefix: "按键", swipePrefix: "滑动", tapPrefix: "点击",
+    wheelUp: "滚轮向上", wheelDown: "滚轮向下", mouseLeft: "鼠标左键", mouseRight: "鼠标右键", mouseMiddle: "鼠标中键", mouseSide: "鼠标侧键 1", mouseExtra: "鼠标侧键 2",
+    dpadUp: "方向键上", dpadDown: "方向键下", dpadLeft: "方向键左", dpadRight: "方向键右", gamepad: "手柄",
+    pointerMove: "鼠标移动", stick: "摇杆", unsupported: "收到无法映射的信号",
   },
 };
 const OBD_SERVICE = "0000fff0-0000-1000-8000-00805f9b34fb";  // ELM327 BLE GATT service (hint only; the user picks the dongle)
@@ -137,7 +146,7 @@ const showFlash = (key) => { flash = { key, until: Date.now() + 4000 }; };
 const t = (key) => WORDS[typeof LANG !== "undefined" && (LANG === "ko" || LANG === "zh") ? LANG : "en"][key] || key;
 const actionLabel = (action) => t(action === "cancel" ? "cancelCruise" : action);
 const buttonLabel = (base) => {
-  if (base.startsWith("key:")) return `${t("keyPrefix")} ${base.slice(4)}`;
+  if (base.startsWith("key:")) { const { word, suffix } = keyName(base.slice(4)); return `${t(word)} ${suffix}`.trim(); }
   if (base.startsWith("swipe:")) return `${t("swipePrefix")} ${base.slice(6).toUpperCase()}`;
   if (base.startsWith("tap:")) return `${t("tapPrefix")} (${base.slice(4).replace(":", ", ")})`;
   return t(base);
@@ -232,7 +241,7 @@ function renderEditor() {
     seenEvents = new Set((state.runtime.recent_events || []).map(e => e.id));
     await api("learn", { address: selected, enabled: true }); showFlash("waiting");
   }), button("stop", async () => { await api("learn", { address: selected, enabled: false }); }));
-  editor.append(actions, region("notice"), region("capture"), region("event", "output"),
+  editor.append(actions, region("notice"), region("capture"), region("event", "output"), region("unsupported"),
     element("p", t("learnHelp")), element("p", t("gestures")), element("p", t("buttonHelp")), element("p", t("carrotHelp"))); lock();
 }
 function renderMappings() {
@@ -345,6 +354,8 @@ async function refresh() {
       const sentLabel = ["blinkerLeft", "blinkerRight"].includes(event.action) ? "blinkRequested" : "sent";
       part("event").textContent = `${tokenLabel(event.button)} → ${actionLabel(event.action)} · ${t(event.reason === "test" ? "testEvent" : event.emitted ? sentLabel : "ignored")}`;
     }
+    const ignored = testing ? unsupportedSignal(state.runtime.unsupported, selected, events) : null;
+    part("unsupported").textContent = ignored ? `${t("unsupported")}: ${[ignored.word && t(ignored.word), ignored.raw].filter(Boolean).join(" ")}` : "";
     if (learning?.address === selected && learnEvents(draft.mapping, fresh)) { dirty = true; renderMappings(); }
     if (seenEvents.size > 256) seenEvents = new Set(events.map(e => e.id));
   }
