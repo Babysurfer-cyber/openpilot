@@ -119,7 +119,7 @@ Carrot Web 설정 화면에서는 다음 기능을 사용할 수 있습니다.
 
 ## 전체 설정 지도
 
-ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 모두 아래 메뉴에 표시됩니다. 검색 전용 항목은 없습니다. 아래 표는 설정 파일에서 생성한 목록이며, 값의 자세한 의미는 Carrot Web의 상세 설명을 확인하세요.
+ms-xy1.0의 `carrot_settings.json`에는 **203개 파라미터**가 있으며 모두 아래 메뉴에 표시됩니다. 검색 전용 항목은 없습니다. 아래 표는 설정 파일에서 생성한 목록이며, 값의 자세한 의미는 Carrot Web의 상세 설명을 확인하세요.
 
 | 대분류 | 항목 수 | 중분류 |
 |---|---:|---|
@@ -287,7 +287,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 | [신호감지](speed-deceleration.md#traffic-light) | `TrafficLightDetectMode` | 신호감지 기능 | 2 | 0~2 (±1) |
 |  | `SignalAssistMode` | 신호보조 모드 | 0 | 0~4 (±1) |
 |  | `LeadBrakeLights` | 앞차 브레이크등 관찰 | 0 | 0~1 (±1) |
-|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | -150 | -600~600 (±100) |
+|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | 400 | -600~600 (±100) |
 
 위 표의 **세부 구역 제목을 누르면** 카메라 감속 계산, 제한속도 연동과 커브·신호 로직을 설명한 페이지로 이동합니다. 순정 내비(`vNAVI`) 전용 설정은 아래 [순정 내비 (vNAVI)](#vnavi) 카드에 별도로 모여 있습니다.
 
@@ -332,7 +332,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 |  | `CruiseMaxVals5` | 가속도설정 5 : 110km/h | 70 | 1~250 (±5) |
 |  | `CruiseMaxVals6` | 가속도설정 6 : 140km/h | 60 | 1~250 (±5) |
 | [정차·재출발](cruise-gap.md#stop-resume) | `StopDistanceCarrot` | StopDistance(600)cm | 600 | 400~1000 (±10) |
-|  | `StoppingAccel` | 정지시작가속도x0.01 | -50 | -100~-50 (±10) |
+|  | `StoppingAccel` | 정지시작가속도x0.01 | 0 | -100~0 (±10) |
 |  | `VEgoStopping` | 정지출발민감도(50)x0.01 | 50 | 10~100 (±5) |
 |  | `AChangeCostStarting` | AChangeCostStarting | 10 | 0~200 (±10) |
 | [가감속 튜닝](cruise-gap.md#longitudinal-tuning) | `LongTuningKpV` | Long KpV(100)x0.01 | 100 | 0~200 (±5) |
@@ -349,7 +349,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 |  | `DynamicTFollow` | 동적 차간거리 설정 | 0 | 0~100 (±1) |
 |  | `EnableSpeedTF` | 속도별 차간거리 설정 | 0 | -3~50 (±1) |
 |  | `DynamicTFollowLC` | 차선변경 반응 | 100 | 20~100 (±5) |
-|  | `TFollowDecelBoost` | 감속 시 차간 여유 | 0 | 0~100 (±10) |
+|  | `TFollowDecelBoost` | 감속 시 차간 여유 | 10 | 0~100 (±10) |
 | [당근 크루즈](cruise-gap.md#carrot-cruise) | `CruiseEcoControl` | 크루즈연비제어 | 2 | 0~10 (±1) |
 |  | `CarrotCruiseDecel` | 당근크루즈감속도x0.01 | -1 | -1~200 (±10) |
 |  | `CarrotCruiseAtcDecel` | 당근크루즈감속도ATCx0.01 | -1 | -1~200 (±10) |
@@ -360,7 +360,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 
 `CruiseGapLevels`(갭 단계 수)는 버튼 순환을 2단계부터 차량 최대 단계까지 줄일 수 있으며 기본값은 차량 최대 단계입니다. 2는 TF1·TF2, 3은 TF1~TF3을 사용합니다. 다음 갭 버튼 조작부터 적용하며 사용하지 않는 TF·추종응답성 값은 보관합니다. openpilot 가감속 제어에 적용합니다.
 
-`StoppingAccel`(정지시작가속도)은 기본 `-50`, 범위 `-100~-50`, 변경 단위 `10`으로 다시 조정할 수 있습니다. 저장값에 0.01을 곱한 가속도를 사용하며, 제어에서도 범위를 제한합니다. 기존 정지 진입·감속 방식과 차종별 소프트홀드를 사용하고 변경은 약 1초 안에 반영됩니다. [정차·재출발](cruise-gap.md#stop-resume)을 참고하세요.
+`StoppingAccel`(정지시작가속도)은 기본 `0`(기존 방식), 범위 `-100~0`, 변경 단위 `10`입니다. 음수면 저장값에 0.01을 곱한 가속도를 사용하고, 변경은 약 1초 안에 반영됩니다. [정차·재출발](cruise-gap.md#stop-resume)을 참고하세요.
 
 `VEgoStopping`(정지출발민감도)은 범위 `10~100`, 기본 `50`이며, `10`은 `0.10m/s`입니다. 기존의 `10` 미만 저장값은 자동으로 `10`으로 올리고, 주행 중에도 같은 최저값을 적용합니다.
 
@@ -410,7 +410,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **202개 파라미터**가 있으며 �
 <a id="display"></a>
 ## 화면 표시
 
-화면 표시에는 31개 항목이 있습니다. 외부 HUD 항목은 별도 하드웨어의 화면 구성과 출력 방식을 조정합니다.
+화면 표시에는 32개 항목이 있습니다. 외부 HUD 항목은 별도 하드웨어의 화면 구성과 출력 방식을 조정합니다.
 
 `CarrotVisionEnabled`를 켜면 외부 HUD와 웹 카메라뷰를 함께 사용할 수 있습니다. 동시 영상 사용 시 기기 부하가 증가할 수 있습니다. 사용 방법은 [웹당근 안내](carrot-web.md)를 참고하세요.
 
@@ -474,7 +474,8 @@ Onroad에서는 본체 UI가 CPU 6번, 외부 HUD가 CPU 7번을 일반 스케�
 |  | `ShowLaneInfo` | 차선정보 | 1 | -1~2 (±1) |
 |  | `ShowRadarInfo` | 레이더감지정보 | 0 | 0~3 (±1) |
 |  | `ShowPlotMode` | 디버그플롯 | 0 | 0~8 (±1) |
-| 경로 표시 | `CarrotTireTrajectory` | 타이어 궤적 | 0 | 0~1 (±1) |
+| 경로 표시 | `ShowRouteInfo` | 경로AR표시 | 1 | 0~1 (±1) |
+|  | `CarrotTireTrajectory` | 타이어 궤적 | 0 | 0~1 (±1) |
 |  | `ShowPathMode` | 패스종류,레인리스 | 9 | 0~15 (±1) |
 |  | `ShowPathColor` | 패스색상,레인리스 | 12 | 0~20 (±1) |
 |  | `ShowPathColorCruiseOff` | 패스색상,크루즈OFF | 1 | 0~19 (±1) |
@@ -556,7 +557,7 @@ wip 메뉴의 항목은 시험 중인 기능입니다. 모두 기본값으로 �
 
 - 오토인게이지
 - 버튼 모드와 자동 턴
-- 커브·카메라·신호 감속
+- 커브·카메라·신호 감속, 모델 감속 요청 반영(`ModelDecelRatio`, 100부터 확인)
 - 차간거리, 정지와 가감속 튜닝
 - 조향 지연, 평활화와 토크 계수
 

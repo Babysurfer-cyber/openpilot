@@ -153,6 +153,7 @@ class FakeParams:
       "ShowPathMode": 9,
       "ShowPathColor": 20,
       "ShowPathEnd": 1,
+      "ShowRouteInfo": 1,
       "ShowPathColorCruiseOff": 19,
       "CarrotTireTrajectory": 1,
     }
@@ -298,6 +299,7 @@ def test_lane_draw_builds_cached_optional_geometry():
 def test_model_overlay_draw_order():
   renderer = object.__new__(model_renderer.ModelRenderer)
   calls = []
+  renderer._draw_navi_path_carrot = lambda _: calls.append("route")
   renderer._draw_path_carrot = lambda _: calls.append("path")
   renderer._draw_lane_lines_carrot = lambda _: calls.append("laneLines")
   renderer._desire = SimpleNamespace(draw=lambda _rect: calls.append("desire"))
@@ -309,7 +311,7 @@ def test_model_overlay_draw_order():
 
   renderer._draw_carrot_overlays(object())
 
-  assert calls == ["path", "laneLines", "desire", "blindSpot", "radar"]
+  assert calls == ["route", "path", "laneLines", "desire", "blindSpot", "radar"]
 
 
 def test_render_stale_data_skips_overlays(monkeypatch):
@@ -327,3 +329,35 @@ def test_render_stale_data_skips_overlays(monkeypatch):
   renderer._render(object())
 
   assert calls == []
+
+
+def test_navi_path_points_skip_broken_items():
+  assert model_renderer.navi_path_points("") == []
+  assert model_renderer.navi_path_points("1,2,3;x,2,3;4,5;nan,1,2;6,-7,8.5;") == [(1., 2., 3.), (6., -7., 8.5)]
+  assert len(model_renderer.navi_path_points(";".join(["1,2,3"] * 200))) == 150
+
+
+@pytest.mark.parametrize("show, alive, lane, expected", [
+  (1, True, True, [(5., 1., 10.), (30., -2., 13.)]),  # the first point is the car, a near one is drawn 5 m ahead
+  (0, True, True, []),
+  (1, False, True, []),
+  (1, True, False, []),
+])
+def test_navi_path_dots_follow_the_lane_height(monkeypatch, show, alive, lane, expected):
+  renderer = object.__new__(model_renderer.ModelRenderer)
+  renderer._carrot_show_route_info = show
+  points = np.array([[x, 0., 10. + x / 10.] for x in range(0, 100, 10)] if lane else np.empty((0, 3)), dtype=np.float32)
+  renderer._lane_lines = [SimpleNamespace(raw_points=points) for _ in range(4)]
+  renderer._map_to_screen = lambda x, y, z: (x, y) if x < 90. else None
+  projected = []
+  project = renderer._map_to_screen
+  renderer._map_to_screen = lambda x, y, z: (projected.append((x, y, float(z))), project(x, y, z))[1]
+  dots = []
+  monkeypatch.setattr(model_renderer.rl, "draw_circle_v", lambda center, radius, color: dots.append((center.x, center.y, radius)))
+  sm = FakeSubMaster(carrotMan=SimpleNamespace(naviPaths="0,0,0;2,1,2;30,-2,31;95,0,96"))
+  sm.alive = {"carrotMan": alive}
+
+  renderer._draw_navi_path_carrot(sm)
+
+  assert projected[:2] == expected
+  assert dots == [(x, y, 10.) for x, y, _ in expected]

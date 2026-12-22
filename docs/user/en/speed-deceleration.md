@@ -436,9 +436,9 @@ The stored value is divided by 100 and added to the stop-obstacle position in me
 | Stored value | Adjustment | Direction |
 |---:|---:|---|
 | `-200` | -2.0 m | Stop earlier/farther from the line |
-| `-150` | -1.5 m | Initial Params value |
 | `0` | 0 m | Model position |
 | `100` | +1.0 m | Stop later/closer to the line |
+| `400` | +4.0 m | Initial Params value |
 
 Near a complete stop, the current code uses a fixed -2.0 m instead of the user value, so the final position may not exactly match the setting.
 

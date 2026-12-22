@@ -119,7 +119,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **202 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **203 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -287,7 +287,7 @@ Disabling turns off this NNFF option without changing the separate `NNFFLite` va
 | [Traffic Light](speed-deceleration.md#traffic-light) | `TrafficLightDetectMode` | TrafficLightDetectMode | 2 | 0~2 (±1) |
 |  | `SignalAssistMode` | Signal Assistance Mode | 0 | 0~4 (±1) |
 |  | `LeadBrakeLights` | Lead Brake Lamp Observation | 0 | 0~1 (±1) |
-|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | -150 | -600~600 (±100) |
+|  | `TrafficStopDistanceAdjust` | TrafficStopDistanceAdjust | 400 | -600~600 (±100) |
 
 Stock-navigation (`vNAVI`) deceleration settings live in the [Stock Navi (vNAVI)](#vnavi) card below. Route and turn settings are in the ATC section at the top of the settings screen.
 
@@ -332,7 +332,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 |  | `CruiseMaxVals5` | AccelSet5:110km/h | 70 | 1~250 (±5) |
 |  | `CruiseMaxVals6` | AccelSet6:140km/h | 60 | 1~250 (±5) |
 | [Stop & Resume](cruise-gap.md#stop-resume) | `StopDistanceCarrot` | StopDistance(600)cm | 600 | 400~1000 (±10) |
-|  | `StoppingAccel` | StoppingStartAccelx0.01 | -50 | -100~-50 (±10) |
+|  | `StoppingAccel` | StoppingStartAccelx0.01 | 0 | -100~0 (±10) |
 |  | `VEgoStopping` | VEgoStopping(50)x0.01 | 50 | 10~100 (±5) |
 |  | `AChangeCostStarting` | AChangeCostStarting | 10 | 0~200 (±10) |
 | [Accel/Brake Tuning](cruise-gap.md#longitudinal-tuning) | `LongTuningKpV` | Long KpV(100)x0.01 | 100 | 0~200 (±5) |
@@ -349,7 +349,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 |  | `DynamicTFollow` | Dynamic TFollow | 0 | 0~100 (±1) |
 |  | `EnableSpeedTF` | Speed-based TFollow | 0 | -3~50 (±1) |
 |  | `DynamicTFollowLC` | Lane Change Response | 100 | 20~100 (±5) |
-|  | `TFollowDecelBoost` | Deceleration Gap Margin | 0 | 0~100 (±10) |
+|  | `TFollowDecelBoost` | Deceleration Gap Margin | 10 | 0~100 (±10) |
 | [Carrot Cruise](cruise-gap.md#carrot-cruise) | `CruiseEcoControl` | CruiseEcoControl | 2 | 0~10 (±1) |
 |  | `CarrotCruiseDecel` | CarrotCruiseDecel | -1 | -1~200 (±10) |
 |  | `CarrotCruiseAtcDecel` | CarrotCruiseDecelATCx0.01 | -1 | -1~200 (±10) |
@@ -358,7 +358,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 
 `CruiseGapLevels` (Gap cycle levels) limits button cycling to 2 through the vehicle-supported maximum, which is the default. 2 uses TF1 and TF2; 3 uses TF1 through TF3. It applies on the next gap-button press and preserves unused TF and following responsiveness values. Applies with openpilot longitudinal control.
 
-`StoppingAccel` is adjustable again: default `-50`, range `-100 to -50`, step `10`. The stored value is multiplied by 0.01, with the same bounds enforced by control. Original stop-entry and braking behavior and vehicle-specific soft hold are restored; changes apply within about one second. See [Stopping and restarting](cruise-gap.md#stop-resume).
+`StoppingAccel`: default `0` (original behavior), range `-100 to 0`, step `10`. A negative value is multiplied by 0.01 and used as the acceleration; changes apply within about one second. See [Stopping and restarting](cruise-gap.md#stop-resume).
 
 `VEgoStopping` has a range of `10–100` and a default of `50`; `10` means `0.10 m/s`. Previously stored values below `10` are automatically raised to `10`, and control enforces the same minimum during driving.
 
@@ -412,7 +412,7 @@ Turn-signal output is enabled with **Panda/SPAS Indicator Output** (`CanfdBlinke
 <a id="display"></a>
 ## Display
 
-Display contains 31 settings. External-HUD settings control the layout and output of separate display hardware.
+Display contains 32 settings. External-HUD settings control the layout and output of separate display hardware.
 
 With `CarrotVisionEnabled` on, the external HUD and web camera view can be used together. Simultaneous video use may increase device load. See the [Carrot Web guide](carrot-web.md).
 
@@ -474,7 +474,8 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 |  | `ShowLaneInfo` | Show Lane Info | 1 | -1~2 (±1) |
 |  | `ShowRadarInfo` | Show Radar Info | 0 | 0~3 (±1) |
 |  | `ShowPlotMode` | Show Debug Plot | 0 | 0~8 (±1) |
-| Path Display | `CarrotTireTrajectory` | Tire Trajectory | 0 | 0~1 (±1) |
+| Path Display | `ShowRouteInfo` | Show Route Info | 1 | 0~1 (±1) |
+|  | `CarrotTireTrajectory` | Tire Trajectory | 0 | 0~1 (±1) |
 |  | `ShowPathMode` | Show Path Mode:LaneLess | 9 | 0~15 (±1) |
 |  | `ShowPathColor` | Show Path Color:LaneLess | 12 | 0~20 (±1) |
 |  | `ShowPathColorCruiseOff` | Show Path Color:CruiseOFF | 1 | 0~19 (±1) |

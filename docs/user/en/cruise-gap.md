@@ -117,29 +117,20 @@ It is therefore not the actual moving following distance. Its direct effect is c
 
 ### `StoppingAccel` · Stopping acceleration
 
-Default `-50`, range `-100 to -50`, step `10`. `-50` means `-0.50 m/s²`; `-100` means `-1.00 m/s²`. It is used across brands when openpilot controls longitudinal motion and does not directly control stock ACC longitudinal operation.
+Default `0`, range `-100 to 0`, step `10`. `-50` means `-0.50 m/s²`; `-100` means `-1.00 m/s²`. It is used when openpilot controls longitudinal motion and does not directly control stock ACC longitudinal operation.
 
-The original behavior enters stopping after `shouldStop` when actual acceleration exceeds the setting. Existing state-transition exceptions, including a nearby lead, remain. During stopping, requests weaker than the target become more negative at the vehicle's stopping rate; stronger requests are retained. Soft hold uses the vehicle-specific stationary-hold acceleration.
+Stopping starts after `shouldStop` when actual acceleration exceeds the setting (`-0.50 m/s²` when it is `0`) or a lead is within 4 m. During stopping, requests weaker than the target become more negative at the vehicle's stopping rate; stronger requests are retained. The target is the setting, or the vehicle default (`-2.0 m/s²`) when it is `0`. Soft hold uses the vehicle default.
 
-- **Raise it (toward −50):** requests weaker deceleration and delays the ordinary acceleration-based handover to stopping.
-- **Lower it (toward −100):** requests stronger deceleration and advances that handover. It can increase stopping impact.
+- **`0` (original behavior):** braking increases to the vehicle default and holds the car.
+- **Toward `-50`:** a weaker stopping target.
+- **Toward `-100`:** a stronger target than `-50` and an earlier handover to stopping. It can increase stopping impact.
 
-Changes apply within about one second, including while driving. Stronger output already reached during a stop is retained, so selecting a weaker target does not immediately reduce braking. Control clamps old or directly written out-of-range values to the range endpoints; unreadable values use the default.
-
-The description above concerns upstream control. The final CANFD request override is described below.
+Changes apply within about one second, including while driving. Stronger output already reached during a stop is retained, so selecting a weaker target does not immediately reduce braking.
 
 <a id="canfd-stopping"></a>
 ### CANFD stopping control
 
-This experimental sequence applies to Hyundai/Kia CANFD openpilot longitudinal control without a separate setting. Conventional CAN vehicles and stock ACC longitudinal control are unchanged.
-
-- `StoppingAccel` still affects the original stop-entry decision and upstream acceleration calculation. However, both aReqRaw and aReqValue are overridden to zero from the first StopReq frame, including soft hold.
-- Initial entry requires the maximum absolute speed input to be at or below 0.7 m/s. After entry, speed rebound, loss of deceleration, time and distance do not release StopReq or trigger retry.
-- An increase in jerkUpper is blocked on the first StopReq frame; the ordinary value is allowed from the next frame. Decreases are immediate. InfoDisplay and byte7 remain zero, and the lower band remains the fixed experimental value 0.20.
-- Existing departure decisions, disengagement, pedal, CAN and gear interlocks remain. The brake-input exception requires an armed soft hold with every speed input at or below 0.10 m/s.
-
-> [!CAUTION]
-> This trial adopts part of an observed stock sequence; complete stopping and prevention of rolling have not been validated on the vehicle.
+There is no separate setting. During stopping, StopReq is set and the acceleration calculated above is sent with only the jerk limit applied. With auto hold or the parking brake active, no stop or deceleration request is sent.
 
 ### `VEgoStopping`
 
@@ -254,7 +245,7 @@ The normally selected leadOne/leadTwo at lane-change entry form the reference pa
 
 The margin is added once to baseline TF and does not accumulate during sustained deceleration. As braking eases, or the setting is changed to zero, applied extra margin releases at 0.10 seconds per second. Increasing braking margin is not delayed by this release rate.
 
-The default is `0%`, which adds no extra time gap based on deceleration strength. Existing saved vehicle settings are preserved after an update.
+The default is `10%`; `0%` adds no extra time gap based on deceleration strength. Existing saved vehicle settings are preserved after an update.
 
 At ego acceleration around -0.2 m/s² or below, the code first prevents speed adjustment from reducing the target gap. This prevention works even when the setting is zero. The setting then adds gap based on deceleration strength.
 

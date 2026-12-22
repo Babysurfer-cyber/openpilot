@@ -59,6 +59,9 @@ PATH_COLORS = [
 SHOW_PATH_WIDTH = 1.05  # ms-xy: 1.9 m wide path
 LANE_LINE_WIDTH = 0.06
 ROAD_EDGE_WIDTH = 0.08
+NAVI_PATH_COLOR = MSXY.GREEN
+NAVI_PATH_DOT_RADIUS = 10.0
+NAVI_PATH_MAX_POINTS = 150
 
 
 def lead_box_stroke(radar: bool, radar_track_id: int) -> rl.Color:
@@ -97,6 +100,19 @@ def radar_point_color(corner: bool, radar: bool, model_prob: float, v_sum: float
   if model_prob == 0.01:
     return MSXY.GREEN
   return MSXY.ORANGE if v_sum > 0.0 else MSXY.RED
+
+
+def navi_path_points(text: str) -> list[tuple[float, float, float]]:
+  """carrotMan.naviPaths "x,y,distance;..." in metres, car frame."""
+  points = []
+  for item in text.split(";")[:NAVI_PATH_MAX_POINTS]:
+    try:
+      x, y, distance = map(float, item.split(","))
+    except ValueError:
+      continue
+    if math.isfinite(x) and math.isfinite(y) and math.isfinite(distance):
+      points.append((x, y, distance))
+  return points
 
 
 def clamp_path_end(path_x: float, path_y: float, width: float, height: float) -> tuple[float, float]:
@@ -253,6 +269,7 @@ class ModelRenderer(Widget):
   def _draw_carrot_overlays(self, sm) -> None:
     timing = self._render_diagnostics
     timing.start()
+    timing.call('route', self._draw_navi_path_carrot, sm)
     timing.call('path', self._draw_path_carrot, sm)
     timing.call('lanes', self._draw_lane_lines_carrot, sm)
     timing.call('desire', self._desire.draw, self._rect)
@@ -510,6 +527,7 @@ class ModelRenderer(Widget):
     self._carrot_show_path_color = 14
     self._carrot_show_path_width = SHOW_PATH_WIDTH
     self._carrot_show_path_end = 1
+    self._carrot_show_route_info = 1
     self._carrot_long_active = False
     self._carrot_use_lane_line_speed_apply = 0
     self._carrot_tire_trajectory = 0
@@ -563,6 +581,7 @@ class ModelRenderer(Widget):
     self._carrot_show_path_mode_normal = ui_state.params.get_int("ShowPathMode")
     self._carrot_show_path_color_normal = ui_state.params.get_int("ShowPathColor")
     self._carrot_show_path_end = ui_state.params.get_int("ShowPathEnd")
+    self._carrot_show_route_info = ui_state.params.get_int("ShowRouteInfo")
     self._carrot_show_path_color_cruise_off = ui_state.params.get_int("ShowPathColorCruiseOff")
     self._carrot_tire_trajectory = ui_state.params.get_int("CarrotTireTrajectory")
     self._carrot_params_next_refresh_time = now + CARROT_PARAM_REFRESH_INTERVAL
@@ -1080,6 +1099,17 @@ class ModelRenderer(Widget):
     if right_blindspot:
       self._draw_blind_spot_segments_carrot(self._carrot_lane_barrier_vertices[1], MSXY.BSD)
 
+
+  def _draw_navi_path_carrot(self, sm):
+    """ms-xy drawNaviPath: the route of the navigation app as green dots on the road, below the path."""
+    lane_line = self._lane_lines[2].raw_points
+    if self._carrot_show_route_info <= 0 or not sm.alive['carrotMan'] or len(lane_line) == 0:
+      return
+    for x, y, distance in navi_path_points(sm['carrotMan'].naviPaths)[1:]:
+      z = lane_line[self._get_path_length_idx(lane_line[:, 0], distance), 2]
+      point = self._map_to_screen(5.0 if x < 3.0 else x, y, z)
+      if point is not None:
+        rl.draw_circle_v(rl.Vector2(*point), NAVI_PATH_DOT_RADIUS, NAVI_PATH_COLOR)
 
   def _draw_radar_info_carrot(self, sm):
     if self._carrot_show_radar_info <= 0:
