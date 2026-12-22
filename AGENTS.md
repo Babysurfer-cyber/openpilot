@@ -26,6 +26,11 @@
   is off by default. With COMMA_CONNECT_ENABLED=1 it follows the ping again.
   A tap on it opens the network settings. Owner request.
 
+- 2026-12-22: No sound when a cut-in becomes leadTwo: ms-xy never had it and the
+  owner asked for silence. selfdrived no longer raises radarCutin; do not port
+  it back from carrot-wip. Cut-in detection and slowing are unchanged. The
+  event, its sound entry and cutin_alert.py stay for logs and the replay tool.
+
 - 2026-12-18: Restore only the manual right lane indication's 2.5 m clearance
   from right boundary to road edge at samples 0/4/8. Check at request time,
   preserving intent and active holds. Full approach gating lost 12 requests
