@@ -1057,7 +1057,7 @@ class ModelRenderer(Widget):
 
   def _draw_blind_spot_segments_carrot(self, points: np.ndarray, color: rl.Color):
     for quad in blindspot_barrier_quads(points):
-      self._draw_polygon_points_carrot(quad, color, False, 10)
+      self._draw_polygon_points_carrot(quad, color, False, 0)  # ms-xy: no white outline
 
 
   @staticmethod
