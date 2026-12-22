@@ -348,7 +348,7 @@ def test_blind_spot_barrier_vectorization_matches_scalar_reference(model_rendere
   np.testing.assert_array_equal(actual, expected)
 
 
-def test_blind_spot_segment_vectorization_preserves_fill_outline_order(model_renderer_module, monkeypatch):
+def test_blind_spot_segments_are_filled_without_an_outline(model_renderer_module, monkeypatch):
   module = model_renderer_module
   renderer = object.__new__(module.ModelRenderer)
   upper = np.array(
@@ -385,15 +385,10 @@ def test_blind_spot_segment_vectorization_preserves_fill_outline_order(model_ren
 
   renderer._draw_blind_spot_segments_carrot(points, color)
 
-  assert [event[0] for event in events] == ["fill", "outline", "fill", "outline"]
-  for index, expected in enumerate(expected_quads):
-    fill = events[index * 2]
-    outline = events[index * 2 + 1]
+  assert [event[0] for event in events] == ["fill"] * len(expected_quads) and len(expected_quads) == 2
+  for fill, expected in zip(events, expected_quads, strict=True):
     np.testing.assert_array_equal(fill[1], expected)
-    np.testing.assert_array_equal(outline[1], expected)
     assert fill[2] == color
-    assert outline[2] == module.rl.WHITE
-    assert outline[3] == 2.0
 
 
 @pytest.mark.parametrize('invalid_service, expected_draws', [
