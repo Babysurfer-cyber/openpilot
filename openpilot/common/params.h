@@ -1,5 +1,6 @@
 #pragma once
 
+#include <exception>
 #include <future>
 #include <map>
 #include <optional>
@@ -65,11 +66,20 @@ public:
   }
   inline int getInt(const std::string &key, bool block = false) {
     std::string value = get(key, block);
-    return value.empty() ? 0 : std::stoi(value);
+    // stoi throws on a damaged value; the caller has no handler (params_pyx.pyx runs this nogil), so it would abort.
+    try {
+      return value.empty() ? 0 : std::stoi(value);
+    } catch (const std::exception &) {
+      return 0;
+    }
   }
   inline float getFloat(const std::string &key, bool block = false) {
     std::string value = get(key, block);
-    return value.empty() ? 0.0 : std::stof(value);
+    try {
+      return value.empty() ? 0.0 : std::stof(value);
+    } catch (const std::exception &) {
+      return 0.0;
+    }
   }
   std::map<std::string, std::string> readAll();
 

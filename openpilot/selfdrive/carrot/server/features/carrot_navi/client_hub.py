@@ -41,6 +41,13 @@ class CarrotNaviClientHub:
     self._state_clients: dict[web.WebSocketResponse, _Client] = {}
     self._media_clients: dict[web.WebSocketResponse, _Client] = {}
     self._owner_client_id = ""
+    self._background: set[asyncio.Task] = set()
+
+  def _spawn(self, coroutine) -> None:
+    # The event loop keeps only a weak reference: without this set a running task can be garbage-collected.
+    task = asyncio.create_task(coroutine)
+    self._background.add(task)
+    task.add_done_callback(self._background.discard)
 
   @property
   def state_count(self) -> int:
@@ -202,7 +209,7 @@ class CarrotNaviClientHub:
       pass
     finally:
       if client.ws in self._state_clients or client.ws in self._media_clients:
-        asyncio.create_task(self.unregister(client.ws))
+        self._spawn(self.unregister(client.ws))
 
   def queue_state(self, wire: str) -> None:
     for client in tuple(self._state_clients.values()):
@@ -219,6 +226,6 @@ class CarrotNaviClientHub:
       if is_map and not client.include_map:
         continue
       if client.queue.full():
-        asyncio.create_task(client.ws.close(code=1013, message=b"carrot_navi_client_slow"))
+        self._spawn(client.ws.close(code=1013, message=b"carrot_navi_client_slow"))
         continue
       client.queue.put_nowait(wire)
