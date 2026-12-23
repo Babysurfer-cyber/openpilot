@@ -52,6 +52,12 @@
   /data/log/wifi_record.txt; the web's "capture tmux" adds it to tmux.log. Keep
   names, addresses and passwords out of it. Remove it once the cause is found.
 
+- 2026-12-23: The fully latched turn-signal lever's "turn" deceleration
+  (carrot_serv, carState.blinkerLever 2) is cancelled by the accelerator only after
+  it is held 1 s without a break since the latch (MANUAL_TURN_GAS_CANCEL_S; ms-xy
+  cancelled at once). A shorter press restarts the ramp from the speed at the
+  release. 70 deg steering and the intersection edge still cancel at once. Owner
+  request.
 - 2026-12-22: Lane mode is not used and its settings are gone (owner request):
   PathOffset, AdjustLaneOffset, the five LatMpc weights, ShowPathModeLane and
   ShowPathColorLane. Steering follows the model's curvature; lateralPlan is
