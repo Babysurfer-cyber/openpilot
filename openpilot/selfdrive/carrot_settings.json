@@ -727,7 +727,8 @@
             "VehicleNaviRouteCurveReserve",
             "AutoModeOption",
             "LowSpeedNoseIn",
-            "FarLeadAccelSuppress"
+            "FarLeadAccelSuppress",
+            "LaneChangeStrength"
           ]
         }
       ]
@@ -4302,6 +4303,23 @@
       "max": 3,
       "default": 0,
       "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "LaneChangeStrength",
+      "title": "차선변경 강도(100%)",
+      "descr": "자동 차선변경 중 모델의 조향 지시를 키워 더 빨리 넘어가게 함.\n100: 모델 지시 그대로. 5~10씩 올리며 확인 권장.\n도로 커브만큼의 조향은 키우지 않음. 운전자가 핸들을 돌리는 동안에는 적용하지 않음.\n재시작 없이 적용됨. 실차 검증 전.",
+      "egroup": "wip",
+      "etitle": "Lane Change Strength(100%)",
+      "edescr": "Strengthens the model's steering during an automatic lane change so that the car crosses sooner.\n100: the model as is. Raise it by 5 to 10 at a time.\nSteering for the bend of the road is not raised. Off while the driver is steering.\nApplies without a restart. Not yet vehicle tested.",
+      "cgroup": "wip",
+      "ctitle": "变道强度(100%)",
+      "cdescr": "自动变道时加强模型的转向指令，使车辆更快越过车道线。\n100：与模型一致。建议每次增加 5~10 并确认。\n道路弯道所需的转向不会被加强。驾驶员转动方向盘时不生效。\n无需重启即可生效，尚未实车验证。",
+      "min": 100,
+      "max": 150,
+      "default": 100,
+      "unit": 5,
+      "display_unit": "percent"
     }
   ]
 }

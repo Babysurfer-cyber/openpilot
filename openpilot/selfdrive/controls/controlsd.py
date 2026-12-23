@@ -16,6 +16,7 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
 
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature, laneless_curvature_smooth_tau
+from openpilot.selfdrive.controls.lib.lane_change_strength import LaneChangeStrength
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl, MIN_LATERAL_CONTROL_SPEED
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -61,6 +62,8 @@ class Controls:
     # ms-xy1.0: carrot-wip 7ceee1164. One-way startup latch: no steering until lateral inputs are first ready.
     self.lateral_startup = LateralStartupGate()
     self.lateral_started = False
+    self.lane_change_strength = LaneChangeStrength()
+    self.lane_change_strength_setting = self.params.get_int("LaneChangeStrength") * 0.01
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -192,11 +195,16 @@ class Controls:
       alpha = 1 - np.exp(-DT_CTRL / tau) if tau > 0 else 1
       return alpha * val + (1 - alpha) * prev_val
 
+    if self.sm.frame % 50 == 0:
+      self.lane_change_strength_setting = self.params.get_int("LaneChangeStrength") * 0.01
     if not CC.latActive:
       new_desired_curvature = self.curvature
+      self.lane_change_strength.reset()
     else:
       # carrot-wip 4e9f9869a: damp low-speed (<30 km/h) straight-road wobble; 0.1 s above 30 km/h and in turns.
-      target_curvature = model_v2.action.desiredCurvature
+      # LaneChangeStrength (owner setting): a stronger lane change than the model asks for, 100% = the model's own.
+      target_curvature = self.lane_change_strength.update(model_v2, self.sm.updated['modelV2'], CS.vEgo, CS.steeringPressed,
+                                                          self.lane_change_strength_setting)
       laneless_tau = laneless_curvature_smooth_tau(CS.vEgo, target_curvature, self.desired_curvature)
       new_desired_curvature = smooth_value(target_curvature, self.desired_curvature, laneless_tau)
 

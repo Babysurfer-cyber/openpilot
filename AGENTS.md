@@ -59,6 +59,12 @@
   alone saw none of the logged manual crossings. When reading logs from the ms-xy-radar3
   branches, decode carState with that branch's car.capnp: fork fields such as
   blinkerLever have other ordinals there.
+- 2026-12-23: LaneChangeStrength (owner request, default 100 = the model as is) raises
+  the model's steering in controlsd only while laneChangeStarting runs, because
+  Chronos 1.1 pulls over about a quarter weaker than the earlier model and no steering
+  setting changes that. The bend of the road (30 m fit of lines and edges) is never
+  raised. modelV2.action stays the model's own; the raised value is
+  controlsState.desiredCurvature. In the wip category; not driven on the car yet.
 - 2026-12-23: The fully latched turn-signal lever's "turn" deceleration
   (carrot_serv, carState.blinkerLever 2) is cancelled by the accelerator only after
   it is held 1 s without a break since the latch (MANUAL_TURN_GAS_CANCEL_S; ms-xy

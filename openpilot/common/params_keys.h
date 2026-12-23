@@ -360,6 +360,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     {"LaneChangeNeedTorque", {PERSISTENT, INT, "0"}},
     {"LaneChangeDelay", {PERSISTENT, INT, "0"}},
+    {"LaneChangeStrength", {PERSISTENT, INT, "100"}},
     {"LaneChangeBsd", {PERSISTENT, INT, "0"}},
     {"LaneLineCheck", {PERSISTENT, INT, "0"}},
     {"AutoBlinkerControl", {PERSISTENT, INT, "0"}},

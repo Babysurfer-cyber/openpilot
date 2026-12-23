@@ -45,7 +45,7 @@ The lane-change announcement plays once when an ATC lane change actually starts,
 5. The comma driving model generates the lane-change path and the vehicle controller tracks it.
 6. The driver continues supervising and immediately steers to cancel or take control if conditions become unsafe.
 
-The same maneuver can feel faster or slower with different scenes or installed model versions. That can be a difference in the model-generated path; `LaneChangeDelay` does not change the speed of a maneuver already in progress.
+The same maneuver can feel faster or slower with different scenes or installed model versions. That can be a difference in the model-generated path; `LaneChangeDelay` does not change the speed of a maneuver already in progress. If the model crosses slowly, [`LaneChangeStrength`](#lanechangestrength--how-firmly-the-car-crosses) can make it firmer.
 
 ## What the lane-change settings control
 
@@ -64,6 +64,17 @@ Value `1` can reduce unintended immediate entry for drivers who signal well in a
 The displayed value is multiplied by `0.1 seconds`. For example, `10` means 1.0 second.
 
 This setting changes only the wait **before the lane change starts**. It does not change the crossing speed, steering angle, or completion time. Expiration of the timer also does not mean the gap is safe.
+
+### `LaneChangeStrength` — how firmly the car crosses
+
+This feature is under test; find it in the settings under **wip → Under test**. While an automatic lane change runs, the steering requested by the model is raised to this percentage. It applies to one-touch, ATC and auto-overtake lane changes and needs no restart.
+
+- The default `100` is the model's own request. Values below `100` are not available.
+- The bend of the road is taken from the shapes of the lane lines and road edges ahead and left out, so steering along a curve is not raised. Straightening up in the new lane is raised as well.
+- The lane-change part of the lateral acceleration is raised to at most 1.0 m/s². The existing steering smoothing and limits stay in force.
+- While the driver is steering, or when the lines are not visible, it returns smoothly to the model's request. Normal lane keeping and turns at intersections are not affected.
+
+Models differ in how firmly they cross, so raise it by 5 to 10 at a time and check it on a quiet road. After changing the model, start from `100` again.
 
 ### `LaneChangeBsd` — vehicle BSD handling
 
@@ -120,7 +131,7 @@ The camera or vehicle can misclassify markings, and value `2` does not make cros
 ## What these settings do not change
 
 - `LaneChangeDelay` delays **entry**; it does not make an active lane change slower.
-- There is no normal setting for a lane-change-specific angle, lateral speed, or path shape.
+- `LaneChangeStrength` is the only lane-change-specific control. No setting specifies an angle, lateral speed, or path shape directly.
 - `CustomSteerDeltaUpLC` and `CustomSteerDeltaDownLC` are advanced vehicle-control values that alter steering-torque rate limits during lane changes on some torque-controlled vehicles. They do not specify the model's target path or maneuver speed, and incorrect tuning can reduce tracking performance and safety margin.
 - General steering settings such as `SteerActuatorDelay` and `LatSmoothSec` can affect overall path-tracking timing and response, but they are not lane-change shape controls.
 - `DynamicTFollowLC` permits bounded relief for the old lead after predicted clearance, only with confirmed lateral movement and selected-lead spacing. Base TF and normal selected-lead spacing remain intact. It does not change the lateral angle or crossing speed. `100` disables additional relief.
