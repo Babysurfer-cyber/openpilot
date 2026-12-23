@@ -16,6 +16,8 @@ from openpilot.tools.replay.lane_fusion import LaneFusion, numbering_gate, obser
 
 LANE_PROB_BELOW_LIMIT = 0.49
 SETTLE_FRAMES = round(CONFIRM_S / DT_MDL) + 3
+# Lanes this much below lane_min_width: LanePosition does not count them, so only the topology can number ego.
+NARROW_BY_M = 0.2
 
 
 def _line(y):
@@ -38,6 +40,10 @@ def _car(**kwargs):
   return SimpleNamespace(**(values | kwargs))
 
 
+def _narrow(car):
+  return lane_min_width(car) - NARROW_BY_M
+
+
 def _run(model, car, *, frames=SETTLE_FRAMES):
   fusion, position = LaneFusion(), LanePosition()
   for i in range(frames):
@@ -47,9 +53,11 @@ def _run(model, car, *, frames=SETTLE_FRAMES):
   return fusion, position, topology, reason
 
 
-@pytest.mark.parametrize("road,width", [(0, 2.67), (1, 3.15), (1, 3.26), (1, 3.33), (1, 3.55)])
+@pytest.mark.parametrize("road,width", [(0, None), (0, 2.67), (1, None), (1, 3.15), (1, 3.26), (1, 3.33), (1, 3.55)])
 def test_numbering_is_separate_from_target_space(road, width):
-  fusion, position, topology, reason = _run(_model(width), _car(navLinkClass=road))
+  car = _car(navLinkClass=road)
+  width = width or _narrow(car)
+  fusion, position, topology, reason = _run(_model(width), car)
   assert reason == "two-lane topology corroborated"
   assert topology.left.shape == "lane"
   assert topology.right.shape == "edge"
@@ -75,8 +83,9 @@ def test_numbering_is_separate_from_target_space(road, width):
   ({"rightLaneLine": 30}, "bus lane evidence"),
 ])
 def test_ambiguous_or_disallowed_layout_cannot_infer_narrow_lane(changes, reason):
-  width = 2.67 if changes.get("navDataValid") is False else 3.2
-  fusion, _, _, result = _run(_model(width), _car(**changes))
+  car = _car(**changes)
+  fusion, position, _, result = _run(_model(_narrow(car)), car)
+  assert not position.left_lane_exists
   assert result == reason
   assert fusion.lanes.confidence == LaneConfidence.NONE
   assert numbering_gate(fusion.lanes, BLINKER_LEFT)[0] == "hold"
@@ -84,30 +93,34 @@ def test_ambiguous_or_disallowed_layout_cannot_infer_narrow_lane(changes, reason
 
 @pytest.mark.parametrize("case", ["wide shoulder", "merge taper", "pocket", "missing stripe", "right lane", "crossed edge", "bad std"])
 def test_no_new_number_from_partial_or_conflicting_vision(case):
-  model = _model(3.2)
+  car = _car()
+  width = _narrow(car)
+  outer = 1.5 * width  # the far line of the next lane, on either side
+  model = _model(width)
   if case == "wide shoulder":
-    model.roadEdges[0] = _line(-8.5)
+    model.roadEdges[0] = _line(-outer - 3.7)
   elif case == "merge taper":
-    model.laneLines[0] = _line(-4.8 + np.minimum(np.asarray(ModelConstants.X_IDXS) / 14.0, 2.8))
+    model.laneLines[0] = _line(-outer + np.minimum(np.asarray(ModelConstants.X_IDXS) / 14.0, 2.8))
   elif case == "pocket":
-    model.roadEdges[0] = _line(-5.3 - np.minimum(np.asarray(ModelConstants.X_IDXS) / 10.0, 4.0))
+    model.roadEdges[0] = _line(-outer - 0.5 - np.minimum(np.asarray(ModelConstants.X_IDXS) / 10.0, 4.0))
   elif case == "missing stripe":
     model.laneLineProbs[0] = LANE_PROB_BELOW_LIMIT
   elif case == "right lane":
     model.laneLineProbs[3] = 0.9
-    model.roadEdges[1] = _line(5.1)
+    model.roadEdges[1] = _line(outer + 0.3)
   elif case == "crossed edge":
-    model.roadEdges[0] = _line(-4.0)
+    model.roadEdges[0] = _line(-outer + 0.8)
   elif case == "bad std":
     model.roadEdgeStds[0] = float("nan")
-  fusion, _, _, reason = _run(model, _car())
+  fusion, _, _, reason = _run(model, car)
   assert reason != "two-lane topology corroborated"
   assert fusion.lanes.physical_lane != 2
   assert numbering_gate(fusion.lanes, BLINKER_LEFT)[0]
 
 
 def test_prior_confirmation_does_not_clear_missing_geometry():
-  model, car = _model(3.2), _car()
+  car = _car()
+  model = _model(_narrow(car))
   fusion, position, _, _ = _run(model, car)
   model.laneLineProbs[0] = LANE_PROB_BELOW_LIMIT
   next_ns = fusion.last_model_ns + 50_000_000
@@ -123,7 +136,8 @@ def test_prior_confirmation_does_not_clear_missing_geometry():
 
 
 def test_count_change_resets_confirmation_and_lane_one_stays_blocked():
-  model, car = _model(3.2), _car()
+  car = _car()
+  model = _model(_narrow(car))
   fusion, position, _, _ = _run(model, car)
   car.vehicleNaviMapLaneCount = 1
   next_ns = fusion.last_model_ns + 50_000_000
@@ -141,7 +155,8 @@ def test_count_change_resets_confirmation_and_lane_one_stays_blocked():
 
 
 def test_same_timestamp_cannot_confirm():
-  model, car = _model(3.2), _car()
+  car = _car()
+  model = _model(_narrow(car))
   fusion, position, _, _ = _run(model, car)
   fusion.update(position, model, car, LaneChangeState.off, LaneChangeDirection.none,
                 model_ns=fusion.last_model_ns, bus_operation=BusOperation.UNKNOWN, apply_schedule=True)
@@ -149,14 +164,14 @@ def test_same_timestamp_cannot_confirm():
 
 
 def test_nonfinite_profile_is_unknown():
-  model = _model(3.2)
+  model = _model(_narrow(_car()))
   model.laneLines[1] = _line(float("nan"))
   assert observe(model, 22.0).reason == "ego stripes or edges unavailable"
 
 
 def test_overtake_still_requires_target_width_and_bsd():
   car = _car()
-  fusion, position, _, _ = _run(_model(2.9), car)
+  fusion, position, _, _ = _run(_model(_narrow(car)), car)
   ovt = AutoOvertake()
   ovt.lanes, ovt.lane = fusion.lanes, position
   radar = SimpleNamespace(leadsLeft=[], leadsRight=[])
@@ -168,8 +183,9 @@ def test_overtake_still_requires_target_width_and_bsd():
 
 
 def test_valid_near_edge_with_dashed_far_side_is_ambiguous():
-  model = _model(3.2)
-  model.roadEdges[1] = _line(3.4)
+  width = _narrow(_car())
+  model = _model(width)
+  model.roadEdges[1] = _line(width / 2 + 0.6 * width)  # past half a lane, short of a whole one
   supported, _, topology, _ = _run(model, _car(rightLaneLine=11))
   assert topology.right.shape == "margin"
   assert supported.lanes.confidence == LaneConfidence.HIGH
