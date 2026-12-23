@@ -145,6 +145,8 @@ def controller_prefix(monkeypatch, state):
   controller.blinker_test_request = 0
   controller.blinker_test_status = 'unsupported'
   controller.corner_radar_cutin = False
+  controller.steering_template_ready = True  # camera TX discovery is done
+  controller.sync_atc_hud = False
   controller.sm = RadarSubMaster(state)
   cs = NS(out=structs.CarState())
   cs.out.canValid = True
@@ -227,10 +229,13 @@ def test_controller_retracts_previous_warning_on_feed_or_vehicle_fault(monkeypat
   assert not update()
 
 
-@pytest.mark.parametrize('flag,bsd,expected', [(True, False, 4), (True, True, 4),
-                                             (False, True, 2), (False, False, 1)])
-def test_cutin_icon_priority_and_existing_bsd_normal_fallback(flag, bsd, expected):
-  assert wire_packet(flag, bsd=bsd)[1]['HDA_MODE2'] == expected
+@pytest.mark.parametrize('flag,expected', [(True, 4), (False, 1)])
+@pytest.mark.parametrize('bsd', [False, True])
+def test_only_a_cutin_changes_the_hda_icon(flag, expected, bsd):
+  # A blind spot during a one-touch has its own message and lane color (one_touch_bsd_warning), not this icon.
+  fields = wire_packet(flag, bsd=bsd)[1]
+  assert fields['HDA_MODE2'] == expected
+  assert fields['AUTOLANECHANGE_MSG'] == int(bsd)
 
 
 def test_cutin_display_changes_only_hda_mode2_bits_and_checksum():
