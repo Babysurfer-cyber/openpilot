@@ -29,12 +29,16 @@
   file. Owner request.
 
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
-  opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is only
-  logged. Its 2 km bar was removed from the driving screen (owner request): on
-  37 logged drives CarrotNavi's traffic was the more reliable one on motorways
-  and about equal elsewhere. Nothing reads the fields; the owner may ask for the bar
-  again (drawing: a6831a166, b1cdd5efd). DISTANCE*5 is the END of the next
-  section from the car, not its length. A horizon reset voids the last frame.
+  opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
+  2 km bar in the place of CarrotNavi's bar, only after CarrotNavi has given no
+  congestion at all for 3 s (owner request 2026-12-23), never next to it.
+  Auto Mode (carrot/navi_congestion_cruise.py) switches to it by the same rule
+  and back with CarrotNavi's first congestion, with the unchanged policy of
+  route_congestion_cruise.py for both. Only a return by stock data also needs
+  300 m of road known to be free of the restriction. With CarrotNavi congestion
+  the set speed must stay bit-identical to the policy alone. DISTANCE*5 is the
+  END of the next section from the car, not its length. A horizon reset voids
+  the last frame.
 
 - 2026-12-22: The sidebar's connect box shows whether the device has a network
   (deviceState.networkType) because comma connect, whose ping it used to show,

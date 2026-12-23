@@ -1158,7 +1158,8 @@ class CarState(CarStateBase):
     ret.vehicleNaviCurveRadii = out.curve_radii
 
   def _update_vehicle_navi_traffic(self, cp, ret):
-    # Traffic levels of the road ahead, for the log only: nothing reads them.
+    # Traffic levels of the road ahead. Users: the driving screen and the Auto Mode set speed, both only while
+    # CarrotNavi gives no congestion.
     out = self.navi_traffic.update(cp, self.totalDistance, hda_fresh=ret.navDataValid)
     ret.vehicleNaviTrafficValid = out.valid
     ret.vehicleNaviTrafficLevel = out.level

@@ -1,6 +1,7 @@
-"""Road traffic ahead from the EV6 stock navigation (0x4BA PROFILE SHORT, type 16, kind 3). Display and log only.
+"""Road traffic ahead from the EV6 stock navigation (0x4BA PROFILE SHORT, type 16, kind 3).
 
-Nothing here is a speed, steering or lane-change input. One frame describes at most two sections of the road ahead:
+While CarrotNavi gives no congestion, the driving screen shows it and Auto Mode adjusts the set speed by it
+(selfdrive/carrot/navi_congestion_cruise.py). One frame describes at most two sections of the road ahead:
 
   VALUE_1 bit 0     1: the current level holds to the end of the ~4 km horizon (OFFSET 4000, DISTANCE 0)
   VALUE_1 bits 1-2  level at the car

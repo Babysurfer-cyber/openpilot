@@ -7,7 +7,7 @@ from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.can_cruise_recovery import CanErrorCruiseRecovery
 from openpilot.selfdrive.carrot.bluetooth.model import BLUETOOTH_CANCEL, CommandReader, REMOTE_BUTTONS
-from openpilot.selfdrive.carrot.route_congestion_cruise import RouteCongestionCruiseCap
+from openpilot.selfdrive.carrot.navi_congestion_cruise import NaviCongestionCruiseCap
 from openpilot.selfdrive.carrot.cruise_gap import cruise_gap_levels, next_gap_personality, supported_gap_levels
 from opendbc.car.hyundai.values import HyundaiFlags
 
@@ -278,7 +278,7 @@ class VCruiseCarrot:
 
     self.current_driving_mode = self.params.get_int("MyDrivingMode")
     # Traffic decisions and holds are logged on state changes only, never per frame.
-    self.route_congestion_cap = RouteCongestionCruiseCap(
+    self.route_congestion_cap = NaviCongestionCruiseCap(
       debug_log=lambda fields: cloudlog.event("route_congestion", **fields))
     self._auto_mode_manual_speed_change = False
     self._auto_mode_notification_sent = False
@@ -445,7 +445,7 @@ class VCruiseCarrot:
                and not self._cruise_cancel_state and self._activate_cruise >= 0),
       manual_speed_change=self._auto_mode_manual_speed_change,
       gas_pressed=CS.gasPressed,
-      clear_target_kph=self._route_clear_target(CS),
+      clear_target_kph=self._route_clear_target(CS), car_state=CS, now_s=time.monotonic(),
     )
 
     # Allow zero only when the selected target explicitly requests it.

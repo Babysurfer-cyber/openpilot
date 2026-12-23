@@ -1,6 +1,7 @@
 """ms-xy TurnInfoDrawer port (selfdrive/ui/onroad/turn_info_hud.py): the compact CarrotNavi HUD at the top left,
 the SafeGuiding 1 km bar, the stock-navigation ATC box and the cluster lane blink they feed (uiDebug)."""
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -279,6 +280,126 @@ def test_update_failure_yields_an_empty_frame_with_the_pulse():
   assert frame == hud.Frame(pulse=True)
 
 
+# ---- stock-navigation traffic in the place of the CarrotNavi bar --------------------------------------------------------
+
+def with_stock(sm, level=1, level_end=1000.0, next_level=3, next_end=1500.0, valid=True):
+  sm.msgs["carState"] = SimpleNamespace(
+    vEgo=20.0, vehicleNaviTrafficValid=valid, vehicleNaviTrafficLevel=level, vehicleNaviTrafficLevelEnd=level_end,
+    vehicleNaviTrafficNextLevel=next_level, vehicleNaviTrafficNextEnd=next_end)
+  return sm
+
+
+STOCK_SEGMENTS = [hud.Segment(0.0, 1000.0, 1), hud.Segment(1000.0, 500.0, 3)]
+STOCK_BAR = hud.RouteBar(Snapshot(True, 2000, 0, 2000, 0.0), STOCK_SEGMENTS, stock=True)
+SAFE = {"total": 3000, "remaining": 3000, "safe": True, "received_s": 10.0}
+
+
+@pytest.mark.parametrize("navi", [
+  None,  # carrotNavi not running
+  carrot_navi(connected=False),
+  carrot_navi(guidance=False, route_present=False),  # connected, neither SafeGuiding nor a destination
+  carrot_navi(**SAFE),  # SafeGuiding without traffic
+  carrot_navi(**{**SAFE, "received_s": 5.0}, traffic=[section(0, 1000, 1)]),  # its last record is stale
+  carrot_navi(**SAFE, traffic=[section(0, 1000, 0)]),  # only unknown levels
+])
+def test_stock_traffic_takes_the_place_of_the_safe_bar_without_carrot_navi_congestion(navi):
+  frame = hud.TurnInfoHud().update(with_stock(FakeSM(navi, carrot_man(dist=0, time_s=0))), 10.0, WIDTH)
+  assert frame.panel is None and frame.safe_bar == STOCK_BAR
+
+
+@pytest.mark.parametrize("traffic", [
+  None, [section(0, 20000, 0)],
+  [section(0, 8000, 2), section(8000, 12000, 0)],  # known levels only on the road already driven
+])
+def test_stock_traffic_takes_the_place_of_the_route_bar_without_known_levels_ahead(traffic):
+  sm = FakeSM(carrot_navi(traffic=traffic), carrot_man())
+  own = hud.TurnInfoHud().update(sm, 10.0, WIDTH).panel
+  frame = hud.TurnInfoHud().update(with_stock(sm), 10.0, WIDTH)
+  assert frame.safe_bar is None and frame.panel.bar == STOCK_BAR
+  # Arrow, distance and texts of the panel stay.
+  own.bar = STOCK_BAR
+  assert frame.panel == own
+
+
+@pytest.mark.parametrize("navi", [
+  carrot_navi(**SAFE, traffic=[section(0, 1000, 1)]),
+  carrot_navi(**SAFE, traffic=[section(500, 100, 3)]),
+  carrot_navi(traffic=[section(0, 20000, 1)]),
+  carrot_navi(traffic=[section(15000, 1000, 2)]),
+])
+def test_carrot_navi_congestion_is_never_replaced(navi):
+  sm = FakeSM(navi, carrot_man(), v_ego=20.0)
+  without = hud.TurnInfoHud().update(sm, 10.0, WIDTH)
+  assert hud.TurnInfoHud().update(with_stock(sm), 10.0, WIDTH) == without
+
+
+def test_a_short_carrot_navi_pause_does_not_show_the_stock_traffic():
+  turn_info = hud.TurnInfoHud()
+  man = carrot_man(dist=0, time_s=0)
+  safe = with_stock(FakeSM(carrot_navi(**SAFE, traffic=[section(0, 1000, 1)]), man))
+  paused = with_stock(FakeSM(carrot_navi(guidance=False, route_present=False), man))
+  assert turn_info.update(safe, 10.0, WIDTH).safe_bar.safe_marks
+  assert turn_info.update(paused, 10.0 + hud.STOCK_TRAFFIC_DELAY_S - 0.1, WIDTH).safe_bar is None
+  assert turn_info.update(paused, 10.0 + hud.STOCK_TRAFFIC_DELAY_S, WIDTH).safe_bar == STOCK_BAR
+  # CarrotNavi's bar returns at once, and a new pause waits again.
+  assert not turn_info.update(safe, 10.0 + hud.STOCK_TRAFFIC_DELAY_S - 0.5, WIDTH).safe_bar.stock
+  assert turn_info.update(paused, 10.0 + hud.STOCK_TRAFFIC_DELAY_S, WIDTH).safe_bar is None
+
+
+def test_unknown_stock_traffic_leaves_the_route_progress_and_is_gray_alone():
+  unknown = (0, 0.0, 0, 0.0)
+  sm = FakeSM(carrot_navi(), carrot_man())
+  assert hud.TurnInfoHud().update(with_stock(sm, *unknown), 10.0, WIDTH).panel.bar.state.total_m == 20000
+  alone = hud.TurnInfoHud().update(with_stock(FakeSM(None, None), *unknown), 10.0, WIDTH).safe_bar
+  assert alone.stock and alone.segments == []
+
+
+def test_no_stock_traffic_without_live_data():
+  def bar(sm, width=WIDTH):
+    return hud.TurnInfoHud().update(sm, 10.0, width).safe_bar
+
+  assert bar(with_stock(FakeSM(None, None), valid=False)) is None
+  assert bar(with_stock(FakeSM(None, None)), hud.MIN_WIDTH - 1) is None
+  for flags in ("alive", "valid"):
+    sm = with_stock(FakeSM(None, None))
+    getattr(sm, flags)["carState"] = False
+    assert bar(sm) is None
+  assert bar(FakeSM(None, None)) is None  # a carState without the fields (an old log)
+  sm = FakeSM(carrot_navi(), carrot_man())
+  assert hud.TurnInfoHud().update(sm, 10.0, WIDTH).panel.bar == hud.RouteBar(Snapshot(True, 20000, 8000, 12000, 0.4), None)
+
+
+def test_stock_traffic_repaints_only_for_a_visible_change():
+  def key(**stock):
+    return hud.TurnInfoHud().update(with_stock(FakeSM(None, None), **stock), 10.0, WIDTH).key()
+
+  assert key(level_end=999.0, next_end=1499.0) == key()
+  assert key(level_end=990.0, next_end=1490.0) != key()
+  assert key(level=2) != key()
+
+
+def test_stock_traffic_leaves_the_stock_turn_box_and_the_lane_blink_alone():
+  sm = FakeSM(None, carrot_man(dist=0, time_s=0, turn=2, turn_dist=800, atc_type="atc right", vnavi=True))
+  t = pulse_times(True)
+  without = hud.TurnInfoHud().update(sm, t, WIDTH)
+  frame = hud.TurnInfoHud().update(with_stock(sm), t, WIDTH)
+  assert frame.safe_bar == STOCK_BAR and without.vnavi is not None
+  assert (frame.vnavi, frame.lane_blink, frame.traffic_event_anchor) == (without.vnavi, without.lane_blink,
+                                                                         without.traffic_event_anchor)
+
+
+def test_stock_traffic_fields_feed_the_display_and_the_auto_mode_set_speed_only():
+  selfdrive = Path(hud.__file__).parents[2]
+  users = {p.relative_to(selfdrive).as_posix() for p in selfdrive.rglob("*.py")
+           if "tests" not in p.parts and "vehicleNaviTraffic" in p.read_text(encoding="utf-8")}
+  assert users == {"ui/onroad/turn_info_hud.py", "carrot/navi_congestion_cruise.py"}
+
+
+def test_the_bar_and_auto_mode_change_the_source_after_the_same_silence():
+  from openpilot.selfdrive.carrot.navi_congestion_cruise import STOCK_DELAY_S
+  assert hud.STOCK_TRAFFIC_DELAY_S == STOCK_DELAY_S
+
+
 # ---- text -------------------------------------------------------------------------------------------------------------
 
 def test_format_distance_metric_and_imperial():
@@ -463,3 +584,28 @@ def test_safe_bar_and_stock_box_paint_with_the_rect_offset(raylib_calls):
   turn_info.draw(painter, rect(), False, False)
   assert painter.calls[2][1] == "0.6mi"
   assert [c[0] for c in painter.calls[3:]] == ["rbox", "text"] and painter.calls[-1][1] == "1.0 mi"
+
+
+def test_stock_traffic_paints_in_the_place_of_the_carrot_navi_bar(raylib_calls):
+  def paint(metric, korean, **drawn):
+    raylib_calls.clear()
+    turn_info = hud.TurnInfoHud()
+    turn_info.frame = hud.Frame(**drawn)
+    painter = Painter()
+    turn_info.draw(painter, rect(10, 20), metric, korean)
+    return painter.calls
+
+  # Alone: the box of the SafeGuiding bar.
+  calls = paint(True, True, safe_bar=STOCK_BAR)
+  assert [c[:5] for c in calls[:2]] == [("rbox", 30, 44, 640, 80), ("rbox", 67, 87, 566, 20)]
+  assert calls[2:] == [("text", "순정 2km", 10 + 623, 20 + 56, 22, "right_bottom", 2.0)]
+  rects = [c for c in raylib_calls if c[0] == "rect"]
+  assert [(c[1], c[3]) for c in rects] == [(67, 283), (350, 142)]
+  assert same_color(rects[0][5], hud.CONGESTION_COLORS[1]) and same_color(rects[1][5], hud.CONGESTION_COLORS[3])
+  assert [c[1] for c in raylib_calls if c[0] == "line"] == [95, 124]  # 100 m and 200 m
+  # With a destination: the route bar of the panel, with the label between the texts and the bar.
+  panel = hud.CompactPanel(go_pos_dist_m=12000, go_pos_time_s=900, bar=STOCK_BAR)
+  calls = paint(False, False, panel=panel)
+  assert calls[-2][:5] == ("rbox", 67, 20 + hud.BAR_Y, 566, 20)
+  assert calls[-1] == ("text", "OEM 1.2mi", 10 + 623, 20 + hud.BAR_Y - 11, 22, "right_bottom", 2.0)
+  assert hud.BAR_Y - 11 - 22 >= hud.REMAINING_Y
