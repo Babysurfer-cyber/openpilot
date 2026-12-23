@@ -29,6 +29,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
+from openpilot.selfdrive.controls.lib.desire_lib.manual_lane_move import ManualLaneMove
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_bsd import OneTouchBsd
 from openpilot.selfdrive.controls.lib.desire_lib.remote_signal import RemoteSignal
 from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TYPES, AtcTurnTracker
@@ -236,6 +237,8 @@ class DesireHelper:
     self.one_touch_completed = False
     self.manual_crossing = ManualBoundaryCrossing()
     self.manual_crossed = False
+    # 원터치가 시작을 기다리는 동안 운전자가 직접 차선을 넘는 중인지(시작 보류), 넘었는지(1회 완료) 판단합니다.
+    self.manual_lane_move = ManualLaneMove()
     self.held_crossing = ManualBoundaryCrossing()
     self.held_crossed = False
     self.held_model_seen = False
@@ -1031,8 +1034,10 @@ class DesireHelper:
                       and self.one_touch_triggered and not self.one_touch_completed
                       and carstate.blinkerLever != 2
                       and self.stalk_direction in (BLINKER_LEFT, BLINKER_RIGHT))
+    self.manual_lane_move.observe(modeldata, carstate)
     if pending_driver:
       direction = "left" if self.stalk_direction == BLINKER_LEFT else "right"
+      self.manual_crossed = self.manual_lane_move.update(direction) or self.manual_crossed
       if self.manual_crossing.direction is None:
         self.manual_crossing.begin(modeldata, direction)
       else:
@@ -1046,6 +1051,9 @@ class DesireHelper:
     elif self.lane_change_state not in (LaneChangeState.off, LaneChangeState.preLaneChange):
       self.manual_crossing.reset()
       self.manual_crossed = False
+    if not pending_driver:
+      self.manual_lane_move.reset()
+    manual_move_hold = driver_enabled and self.manual_lane_move.crossing
     atc_lane_change_requested = (
       atc_enabled and
       self.atc_type in ("fork left", "fork right", "atc left", "atc right")
@@ -1329,6 +1337,14 @@ class DesireHelper:
                 self.lane_change_state = LaneChangeState.preLaneChange
                 self.atc_line_hold.arm(blinker_state)
                 self.desireLog = f"ATC: {side.name} solid line within {ATC_SOLID_HOLD_S:.0f}s"
+
+              # 운전자가 이미 직접 차선을 넘는 중이면 원터치를 시작하지 않습니다. 이때 시작하면 모델이 새 차로에서
+              # 한 차로를 더 변경합니다. 넘은 것이 확인되면 위에서 1회 완료로 끝냅니다(manual_lane_move.py).
+              if manual_move_hold:
+                if self.lane_change_state == LaneChangeState.laneChangeStarting:
+                  self.lane_change_state = LaneChangeState.preLaneChange
+                  self.desireLog = "One-touch: the driver is crossing the line"
+                self.torque_start_ready = False
 
         elif self.lane_change_state == LaneChangeState.laneChangeStarting:
           self.lane_change_ll_prob = max(self.lane_change_ll_prob - 2 * DT_MDL, 0.0)

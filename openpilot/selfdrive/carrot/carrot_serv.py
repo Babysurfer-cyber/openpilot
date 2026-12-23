@@ -37,6 +37,8 @@ VEHICLE_NAVI_FORK_OFF, VEHICLE_NAVI_FORK_SHADOW, VEHICLE_NAVI_FORK_ACTIVE = 0, 1
 CARROT_NAVI_DESTINATION_HOLD_S = 10.0
 # The ownership log re-reads CarrotNavi congestion at most this often (it parses up to 128 sections).
 NAVI_OWNER_TRAFFIC_PERIOD_S = 0.5
+# The fully latched lever's "turn" deceleration is cancelled by the accelerator held this long after the latch.
+MANUAL_TURN_GAS_CANCEL_S = 1.0
 
 # ms-xy1.0: xTurnInfo written from the stock route (city turn 1/2, highway exit/fork 3/4) as navigation maneuvers.
 VEHICLE_NAVI_NAV_MANEUVERS = {1: ("turn", "left"), 2: ("turn", "right"), 3: ("fork", "left"), 4: ("fork", "right")}
@@ -275,6 +277,7 @@ class CarrotServ:
     self.manual_turn_start_time = 0.0
     self.manual_turn_start_v_ego = 0.0
     self.manual_turn_canceled = False    # ◀◀◀ 이 줄 하나만 미리 추가 (초기화)
+    self.manual_turn_gas_start = None    # 레버 완전 체결 중 가속 페달을 밟기 시작한 시각
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
     # ▼▼▼ [추가] 차선/차로 폭 검증용 SideState 인스턴스 ▼▼▼
@@ -1859,8 +1862,16 @@ class CarrotServ:
       elif getattr(CS, 'rightBlinker', False):
         is_edge_far = getattr(self.right_side, 'edge_far', False)
 
-    # 💡 엑셀을 밟거나, 스티어링 휠을 70도 이상 돌렸거나, '교차로 진입(edge_far)' 시 영구 취소
-    if blinker_lever == 2 and (gas_pressed or abs(steering_angle) >= 70.0 or is_edge_far):
+    # 레버를 완전히 체결한 뒤 가속 페달을 끊김 없이 밟은 시간. 떼거나 레버를 풀면 다시 센다.
+    if blinker_lever != 2 or not gas_pressed:
+      self.manual_turn_gas_start = None
+    elif self.manual_turn_gas_start is None:
+      self.manual_turn_gas_start = current_time
+    gas_held = (self.manual_turn_gas_start is not None
+                and current_time - self.manual_turn_gas_start >= MANUAL_TURN_GAS_CANCEL_S - 1e-6)
+
+    # 💡 엑셀을 1초 이상 밟거나, 스티어링 휠을 70도 이상 돌렸거나, '교차로 진입(edge_far)' 시 영구 취소
+    if blinker_lever == 2 and (gas_held or abs(steering_angle) >= 70.0 or is_edge_far):
       self.manual_turn_canceled = True
 
     # 💡 속도 조건: 200km/h 이하일 때만 허용
@@ -1873,7 +1884,8 @@ class CarrotServ:
                     speed_cond_met and \
                     (not getattr(self, 'manual_turn_canceled', False))
 
-    if turn_cond_met and not is_active:
+    # 취소되기 전에 페달을 떼면 그때 속도에서 감속을 다시 시작한다(밟는 동안 목표속도만 내려가 급감속하지 않게).
+    if turn_cond_met and (not is_active or gas_pressed):
       self.manual_turn_decel_active = True
       self.manual_turn_start_time = current_time
       self.manual_turn_start_v_ego = max(0.0, v_ego - (5.0 / 3.6))

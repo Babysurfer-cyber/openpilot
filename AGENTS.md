@@ -52,6 +52,19 @@
   /data/log/wifi_record.txt; the web's "capture tmux" adds it to tmux.log. Keep
   names, addresses and passwords out of it. Remove it once the cause is found.
 
+- 2026-12-23: One one-touch tap is one lane (owner rule), also when the driver makes
+  that change by hand while the tap still waits: desire_lib/manual_lane_move.py holds
+  the start while the driver steers over the line and ends the tap once it is crossed.
+  Only a new tap, or a lever kept pressed, asks for another lane. ManualBoundaryCrossing
+  alone saw none of the logged manual crossings. When reading logs from the ms-xy-radar3
+  branches, decode carState with that branch's car.capnp: fork fields such as
+  blinkerLever have other ordinals there.
+- 2026-12-23: The fully latched turn-signal lever's "turn" deceleration
+  (carrot_serv, carState.blinkerLever 2) is cancelled by the accelerator only after
+  it is held 1 s without a break since the latch (MANUAL_TURN_GAS_CANCEL_S; ms-xy
+  cancelled at once). A shorter press restarts the ramp from the speed at the
+  release. 70 deg steering and the intersection edge still cancel at once. Owner
+  request.
 - 2026-12-22: Lane mode is not used and its settings are gone (owner request):
   PathOffset, AdjustLaneOffset, the five LatMpc weights, ShowPathModeLane and
   ShowPathColorLane. Steering follows the model's curvature; lateralPlan is
