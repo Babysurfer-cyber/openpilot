@@ -915,6 +915,79 @@ def _capture_mode5_alerts(helper, monkeypatch):
   return alerts
 
 
+class _StockTraffic:
+  """The stock navigation's congestion as carState carries it, on the road of a _SafeHorizon."""
+  def __init__(self, road, sections):
+    self.road, self.sections = road, sections  # [(start, end, level)] in road metres
+
+  def run(self, seconds):
+    road, state = self.road, self.road.drive.state
+    for tick in range(int(seconds * 2)):
+      road.now = round(road.now + .5, 2)
+      road.position += float(state.vEgo) * .5
+      if tick % 2:
+        road.publish()
+      ahead = [(level, end - road.position) for _, end, level in self.sections if end > road.position][:2] + [(0, 0.)] * 2
+      state.vehicleNaviTrafficValid = True
+      (state.vehicleNaviTrafficLevel, state.vehicleNaviTrafficLevelEnd), (
+        state.vehicleNaviTrafficNextLevel, state.vehicleNaviTrafficNextEnd) = ahead[:2]
+      step(road.drive, road.now)
+    return float(road.drive.helper.v_cruise_kph)
+
+
+def test_stock_congestion_drives_mode5_without_carrotnavi(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [], position=0.)
+  drive.sm.valid['carrotNavi'] = False
+  stock = _StockTraffic(road, [(0, 400, 1), (400, 800, 2), (800, 1400, 3), (1400, 9000, 1)])
+  assert stock.run(14) == 110.  # 280 m: slow from 100 m before it
+  assert stock.run(3.5) == 90.
+  assert stock.run(14) == 70.   # 630 m: jam from 200 m before it
+  drive.state.navSpeedLimit = 120.
+  assert stock.run(34) == 70.   # an automatic increase waits for the end of the jam
+  assert stock.run(9) == 110.
+  assert logs == ['Auto traffic slow: 110 -> 90 km/h', 'Auto traffic jam: 90 -> 70 km/h',
+                  'Auto traffic clear: 70 -> 110 km/h']
+  assert len(chimes) == 3
+  assert helper.auto_speed_offset == 10.
+
+
+def test_stock_congestion_only_acts_in_mode5(auto_drive, monkeypatch):
+  drive, helper, _, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [], position=0.)
+  drive.sm.valid['carrotNavi'] = False
+  drive.settings['MyDrivingMode'] = 3
+  helper.current_driving_mode = 3
+  assert _StockTraffic(road, [(0, 9000, 3)]).run(10) == 110.
+  assert not logs
+
+
+def test_carrotnavi_congestion_replaces_the_stock_congestion_as_soon_as_it_comes(auto_drive, monkeypatch):
+  drive, _, _, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 1)], position=100.)
+  stock = _StockTraffic(road, [(0, 9000, 3)])
+  assert stock.run(10) == 110.  # both: only CarrotNavi counts
+  drive.sm.valid['carrotNavi'] = False
+  assert stock.run(2.5) == 110.
+  assert stock.run(5) == 70.
+  drive.sm.valid['carrotNavi'] = True
+  assert stock.run(4) == 110.  # CarrotNavi knows the road to be free
+  assert stock.run(10) == 110.
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h', 'Auto traffic clear: 70 -> 110 km/h']
+
+
+def test_the_driver_choice_in_a_stock_jam_stays_through_a_change_of_source(auto_drive, monkeypatch):
+  drive, helper, chimes, logs, road = _route_congestion_drive(auto_drive, monkeypatch, [(0, 9000, 3)], position=100.)
+  drive.sm.valid['carrotNavi'] = False
+  stock = _StockTraffic(road, [(0, 9000, 3)])
+  assert stock.run(5) == 70.
+  manual_speed = tap(drive, road.now + .1)
+  assert manual_speed > 70.
+  for valid in (True, False, True):
+    drive.sm.valid['carrotNavi'] = valid
+    drive.state.navSpeedLimit = 120. if valid else 110.
+    assert stock.run(8) == manual_speed
+  assert logs == ['Auto traffic jam: 110 -> 70 km/h']
+  assert chimes == [True]
+
+
 @pytest.mark.parametrize('safe_guidance', (True, False))
 def test_route_congestion_blocks_the_60_to_100_limit_change(auto_drive, monkeypatch, safe_guidance):
   drive = auto_drive

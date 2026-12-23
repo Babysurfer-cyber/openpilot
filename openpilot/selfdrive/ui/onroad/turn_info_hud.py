@@ -1,5 +1,6 @@
 """ms-xy TurnInfoDrawer (carrot.cc): the compact CarrotNavi HUD at the top left (maneuver icon, distance, arrival
-time, remaining distance, route bar), the SafeGuiding 1 km traffic bar and the stock-navigation ATC box.
+time, remaining distance, route bar), the SafeGuiding 1 km traffic bar and the stock-navigation ATC box. While
+CarrotNavi gives no congestion, the stock navigation's own traffic (2 km) is drawn in the place of its bar.
 
 update() runs on every UI frame, so the cluster lane blink (uiDebug.atcLaneDirection/atcIconVisible) follows the
 icon even on frames that reuse the HUD layer; draw() only paints the state of the last update. Display only.
@@ -45,6 +46,8 @@ SAFE_W = 640
 SAFE_BAR_X = vehicle_navi_hud.SAFE_BAR_X + BAR_SIDE_MARGIN
 SAFE_BAR_Y_POS = vehicle_navi_hud.SAFE_BAR_Y + 43
 SAFE_FRESH_S = 3.0
+# SafeGuiding often pauses for a second or two (72 % of its pauses in the recorded drives were shorter than this).
+STOCK_TRAFFIC_DELAY_S = 3.0
 
 BOX_FILL = rl.Color(0, 0, 0, 120)
 BAR_BASE = rl.Color(191, 191, 191, 130)
@@ -66,6 +69,7 @@ class RouteBar:
   segments: list[Segment] | None  # None: no valid traffic; the original progress is drawn
   atc_fraction: float | None = None
   safe_marks: bool = False
+  stock: bool = False  # the stock navigation's traffic, 2 km from the car
 
 
 @dataclass
@@ -89,7 +93,7 @@ class VehicleNaviBox:
 @dataclass
 class Frame:
   panel: CompactPanel | None = None
-  safe_bar: RouteBar | None = None
+  safe_bar: RouteBar | None = None  # SafeGuiding's 1 km bar, or the stock navigation's in its place
   vnavi: VehicleNaviBox | None = None
   lane_blink: AtcLaneBlink = field(default_factory=AtcLaneBlink)
   traffic_event_anchor: traffic_event_hud.Rect = traffic_event_hud.STOCK_BOX
@@ -107,7 +111,13 @@ def _bar_key(bar: RouteBar | None):
   if bar is None:
     return None
   segments = None if bar.segments is None else tuple((_lround(s.start_m), _lround(s.length_m), s.code) for s in bar.segments)
-  return (bar.state, segments, bar.atc_fraction, bar.safe_marks)
+  return (bar.state, segments, bar.atc_fraction, bar.safe_marks, bar.stock)
+
+
+def _shows_congestion(bar: RouteBar | None) -> bool:
+  """True while the bar has a known level (free, slow or jam) on the road ahead of the car."""
+  return bar is not None and bar.segments is not None and any(
+    s.code != 0 and s.start_m + s.length_m > bar.state.traveled_m for s in bar.segments)
 
 
 def _lround(value: float) -> int:
@@ -165,6 +175,7 @@ class TurnInfoHud:
     self._session = ""
     self._route_total_m = 0
     self._safe_flow = route_progress.SafeFlow()
+    self._carrot_traffic_s: float | None = None  # last time CarrotNavi's congestion was drawn
     self._clear_route()
     self._clear_guidance()
 
@@ -195,7 +206,44 @@ class TurnInfoHud:
       self._navigation(sm, now_s, width)
     except Exception:
       self.frame = Frame(pulse=self.frame.pulse)
+    try:
+      self._stock_traffic_fallback(sm, now_s, width)
+    except Exception:
+      pass  # the CarrotNavi HUD stays as it is
     return self.frame
+
+  def _stock_traffic_fallback(self, sm, now_s: float, width: float) -> None:
+    """Without any congestion from CarrotNavi (not connected, neither SafeGuiding nor a destination, or a route
+    without known levels) the stock navigation's traffic is drawn in the place of its bar."""
+    frame = self.frame
+    if _shows_congestion(frame.panel.bar if frame.panel is not None else frame.safe_bar):
+      self._carrot_traffic_s = now_s
+      return
+    if self._carrot_traffic_s is not None and 0.0 <= now_s - self._carrot_traffic_s < STOCK_TRAFFIC_DELAY_S:
+      return
+    bar = self._stock_traffic(sm, width)
+    # An own bar of CarrotNavi (route progress) only gives way to known levels.
+    if bar is None or ((frame.panel is not None or frame.safe_bar is not None) and not bar.segments):
+      return
+    if frame.panel is not None:
+      frame.panel.bar = bar
+    else:
+      frame.safe_bar = bar
+
+  @staticmethod
+  def _stock_traffic(sm, width: float) -> RouteBar | None:
+    """The stock navigation's traffic ahead (carState, 0x4BA); it needs no destination. Unknown road is gray, and the
+    bar stays while the stock navigation is live, so a horizon rebuild does not blink it."""
+    if width < MIN_WIDTH or not _alive_valid(sm, "carState"):
+      return None
+    cs = sm["carState"]
+    if not bool(cs.vehicleNaviTrafficValid):
+      return None
+    sections = vehicle_navi_hud.traffic_sections(int(cs.vehicleNaviTrafficLevel), float(cs.vehicleNaviTrafficLevelEnd),
+                                                 int(cs.vehicleNaviTrafficNextLevel), float(cs.vehicleNaviTrafficNextEnd))
+    scale = vehicle_navi_hud.TRAFFIC_BAR_SCALE_M
+    return RouteBar(route_progress.Snapshot(True, scale, 0, scale, 0.0),
+                    [Segment(float(start), float(length), level) for start, length, level in sections], stock=True)
 
   def _update_route_progress(self, sm) -> None:
     """Optional CarrotNM route congestion (display only), cleared on every update."""
@@ -400,8 +448,11 @@ class TurnInfoHud:
       bar_x, bar_y, bar_w = ox + SAFE_BAR_X, oy + SAFE_BAR_Y_POS, SAFE_W - 2 * BAR_SIDE_MARGIN
       painter._rbox(x, y, SAFE_W, vehicle_navi_hud.SAFE_BAR_H, BOX_FILL, 30, 2, rl.WHITE)
       self._draw_route_bar(painter, frame.safe_bar, bar_x, bar_y, bar_w)
-      painter._text("1km" if is_metric else "0.6mi", bar_x + bar_w, bar_y - 11, 22, rl.WHITE, border=2.0,
-                    align="right_bottom")
+      if frame.safe_bar.stock:
+        self._draw_stock_label(painter, bar_x + bar_w, bar_y, is_metric, korean)
+      else:
+        painter._text("1km" if is_metric else "0.6mi", bar_x + bar_w, bar_y - 11, 22, rl.WHITE, border=2.0,
+                      align="right_bottom")
     if frame.panel is not None:
       self._draw_panel(painter, frame.panel, ox, oy, is_metric, korean)
     if frame.vnavi is not None:
@@ -430,7 +481,15 @@ class TurnInfoHud:
     painter._text(remaining_text(panel.go_pos_dist_m, korean, is_metric), ox + INFO_X, oy + REMAINING_Y, 50,
                   rl.WHITE, align="left_bottom")
     if panel.bar is not None:
-      self._draw_route_bar(painter, panel.bar, ox + TBT_X + BAR_SIDE_MARGIN, oy + BAR_Y, PANEL_W - 2 * BAR_SIDE_MARGIN)
+      bar_x, bar_w = ox + TBT_X + BAR_SIDE_MARGIN, PANEL_W - 2 * BAR_SIDE_MARGIN
+      self._draw_route_bar(painter, panel.bar, bar_x, oy + BAR_Y, bar_w)
+      if panel.bar.stock:
+        self._draw_stock_label(painter, bar_x + bar_w, oy + BAR_Y, is_metric, korean)
+
+  @staticmethod
+  def _draw_stock_label(painter, right: int, bar_y: int, is_metric: bool, korean: bool) -> None:
+    painter._text(f"{'순정' if korean else 'OEM'} {'2km' if is_metric else '1.2mi'}", right, bar_y - 11, 22, rl.WHITE,
+                  border=2.0, align="right_bottom")
 
   def _draw_vehicle_navi(self, painter, box: VehicleNaviBox, ox: int, oy: int, is_metric: bool) -> None:
     x, y = ox + vehicle_navi_hud.BOX_X, oy + vehicle_navi_hud.BOX_Y
@@ -473,6 +532,8 @@ class TurnInfoHud:
       marks.append(bar.atc_fraction)
     if bar.safe_marks:
       marks.extend(mark_m / state.total_m for mark_m in route_progress.SAFE_PREVIEW_MARKS_M)
+    if bar.stock:
+      marks.extend(mark_m / state.total_m for mark_m in vehicle_navi_hud.TRAFFIC_BAR_MARKS_M)
     for fraction in marks:
       # Solid white line from the triangle's top (y - 25) across the bar.
       line_x = x + _lround(width * fraction)

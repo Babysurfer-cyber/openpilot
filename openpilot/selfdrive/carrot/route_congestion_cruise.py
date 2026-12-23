@@ -55,6 +55,7 @@ SAFE_REBASE_GPS_TOLERANCE_M = 40.   # GPS displacement vs odometry across a veri
 UNANCHORED_MARGIN_M = 100.          # position uncertainty of a zone carried without verification
 
 DebugLog = Callable[[dict], None]
+SnapshotSource = Callable[[Any, float], tuple["RouteTrafficSnapshot | None", str]]
 
 
 @dataclass(frozen=True)
@@ -280,6 +281,15 @@ class _SafeSample:
   road_name: str
 
 
+def _known_ahead_m(snapshot: RouteTrafficSnapshot) -> float:
+  """Length of the road ahead with a known level, without a gap."""
+  end = snapshot.progress_m
+  for section in sorted(snapshot.sections, key=lambda s: s.start_m):
+    if section.code != 0 and section.start_m <= end < section.end_m:
+      end = section.end_m
+  return end - snapshot.progress_m
+
+
 def _same_traffic_area(start_a: float, end_a: float, start_b: float, end_b: float) -> bool:
   """Substantial physical overlap, not equality of start/length/code.
 
@@ -301,8 +311,12 @@ class RouteCongestionCruiseCap:
   blocks recovery. Clear restoration remains one-shot. No manual choice
   globally blocks a later zone.
   """
-  def __init__(self, debug_log: DebugLog | None = None) -> None:
+  def __init__(self, debug_log: DebugLog | None = None, source: SnapshotSource = _snapshot_reason,
+               return_gap_m: float = 0.) -> None:
     self.debug_log = debug_log
+    self.source = source
+    self.return_gap_m = return_gap_m  # a restoration needs the road known, and without restriction, this far ahead
+    self.last_snapshot: RouteTrafficSnapshot | None = None  # what the source gave in the last update
     self.odometer_m = 0.0
     self.last_call_s: float | None = None
     self.odometry_gap = False
@@ -361,6 +375,14 @@ class RouteCongestionCruiseCap:
                  limit_4be=limit_4be, requested_kph=requested_kph, final_kph=limited,
                  **self._zone_fields(self.restricted_zone))
     return limited
+
+  @property
+  def position_m(self) -> float | None:
+    """The vehicle in the coordinates of the processed zones, moved on by the odometer since the last route update."""
+    if self.current_snapshot is None:
+      return None
+    last_odometer = self.safe_last.odometer_m if self.safe_last is not None else self.guided_odometer_m
+    return self.current_snapshot.progress_m + self.odometer_m - last_odometer
 
   @property
   def safe_coordinate_uncertain(self) -> bool:
@@ -573,6 +595,9 @@ class RouteCongestionCruiseCap:
         continue
       distance = section.start_m - snapshot.progress_m
       trigger, cap_kph = TRAFFIC_CAPS[section.code]
+      if -section.length_m < distance <= self.return_gap_m:
+        any_active_restriction = True
+        any_active_jam |= section.code == 3
       if not -section.length_m < distance <= trigger:
         continue
       any_active_restriction = True
@@ -607,6 +632,8 @@ class RouteCongestionCruiseCap:
       for slow in snapshot.sections:
         if (slow.code == 2 and slow.start_m <= snapshot.progress_m < slow.end_m
             and snapshot.progress_m >= zone.start_m and slow.end_m > zone.start_m):
+          if _known_ahead_m(snapshot) < self.return_gap_m:
+            return None, "", "restore_hold_unknown_ahead"
           if clear_target_kph is None or not math.isfinite(clear_target_kph):
             return None, "", "restore_hold_safety"
           return slow, "slow_restore", ""
@@ -628,6 +655,8 @@ class RouteCongestionCruiseCap:
     # acceleration over a short good-colored gap.
     if any_active_restriction:
       return None, "", "restore_hold_restriction_ahead"
+    if _known_ahead_m(snapshot) < self.return_gap_m:
+      return None, "", "restore_hold_unknown_ahead"
     if clear_target_kph is None or not math.isfinite(clear_target_kph):
       return None, "", "restore_hold_safety"
     return good, "clear", ""
@@ -656,7 +685,8 @@ class RouteCongestionCruiseCap:
     self._integrate_odometry(ego_kph, sample_time)
     eligible = (engaged and not manual_speed_change and not gas_pressed
                 and math.isfinite(target_kph) and math.isfinite(ego_kph))
-    snapshot, missing = _snapshot_reason(sm, sample_time)
+    snapshot, missing = self.source(sm, sample_time)
+    self.last_snapshot = snapshot
     if snapshot is None:
       if missing == "guidance_ended":
         self.release_restriction(missing)
@@ -677,12 +707,11 @@ class RouteCongestionCruiseCap:
       return target_kph, ""
     if self.route_key != route_key:
       previous = self.current_snapshot
+      previous_position = self.position_m
       if (self.safe_data_gap and self.restricted_zone is not None and previous is not None
           and previous.safe_ahead == snapshot.safe_ahead):
         # A new transport session after loss can still be the same road.
         # Keep its ceiling until the uncertain zone can safely be retired.
-        last_odometer = self.safe_last.odometer_m if self.safe_last is not None else self.guided_odometer_m
-        previous_position = previous.progress_m + self.odometer_m - last_odometer
         self._rebase(snapshot, previous_position - snapshot.progress_m, previous_position, False,
                      reconnected=True)
         self.safe_last = None
