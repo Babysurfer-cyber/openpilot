@@ -50,6 +50,7 @@ class BlockedLaneChangeBlinker:
     self._budget_spent = False
     self._max_lever_level = 0
     self._seen_pre = False
+    self._previous_change = False
     self._start_s = 0.0
     self._last_progress_s = 0.0
     self._lamp_on = False
@@ -60,13 +61,15 @@ class BlockedLaneChangeBlinker:
     self._consumed = True
     self._armed = False
 
-  def _start(self, direction, now_s, lever, lamp):
+  def _start(self, direction, now_s, lever, lamp, state):
     self._direction = direction
     self._consumed = False
     self._armed = False
     self._budget_spent = False
     self._max_lever_level = lever
     self._seen_pre = False
+    # A next-lane tap arrives while the previous lane change is still executing.
+    self._previous_change = state in (2, 3)
     self._start_s = self._last_progress_s = now_s
     self._lamp_on = lamp
     # The CAN stalk edge can arrive while the first raw ON bit is already set.
@@ -131,7 +134,7 @@ class BlockedLaneChangeBlinker:
       return 0
 
     if new_direction:
-      self._start(new_direction, now_s, lever, bool(left_lamp if new_direction == 1 else right_lamp))
+      self._start(new_direction, now_s, lever, bool(left_lamp if new_direction == 1 else right_lamp), state)
     if self._consumed:
       return 0
 
@@ -139,15 +142,20 @@ class BlockedLaneChangeBlinker:
     opposite_lamp = right_lamp if self._direction == 1 else left_lamp
     if (self._max_lever_level == 2 or opposite_lamp
         or now_s - self._start_s >= MAX_SESSION_TIME_S
-        or state in (2, 3)):
+        or (state in (2, 3) and not self._previous_change)):
       self._consume()
       return 0
+    if state not in (2, 3):
+      self._previous_change = False
 
-    # Allow the model a frame to observe a new stalk edge. Once it has entered
-    # this direction's pending state, returning OFF is a cancellation, not retry.
+    # Allow the model a few frames to observe a new stalk edge. Until it shows
+    # this direction's pending state it may still describe the previous request:
+    # the lane change above, or a pending frame that kept the last direction.
+    # That neither ends this tap nor arms it, and the stock flashes bound the
+    # wait. Once pending was seen, any other state is a cancellation, not retry.
     if state == 1 and direction == self._direction:
       self._seen_pre = True
-    elif self._seen_pre or (state == 1 and direction not in (0, self._direction)):
+    elif self._seen_pre:
       self._consume()
       return 0
 

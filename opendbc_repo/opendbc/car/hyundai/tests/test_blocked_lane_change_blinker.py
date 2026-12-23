@@ -197,6 +197,91 @@ def test_new_tap_waits_for_model_pre_state_to_arrive_before_arming():
   assert feed.step(state="preLaneChange", direction="left") == 1
 
 
+@pytest.mark.parametrize("side", (1, 2))
+@pytest.mark.parametrize("blocked", (1, 2))
+@pytest.mark.parametrize("state", ("laneChangeStarting", "laneChangeFinishing"))
+def test_next_lane_tap_during_a_lane_change_gets_its_own_extension(side, blocked, state):
+  feed = BlinkerFeed(side, blocked=0)
+  feed.model.meta.laneChangeState = state
+  feed.tap()
+  # The model reports the change it is still executing for a few more frames.
+  assert feed.step(.05) == 0
+  assert feed.step(.05, state="preLaneChange", blocked=blocked) == 0
+  assert feed.lamp(False) == side
+  for pulse in range(2, 6):
+    assert feed.lamp(True) == side
+    assert feed.lamp(False) == (side if pulse < 5 else 0)
+  assert feed.rises == 5
+  assert feed.lamp(True) == 0
+
+
+@pytest.mark.parametrize("state", ("laneChangeStarting", "laneChangeFinishing"))
+def test_next_lane_tap_is_not_extended_when_the_first_change_outlasts_the_stock_flashes(state):
+  feed = BlinkerFeed(blocked=0)
+  feed.model.meta.laneChangeState = state
+  feed.tap()
+  for pulse in range(1, 4):
+    if pulse > 1:
+      assert feed.lamp(True) == 0
+    assert feed.lamp(False) == 0
+  assert feed.step(.05, state="preLaneChange", blocked=1) == 0
+  assert feed.lamp(True) == 0
+  assert feed.lamp(False) == 0
+
+
+def test_next_lane_tap_ends_when_its_own_lane_change_starts():
+  feed = BlinkerFeed(blocked=0)
+  feed.model.meta.laneChangeState = "laneChangeFinishing"
+  feed.tap()
+  assert feed.lamp(False, state="preLaneChange", blocked=1) == 1
+  assert feed.lamp(True, state="laneChangeStarting", blocked=0) == 0
+  assert feed.step(.05, state="preLaneChange", blocked=1) == 0
+  assert feed.lamp(False) == 0
+
+
+@pytest.mark.parametrize("at_tap", ("off", "laneChangeFinishing"))
+def test_lane_change_started_by_the_tap_itself_still_consumes_it(at_tap):
+  # A free lane starts from a pending frame that has no direction yet.
+  feed = BlinkerFeed(blocked=0)
+  feed.model.meta.laneChangeState = at_tap
+  feed.tap()
+  assert feed.step(.05, state="off", direction="none") == 0
+  assert feed.step(.05, state="preLaneChange") == 0
+  assert feed.step(.05, state="laneChangeStarting", direction="left") == 0
+  assert feed.step(.05, state="preLaneChange", blocked=1) == 0
+  assert feed.lamp(False) == 0
+  assert feed.lamp(True) == 0
+
+
+@pytest.mark.parametrize("side", (1, 2))
+@pytest.mark.parametrize("blocked", (1, 2))
+def test_previous_direction_on_the_first_pending_frame_does_not_cancel_the_tap(side, blocked):
+  # The frame that enters preLaneChange may still carry the direction of guidance that just ended.
+  feed = BlinkerFeed(side, blocked)
+  other = "right" if side == 1 else "left"
+  feed.model.meta.laneChangeState = "off"
+  feed.model.meta.laneChangeDirection = other
+  feed.tap()
+  assert feed.step(.05, state="preLaneChange") == 0
+  assert feed.step(.05, direction="left" if side == 1 else "right") == 0
+  assert feed.lamp(False) == side
+  for pulse in range(2, 6):
+    assert feed.lamp(True) == side
+    assert feed.lamp(False) == (side if pulse < 5 else 0)
+
+
+@pytest.mark.parametrize("state", ("preLaneChange", "laneChangeStarting", "laneChangeFinishing"))
+def test_request_for_the_other_side_never_arms_this_tap(state):
+  feed = BlinkerFeed(blocked=1)
+  feed.model.meta.laneChangeState = state
+  feed.model.meta.laneChangeDirection = "right"
+  feed.tap()
+  for pulse in range(1, 6):
+    if pulse > 1:
+      assert feed.lamp(True) == 0
+    assert feed.lamp(False) == 0
+
+
 def test_block_can_be_observed_later_in_stock_flash_window_but_not_after_third_fall():
   feed = BlinkerFeed(blocked=0)
   feed.tap()
