@@ -7,6 +7,7 @@ import {
   createLogsPlayerSegmentList,
   normalizeLogsPlayerSegments,
 } from "./player/components.js";
+import { createFullscreenOrientation } from "./player/fullscreen_orientation.js";
 import {
   cancelDashcamRouteRender,
   dashcamDefaultRouteHeight,
@@ -410,6 +411,7 @@ function openLogsVideoPlayer(title, src, options = {}) {
   let mediaSwitchToken = 0;
   let cameraResume = null;
   let inputController = null;
+  const fullscreenOrientation = createFullscreenOrientation();
   let segmentList = null;
   const transportEl = overlay.querySelector(".dashcam-player-transport");
   const mediaTransport = window.CarrotMediaTransport;
@@ -454,6 +456,7 @@ function openLogsVideoPlayer(title, src, options = {}) {
     inputController?.dispose?.();
     inputController = null;
     try { player?.destroy?.(); } catch {}
+    fullscreenOrientation.exit();
     overlay.remove();
   };
   const runNavigationAction = (handler) => {
@@ -753,8 +756,14 @@ function openLogsVideoPlayer(title, src, options = {}) {
         player.on("pause", () => showToast(`⏸ ${getUIText("pause", "Pause")}`));
         player.on("ended", () => showToast(getUIText("ended", "End")));
         player.on("ratechange", () => showToast(`⚡ ${player.speed}x`));
-        player.on("enterfullscreen", () => showToast(`⛶ ${getUIText("fullscreen", "Fullscreen")}`));
-        player.on("exitfullscreen", () => showToast(getUIText("fullscreen_exit", "Exit fullscreen")));
+        player.on("enterfullscreen", () => {
+          fullscreenOrientation.enter();
+          showToast(`⛶ ${getUIText("fullscreen", "Fullscreen")}`);
+        });
+        player.on("exitfullscreen", () => {
+          fullscreenOrientation.exit();
+          showToast(getUIText("fullscreen_exit", "Exit fullscreen"));
+        });
         videoEl.addEventListener("enterpictureinpicture", () => showToast("⊞ PiP"));
         videoEl.addEventListener("leavepictureinpicture", () => showToast(`⊟ ${getUIText("pip_exit", "Exit PiP")}`));
         window.setTimeout(() => { suppressToasts = false; }, 350);

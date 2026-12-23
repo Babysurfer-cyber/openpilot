@@ -439,8 +439,15 @@ function hasEnabledCarrotFullscreenContent() {
     || (isCarrotNavigationContentActive() && isCarrotNaviFullscreenOnTapEnabled());
 }
 
+// The drive page always opens the whole document. Any other fullscreen element belongs to a video player,
+// which must survive the layout change that turning the phone causes.
+function isOtherFullscreenActive() {
+  const element = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+  return Boolean(element) && element !== document.documentElement && element !== document.body;
+}
+
 async function syncCarrotFullscreenLifecycle() {
-  if (shouldKeepCarrotFullscreen()) return;
+  if (shouldKeepCarrotFullscreen() || isOtherFullscreenActive()) return;
   await exitCarrotFullscreen({ quiet: true }).catch(() => {});
 }
 
