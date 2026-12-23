@@ -126,7 +126,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **196개 파라미터**가 있으며 �
 | 차량·하드웨어 | 22 | 현대·기아, 깜박이 제어, CANFD·HDA, 레이더, 카메라·알림, 차량 보조, 기기 하드웨어 |
 | 화면 표시 | 31 | 정보 표시, 경로 표시, 밝기·주행화면, 외부 HUD |
 | 시스템 | 9 | 녹화·전원, 카메라, 네트워크·지도, 사운드, 소프트웨어 |
-| wip | 8 | 테스트 중 |
+| wip | 9 | 테스트 중 |
 
 ## ATC · 자동회전
 
@@ -223,7 +223,6 @@ ms-xy1.0의 `carrot_settings.json`에는 **196개 파라미터**가 있으며 �
 |  | `SteerRatioRate` | CustomSteerRatioRatex0.01 | 100 | 30~200 (±1) |
 | [차로 변경](lane-change.md) | `LaneChangeNeedTorque` | 차선변경 조향토크 사용 | 0 | -1~1 (±1) |
 |  | `LaneChangeDelay` | 차선변경 지연시간x0.1s | 0 | 0~100 (±10) |
-|  | `LaneChangeStrength` | 차선변경 강도 | 100 | 100~150 (±5) |
 |  | `LaneChangeBsd` | 차선변경 BSD | 0 | -1~1 (±1) |
 |  | `LaneLineCheck` | 차선변경 차선판단 | 0 | 0~2 (±1) |
 |  | `HumanLikeLaneChanges` | 차선변경 속도 미리 맞춤 | 꺼짐 | 켜기/끄기 |
@@ -537,6 +536,7 @@ wip 메뉴의 항목은 시험 중인 기능입니다. 모두 기본값으로 �
 |  | `AutoModeOption` | 오토모드 설정 | 1 | 1~3 (±1) |
 |  | `LowSpeedNoseIn` | 저속 코 들이밀기 감지 | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | 전방 예측 가속 억제 | 0 | 0~3 (±1) |
+|  | `LaneChangeStrength` | 차선변경 강도 | 100 | 100~150 (±5) |
 
 ## 위험도별로 접근하기
 

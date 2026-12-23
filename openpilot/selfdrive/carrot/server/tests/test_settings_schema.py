@@ -444,8 +444,10 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
   assert not elsewhere.intersection(names)
   steering = next(group for group in driving["groups"] if group["id"] == "STEER")
   lane_change = next(section for section in steering["sections"] if section["id"] == "STEER_LANECHANGE")
-  assert lane_change["items"] == ["LaneChangeNeedTorque", "LaneChangeDelay", "LaneChangeStrength", "LaneChangeBsd",
-                                  "LaneLineCheck", "HumanLikeLaneChanges"]
+  assert lane_change["items"] == ["LaneChangeNeedTorque", "LaneChangeDelay", "LaneChangeBsd", "LaneLineCheck",
+                                  "HumanLikeLaneChanges"]
+  # Under test: the owner keeps it in the wip category for now.
+  assert "LaneChangeStrength" in {name for section in wip["sections"] for name in section["items"]}
   assert general["sections"][0]["items"] == [
     "AutoTurnControl", "AutoTurnControlSpeedTurn", "AutoTurnControlTurnEnd", "AutoTurnMapChange",
     "AutoTurnControlHighwayMode", "AutoTurnControlHighwaySpeed", "AtcRouteGeometrySpeed", "AtcPreLaneChange",

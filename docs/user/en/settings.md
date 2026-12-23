@@ -126,7 +126,7 @@ The ms-xy1.0 `carrot_settings.json` has **196 parameters**, all shown in the men
 | Vehicle & Hardware | 22 | Hyundai·Kia, Indicator Control, CANFD·HDA, Radar, Camera & Chimes, Vehicle Aux, Device Hardware |
 | Display | 31 | On-screen Info, Path Display, Brightness & View, External HUD |
 | System | 9 | Record & Power, Camera, Network & Map, Sound, Software |
-| wip | 8 | Under test |
+| wip | 9 | Under test |
 
 ## ATC · Auto Turn
 
@@ -223,7 +223,6 @@ The result depends heavily on whether the car uses stock SCC and which button me
 |  | `SteerRatioRate` | CustomSteerRatioRatex0.01 | 100 | 30~200 (±1) |
 | [Lane Change](lane-change.md) | `LaneChangeNeedTorque` | LaneChange use steering torque | 0 | -1~1 (±1) |
 |  | `LaneChangeDelay` | LaneChange delayx0.1s | 0 | 0~100 (±10) |
-|  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 |  | `LaneChangeBsd` | LaneChange BSD | 0 | -1~1 (±1) |
 |  | `LaneLineCheck` | LaneChange LineCheck | 0 | 0~2 (±1) |
 |  | `HumanLikeLaneChanges` | Human-like Lane Change Speed | off | on/off |
@@ -531,6 +530,7 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `AutoModeOption` | Auto mode option | 1 | 1~3 (±1) |
 |  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | Predictive acceleration limit | 0 | 0~3 (±1) |
+|  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 
 ## Signal Assistance Mode (Trial)
 

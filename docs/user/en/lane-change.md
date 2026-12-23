@@ -67,7 +67,7 @@ This setting changes only the wait **before the lane change starts**. It does no
 
 ### `LaneChangeStrength` — how firmly the car crosses
 
-While an automatic lane change runs, the steering requested by the model is raised to this percentage. It applies to one-touch, ATC and auto-overtake lane changes and needs no restart.
+This feature is under test; find it in the settings under **wip → Under test**. While an automatic lane change runs, the steering requested by the model is raised to this percentage. It applies to one-touch, ATC and auto-overtake lane changes and needs no restart.
 
 - The default `100` is the model's own request. Values below `100` are not available.
 - The bend of the road is taken from the shapes of the lane lines and road edges ahead and left out, so steering along a curve is not raised. Straightening up in the new lane is raised as well.
