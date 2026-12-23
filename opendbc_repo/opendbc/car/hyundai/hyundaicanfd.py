@@ -1212,7 +1212,7 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
         nav_active = hud_control.activeCarrot > 1
 
         # hdpuse carrot
-        hdp_use = int(Params().get("HDPuse"))
+        hdp_use = int(Params().get("HDPuse") or 0)
         hdp_active = False
         if hdp_use == 1:
           hdp_active = cruise_enabled and nav_active

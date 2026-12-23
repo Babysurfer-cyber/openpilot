@@ -343,6 +343,14 @@ class WifiManager:
       self._init_wifi_state(block=False)
       self._update_networks(block=False)
 
+  @staticmethod
+  def _guarded(handler, *args):
+    """One failed D-Bus request must not end a Wi-Fi thread: nothing restarts it, and the list and status would freeze."""
+    try:
+      handler(*args)
+    except Exception:
+      cloudlog.exception(f"Wi-Fi: {getattr(handler, '__name__', 'handler')} failed")
+
   def _monitor_state(self):
     # Filter for signals
     rules = (
@@ -388,23 +396,23 @@ class WifiManager:
         # Connection added/removed
         while len(removed_conn_q):
           conn_path = removed_conn_q.popleft().body[0]
-          self._connection_removed(conn_path)
+          self._guarded(self._connection_removed, conn_path)
         while len(new_conn_q):
           conn_path = new_conn_q.popleft().body[0]
-          self._new_connection(conn_path)
+          self._guarded(self._new_connection, conn_path)
 
         # PropertiesChanged on wifi device (LastScan = scan complete)
         while len(props_q):
           iface, changed, _ = props_q.popleft().body
           if iface == NM_WIRELESS_IFACE and 'LastScan' in changed:
-            self._update_networks()
+            self._guarded(self._update_networks)
 
         # Device state changes
         while len(state_q):
           new_state, previous_state, change_reason = state_q.popleft().body
 
-          self._record.state(new_state, previous_state, change_reason)
-          self._handle_state_change(new_state, previous_state, change_reason)
+          self._guarded(self._record.state, new_state, previous_state, change_reason)
+          self._guarded(self._handle_state_change, new_state, previous_state, change_reason)
 
   def _handle_state_change(self, new_state: int, prev_state: int, change_reason: int):
     # Thread safety: _wifi_state is read/written by both the monitor thread (this handler)
@@ -609,7 +617,7 @@ class WifiManager:
       if self._active or not connected:
         scan_period = SCAN_PERIOD_SECONDS if self._active else BACKGROUND_SCAN_PERIOD_SECONDS
         if time.monotonic() - self._last_network_scan > scan_period:
-          self._request_scan()
+          self._guarded(self._request_scan)
           self._last_network_scan = time.monotonic()
       try:
         self._reconnect_saved_network()

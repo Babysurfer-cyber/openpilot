@@ -158,6 +158,13 @@ class SupportTerminalManager:
   def __init__(self) -> None:
     self._lock = asyncio.Lock()
     self._session: SupportSession | None = None
+    self._background: set[asyncio.Task] = set()
+
+  def _spawn(self, coroutine) -> None:
+    # The event loop keeps only a weak reference: without this set a running task can be garbage-collected.
+    task = asyncio.create_task(coroutine)
+    self._background.add(task)
+    task.add_done_callback(self._background.discard)
 
   def current(self) -> SupportSession | None:
     return self._session
@@ -311,7 +318,7 @@ class SupportTerminalManager:
     session.state = "stopped" if reason != "expired" else "expired"
     await self.broadcast_all({"type": "session_closed", "reason": reason})
     self._session = None
-    asyncio.create_task(self._cleanup_session(session))
+    self._spawn(self._cleanup_session(session))
 
   async def _cleanup_session(self, session: SupportSession) -> None:
     for task in (session.expiry_task,):
@@ -602,7 +609,7 @@ class SupportTerminalManager:
     await self.broadcast_owner(payload)
     if ws is not None and not ws.closed:
       await ws.send_str(json.dumps({"type": "command_waiting_approval", "id": command.id}))
-    asyncio.create_task(self._expire_command(session, command.id))
+    self._spawn(self._expire_command(session, command.id))
     return {"ok": True, "command": payload}
 
   async def _expire_command(self, session: SupportSession, command_id: str) -> None:
