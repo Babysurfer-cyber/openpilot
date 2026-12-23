@@ -444,8 +444,8 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
   assert not elsewhere.intersection(names)
   steering = next(group for group in driving["groups"] if group["id"] == "STEER")
   lane_change = next(section for section in steering["sections"] if section["id"] == "STEER_LANECHANGE")
-  assert lane_change["items"] == ["LaneChangeNeedTorque", "LaneChangeDelay", "LaneChangeBsd", "LaneLineCheck",
-                                  "HumanLikeLaneChanges"]
+  assert lane_change["items"] == ["LaneChangeNeedTorque", "LaneChangeDelay", "LaneChangeStrength", "LaneChangeBsd",
+                                  "LaneLineCheck", "HumanLikeLaneChanges"]
   assert general["sections"][0]["items"] == [
     "AutoTurnControl", "AutoTurnControlSpeedTurn", "AutoTurnControlTurnEnd", "AutoTurnMapChange",
     "AutoTurnControlHighwayMode", "AutoTurnControlHighwaySpeed", "AtcRouteGeometrySpeed", "AtcPreLaneChange",
@@ -642,6 +642,7 @@ def test_a_percent_parameter_still_carries_its_unit(params):
   # The parameter behind the cruise-speed incident; its unit must survive.
   assert by_name["ApplyModelSpeed"]["display_unit"] == "percent"
   assert by_name["TFollowDecelBoost"]["display_unit"] == "percent"
+  assert by_name["LaneChangeStrength"]["display_unit"] == "percent"
 
 
 def test_steer_ratio_rate_has_safe_catalog_and_registry_defaults(params):

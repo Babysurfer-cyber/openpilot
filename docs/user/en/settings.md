@@ -117,7 +117,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **195 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **196 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -223,6 +223,7 @@ The result depends heavily on whether the car uses stock SCC and which button me
 |  | `SteerRatioRate` | CustomSteerRatioRatex0.01 | 100 | 30~200 (±1) |
 | [Lane Change](lane-change.md) | `LaneChangeNeedTorque` | LaneChange use steering torque | 0 | -1~1 (±1) |
 |  | `LaneChangeDelay` | LaneChange delayx0.1s | 0 | 0~100 (±10) |
+|  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 |  | `LaneChangeBsd` | LaneChange BSD | 0 | -1~1 (±1) |
 |  | `LaneLineCheck` | LaneChange LineCheck | 0 | 0~2 (±1) |
 |  | `HumanLikeLaneChanges` | Human-like Lane Change Speed | off | on/off |

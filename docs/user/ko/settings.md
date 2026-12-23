@@ -117,7 +117,7 @@ Carrot Web 설정 화면에서는 다음 기능을 사용할 수 있습니다.
 
 ## 전체 설정 지도
 
-ms-xy1.0의 `carrot_settings.json`에는 **195개 파라미터**가 있으며 모두 아래 메뉴에 표시됩니다. 검색 전용 항목은 없습니다. 아래 표는 설정 파일에서 생성한 목록이며, 값의 자세한 의미는 Carrot Web의 상세 설명을 확인하세요.
+ms-xy1.0의 `carrot_settings.json`에는 **196개 파라미터**가 있으며 모두 아래 메뉴에 표시됩니다. 검색 전용 항목은 없습니다. 아래 표는 설정 파일에서 생성한 목록이며, 값의 자세한 의미는 Carrot Web의 상세 설명을 확인하세요.
 
 | 대분류 | 항목 수 | 중분류 |
 |---|---:|---|
@@ -223,6 +223,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **195개 파라미터**가 있으며 �
 |  | `SteerRatioRate` | CustomSteerRatioRatex0.01 | 100 | 30~200 (±1) |
 | [차로 변경](lane-change.md) | `LaneChangeNeedTorque` | 차선변경 조향토크 사용 | 0 | -1~1 (±1) |
 |  | `LaneChangeDelay` | 차선변경 지연시간x0.1s | 0 | 0~100 (±10) |
+|  | `LaneChangeStrength` | 차선변경 강도 | 100 | 100~150 (±5) |
 |  | `LaneChangeBsd` | 차선변경 BSD | 0 | -1~1 (±1) |
 |  | `LaneLineCheck` | 차선변경 차선판단 | 0 | 0~2 (±1) |
 |  | `HumanLikeLaneChanges` | 차선변경 속도 미리 맞춤 | 꺼짐 | 켜기/끄기 |
