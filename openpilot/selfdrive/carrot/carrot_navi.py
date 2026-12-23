@@ -211,8 +211,8 @@ class CarrotNaviDiscoveryBeacon:
     while not self._stop.is_set():
       try:
         self.broadcast_once()
-      except OSError:
-        pass
+      except Exception as exc:  # nothing restarts this thread: the phone would stop finding the device
+        print(f"[carrot_navi] discovery error: {type(exc).__name__}")
       self._stop.wait(self.interval_s)
 
 

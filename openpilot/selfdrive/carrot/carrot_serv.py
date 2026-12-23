@@ -40,6 +40,50 @@ NAVI_OWNER_TRAFFIC_PERIOD_S = 0.5
 # The fully latched lever's "turn" deceleration is cancelled by the accelerator held this long after the latch.
 MANUAL_TURN_GAS_CANCEL_S = 1.0
 
+# Legacy app frames (CarrotServ.update) and Waze datagrams (update_kisa) are plain JSON/text from the local network.
+# A value that does not fit its carrotMan field is stored and then fails every publish, so carrotMan stops for the
+# whole drive. Numbers are checked before a frame is stored; text is always converted to str.
+INT32_MIN, INT32_MAX = -2**31, 2**31 - 1
+LEGACY_NAVI_INT_FIELDS = (
+  "nSdiType", "nSdiSpeedLimit", "nSdiSection", "nSdiDist", "nSdiBlockType", "nSdiBlockSpeed", "nSdiBlockDist",
+  "nSdiPlusType", "nSdiPlusSpeedLimit", "nSdiPlusDist", "nSdiPlusBlockType", "nSdiPlusBlockSpeed", "nSdiPlusBlockDist",
+  "roadcate", "nTBTDist", "nTBTTurnType", "nTBTNextRoadWidth", "nTBTDistNext", "nTBTTurnTypeNext", "nGoPosDist", "nGoPosTime",
+)
+LEGACY_NAVI_FLOAT_FIELDS = ("vpPosPointLat", "vpPosPointLon", "nPosSpeed")
+LEGACY_PHONE_GPS_FIELDS = ("heading", "latitude", "longitude", "accuracy")
+
+
+def navi_int(value):
+  number = int(value)
+  if not INT32_MIN <= number <= INT32_MAX:
+    raise ValueError("number out of range")
+  return number
+
+
+def navi_float(value):
+  number = float(value)
+  if not math.isfinite(number):
+    raise ValueError("number is not finite")
+  return number
+
+
+def navi_text(value):
+  if value is None:
+    return ""
+  return value if isinstance(value, str) else str(value)
+
+
+def check_navi_numbers(data, int_fields=(), float_fields=()):
+  """Raise before anything is stored when a present number is null, not a number, not finite or out of range."""
+  for fields, convert in ((int_fields, navi_int), (float_fields, navi_float)):
+    for key in fields:
+      if key in data:
+        try:
+          convert(data[key])
+        except (TypeError, ValueError, OverflowError) as e:
+          raise ValueError(f"invalid navigation number: {key}") from e
+
+
 # ms-xy1.0: xTurnInfo written from the stock route (city turn 1/2, highway exit/fork 3/4) as navigation maneuvers.
 VEHICLE_NAVI_NAV_MANEUVERS = {1: ("turn", "left"), 2: ("turn", "right"), 3: ("fork", "left"), 4: ("fork", "right")}
 
@@ -354,7 +398,8 @@ class CarrotServ:
     self.vehicleNaviRouteCurveReserve = min(1, max(0, self._get_int_param("VehicleNaviRouteCurveReserve", 0)))
     self.model_decel_ratio = self._get_int_param("ModelDecelRatio", 0)
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
-    self.autoCurveSpeedLowerLimit = int(self.params.get("AutoCurveSpeedLowerLimit"))
+    lower_limit = self.params.get("AutoCurveSpeedLowerLimit")
+    self.autoCurveSpeedLowerLimit = 30 if lower_limit is None else int(lower_limit)  # 30: the registered default
     self.is_metric = self.params.get_bool("IsMetric")
     self.autoRoadSpeedLimitOffset = self.params.get_int("AutoRoadSpeedLimitOffset")
 
@@ -1075,7 +1120,7 @@ class CarrotServ:
       pass
     if "kisawazeroadspdlimit" in data:
       road_limit_speed = data["kisawazeroadspdlimit"]
-      if road_limit_speed > 0:
+      if isinstance(road_limit_speed, (int, float)) and 0 < road_limit_speed < 1000:
         print(f"kisawazeroadspdlimit: {road_limit_speed} km/h")
         if not self.is_metric:
           road_limit_speed *= CV.MPH_TO_KPH
@@ -1086,13 +1131,13 @@ class CarrotServ:
       pass
     if "kisawazeroadname" in data:
       print(f"kisawazeroadname: {data['kisawazeroadname']}")
-      self.szPosRoadName = data["kisawazeroadname"]
+      self.szPosRoadName = navi_text(data["kisawazeroadname"])  # parse_kisa_data turns an all-digit name into int
     if "kisawazereportid" in data and "kisawazealertdist" in data:
-      id_str = data["kisawazereportid"]
-      dist_str = data["kisawazealertdist"].lower()
+      id_str = navi_text(data["kisawazereportid"])
+      dist_str = navi_text(data["kisawazealertdist"]).lower()
       import re
       match = re.search(r'(\d+)', dist_str)
-      distance = int(match.group(1)) if match else 0
+      distance = min(int(match.group(1)), INT32_MAX) if match else 0
       if not self.is_metric:
         distance = int(distance * 0.3048)
       print(f"{id_str}: {distance} m")
@@ -2060,7 +2105,7 @@ class CarrotServ:
     msg.carrotMan.szTBTMainText = self.szTBTMainText
     msg.carrotMan.desiredSpeed = int(desired_speed)
     msg.carrotMan.desiredSource = source
-    msg.carrotMan.carrotCmdIndex = int(self.carrotCmdIndex)
+    msg.carrotMan.carrotCmdIndex = int(self.carrotCmdIndex) & INT32_MAX  # app counter: only its changes matter
     msg.carrotMan.carrotCmd = self.carrotCmd
     msg.carrotMan.carrotArg = self.carrotArg
     msg.carrotMan.trafficState = self.traffic_state
@@ -2204,15 +2249,18 @@ class CarrotServ:
       timezone_remote = json.get("timezone", "Asia/Seoul")
 
       if not PC:
-        self.set_time(int(json.get("epochTime")), timezone_remote)
+        try:
+          self.set_time(int(json.get("epochTime")), timezone_remote)
+        except Exception as e:  # a bad clock value must not drop the guidance of this frame
+          print(f"set_time error: {e}")
 
       #self._update_system_time(int(json.get("epochTime")), timezone_remote)
 
     if "carrotCmd" in json:
       #print(json.get("carrotCmd"), json.get("carrotArg"))
       self.carrotCmdIndex = self.carrotIndex
-      self.carrotCmd = json.get("carrotCmd")
-      self.carrotArg = json.get("carrotArg")
+      self.carrotCmd = navi_text(json.get("carrotCmd"))
+      self.carrotArg = navi_text(json.get("carrotArg"))
       print(f"carrotCmd = {self.carrotCmd}, {self.carrotArg}")
 
     if not self.carrot_navi_active:
@@ -2222,7 +2270,7 @@ class CarrotServ:
     if not self.carrot_navi_active and "goalPosX" in json:
       self.goalPosX = float(json.get("goalPosX", self.goalPosX))
       self.goalPosY = float(json.get("goalPosY", self.goalPosY))
-      self.szGoalName = json.get("szGoalName", self.szGoalName)
+      self.szGoalName = navi_text(json.get("szGoalName", self.szGoalName))
 
     if not self.carrot_navi_active and "nRoadLimitSpeed" in json:
       from openpilot.selfdrive.carrot.signal_road_policy import road_category_observation
@@ -2230,7 +2278,7 @@ class CarrotServ:
       #print(json)
       self.active_sdi_count = self.active_sdi_count_max
       ### roadLimitSpeed
-      nRoadLimitSpeed = int(json.get("nRoadLimitSpeed", 20))
+      nRoadLimitSpeed = navi_int(json.get("nRoadLimitSpeed", 20))
       if nRoadLimitSpeed > 0:
         if nRoadLimitSpeed > 200:
           nRoadLimitSpeed = (nRoadLimitSpeed - 20) / 10
@@ -2246,6 +2294,7 @@ class CarrotServ:
       else:
         self.nRoadLimitSpeed_counter = 0
 
+      check_navi_numbers(json, LEGACY_NAVI_INT_FIELDS, LEGACY_NAVI_FLOAT_FIELDS)
       ### SDI
       self.nSdiType = int(json.get("nSdiType", -1))
       self.nSdiSpeedLimit = int(json.get("nSdiSpeedLimit", 0))
@@ -2266,18 +2315,18 @@ class CarrotServ:
       ## GuidePoint
       self.nTBTDist = int(json.get("nTBTDist", 0))
       self.nTBTTurnType = int(json.get("nTBTTurnType", -1))
-      self.szTBTMainText = json.get("szTBTMainText", "")
-      self.szNearDirName = json.get("szNearDirName", "")
-      self.szFarDirName = json.get("szFarDirName", "")
+      self.szTBTMainText = navi_text(json.get("szTBTMainText", ""))
+      self.szNearDirName = navi_text(json.get("szNearDirName", ""))
+      self.szFarDirName = navi_text(json.get("szFarDirName", ""))
 
       self.nTBTNextRoadWidth = int(json.get("nTBTNextRoadWidth", 0))
       self.nTBTDistNext = int(json.get("nTBTDistNext", 0))
       self.nTBTTurnTypeNext = int(json.get("nTBTTurnTypeNext", -1))
-      self.szTBTMainTextNext = json.get("szTBTMainText", "")
+      self.szTBTMainTextNext = self.szTBTMainText
 
       self.nGoPosDist = int(json.get("nGoPosDist", 0))
       self.nGoPosTime = int(json.get("nGoPosTime", 0))
-      self.szPosRoadName = json.get("szPosRoadName", "")
+      self.szPosRoadName = navi_text(json.get("szPosRoadName", ""))
       if self.szPosRoadName == "null":
         self.szPosRoadName = ""
 
@@ -2285,7 +2334,7 @@ class CarrotServ:
       self.vpPosPointLonNavi = float(json.get("vpPosPointLon", 0.0))
       if self.vpPosPointLatNavi != 0.0:
         self.last_update_gps_time_navi = self.last_calculate_gps_time = now
-        self.nPosAngle = float(json.get("nPosAngle", self.nPosAngle))
+        self.nPosAngle = navi_float(json.get("nPosAngle", self.nPosAngle))
 
       self.nPosSpeed = float(json.get("nPosSpeed", self.nPosSpeed))
       self._update_tbt()
@@ -2302,6 +2351,7 @@ class CarrotServ:
 
     # 3초간 navi 데이터가 없으면, phone gps로 업데이트
     if "latitude" in json:
+      check_navi_numbers(json, float_fields=LEGACY_PHONE_GPS_FIELDS)
       self.nPosAnglePhone = float(json.get("heading", self.nPosAngle))
       self.phone_latitude = float(json.get("latitude", self.vpPosPointLatNavi))
       self.phone_longitude = float(json.get("longitude", self.vpPosPointLonNavi))
@@ -2315,7 +2365,7 @@ class CarrotServ:
         self.nPosAngle = self.nPosAnglePhone
         # self.nPosSpeed = self.ve # TODO speed from v_ego
         self.last_update_gps_time_phone = self.last_calculate_gps_time = now
-        self.nPosSpeed = float(json.get("gps_speed", 0))
+        self.nPosSpeed = navi_float(json.get("gps_speed", 0) or 0)
         print(f"phone gps: {self.vpPosPointLatNavi}, {self.vpPosPointLonNavi}, {self.phone_gps_accuracy}, {self.nPosSpeed}")
 
 

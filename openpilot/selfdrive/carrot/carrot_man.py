@@ -36,6 +36,11 @@ from openpilot.common.gps import get_gps_location_service
 # crossroad images, route point limit and broadcast pacing. No upload or Discord path is carried over.
 NAVI_HTTP_PORT = 7713
 NAVI_HTTP_MAX_BODY_SIZE = 16 * 1024 * 1024
+# The app servers run in daemon threads of a process that stays alive, so an error must retry, not end the thread.
+NAVI_SERVER_RETRY_S = 5.0
+ROUTE_SERVER_RETRY_S = 2.0
+ROUTE_CLIENT_TIMEOUT_S = 30.0
+RGDATA_CLOCK_BACK_MS = 60_000
 NAVI_EVENT_TYPES = ("complexCrossroad", "rgdata", "vrtx", "ssinf", "sinf", "route")
 NAVI_DEBUG_PARAM = "CarrotNaviDebug"
 NAVI_IMAGE_PARAM = "CarrotNaviImage"
@@ -717,16 +722,22 @@ class CarrotMan:
     context = zmq.Context()
     def setup_socket():
         socket = context.socket(zmq.REP)
-        socket.bind("tcp://*:7710")
+        try:
+          socket.bind("tcp://*:7710")
+        except zmq.ZMQError:
+          socket.close(linger=0)
+          raise
         poller = zmq.Poller()
         poller.register(socket, zmq.POLLIN)
         return socket, poller
 
-    socket, poller = setup_socket()
+    socket = poller = None
 
     print("#########carrot_cmd_zmq: thread started...")
     while True:
       try:
+        if socket is None:
+          socket, poller = setup_socket()
         socks = dict(poller.poll(100))
 
         if socket in socks and socks[socket] == zmq.POLLIN:
@@ -734,11 +745,13 @@ class CarrotMan:
           print(f"Received:7710 request: {message}")
           json_obj = json.loads(message.decode())
         else:
-          json_obj = None
+          continue
 
-        if json_obj is None:
-          pass
+        # A REP socket must answer every request before it can receive the next one.
+        if not isinstance(json_obj, dict):
+          socket.send(json.dumps({"error": "unknown command"}).encode())
         elif 'echo_cmd' in json_obj:
+          exitStatus = -1
           try:
             result = subprocess.run(json_obj['echo_cmd'], shell=True, capture_output=True, text=False)
             exitStatus = result.returncode
@@ -758,11 +771,14 @@ class CarrotMan:
           # ms-xy1.0: the driver removed console-log uploads. The REP socket still answers, without uploading.
           echo = json.dumps({"tmux_send": True, "result": "disabled"})
           socket.send(echo.encode())
+        else:
+          socket.send(json.dumps({"error": "unknown command"}).encode())
       except Exception as e:
         print(f"carrot_cmd_zmq error: {e}")
-        socket.close()
+        if socket is not None:
+          socket.close()
+          socket = None
         time.sleep(1)
-        socket, poller = setup_socket()
 
   def recvall(self, sock, n):
     """n바이트를 수신할 때까지 반복적으로 데이터를 받는 함수"""
@@ -798,11 +814,18 @@ class CarrotMan:
     self.pm.send('navRoute', msg)
 
   def carrot_route(self):
+    # Nothing restarts this thread: a connection reset or a busy port must not end route reception for the drive.
+    while self.is_running:
+      self._carrot_route_server()
+      time.sleep(ROUTE_SERVER_RETRY_S)
+
+  def _carrot_route_server(self):
     host = '0.0.0.0'  # 혹은 다른 호스트 주소
     port = 7709  # 포트 번호
 
     try:
       with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((host, port))
         s.listen()
 
@@ -813,12 +836,13 @@ class CarrotMan:
             print(f"Connected by {addr}")
             #self.clear_route()
 
-            # 전체 데이터 크기 수신
-            total_size_bytes = self.recvall(conn, 4)
-            if not total_size_bytes:
-              print("Connection closed or error occurred")
-              continue
             try:
+              conn.settimeout(ROUTE_CLIENT_TIMEOUT_S)  # a phone that vanished must not block the next one
+              # 전체 데이터 크기 수신
+              total_size_bytes = self.recvall(conn, 4)
+              if not total_size_bytes:
+                print("Connection closed or error occurred")
+                continue
               total_size = struct.unpack('!I', total_size_bytes)[0]
               if total_size > MAX_ROUTE_POINTS * 8 or total_size % 8:
                 raise ValueError("invalid legacy route size")
@@ -1402,7 +1426,8 @@ class CarrotMan:
 
     with self._rgdata_ts_lock:
       last_ts = self._last_rgdata_timestamp_ms
-      if timestamp_ms <= last_ts:
+      # Further back than any late packet: the phone clock was corrected or another phone connected.
+      if last_ts - RGDATA_CLOCK_BACK_MS <= timestamp_ms <= last_ts:
         return True, last_ts
 
       self._last_rgdata_timestamp_ms = timestamp_ms
@@ -1484,55 +1509,82 @@ class CarrotMan:
       return None
 
   def carrot_navi_http_thread(self):
-    asyncio.run(self.carrot_navi_http_server(self.carrot_navi_http_port))
+    while self.is_running:
+      try:
+        asyncio.run(self.carrot_navi_http_server(self.carrot_navi_http_port))
+      except Exception as e:
+        print("HTTP server error:", e)
+      time.sleep(NAVI_SERVER_RETRY_S)
 
   def carrot_navi_tcp_server(self, port: int = 7712):
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(("0.0.0.0", port))
-    server.listen(5)
-    print("TCP server listening", port)
-
-    while True:
-      conn, addr = server.accept()
-      self.remote_addr = addr
-      print("Connected:", addr)
-      conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    while self.is_running:
       try:
-        f = conn.makefile("r", encoding="utf-8", errors="ignore")
-        while True:
-          try:
-            line = f.readline()
-          except TimeoutError:
-            print("TCP timeout: closing connection", addr)
-            break
-
-          if not line:
-            break
-
-          s = line.strip()
-          if not s:
-            continue
-
-          try:
-            obj = json.loads(s)
-          except Exception:
-            obj = s
-
-          try:
-            self._dispatch_obj(obj)
-          except Exception as e:
-            print("dispatch error:", e, "raw:", repr(s[:200]))
-
+        self._carrot_navi_tcp_server(port)
       except Exception as e:
-        print("TCP error:", e)
+        print("TCP server error:", e)
+      time.sleep(NAVI_SERVER_RETRY_S)
 
-      finally:
+  @staticmethod
+  def _enable_keepalive(conn):
+    """The app may stay silent for minutes, so there is no read timeout. Probes find a phone that left the network;
+    with the kernel default (2 h) it would hold the only connection for the rest of the drive."""
+    conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for name, value in (("TCP_KEEPIDLE", 30), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 6)):
+      option = getattr(socket, name, None)
+      if option is not None:
+        conn.setsockopt(socket.IPPROTO_TCP, option, value)
+
+  def _carrot_navi_tcp_server(self, port: int):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+      server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+      server.bind(("0.0.0.0", port))
+      server.listen(5)
+      print("TCP server listening", port)
+      while True:
+        self._serve_navi_tcp_client(*server.accept())
+
+  def _serve_navi_tcp_client(self, conn, addr):
+    self.remote_addr = addr
+    print("Connected:", addr)
+    f = None
+    try:
+      self._enable_keepalive(conn)
+      f = conn.makefile("r", encoding="utf-8", errors="ignore")
+      while True:
         try:
-          conn.close()
+          line = f.readline()
+        except TimeoutError:
+          print("TCP timeout: closing connection", addr)
+          break
+
+        if not line:
+          break
+
+        s = line.strip()
+        if not s:
+          continue
+
+        try:
+          obj = json.loads(s)
+        except Exception:
+          obj = s
+
+        try:
+          self._dispatch_obj(obj)
+        except Exception as e:
+          print("dispatch error:", e, "raw:", repr(s[:200]))
+
+    except Exception as e:
+      print("TCP error:", e)
+
+    finally:
+      for resource in (f, conn):  # the descriptor stays open until the file object is closed too
+        try:
+          if resource is not None:
+            resource.close()
         except Exception:
           pass
-        self.remote_addr = None
+      self.remote_addr = None
 
   async def carrot_http_post(self, request: web.Request):
     tmap_version = request.match_info.get("tmap_version", "")

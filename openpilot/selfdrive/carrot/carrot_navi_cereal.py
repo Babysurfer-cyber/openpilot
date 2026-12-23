@@ -503,8 +503,13 @@ class CarrotNaviCerealPublisher:
       elapsed = time.monotonic() - last_publish
       if elapsed < PUBLISH_COALESCE_SECONDS and self._stop.wait(PUBLISH_COALESCE_SECONDS - elapsed):
         return
-      snapshot = self.receiver.cereal_snapshot()
-      self._publish_media_updates(snapshot)
+      try:
+        snapshot = self.receiver.cereal_snapshot()
+        self._publish_media_updates(snapshot)
+      except Exception as exc:  # nothing restarts this thread: carrotNavi would stay silent for the drive
+        self.receiver.record_cereal_publish(str(exc))
+        last_publish = time.monotonic()  # keep the heartbeat pace instead of spinning
+        continue
       generation = _integer(snapshot.get("generation"), minimum=0)
       if generation == last_generation and time.monotonic() - last_publish < PUBLISH_HEARTBEAT_SECONDS:
         continue
