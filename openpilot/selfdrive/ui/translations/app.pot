@@ -1149,6 +1149,10 @@ msgid "Object Ahead"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Slow Object Ahead"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Check Ahead and Prepare to Slow Down"
 msgstr ""
 

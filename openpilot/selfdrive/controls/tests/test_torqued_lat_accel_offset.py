@@ -43,6 +43,9 @@ def simulate_straight_road_msgs(est):
   carState = messaging.new_message('carState').carState
   livePose = messaging.new_message('livePose').livePose
   carControl.latActive = True
+  # torqued takes the sample time from livePose and drops a pose that is not valid
+  livePose.inputsOK = livePose.sensorsOK = livePose.posenetOK = True
+  livePose.angularVelocityDevice.valid = livePose.orientationNED.valid = True
   carState.vEgo = V_EGO
   carState.steeringPressed = False
   ts = DT_MDL*np.arange(2*POINTS_PER_BUCKET)
@@ -50,6 +53,7 @@ def simulate_straight_road_msgs(est):
   lat_accels = TORQUE_TUNE.latAccelFactor * steer_torques
   for t, steer_torque, lat_accel in zip(ts, steer_torques, lat_accels, strict=True):
     carOutput.actuatorsOutput.torque = float(-steer_torque)
+    livePose.timestamp = int(t * 1e9)
     livePose.orientationNED.x = float(np.deg2rad(ROLL_BIAS_DEG))
     livePose.angularVelocityDevice.z = float(lat_accel / V_EGO)
     for which, msg in (('carControl', carControl), ('carOutput', carOutput), ('carState', carState), ('livePose', livePose)):

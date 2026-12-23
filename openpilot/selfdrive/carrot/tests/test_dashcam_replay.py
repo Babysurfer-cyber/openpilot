@@ -283,6 +283,23 @@ def test_uint64_query_preserves_decimal_precision_and_sequence_quality():
   assert [sample["value"] for sample in result["series"]] == [str(start), str(start + 2), str(start + 1)]
 
 
+def test_uint64_list_stays_a_list_after_a_single_value():
+  base_ns = 70_000_000_000
+  events = [
+    FakeEvent("roadCameraState", base_ns + n * 10_000_000, payload=SimpleNamespace(items=[SimpleNamespace(stamp=value) for value in values]))
+    for n, values in enumerate(([1, 2], [3]))
+  ]
+  result = query_field_events(
+    events,
+    service="roadCameraState",
+    path="roadCameraState.items[].stamp",
+    base_mono_ns=base_ns,
+    field_meta={"path": "roadCameraState.items[].stamp", "type": "uint64", "privacy": "driving"},
+  )
+  assert result["kind"] == "integer64-list"
+  assert result["stats"]["integer64"]["count"] == 3
+
+
 def test_semantic_registry_is_the_authoritative_field_contract():
   speed = field_semantics("carState", "carState.vEgo", "float32")
   assert speed.unit == "m/s"

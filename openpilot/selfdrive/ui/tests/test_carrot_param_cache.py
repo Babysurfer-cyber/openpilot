@@ -98,6 +98,12 @@ def main_layout_module(monkeypatch):
       PanelType=SimpleNamespace(TOGGLES=0, DEVICE=1, FIREHOSE=2),
     ),
     "openpilot.selfdrive.ui.onroad.augmented_road_view": SimpleNamespace(AugmentedRoadView=Placeholder),
+    "openpilot.selfdrive.ui.onroad.driver_camera_preview": SimpleNamespace(
+      DriverCameraPreview=Placeholder,
+      preview_allowed=lambda started, alert: started,
+    ),
+    "openpilot.selfdrive.ui.b1_badge": SimpleNamespace(draw=lambda *args: None),
+    "openpilot.selfdrive.ui.widgets.carrot_web_dialog": SimpleNamespace(CarrotWebDialog=Placeholder),
     "openpilot.selfdrive.ui.ui_state": SimpleNamespace(
       device=SimpleNamespace(add_interactive_timeout_callback=lambda callback: None),
       ui_state=fake_ui_state,

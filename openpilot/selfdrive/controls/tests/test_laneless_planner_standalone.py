@@ -17,6 +17,7 @@ import numpy as np
 
 from opendbc.car.lateral_geometry import LateralGeometry
 from openpilot.selfdrive.selfdrived.vehicle_faults import inhibit_faulted_controls
+from openpilot.selfdrive.controls.lib.lane_change_strength import LaneChangeStrength
 from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate, lateral_vehicle_parameters
 from openpilot.selfdrive.controls.lib.steer_ratio import resolve_vehicle_model_steer_ratio
 from openpilot.selfdrive.controls.lib.drive_helpers import laneless_curvature_smooth_tau
@@ -168,12 +169,13 @@ def create_controls(settings=None, source=None):
   control.lateral_startup = LateralStartupGate(ready=True)
   # Lateral already running: the first-engagement latch is covered by test_wip_lateral_ports.
   control.lateral_started = True
+  control.lane_change_strength = LaneChangeStrength()
   return control, namespace["clip_curvature"]
 
 
 def control_inputs(*, speed=15., active=True, roll=0.):
   sm = Inputs(speed=speed)
-  sm["carState"].__dict__.update(steeringAngleDeg=3., gearShifter="drive", standstill=False,
+  sm["carState"].__dict__.update(steeringAngleDeg=3., steeringPressed=False, gearShifter="drive", standstill=False,
                                latEnabled=active, steerFaultTemporary=False, steerFaultPermanent=False,
                                vCruise=80.)
   sm["liveParameters"] = NS(stiffnessFactor=1., steerRatio=14., angleOffsetDeg=0., roll=roll, centerToFrontRatio=0.)
@@ -184,6 +186,7 @@ def control_inputs(*, speed=15., active=True, roll=0.):
   sm["longitudinalPlan"] = NS()
   sm["radarState"] = NS()
   sm.frame = 100
+  sm.updated = {"modelV2": True}
   sm.recv_frame = {"longitudinalPlan": 100}
   return sm
 
@@ -194,7 +197,9 @@ class LanelessPlannerStandalone(unittest.TestCase):
       for active in (False, True):
         for roll in (-.1, 0., .1):
           with self.subTest(speed=speed, active=active, roll=roll):
-            control, clip = create_controls(Settings(SteerRatioRate=100, LatSmoothSec=999, SteerActuatorDelay=999, UseLaneLineCurveSpeed=-999))
+            # LaneChangeStrength must not change the curvature outside a lane change.
+            control, clip = create_controls(Settings(SteerRatioRate=100, LaneChangeStrength=150, LatSmoothSec=999,
+                                                     SteerActuatorDelay=999, UseLaneLineCurveSpeed=-999))
             sm = control_inputs(speed=speed, active=active, roll=roll)
             control.sm = sm
             expected = 0.

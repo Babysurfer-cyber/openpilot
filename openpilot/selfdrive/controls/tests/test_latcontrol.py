@@ -1,45 +1,65 @@
-from openpilot.common.parameterized import parameterized
+import pytest
 
-from openpilot.cereal import car, log
 from opendbc.car.car_helpers import interfaces
-from opendbc.car.honda.values import CAR as HONDA
-from opendbc.car.toyota.values import CAR as TOYOTA
-from opendbc.car.nissan.values import CAR as NISSAN
-from opendbc.car.gm.values import CAR as GM
+from opendbc.car.hyundai import carstate
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
-from openpilot.common.realtime import DT_CTRL
-from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
+from openpilot.cereal import car, log
+from openpilot.selfdrive.controls.lib import latcontrol_torque
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
-from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle
 
 
-class TestLatControl:
+class MemoryParams:
+  """LateralTorqueCustom off, no recorded fingerprints."""
+  def get(self, key, *_args, **_kwargs):
+    return str({bus: {} for bus in range(8)}) if key == "FingerPrints" else None
 
-  @parameterized.expand([(HONDA.HONDA_CIVIC, LatControlPID), (TOYOTA.TOYOTA_RAV4, LatControlTorque),
-                         (NISSAN.NISSAN_LEAF, LatControlAngle), (GM.CHEVROLET_BOLT_EUV, LatControlTorque)])
-  def test_saturation(self, car_name, controller):
-    CarInterface = interfaces[car_name]
-    CP = CarInterface.get_non_essential_params(car_name)
-    CI = CarInterface(CP)
-    VM = VehicleModel(CP)
+  def get_int(self, _key):
+    return 0
 
-    controller = controller(CP.as_reader(), CI, DT_CTRL)
+  def get_float(self, _key):
+    return 0.0
 
-    CS = car.CarState.new_message()
-    CS.vEgo = 30
-    CS.steeringPressed = False
+  def get_bool(self, _key):
+    return False
 
-    params = log.LiveParametersData.new_message()
 
-    # Saturate for curvature limited and controller limited
-    for _ in range(1000):
-      _, _, lac_log = controller.update(True, CS, VM, params, False, 0, True, 0.2)
-    assert lac_log.saturated
+@pytest.fixture
+def ev6(monkeypatch):
+  for module in (carstate, latcontrol_torque):
+    monkeypatch.setattr(module, "Params", MemoryParams)
+  CarInterface = interfaces[HYUNDAI.KIA_EV6]
+  CP = CarInterface.get_non_essential_params(HYUNDAI.KIA_EV6)
+  assert CP.steerControlType == car.CarParams.SteerControlType.torque
+  assert CP.lateralTuning.which() == "torque"
+  controller = LatControlTorque(CP.as_reader(), CarInterface(CP))
+  VM = VehicleModel(CP)
+  params = log.LiveParametersData.new_message()
 
-    for _ in range(1000):
-      _, _, lac_log = controller.update(True, CS, VM, params, False, 0, False, 0.2)
-    assert not lac_log.saturated
+  def run(*, curvature=0.0, curvature_limited=False, steer_limited=False, active=True, speed=30.0, pressed=False, steps=1000):
+    CS = car.CarState.new_message(vEgo=speed, steeringPressed=pressed)
+    for _ in range(steps):
+      torque, _, lac_log = controller.update(active, CS, VM, params, steer_limited, curvature,
+                                             car.CarControl.new_message(), curvature_limited)
+    return torque, lac_log
+  return run
 
-    for _ in range(1000):
-      _, _, lac_log = controller.update(True, CS, VM, params, False, 1, False, 0.2)
-    assert lac_log.saturated
+
+def test_saturation(ev6):
+  # Saturate for curvature limited and controller limited
+  assert ev6(curvature_limited=True)[1].saturated
+  assert not ev6()[1].saturated
+  assert ev6(curvature=1.0)[1].saturated
+
+
+@pytest.mark.parametrize("exempt", [{"steer_limited": True}, {"pressed": True}, {"speed": 9.0}])
+def test_saturation_is_not_reported_while_the_limit_has_another_cause(ev6, exempt):
+  assert not ev6(curvature_limited=True, **exempt)[1].saturated
+
+
+def test_torque_follows_the_requested_direction_and_stops_when_inactive(ev6):
+  left, right = ev6(curvature=0.002, steps=1)[0], ev6(curvature=-0.002, steps=1)[0]
+  assert left * right < 0
+  assert -1.0 <= min(left, right) and max(left, right) <= 1.0
+  torque, lac_log = ev6(curvature=0.002, active=False, steps=1)
+  assert torque == 0.0 and not lac_log.active

@@ -272,56 +272,60 @@ def test_non_camera_scc_command_generation_keeps_its_existing_behavior(active):
   assert parser.vl["LKAS"]["TORQUE_REQUEST"] == (40 if active else 0)
 
 
-
 def lfa_payload(messages):
   return next(message[1] for message in messages if message[0] == 0x12A and message[2] == BUSES.ECAN)
 
 
-@pytest.mark.parametrize("active", (False, True))
-def test_engaged_torque_lfa_draws_both_cluster_lane_lines_white(active):
-  # Engaged cruise with lateral paused but no maneuver keeps the lines white.
-  drive = Drive()
-  drive.ready()
-  output = decode(drive.output(active=active, enabled=True), "LFA", BUSES.ECAN)
-  assert output["LKA_ACTIVE"] == 3
-  assert output["HAS_LANE_SAFETY"] == 0
-  assert output["LKA_MODE"] == 2
-  assert output["STEER_REQ"] == int(active)
-  assert output["TORQUE_REQUEST"] == (40 if active else 0)
+def changed_bits(before, after):
+  return {bit for bit in range(len(before) * 8) if (before[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
 
 
-def test_disengaged_torque_lfa_leaves_the_cluster_lane_lines_grey():
+def lane_display(drive, frame, *, active=True, enabled=None):
+  return decode(drive.output(active=active, enabled=enabled, frame=frame), "LFA", BUSES.ECAN)["LKA_ACTIVE"]
+
+
+# The cluster lane lines (LKA_ACTIVE, 1 left, 2 right) are grey, and only the requested side turns white, in the rhythm
+# of the turn signal: 35 frames grey, 35 frames white. Cruise engagement makes no difference.
+GREY, WHITE = 34, 35
+
+
+@pytest.mark.parametrize("active,enabled", ((False, False), (False, True), (True, True)))
+def test_cluster_lane_lines_stay_grey_without_a_request(active, enabled):
   drive = Drive()
   drive.ready()
-  output = decode(drive.output(active=False, enabled=False), "LFA", BUSES.ECAN)
-  assert output["LKA_ACTIVE"] == 0
-  assert output["HAS_LANE_SAFETY"] == 0
+  for frame in (0, GREY, WHITE, 69):
+    output = decode(drive.output(active=active, enabled=enabled, frame=frame), "LFA", BUSES.ECAN)
+    assert output["LKA_ACTIVE"] == 0
+    assert output["HAS_LANE_SAFETY"] == 0
+    assert output["LKA_MODE"] == 2
+    assert output["STEER_REQ"] == int(active)
+    assert output["TORQUE_REQUEST"] == (40 if active else 0)
 
 
 def test_cluster_lane_lines_change_only_display_bits_never_panda_checked_ones():
-  # Same command, engaged vs not: only LKA_ACTIVE (and the checksum) may differ.
-  idle = Drive()
-  idle.ready()
-  engaged = Drive()
-  engaged.ready()
-  before = lfa_payload(idle.output(active=False, enabled=False))
-  after = lfa_payload(engaged.output(active=False, enabled=True))
-  changed = {bit for bit in range(len(before) * 8) if (before[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
-  assert {27, 28} <= changed <= set(range(16)) | {27, 28}
-  # panda's steering check: TORQUE_REQUEST bits 41-51 and STEER_REQ bit 52
-  assert (((after[6] & 0xF) << 7) | (after[5] >> 1)) - 1024 == 0
-  assert after[6] >> 4 & 1 == 0
+  # Same idle command with and without a request: only LKA_ACTIVE (and the checksum) may differ.
+  payloads = []
+  for side in (0, 1, 2):
+    drive = Drive()
+    drive.ready()
+    drive.state.MD.meta.clusterLaneIntentDirection = side
+    payloads.append(lfa_payload(drive.output(active=False, frame=WHITE)))
+  for side, payload in enumerate(payloads):
+    display_bits = {26 + side} if side else set()
+    assert display_bits <= changed_bits(payloads[0], payload) <= set(range(16)) | display_bits
+    # panda's steering check: TORQUE_REQUEST bits 41-51 and STEER_REQ bit 52
+    assert (((payload[6] & 0xF) << 7) | (payload[5] >> 1)) - 1024 == 0
+    assert payload[6] >> 4 & 1 == 0
 
 
-@pytest.mark.parametrize("side,grey", ((1, 2), (2, 1)))
-@pytest.mark.parametrize("frame,grey_phase", ((0, True), (34, True), (35, False), (69, False), (70, True), (104, True), (105, False)))
-def test_cluster_intended_side_uses_stock_indicator_period(side, grey, frame, grey_phase):
+@pytest.mark.parametrize("side", (1, 2))
+@pytest.mark.parametrize("frame,white", ((0, False), (34, False), (35, True), (69, True), (70, False), (104, False), (105, True)))
+def test_cluster_intended_side_uses_stock_indicator_period(side, frame, white):
   drive = Drive()
   drive.ready()
   drive.state.MD.meta.clusterLaneIntentDirection = side
   output = decode(drive.output(active=True, frame=frame), "LFA", BUSES.ECAN)
-  assert output["LKA_ACTIVE"] == (grey if grey_phase else 3)
-  assert output["LKA_ACTIVE"] & grey == grey
+  assert output["LKA_ACTIVE"] == (side if white else 0)
   assert output["STEER_REQ"] == 1
   assert output["TORQUE_REQUEST"] == 40
   assert output["HAS_LANE_SAFETY"] == 0
@@ -335,24 +339,23 @@ def test_cluster_intended_side_uses_stock_indicator_period(side, grey, frame, gr
   actual.ready()
   actual.state.MD.meta.clusterLaneIntentDirection = side
   after = lfa_payload(actual.output(active=True, frame=frame))
-  changed = {bit for bit in range(len(before) * 8) if (before[bit // 8] ^ after[bit // 8]) >> (bit % 8) & 1}
-  display_bits = {26 + side} if grey_phase else set()
-  assert display_bits <= changed <= set(range(16)) | display_bits
+  display_bits = {26 + side} if white else set()
+  assert display_bits <= changed_bits(before, after) <= set(range(16)) | display_bits
 
 
-@pytest.mark.parametrize("side,stalk,grey", ((1, "LEFT_BLINKER_TAP", 2), (2, "RIGHT_BLINKER_TAP", 1)))
-def test_one_touch_blinks_before_model_update(side, stalk, grey):
+@pytest.mark.parametrize("side,stalk", ((1, "LEFT_BLINKER_TAP"), (2, "RIGHT_BLINKER_TAP")))
+def test_one_touch_blinks_before_model_update(side, stalk):
   drive = Drive()
   drive.ready()
   drive.state.out.blinkerLever = 1
   drive.state.blinker_stalks = {stalk: 1}
-  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == grey
-  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+  assert lane_display(drive, GREY) == 0
+  assert lane_display(drive, WHITE) == side
   drive.state.out.blinkerLever = 0
   drive.state.MD.meta.clusterLaneIntentDirection = side
-  assert decode(drive.output(active=True, frame=70), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == grey
+  assert lane_display(drive, 70 + WHITE) == side
   drive.state.MD.meta.clusterLaneIntentDirection = 0
-  assert decode(drive.output(active=True, frame=70), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+  assert lane_display(drive, 70 + WHITE) == 0
 
 
 @pytest.mark.parametrize("raw_on", (False, True))
@@ -362,26 +365,33 @@ def test_blink_period_does_not_depend_on_lamp_feedback(raw_on):
   drive.state.MD.meta.clusterLaneIntentDirection = 1
   drive.state.out.blinkerLampFeedbackValid = True
   drive.state.out.leftBlinkerLampRaw = raw_on
-  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 2
-  assert decode(drive.output(active=True, frame=35), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+  assert lane_display(drive, GREY) == 0
+  assert lane_display(drive, WHITE) == 1
 
 
-def test_latched_lever_and_hazards_alone_do_not_blink_lane_display():
+@pytest.mark.parametrize("side,stalk", ((1, "LEFT_BLINKER"), (2, "RIGHT_BLINKER")))
+def test_latched_lever_blinks_its_side_and_hazards_alone_do_not(side, stalk):
   drive = Drive()
   drive.ready()
   drive.state.out.blinkerLever = 2
-  drive.state.blinker_stalks = {"LEFT_BLINKER": 1}
-  drive.state.out.leftBlinker = True
-  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
-  drive.state.out.rightBlinker = True
-  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+  drive.state.blinker_stalks = {stalk: 1}
+  # The lever takes priority over a model request for the other side.
+  drive.state.MD.meta.clusterLaneIntentDirection = 3 - side
+  assert lane_display(drive, GREY) == 0
+  assert lane_display(drive, WHITE) == side
+  drive.state.MD.meta.clusterLaneIntentDirection = 0
+  drive.state.out.blinkerLever = 0
+  drive.state.blinker_stalks = {}
+  drive.state.out.leftBlinker = drive.state.out.rightBlinker = True
+  assert lane_display(drive, WHITE) == 0
 
 
-def test_stale_model_keeps_engaged_lines_white_and_disengagement_clears_both():
+def test_stale_model_request_is_ignored_and_engagement_makes_no_difference():
   drive = Drive()
   drive.ready()
   drive.state.MD.meta.clusterLaneIntentDirection = 2
   drive.state.MD_valid = False
-  assert decode(drive.output(active=True, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 3
+  assert lane_display(drive, WHITE) == 0
   drive.state.MD_valid = True
-  assert decode(drive.output(active=False, enabled=False, frame=34), "LFA", BUSES.ECAN)["LKA_ACTIVE"] == 0
+  assert lane_display(drive, WHITE) == 2
+  assert lane_display(drive, WHITE, active=False, enabled=False) == 2

@@ -20,9 +20,10 @@ test("fixed-unit settings convert, existing selected-unit cruise presets do not 
     assert.equal(settingUnits(item(name), true).format(30), "30km/h", name);
   }
   assert.equal(settingUnits(item("StopDistanceCarrot"), false).format(600), "19.685ft");
-  assert.equal(settingUnits(item("AutoTurnControlRightLaneChange"), false).format(1609), "0.99979mi");
-  // ms-xy1.0 removed the only short metre setting (rear camera hold); keep the feet branch covered.
-  assert.equal(settingUnits({ name: "ShortDistance", display_unit: "distanceM", min: 0, max: 300, unit: 10 }, false).unit, "ft");
+  // No setting is in metres here (ms-xy1.0 removed the rear camera hold and the right lane change distance); keep both branches covered.
+  const metres = (max) => settingUnits({ name: "Distance", display_unit: "distanceM", min: 0, max, unit: 10 }, false);
+  assert.equal(metres(300).format(300), "984.252ft");
+  assert.equal(metres(2000).format(1609), "0.99979mi");
   assert.equal(settingUnits(item("AutoRoadSpeedLimitOffset"), false).format(-1), "-1");
 });
 

@@ -21,23 +21,61 @@ def test_stop_waits_for_normal_action_horizon(threshold):
   assert should_stop
 
 
-@pytest.mark.parametrize('mode', ['acc', 'blended'])
-@pytest.mark.parametrize('mpc_stop', [False, True])
-@pytest.mark.parametrize('model_stop', [False, True])
-def test_planner_uses_current_mpc_or_model_stop_without_early_override(mode, mpc_stop, model_stop):
+def run_planner_output(mode='acc', *, mpc_stop=False, model_stop=False, lead=None):
+  """Run the end of LongitudinalPlanner.update, from the MPC/model selection to the published targets."""
   path = Path(__file__).resolve().parents[1] / 'lib/longitudinal_planner.py'
   tree = ast.parse(path.read_text(encoding='utf-8'))
   update = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'update')
   start = next(i for i, n in enumerate(update.body) if isinstance(n, ast.If)
                and any(isinstance(x, ast.Assign) and any(ast.unparse(t) == 'self.output_should_stop' for t in x.targets)
                        for x in n.body))
-  state = SimpleNamespace(mpc=SimpleNamespace(mode=mode))
-  ns = {'self': state, 'output_should_stop_mpc': mpc_stop, 'output_should_stop_e2e': model_stop,
-        'output_a_target_mpc': -.3, 'output_a_target_e2e': -.5, 'output_a_target_base': -.3,
+  # The signal assist steps run after the selection and have tests of their own.
+  signal_steps = []
+  state = SimpleNamespace(
+    mpc=SimpleNamespace(mode=mode), j_desired_trajectory=[0.],
+    apply_signal_stop_prepare=lambda sm, carrot, reset_state: signal_steps.append('prepare'),
+    apply_signal_start_guard=lambda carrot, v_ego: signal_steps.append('guard'),
+  )
+  sm = {'radarState': SimpleNamespace(leadOne=lead or SimpleNamespace(status=False)), 'carState': SimpleNamespace(vEgo=5.)}
+  ns = {'self': state, 'np': np, 'sm': sm, 'carrot': None, 'reset_state': False, 'v_ego': 5.,
+        'output_should_stop_mpc': mpc_stop, 'output_should_stop_e2e': model_stop,
+        'output_a_target_mpc': -.3, 'output_a_target_e2e': -.5,
         'output_v_target_mpc': .6, 'output_v_target_now_e2e': .4}
-  state.j_desired_trajectory = [0.]
   exec(compile(ast.Module(body=update.body[start:], type_ignores=[]), str(path), 'exec'), ns)
+  assert signal_steps == ['prepare', 'guard']
+  return state
+
+
+@pytest.mark.parametrize('mode', ['acc', 'blended'])
+@pytest.mark.parametrize('mpc_stop', [False, True])
+@pytest.mark.parametrize('model_stop', [False, True])
+def test_planner_uses_current_mpc_or_model_stop_without_early_override(mode, mpc_stop, model_stop):
+  state = run_planner_output(mode, mpc_stop=mpc_stop, model_stop=model_stop)
   assert state.output_should_stop == (mpc_stop if mode == 'acc' else mpc_stop or model_stop)
+  # Only the blended mode may take the model's stronger braking and lower speed.
+  assert state.output_a_target == (-.3 if mode == 'acc' else -.5)
+  assert state.output_v_target_now == (.6 if mode == 'acc' else .4)
+
+
+def corner_lead(**changes):
+  return SimpleNamespace(**({'status': True, 'radar': True, 'radarTrackId': -1, 'dRel': 1., 'vRel': -1.} | changes))
+
+
+def test_corner_radar_cut_in_brakes_by_gap_and_closing_speed():
+  # 1 m ahead: -0.6, closing at 1 m/s: -0.7. The planned speed follows the stronger braking.
+  state = run_planner_output(lead=corner_lead())
+  assert state.output_a_target == pytest.approx(-1.3)
+  assert state.output_v_target_now == pytest.approx(5. - 1.3 * 1.5)
+  assert run_planner_output(lead=corner_lead(dRel=0., vRel=-10.)).output_a_target == pytest.approx(-4.)
+
+
+@pytest.mark.parametrize('changes', [
+  {'radarTrackId': 35}, {'radar': False}, {'status': False}, {'dRel': 2.1}, {'vRel': 1.6}, {'dRel': 2., 'vRel': 0.},
+])
+def test_other_leads_keep_the_mpc_target(changes):
+  state = run_planner_output(lead=corner_lead(**changes))
+  assert state.output_a_target == -.3
+  assert state.output_v_target_now == .6
 
 
 def test_controlsd_publishes_new_longitudinal_state_in_same_cycle():

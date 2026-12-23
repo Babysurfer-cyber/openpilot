@@ -815,6 +815,10 @@ msgid "Object Ahead"
 msgstr "전방 물체 주의"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Slow Object Ahead"
+msgstr "전방 저속 물체 주의"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Check Ahead and Prepare to Slow Down"
 msgstr "전방을 확인하고 감속을 준비하세요"
 

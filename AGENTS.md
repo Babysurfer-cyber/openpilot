@@ -69,6 +69,15 @@
   setting changes that. The bend of the road (30 m fit of lines and edges) is never
   raised. modelV2.action stays the model's own; the raised value is
   controlsState.desiredCurvature. In the wip category; not driven on the car yet.
+- 2026-12-23: SlowObjectAhead (owner request; wip category, 0 off, 1 sound + screen mark + log,
+  2 also slows down; default 1) reports an object at 8-40 km/h in our lane that is no lead:
+  carrot/radar_motion/slow_object.py, run by DPathRadarD. A tunnel cyclist was seen by the front
+  radar, the corner radar and the stock SCC, but neither the camera nor the cut-in tracker made it a
+  lead. The 8-40 km/h band is the owner's choice; 40-60 km/h is logged only. Rules that keep it
+  quiet: second radar source or SCC, 0.7 m inside a line with another lane behind it, and no lead
+  for it during 0.5 s. Mode 2 only adds radarState.leadTwo; leadOne stays untouched. The stock SCC
+  request (carState.stockSccAccel, 0x1A0 from the camera bus) is recorded for comparison and is not
+  used for control. Checked on logs and in a simple simulation; not driven on the car yet.
 - 2026-12-23: The fully latched turn-signal lever's "turn" deceleration
   (carrot_serv, carState.blinkerLever 2) is cancelled by the accelerator only after
   it is held 1 s without a break since the latch (MANUAL_TURN_GAS_CANCEL_S; ms-xy

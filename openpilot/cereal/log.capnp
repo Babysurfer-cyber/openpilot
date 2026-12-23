@@ -171,6 +171,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     stockSccLeadFrozen @134;
     stockSccLeadUnavailable @135;
     stockFcaFault @136;
+    radarSlowObject @137;
 
     soundsUnavailableDEPRECATED @47;
   }
@@ -742,6 +743,19 @@ struct RadarState @0x9a185389d6fdd05f {
   leadsRight2 @20 : List(LeadData);
   leadsCutIn @21 : List(LeadData);
   leadCutInRisk @22 : LeadData;
+  slowObject @23 :SlowObject;
+
+  # A slow moving object in the ego lane that only the radars see (SlowObjectAhead setting).
+  struct SlowObject {
+    status @0 :Bool;
+    objectId @1 :UInt32;   # one number per object, 0 = none; the alert sounds once per number
+    dRel @2 :Float32;      # m
+    yRel @3 :Float32;      # m, left positive
+    vLead @4 :Float32;     # m/s
+    knownLead @5 :Bool;    # the planner already has this object as a lead
+    applied @6 :Bool;      # published as leadTwo
+    radarTrackId @7 :Int32 = -1;
+  }
 
   struct LeadData {
     dRel @0 :Float32;

@@ -926,6 +926,9 @@ class CarState(CarStateBase):
       self.MainMode_ACC = cp_cam.vl["SCC_CONTROL"]["MainMode_ACC"] == 1
       self.ACCMode = cp_cam.vl["SCC_CONTROL"]["ACCMode"]
       self.LFA_ICON = cp_cam.vl["LFAHDA_CLUSTER"]["HDA_LFA_SymSta"]
+      # Log only: openpilot replaces this request, so it shows what the stock SCC would have done.
+      ret.stockSccAccel = float(cp_cam.vl["SCC_CONTROL"]["aReqValue"])
+      ret.stockSccAccelValid = self.ACCMode in (1, 2) and self._vehicle_navi_message_recent(cp_cam, "SCC_CONTROL")
 
     if self.CP.openpilotLongitudinalControl:
       # These are not used for engage/disengage since openpilot keeps track of state using the buttons

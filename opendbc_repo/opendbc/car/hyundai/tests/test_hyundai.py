@@ -48,6 +48,10 @@ CANFD_EXPECTED_ECUS = {Ecu.fwdCamera, Ecu.fwdRadar}
 CANFD_STATIC_HYBRID_CAR = {CAR.HYUNDAI_KONA_HEV_2ND_GEN}
 
 
+# Its torque data is listed under another name (KIA_K5_DL3_HEV_24, as in carrot-wip), so CarParams cannot be built.
+NO_TORQUE_DATA_CAR = {CAR.KIA_K5_DL3_24_HEV}
+
+
 class InterfaceParams:
   """Deterministic stand-in for the openpilot Params the Hyundai interface reads."""
   def __init__(self, **values):
@@ -83,13 +87,19 @@ class TestHyundaiFingerprint:
   def test_alternate_limits(self):
     # Alternate lateral control limits, for high torque cars, verify Panda safety mode flag is set
     fingerprint = gen_empty_fingerprint()
-    for car_model in CAR:
+    for car_model in NO_TORQUE_DATA_CAR:
+      with pytest.raises(KeyError):
+        CarInterface.get_params(car_model, fingerprint, [], False, False, False)
+    for car_model in set(CAR) - NO_TORQUE_DATA_CAR:
       CP = CarInterface.get_params(car_model, fingerprint, [], False, False, False)
       assert bool(CP.flags & HyundaiFlags.ALT_LIMITS) == bool(CP.safetyConfigs[-1].safetyParam & HyundaiSafetyFlags.ALT_LIMITS)
 
   def test_can_features(self):
     # Test no EV/HEV in any gear lists (should all use ELECT_GEAR)
-    assert set.union(*CAN_GEARS.values()) & (HYBRID_CAR | EV_CAR) == set()
+    # "send_mdps12" in the same table is not a gear list.
+    gear_lists = [cars for name, cars in CAN_GEARS.items() if name.endswith("_gears")]
+    assert len(gear_lists) == 2
+    assert set.union(*gear_lists) & (HYBRID_CAR | EV_CAR) == set()
 
     # Test CAN FD car not in CAN feature lists
     can_specific_feature_lists = [*CAN_GEARS.values(), *CHECKSUM.values(), LEGACY_SAFETY_MODE_CAR, UNSUPPORTED_LONGITUDINAL_CAR]

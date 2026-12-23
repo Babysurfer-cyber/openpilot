@@ -20,6 +20,7 @@ from openpilot.selfdrive.carrot.radar_motion.nose_in import (
   merge_lead_two,
   points_from_live_tracks,
 )
+from openpilot.selfdrive.carrot.radar_motion import slow_object
 from openpilot.selfdrive.carrot.radar_motion.primary import vision_lead_from_model
 from openpilot.selfdrive.carrot.radar_motion import (
   DPathRadarController,
@@ -34,6 +35,8 @@ CORNER_RADAR_FLAGS = int(
 PRODUCTION_CUT_IN_SENSITIVITY = 3
 NOSE_IN_PARAM = "LowSpeedNoseIn"  # 0 off, 1 shadow (log only), 2 apply (leadTwo)
 NOSE_IN_APPLY = 2
+SLOW_OBJECT_PARAM = "SlowObjectAhead"  # 0 off, 1 alert, screen mark and log, 2 also leadTwo
+SLOW_OBJECT_APPLY = 2
 MAX_POSE_AGE_S = 0.20
 MAX_POSE_FUTURE_S = 0.05
 EMPTY_LEAD = {
@@ -106,6 +109,11 @@ def _log_nose_in(fields: dict[str, Any]) -> None:
   cloudlog.event("nose_in_shadow", **fields)
 
 
+def _log_slow_object(fields: dict[str, Any]) -> None:
+  from openpilot.common.swaglog import cloudlog
+  cloudlog.event("slow_object_ahead", **fields)
+
+
 def _log_nose_in_apply(fields: dict[str, Any]) -> None:
   from openpilot.common.swaglog import cloudlog
   cloudlog.event("nose_in_apply", **fields)
@@ -139,6 +147,10 @@ class DPathRadarD:
     self.nose_in = LowSpeedNoseInDetector(apply=nose_in_mode >= NOSE_IN_APPLY) if nose_in_mode >= 1 else None
     self.nose_in_log = _log_nose_in
     self.nose_in_apply_log = _log_nose_in_apply
+    slow_object_mode = _param_int(params, SLOW_OBJECT_PARAM)
+    self.slow_object = slow_object.SlowObjectDetector() if slow_object_mode >= 1 else None
+    self.slow_object_apply = slow_object_mode >= SLOW_OBJECT_APPLY
+    self.slow_object_log = _log_slow_object
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData) -> None:
     self.radar_state_valid = sm.all_checks()
@@ -173,6 +185,9 @@ class DPathRadarD:
         self.controller = DPathRadarController(**self._controller_config)
         if self.nose_in is not None:
           self._log_nose_in_changes([self.nose_in.reset()])
+        if self.slow_object is not None:
+          for record in self.slow_object.reset():
+            self.slow_object_log(record.log_fields())
       self._inputs_ready = False
       return
     self._inputs_ready = True
@@ -209,6 +224,7 @@ class DPathRadarD:
     self.radar_state.leadsLeft2 = [with_source(lead) for lead in output.leads_left2]
     self.radar_state.leadsRight2 = [with_source(lead) for lead in output.leads_right2]
     self._update_nose_in(time_s, v_ego, sm, rr, output)
+    self._update_slow_object(time_s, v_ego, sm, rr, output)
 
   def _update_nose_in(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData, output: Any) -> None:
     """Log low-speed nose-ins; in apply mode publish a held nose as leadTwo."""
@@ -237,6 +253,49 @@ class DPathRadarD:
       try:
         from openpilot.common.swaglog import cloudlog
         cloudlog.exception("nose_in_shadow disabled")
+      except Exception:
+        pass
+
+  def _update_slow_object(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData, output: Any) -> None:
+    """Publish and log a slow moving object in our lane that only the radars see; in apply mode also as leadTwo."""
+    if self.slow_object is None:
+      return
+    try:
+      car_state, model = sm["carState"], sm["modelV2"]
+      records = self.slow_object.update(
+        time_s=time_s,
+        v_ego=v_ego,
+        steering_deg=float(car_state.steeringAngleDeg),
+        blinker=bool(car_state.leftBlinker or car_state.rightBlinker),
+        points=slow_object.points_from_live_tracks(rr.points),
+        lane=lambda: slow_object.lane_geometry_from_model(model),
+        leads=(output.lead_one, output.lead_two),
+        stock_accel=float(car_state.stockSccAccel) if car_state.stockSccAccelValid else None,
+        driver_brake=bool(car_state.brakePressed),
+      )
+      lead = self.slow_object.lead() if self.slow_object_apply else None
+      if lead is not None:
+        current = self.radar_state.leadTwo
+        lead_two = current.to_dict() if current.status else None
+        lead = slow_object.merge_lead_two(lead, output.lead_one, lead_two)
+        lead = None if lead is lead_two else lead
+      obj = self.slow_object.object
+      for record in records:
+        self.slow_object_log({**record.log_fields(), "apply": self.slow_object_apply})
+      if obj is not None:
+        self.radar_state.slowObject = {
+          "status": True, "objectId": obj.object_id, "dRel": obj.point.d_rel, "yRel": obj.point.y_rel,
+          "vLead": obj.point.v_object, "knownLead": obj.known_lead, "applied": lead is not None,
+          "radarTrackId": obj.point.track_id,
+        }
+      if lead is not None:
+        self.radar_state.leadTwo = {**empty_lead(), **lead}
+    except Exception:
+      # The detector must never interrupt the radar: drop it and keep the controller's leads.
+      self.slow_object = None
+      try:
+        from openpilot.common.swaglog import cloudlog
+        cloudlog.exception("slow_object_ahead disabled")
       except Exception:
         pass
 
