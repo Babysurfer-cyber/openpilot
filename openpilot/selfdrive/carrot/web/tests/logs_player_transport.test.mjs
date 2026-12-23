@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { createFullscreenOrientation } from "../src/features/logs/player/fullscreen_orientation.js";
+
 const root = path.resolve(import.meta.dirname, "..");
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
 
@@ -173,4 +175,53 @@ test("landscape settings keep the shared submenu back control", () => {
 
   assert.doesNotMatch(chrome, /setting-layout-split[^{}]*\.setting-title-backIcon\s*\{[^}]*display:\s*none/s);
   assert.match(navigation, /itemsTitle\.onclick\s*=\s*goToSettingParent/);
+});
+
+test("fullscreen log video turns the screen to landscape and gives it back", async () => {
+  const calls = [];
+  const orientation = createFullscreenOrientation({
+    lock: (value) => { calls.push(value); return Promise.resolve(); },
+    unlock: () => calls.push("unlock"),
+  });
+  orientation.enter();
+  orientation.exit();
+  assert.deepEqual(calls, ["landscape", "unlock"]);
+
+  const runtime = read("src/features/logs/runtime.js");
+  assert.match(runtime, /player\.on\("enterfullscreen", \(\) => \{\s*fullscreenOrientation\.enter\(\)/);
+  assert.match(runtime, /player\.on\("exitfullscreen", \(\) => \{\s*fullscreenOrientation\.exit\(\)/);
+  // Closing the player destroys Plyr first, so its exit event may never come.
+  assert.match(runtime, /player\?\.destroy\?\.\(\); \} catch \{\}\s*fullscreenOrientation\.exit\(\)/);
+});
+
+test("a browser that cannot lock the orientation keeps its normal fullscreen", async () => {
+  for (const target of [undefined, null, {}, { lock: () => { throw new Error("NotSupportedError"); }, unlock: () => { throw new Error("no"); } }]) {
+    const orientation = createFullscreenOrientation(target);
+    assert.doesNotThrow(() => { orientation.enter(); orientation.exit(); });
+  }
+  const rejected = [];
+  const listener = (reason) => rejected.push(reason);
+  process.on("unhandledRejection", listener);
+  createFullscreenOrientation({ lock: () => Promise.reject(new Error("NotSupportedError")) }).enter();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  process.off("unhandledRejection", listener);
+  assert.deepEqual(rejected, []);
+});
+
+test("turning the phone does not end a video's fullscreen, only the drive page's own", async () => {
+  const source = read("js/realtime/app_realtime.js");
+  const body = source.slice(source.indexOf("function isOtherFullscreenActive"), source.indexOf("window.RequestCarrotFullscreen ="));
+  const run = async (fullscreenElement, keep = false) => {
+    let exits = 0;
+    const document = { documentElement: "html", body: "body", fullscreenElement };
+    const sync = new Function("document", "shouldKeepCarrotFullscreen", "exitCarrotFullscreen", `${body}; return syncCarrotFullscreenLifecycle;`)(
+      document, () => keep, async () => { exits += 1; });
+    await sync();
+    return exits;
+  };
+  assert.equal(await run("video player"), 0);
+  assert.equal(await run("html"), 1);
+  assert.equal(await run("body"), 1);
+  assert.equal(await run(null), 1);
+  assert.equal(await run("html", true), 0);
 });
