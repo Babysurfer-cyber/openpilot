@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.overtake_announce import OvertakeTorqueAnnou
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.vehicle_faults import VehicleFaultMonitor
 from openpilot.selfdrive.controls.lib.radar_only_warning import RadarOnlyWarning
+from openpilot.selfdrive.selfdrived.slow_object_alert import SlowObjectAlert
 from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
@@ -135,6 +136,7 @@ class SelfdriveD:
     self.personality = self.read_personality_param()
     self.recalibrating_seen = False
     self.radar_only_warning = RadarOnlyWarning(front_radar_distance_delay_s(self.CP))
+    self.slow_object_alert = SlowObjectAlert()
     self.car_state_time_s = 0.0
     self.update_reboot_alerted = False
     self.system_ready_alerted = False
@@ -230,6 +232,9 @@ class SelfdriveD:
       self.enabled and self.CP.openpilotLongitudinalControl,
     ):
       self.events.add(EventName.radarStationaryLead)
+
+    if self.slow_object_alert.update(CS, self.sm, self.enabled and self.CP.openpilotLongitudinalControl):
+      self.events.add(EventName.radarSlowObject)
 
     # Block resume if cruise never previously enabled
     resume_pressed = any(be.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for be in CS.buttonEvents)

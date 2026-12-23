@@ -727,6 +727,7 @@
             "VehicleNaviRouteCurveReserve",
             "AutoModeOption",
             "LowSpeedNoseIn",
+            "SlowObjectAhead",
             "FarLeadAccelSuppress",
             "LaneChangeStrength"
           ]
@@ -4283,6 +4284,22 @@
       "cgroup": "wip",
       "ctitle": "低速车头挤入检测(1)",
       "cdescr": "测试中的功能。用于在低速拥堵时，旁边车辆只把车头慢慢挤入本车道的情况，比现有加塞识别更早发现。\n0: 不使用\n1: 影子模式(仅记录日志，不改变驾驶)\n2: 应用(将检测到的车辆作为第二前车，从而减速或保持停车)\n检测：本车 20 km/h 以下(方向盘 ±40° 以内)时，以下条件全部满足则记录：前雷达在前方 1~8 m、比前车近 1.5 m 以上、距本车中心线 1.5 m 以内连续看到 0.5 秒以上的物体；最近 2.5 秒内移动过(0.5 m/s 以上)；同侧 1.8~3.2 m 处有疑似该车侧面的另一个雷达点；距离÷接近速度不少于 2 秒。20~30 km/h 的候选仅作参考另行记录。\n应用(2)：另外要求该车在最近 2.5 秒内向内移动至少 0.2 m。之后将其保持为第二前车(leadTwo)，直到它横向超出 1.8 m、远于 10 m、在 0.5 m 以内并排、雷达丢失，或本车超过 30 km/h(出现更近的车头时改为该车)。若它就是前车本身，或现有第二前车更近，则不加入。停车时会保持停车直到它让开；行驶时会减速。日志分析中 20 km/h 以下约每小时 0.9 次未确认的检测(可能不必要地减速或停车)：请随时准备自行加速或制动。尚未实车验证(仅日志分析)。\n仅在使用角雷达的车辆(DPath 雷达)上工作，设置更改从下一次驾驶开始生效。",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "unit": 1
+    },
+    {
+      "group": "wip",
+      "name": "SlowObjectAhead",
+      "title": "내 차로의 느린 물체 감지(1)",
+      "descr": "테스트 중인 기능. 자전거처럼 카메라가 앞차로 알아보지 못한 느린 물체를 레이더로 찾아 알림.\n0: 사용 안 함\n1: 안내음 + 화면 표시 + 기록(주행 변화 없음)\n2: 1번 + 감속(두 번째 선행차로 추가)\n감지 조건: 자차 20 km/h 이상, 방향지시등 꺼짐, 핸들 ±45° 이내에서 다음을 모두 0.5초 이상 만족할 때.\n- 8~40 km/h로 같은 방향으로 가는 물체에 가까워지는 중이고 70 m 이내\n- 전방 레이더와 함께 코너 레이더 또는 순정 크루즈(SCC)도 같은 물체를 봄\n- 그 거리의 양쪽 차선 사이에 있음(옆 차로가 있는 쪽은 차선에서 0.7 m 이상 안쪽, 벽·연석이 바로 붙은 쪽은 차선 위까지)\n- 이미 선행차로 잡혀 있지 않음\n안내음은 물체마다 한 번만 울리고, 가속·브레이크 페달을 밟는 동안에는 울리지 않음. 화면에는 주황색 상자와 물체 속도를 표시함.\n2번은 물체가 차로를 벗어나거나 레이더에서 사라질 때까지 뒤따르는 속도로 줄이며, 물체가 멈추면 함께 멈춤. 차로 안에서 옆으로 비켜 지나가려면 가속 페달을 밟아야 함.\n감지하지 못하는 경우: 멈춰 있거나 40 km/h보다 빠른 물체, 길을 건너는 사람, 교차로처럼 차선이 없는 곳. 40~60 km/h 물체는 기록만 함.\n기록에는 순정 크루즈가 요청한 감속값도 함께 남김. 실차 검증 전(로그 분석만).\n코너 레이더를 쓰는 차(DPath 레이더)에서만 동작하며, 설정 변경은 다음 주행부터 적용됨.",
+      "egroup": "wip",
+      "etitle": "Slow object in my lane(1)",
+      "edescr": "Feature under test. Uses the radars to find a slow object, such as a cyclist, that the camera did not recognise as a lead.\n0: off\n1: sound + screen mark + log (no driving change)\n2: 1 + slow down (added as the second lead)\nDetection: at or above 20 km/h, turn signals off, steering within ±45°, when all of these hold for at least 0.5 s:\n- we are closing in on an object that moves our way at 8-40 km/h, within 70 m\n- the front radar and also a corner radar or the stock cruise control (SCC) see it\n- it is between the lane lines at its distance (at least 0.7 m inside a line with another lane beyond it, up to the line where a wall or kerb follows)\n- it is not a lead already\nThe sound plays once per object and not while a pedal is pressed. The screen shows an orange box with the object's speed.\nMode 2 slows down to follow until the object leaves the lane or the radar loses it, and stops if it stops. To pass it within the lane, press the accelerator.\nNot detected: stopped objects, objects faster than 40 km/h, people crossing, places without lane lines such as intersections. Objects at 40-60 km/h are only logged.\nThe log also keeps the deceleration the stock cruise control asked for. Not validated on the vehicle (log analysis only).\nWorks only on cars using the corner radar (DPath radar); a change applies from the next drive.",
+      "cgroup": "wip",
+      "ctitle": "本车道慢速物体检测(1)",
+      "cdescr": "测试中的功能。用雷达发现摄像头未识别为前车的慢速物体(例如自行车)。\n0: 不使用\n1: 提示音 + 屏幕标记 + 记录(不改变驾驶)\n2: 1 + 减速(作为第二前车加入)\n检测条件：本车 20 km/h 以上、转向灯关闭、方向盘 ±45° 以内，且以下条件同时满足 0.5 秒以上。\n- 正在接近同向以 8~40 km/h 行驶的物体，距离 70 m 以内\n- 前雷达以及角雷达或原厂巡航(SCC)都看到同一物体\n- 位于该距离处的两条车道线之间(外侧有相邻车道时需在车道线内 0.7 m 以上，外侧紧邻墙壁或路缘时可到车道线上)\n- 尚未被识别为前车\n提示音每个物体只响一次，踩加速或制动踏板时不响。屏幕显示橙色方框和物体速度。\n模式 2 会减速跟随，直到物体离开车道或雷达丢失；物体停下时本车也会停下。若要在车道内绕过，需要踩加速踏板。\n无法检测：静止或快于 40 km/h 的物体、横穿道路的行人、路口等没有车道线的地方。40~60 km/h 的物体仅记录。\n日志还会记录原厂巡航请求的减速度。尚未实车验证(仅日志分析)。\n仅在使用角雷达的车辆(DPath 雷达)上工作，设置更改从下一次驾驶开始生效。",
       "min": 0,
       "max": 2,
       "default": 1,

@@ -117,7 +117,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **196 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **197 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -529,6 +529,7 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `VehicleNaviRouteCurveReserve` | Stock navi curve response reserve | 0 | 0~1 (±1) |
 |  | `AutoModeOption` | Auto mode option | 1 | 1~3 (±1) |
 |  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~2 (±1) |
+|  | `SlowObjectAhead` | Slow object in my lane | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | Predictive acceleration limit | 0 | 0~3 (±1) |
 |  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 

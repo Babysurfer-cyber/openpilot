@@ -383,6 +383,8 @@ struct CarState {
   vehicleNaviTrafficLevelEnd @196 :Float32;  # m ahead up to which the level at the car holds
   vehicleNaviTrafficNextLevel @197 :UInt8;  # of the section from vehicleNaviTrafficLevelEnd to vehicleNaviTrafficNextEnd
   vehicleNaviTrafficNextEnd @198 :Float32;  # m ahead, 0 without a next section
+  stockSccAccel @199 :Float32;  # m/s2, what the stock SCC requests (SCC_CONTROL aReqValue); openpilot replaces it on the car side
+  stockSccAccelValid @200 :Bool;  # the stock SCC is engaged and its message is recent
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)

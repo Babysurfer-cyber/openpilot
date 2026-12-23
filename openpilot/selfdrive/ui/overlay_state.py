@@ -26,6 +26,7 @@ class OverlayState:
       getattr(lp, 'signalObservationColor', 0), getattr(lp, 'signalAssistAction', 0),
       signal_display_status(),
       radar.leadOne.status, radar.leadOne.radarTrackId, radar.leadTwo.status,
+      radar.slowObject.status, radar.slowObject.objectId,
       sm.recv_frame['liveCalibration'],
       sm.valid['modelV2'], sm.alive['modelV2'], sm.valid['carState'], sm.alive['carState'],
       sm.valid['radarState'], sm.alive['radarState'], sm.valid['longitudinalPlan'], sm.alive['longitudinalPlan'],

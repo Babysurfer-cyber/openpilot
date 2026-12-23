@@ -295,7 +295,7 @@ def test_lane_draw_builds_cached_optional_geometry():
   assert all(actual is cached for actual, cached in zip(projected_inputs, expected, strict=True))
 
 
-def test_model_overlay_draw_order():
+def test_model_overlay_draw_order(monkeypatch):
   renderer = object.__new__(model_renderer.ModelRenderer)
   calls = []
   renderer._draw_path_carrot = lambda _: calls.append("path")
@@ -304,12 +304,13 @@ def test_model_overlay_draw_order():
   renderer._rect = object()
   renderer._draw_blind_spot_carrot = lambda _: calls.append("blindSpot")
   renderer._draw_radar_info_carrot = lambda _: calls.append("radar")
+  monkeypatch.setattr(model_renderer, "draw_slow_object", lambda *_: calls.append("slowObject"))
   renderer._render_diagnostics = SimpleNamespace(start=lambda: None, finish=lambda: None,
                                                  call=lambda name, callback, *args: callback(*args), values={})
 
   renderer._draw_carrot_overlays(object())
 
-  assert calls == ["path", "laneLines", "desire", "blindSpot", "radar"]
+  assert calls == ["path", "laneLines", "desire", "blindSpot", "radar", "slowObject"]
 
 
 def test_render_stale_data_skips_overlays(monkeypatch):

@@ -164,7 +164,8 @@ def test_camera_and_critical_states_invalidate_both_layers(layer_env):
   sm = Messages(carState=cs, selfdriveState=ss, longitudinalPlan=SimpleNamespace(xState=0, trafficState=1, allowThrottle=True),
                 modelV2=SimpleNamespace(meta=SimpleNamespace(laneChangeState=SimpleNamespace(raw=0))),
                 carrotMan=SimpleNamespace(trafficState=1), radarState=SimpleNamespace(
-                  leadOne=SimpleNamespace(status=True, radarTrackId=12), leadTwo=SimpleNamespace(status=False)))
+                  leadOne=SimpleNamespace(status=True, radarTrackId=12), leadTwo=SimpleNamespace(status=False),
+                  slowObject=SimpleNamespace(status=False, objectId=0)))
   services = ['modelV2', 'carState', 'radarState', 'longitudinalPlan', 'carrotMan', 'liveCalibration']
   sm.recv_frame = dict.fromkeys(services, 1)
   sm.valid = dict.fromkeys(services, True)

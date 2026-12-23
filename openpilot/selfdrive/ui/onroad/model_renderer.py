@@ -5,6 +5,7 @@ import numpy as np
 
 from openpilot.selfdrive.ui.onroad.desire_draw import DesireIcons
 from openpilot.selfdrive.ui.onroad.path_geometry import project_path, sample_path
+from openpilot.selfdrive.ui.onroad.slow_object_mark import draw_slow_object
 from openpilot.selfdrive.ui.render_diagnostics import RenderDiagnostics
 import pyray as rl
 from openpilot.cereal import messaging, car, log
@@ -258,6 +259,7 @@ class ModelRenderer(Widget):
     timing.call('desire', self._desire.draw, self._rect)
     timing.call('blindspot', self._draw_blind_spot_carrot, sm)
     timing.call('radar', self._draw_radar_info_carrot, sm)
+    timing.call('slow_object', draw_slow_object, self, sm)
     timing.values['native_draw'] = float(native_draw.active())
     timing.values['native_geometry'] = float(native_geometry.active())
     timing.values['native_text'] = float(native_text.active())
