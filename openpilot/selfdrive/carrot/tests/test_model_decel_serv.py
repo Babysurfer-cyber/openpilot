@@ -1,4 +1,4 @@
-"""ModelDecelRatio through the real carrot_serv arbitration and CarrotPlanner's cruise cap."""
+"""ModelDecelRatio and ScarabDecel through the real carrot_serv arbitration and CarrotPlanner's cruise cap."""
 
 import json
 import re
@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.cereal import car, log
+from openpilot.cereal import car, custom, log
 from openpilot.selfdrive.carrot import carrot_functions
 from openpilot.selfdrive.carrot.tests.test_vehicle_navi_atc import VehicleNaviParams, make_drive
 
@@ -109,6 +109,79 @@ def test_nothing_is_published_while_openpilot_does_not_control_the_speed(monkeyp
   assert drive.model_update().desiredSource != 'MODEL'
 
 
+def scarab_drive(monkeypatch, mode, *, ratio=100, model=0., scarab=-2., should_stop=False, age=0.2, **kwargs):
+  """The steering model and Scarab next to it (scarabd.py) ask for their own acceleration."""
+  drive = model_drive(monkeypatch, ratio, accel=model, **kwargs)
+  if mode is not None:
+    drive.params.ints['ScarabDecel'] = mode
+  drive.scarab, drive.scarab_stop, drive.scarab_age = scarab, should_stop, age
+  drive.sm.valid['scarabDecel'] = drive.sm.alive['scarabDecel'] = True
+  model_update = drive.model_update
+
+  def both_update():
+    eof = drive.clock.now + 0.05 - drive.scarab_age
+    drive.sm.data['scarabDecel'] = custom.ScarabDecel.new_message(
+      state='running', timestampEof=int(eof * 1e9), desiredAcceleration=drive.scarab, shouldStop=drive.scarab_stop)
+    return model_update()
+
+  drive.model_update = both_update
+  return drive
+
+
+@pytest.mark.parametrize('mode', [None, 0, 1])
+def test_scarab_changes_nothing_unless_applied(monkeypatch, mode):
+  with_scarab = scarab_drive(monkeypatch, mode, scarab=-4., should_stop=True).model_update()
+  without = model_drive(monkeypatch, 100, accel=0.).model_update()
+  assert (with_scarab.desiredSource, with_scarab.desiredSpeed) == (without.desiredSource, without.desiredSpeed)
+  assert with_scarab.desiredSource != 'MODEL'
+
+
+@pytest.mark.parametrize(('model', 'scarab', 'expected'), [
+  (0., -2., 42),     # only Scarab brakes: 60.7 km/h with -2 m/s^2 for 2.5 s
+  (-2., 0., 42),     # only the steering model brakes
+  (-1., -2., 42), (-2., -1., 42),
+  (-2., 3., 42),     # Scarab can never take the steering model's deceleration back
+])
+def test_the_lower_of_both_models_applies(monkeypatch, model, scarab, expected):
+  result = scarab_drive(monkeypatch, 2, model=model, scarab=scarab).model_update()
+  assert (result.desiredSource, result.desiredSpeed) == ('MODEL', expected)
+
+
+def test_scarab_never_accelerates(monkeypatch):
+  fast = scarab_drive(monkeypatch, 2, scarab=3.).model_update()
+  without = model_drive(monkeypatch, 100, accel=0.).model_update()
+  assert (fast.desiredSource, fast.desiredSpeed) == (without.desiredSource, without.desiredSpeed)
+
+
+def test_scarab_uses_the_model_ratio(monkeypatch):
+  assert scarab_drive(monkeypatch, 2, ratio=80).model_update().desiredSpeed == 34
+  assert scarab_drive(monkeypatch, 2, ratio=0).model_update().desiredSource != 'MODEL'
+
+
+def test_old_or_invalid_scarab_answers_release_at_once(monkeypatch):
+  drive = scarab_drive(monkeypatch, 2)
+  assert drive.model_update().desiredSource == 'MODEL'
+  drive.scarab_age = 0.55                       # one pass was lost
+  assert drive.model_update().desiredSource == 'MODEL'
+  drive.scarab_age = 0.65
+  assert drive.model_update().desiredSource != 'MODEL'
+  drive.scarab_age = 0.2
+  for checks in (drive.sm.valid, drive.sm.alive):   # paused, stopped or crashed
+    checks['scarabDecel'] = False
+    assert drive.model_update().desiredSource != 'MODEL'
+    checks['scarabDecel'] = True
+    assert drive.model_update().desiredSource == 'MODEL'
+  drive.scarab = float('nan')
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+def test_scarab_needs_openpilots_speed_control_and_stops_without_a_lead(monkeypatch):
+  drive = scarab_drive(monkeypatch, 2, should_stop=True, speed_kph=8.)
+  assert drive.model_update().desiredSpeed == 0
+  drive.sm.data['carControl'].longActive = False
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
 class PlannerMessages(dict):
   def __init__(self, source, *, recv_time=100., valid=True):
     super().__init__(
@@ -140,3 +213,13 @@ def test_setting_is_registered_and_off_by_default():
   assert sum(group['params'].count('ModelDecelRatio') for group in wip['groups']) == 1
   registered = (SELFDRIVE.parent / 'common/params_keys.h').read_text(encoding='utf-8')
   assert re.search(r'\{"ModelDecelRatio", \{PERSISTENT, INT, "0"\}\}', registered)
+
+
+def test_scarab_setting_is_registered_and_off_by_default():
+  settings = json.loads((SELFDRIVE / 'carrot_settings.json').read_text(encoding='utf-8'))
+  [item] = [p for p in settings['params'] if p['name'] == 'ScarabDecel']
+  assert (item['group'], item['min'], item['max'], item['default'], item['unit']) == ('wip', 0, 2, 0, 1)
+  [wip] = [category for category in settings['menu'] if category['id'] == 'WIP']
+  assert sum(group['params'].count('ScarabDecel') for group in wip['groups']) == 1
+  registered = (SELFDRIVE.parent / 'common/params_keys.h').read_text(encoding='utf-8')
+  assert re.search(r'\{"ScarabDecel", \{PERSISTENT, INT, "0"\}\}', registered)

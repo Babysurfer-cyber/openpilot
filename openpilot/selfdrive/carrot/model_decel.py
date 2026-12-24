@@ -12,11 +12,17 @@ OFF_ACCEL = -0.1
 STOP_MAX_KPH = 10.
 
 
-def _model_request(sm, now):
-  """(desiredAcceleration, shouldStop) of a current model frame while openpilot controls the speed, or None."""
+# ScarabDecel: an answer is 0.2 s old when it comes out and is replaced 0.2 s later (scarabd.py).
+SCARAB_MAX_AGE_S = 0.6
+
+
+def _long_active(sm):
   # A cap below the current speed would otherwise switch the cruise on by itself (AutoCruiseControl).
-  if not (sm.alive['carState'] and sm.valid['carState'] and sm.alive['carControl'] and sm['carControl'].longActive):
-    return None
+  return sm.alive['carState'] and sm.valid['carState'] and sm.alive['carControl'] and sm['carControl'].longActive
+
+
+def model_request(sm, now):
+  """(desiredAcceleration, shouldStop) of a current frame of the steering model, or None."""
   if not (sm.alive['modelV2'] and sm.valid['modelV2'] and 0 <= now - sm.recv_time['modelV2'] <= MAX_AGE_S):
     return None
   model = sm['modelV2']
@@ -28,14 +34,25 @@ def _model_request(sm, now):
   return (accel, model.action.shouldStop) if math.isfinite(accel) else None
 
 
+def scarab_request(sm, now):
+  """The same from Scarab running next to the steering model (ScarabDecel 2), or None."""
+  if not (sm.alive['scarabDecel'] and sm.valid['scarabDecel']):
+    return None
+  scarab = sm['scarabDecel']
+  if not scarab.timestampEof or not 0 <= now - scarab.timestampEof * 1e-9 <= SCARAB_MAX_AGE_S:
+    return None
+  return (scarab.desiredAcceleration, scarab.shouldStop) if math.isfinite(scarab.desiredAcceleration) else None
+
+
 class ModelDecel:
   """Deceleration-only speed candidate in cluster km/h, the unit of carrot_serv's other speed sources."""
 
-  def __init__(self):
+  def __init__(self, request=model_request):
+    self.request = request
     self.active = False
 
   def update(self, sm, now, percent):
-    request = _model_request(sm, now) if 0 < percent <= 200 else None
+    request = self.request(sm, now) if 0 < percent <= 200 and _long_active(sm) else None
     if request is None:
       self.active = False
       return None

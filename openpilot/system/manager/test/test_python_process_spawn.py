@@ -46,7 +46,7 @@ def test_deferred_and_restart_sensitive_services_select_spawn():
            # ms-xy1.0: signalcolord uses the ms-xy PythonProcess subclass SignalObserverProcess
            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ('PythonProcess', 'SignalObserverProcess')]
   selected = [n.args[0].value for n in calls if any(k.arg == 'spawn' and ast.literal_eval(k.value) for k in n.keywords)]
-  assert selected == ['signalcolord', 'qcomgpsd', 'carrot_man', 'xiaoge_data', 'obdd']
+  assert selected == ['scarabd', 'signalcolord', 'qcomgpsd', 'carrot_man', 'xiaoge_data', 'obdd']
 
 
 @pytest.mark.parametrize('legacy_fork', [False, True])

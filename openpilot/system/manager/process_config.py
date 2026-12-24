@@ -69,6 +69,14 @@ def signal_color_observer(started: bool, params: Params, CP: car.CarParams) -> b
   return started and read_mode(params) in (1, 2, 3)
 
 
+def scarab_decel(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # Scarab next to another steering model; as the steering model itself its request is in modelV2 already.
+  if not started or params.get_int("ScarabDecel") <= 0:
+    return False
+  from openpilot.common import big_model_catalog as catalog
+  return catalog.internal_id() != 'scarab'
+
+
 class SignalObserverProcess(PythonProcess):
   def start(self) -> None:
     # The worker can observe a brief mode-off interval between manager polls.
@@ -142,6 +150,8 @@ procs = [
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
+  # ScarabDecel: needs its own tinygrad and can start mid-drive, so a fresh interpreter. selfdrived ignores its loss.
+  PythonProcess("scarabd", "openpilot.selfdrive.modeld.scarabd", scarab_decel, spawn=True),
   # ms-xy1.0: sunnypilot's model downloader; the bundle picked here is used by modeld from the next boot.
   PythonProcess("models_manager", "openpilot.sunnypilot.models.manager", only_offroad),
   SignalObserverProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),

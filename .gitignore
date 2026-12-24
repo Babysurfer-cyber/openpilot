@@ -119,6 +119,8 @@ openpilot/selfdrive/modeld/models/k-model_tinygrad.stamp
 openpilot/selfdrive/modeld/models/k-model_tinygrad.pkl
 openpilot/selfdrive/modeld/models/scarab_tinygrad.stamp
 openpilot/selfdrive/modeld/models/scarab_tinygrad.pkl
+openpilot/selfdrive/modeld/models/scarab-split_tinygrad.stamp
+openpilot/selfdrive/modeld/models/scarab-split_tinygrad.pkl
 
 # Local Windows native CPU test builds
 *.pyd
