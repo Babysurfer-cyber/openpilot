@@ -577,6 +577,26 @@ def test_mode_four_without_valid_distance_vetoes_unverified_comma_green(monkeypa
 
 
 
+@pytest.mark.parametrize('model,ended', [('green', 'green'), ('red', 'red'), ('off', 'off')])
+def test_mode_four_lets_the_model_decide_once_the_red_countdown_ended(monkeypatch, model, ended):
+  planner, sm, _, namespace = setup(monkeypatch, mode=4, speed=0., distance=30.)
+  enum = namespace['TrafficState']
+  planner.check_model_stopping = lambda *args: setattr(planner, 'trafficState', getattr(enum, model))
+  states = []
+  for i, left in enumerate([3, 3, 2, 2, 1, 1, None, None, None, None]):
+    lamp = candidate('STRAIGHT', 'RED')
+    lamp.update(remainingValid=left is not None, remainingSec=left or 0)
+    now = 10. + i * .5
+    update(planner, sm, now, nav_packet=packet(now, candidates=[lamp]))
+    states.append(planner.trafficState)
+  counting = enum.off if model == 'green' else getattr(enum, model)
+  assert states[1:6] == [counting] * 5
+  assert states[6:] == [getattr(enum, ended)] * 4
+  assert not planner.mode4_signal_vote.eligible
+  assert planner.signal_observation_color == 1  # The ring keeps showing what the app reports.
+  assert not planner.signal_green_active and not planner.start_decision.released
+
+
 @pytest.mark.parametrize('mode', [3, 4])
 def test_navigation_green_resumes_only_verified_rolling_unknown_model_stop(monkeypatch, mode):
   planner, sm, _, ns = setup(monkeypatch, mode=mode, speed=4., distance=30.)
