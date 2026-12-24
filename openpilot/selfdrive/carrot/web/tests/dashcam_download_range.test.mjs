@@ -7,6 +7,7 @@ import {
   dashcamSegmentNumbers,
   dashcamSelectedDownloadUrl,
   openDashcamDownload,
+  openSelectedSegmentsDownload,
 } from "../src/features/logs/dashcam_download.js";
 
 test("download inputs seed fixed KST dates across midnight with seconds", () => {
@@ -94,4 +95,52 @@ test("the selection row downloads instead of uploading", async () => {
   assert.match(list, /data-action="download-selected"/);
   assert.match(runtime, /action === "download-selected"[\s\S]{0,300}openSelectedSegmentsDownload\(\{ route, segments \}\)/);
   assert.doesNotMatch(list + runtime, /upload-selected/);
+});
+
+test("the picked-segment download starts with qcamera and the full log checked", async (context) => {
+  const element = () => ({ addEventListener() {}, removeAttribute(name) { delete this[name]; } });
+  const kinds = ["road", "wide", "qcamera", "rlog", "qlog", "driver"];
+  let stored;
+  let link;
+  let inputs;
+  const originalFetch = globalThis.fetch;
+  context.after(() => {
+    globalThis.fetch = originalFetch;
+    for (const name of ["document", "getUIText", "escapeHtml"]) delete globalThis[name];
+  });
+  globalThis.getUIText = (key, fallback) => fallback;
+  globalThis.escapeHtml = (value) => value;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ kinds: Object.fromEntries(kinds.map((kind) => [kind, { files: stored.includes(kind) ? 2 : 0, bytes: 10 }])) }),
+  });
+  globalThis.document = {
+    body: { append() {} },
+    createElement: () => {
+      const parts = {};
+      return {
+        addEventListener(event, handler) { this[event] = handler; },
+        querySelector: (selector) => (parts[selector] ??= element()),
+        querySelectorAll() {
+          inputs = [...this.innerHTML.matchAll(/type="checkbox" name="kind" value="(\w+)"/g)].map((match) => ({ value: match[1], checked: false }));
+          link = this.querySelector("[data-download-link]");
+          return inputs;
+        },
+        setAttribute() {},
+        showModal() {},
+        remove() {},
+      };
+    },
+  };
+  const checked = async (files) => {
+    stored = files;
+    void openSelectedSegmentsDownload({ route: "r", segments: ["r--0", "r--1"] });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(inputs.map((input) => input.value), kinds);
+    return inputs.filter((input) => input.checked).map((input) => input.value);
+  };
+
+  assert.deepEqual(await checked(kinds), ["qcamera", "rlog"]);
+  assert.equal(link.href, "/api/dashcam/download-selected?route=r&segments=0-1&kind=qcamera&kind=rlog");
+  assert.deepEqual(await checked(["road", "rlog"]), ["rlog"]);
 });
