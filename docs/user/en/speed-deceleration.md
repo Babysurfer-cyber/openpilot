@@ -40,7 +40,7 @@ The code collects several candidates and selects their minimum as `desired_speed
 | Route turn | `MapTurnSpeedFactor`, `TurnSpeedControlMode` |
 | Separate automatic turn control | `AutoTurnControl*` |
 | Model-requested deceleration (trial, off by default) | `ModelDecelRatio` |
-| Scarab-requested deceleration (trial, off by default) | `ScarabDecel=2` + `ModelDecelRatio` |
+| Scarab-requested deceleration (trial, off by default) | `ScarabDecel=2` or `3` + `ModelDecelRatio` |
 
 If raising one value produces no change, another source may already be lower. Check the displayed source, event type, target limit, and remaining distance together.
 
@@ -404,16 +404,19 @@ Found under **Settings → wip → Under test**; the default `0` is off. The sel
 | 0 | Off |
 | 1 | Calculates and logs only. Speed control does not change. |
 | 2 | Scarab's request also becomes a slowing candidate, with the same ratio and conditions as `ModelDecelRatio` above. With that at 0 it does not slow down. |
+| 3 | Only Scarab's request is used; the selected model's is not. The ratio and conditions are those of `2`. |
 
 - Only the lowest of both model requests and the other candidates applies. It is never used to accelerate or steer. The screen shows `MODEL` for both.
-- The car slows when either model asks for it, so unneeded slowing can become more frequent. After a stop without a lead it stays stopped until both models want to go.
+- The car slows when either model asks for it, so unneeded slowing can become more frequent. After a stop without a lead it stays stopped until both models want to go. With `3` only Scarab counts for both.
+- With `3` there is no model deceleration while Scarab does not run. The selected model does not take over; only the lead, camera, curve and other slowing remain. The curve speed and traffic-light detection of the selected model stay as they are.
+- When Scarab stops running while the car waits at a stop it asked for (no lead), the car stays stopped. It is released when you press the gas, when Scarab runs again and wants to go, or when a lead appears.
 - Scarab runs 5 times a second, so its answer is 0.2-0.4 seconds old. It is not meant for emergency braking. Answers older than 0.6 seconds are dropped.
 - It runs in four shares while the steering model is idle. When the steering model runs late it pauses for a minute, and after the third time in a drive it stays off until that drive ends. Above 88 °C it pauses until the device is below 82 °C.
 - After switching it on and rebooting, the first boot can take some more minutes to prepare Scarab. If that fails, the car drives as usual without it.
-- It does not run when Scarab is the selected model or when the selected model is slow (such as Chronos 1.1).
+- It does not run when Scarab is the selected model or when the selected model is slow (such as Chronos 1.1). With Scarab as the selected model, `3` keeps using that model's own deceleration.
 
 > [!CAUTION]
-> This has not been validated on the vehicle. Drive with `1` first and check in the log (`scarabDecel`) that the steering model is not delayed before using `2`.
+> This has not been validated on the vehicle. Drive with `1` first and check in the log (`scarabDecel`) that the steering model is not delayed before using `2` or `3`.
 
 ### Suggested tuning order
 

@@ -35,7 +35,7 @@ def model_request(sm, now):
 
 
 def scarab_request(sm, now):
-  """The same from Scarab running next to the steering model (ScarabDecel 2), or None."""
+  """The same from Scarab running next to the steering model (ScarabDecel 2 and 3), or None."""
   if not (sm.alive['scarabDecel'] and sm.valid['scarabDecel']):
     return None
   scarab = sm['scarabDecel']
@@ -44,18 +44,37 @@ def scarab_request(sm, now):
   return (scarab.desiredAcceleration, scarab.shouldStop) if math.isfinite(scarab.desiredAcceleration) else None
 
 
-class ModelDecel:
-  """Deceleration-only speed candidate in cluster km/h, the unit of carrot_serv's other speed sources."""
+def steering_is_scarab():
+  """Scarab itself steers: scarabd.py does not run (process_config.scarab_decel) and modelV2 is Scarab's request."""
+  from openpilot.common import big_model_catalog as catalog
+  return catalog.internal_id() == 'scarab'
 
-  def __init__(self, request=model_request):
-    self.request = request
+
+class ModelDecel:
+  """Deceleration-only speed candidate in cluster km/h, the unit of carrot_serv's other speed sources.
+
+  hold_stop: for a request that can end by itself while the car drives on (scarabd.py pauses). A stop it asked for then
+  stays until it answers again, the driver presses the gas or a lead shows up; the car must not start on its own.
+  """
+
+  def __init__(self, request=model_request, *, hold_stop=False):
+    self.request, self.hold_stop = request, hold_stop
     self.active = False
+    self.holding = False
+
+  @staticmethod
+  def _waiting(sm):
+    car_state = sm['carState']
+    return car_state.vEgo * 3.6 < STOP_MAX_KPH and not car_state.gasPressed and not sm['radarState'].leadOne.status
 
   def update(self, sm, now, percent):
-    request = self.request(sm, now) if 0 < percent <= 200 and _long_active(sm) else None
+    usable = 0 < percent <= 200 and _long_active(sm)
+    request = self.request(sm, now) if usable else None
     if request is None:
       self.active = False
-      return None
+      self.holding = usable and self.holding and self._waiting(sm)
+      return 0. if self.holding else None
+    self.holding = False
     accel, should_stop = request
     car_state = sm['carState']
     ego_kph = car_state.vEgo * 3.6
@@ -67,6 +86,7 @@ class ModelDecel:
     # behind a lead stays with the radar, which also decides when to follow the lead away.
     if should_stop and ego_kph < STOP_MAX_KPH and not sm['radarState'].leadOne.status:
       self.active = True
+      self.holding = self.hold_stop
       return 0.
 
     if accel <= ON_ACCEL:
