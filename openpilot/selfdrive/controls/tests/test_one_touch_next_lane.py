@@ -15,6 +15,7 @@ hold keeps the lamp flashing from laneChangeStarting until the relabel; a tap gi
 import pytest
 
 from openpilot.cereal import log
+from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBlinker
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LANE_CHANGE_DESIRES, Rig, frames
 
@@ -191,6 +192,58 @@ def test_next_lane_still_checks_bsd(monkeypatch, side):
   assert len(sim.starts) == 1  # blocked: the next lane never started
   # The pending one-touch ends with its lamp, as for any blocked one-touch.
   assert sim.helper.lane_change_state == LCS.off
+
+
+class ExtensionSim(Sim):
+  """Sim whose lamp also follows the car-side extension, fed with the published lane change state."""
+  def __init__(self, side, monkeypatch, **params):
+    super().__init__(side, monkeypatch, **params)
+    self.extension = BlockedLaneChangeBlinker()
+    self.extended = 0
+    self.falls = []
+    self.lamp_was_on = False
+
+  def _model(self):
+    super()._model()
+    self.hold = self.hold or bool(self.extended)
+
+  def tick(self):
+    now = self.t
+    state = super().tick()
+    lamp_on = getattr(self.state, self.side + 'BlinkerLampRaw')
+    if self.lamp_was_on and not lamp_on:
+      self.falls.append(now)
+    self.lamp_was_on = lamp_on
+    meta = self.model.meta
+    meta.laneChangeState = self.helper.lane_change_state
+    meta.laneChangeDirection = self.helper.lane_change_direction
+    meta.laneChangeBlocked = self.helper.lane_change_blocked
+    self.extended = self.extension.update(
+      1. + now, self.state, model_meta=meta, model_valid=True, lamp_valid=True, lateral_active=True,
+      left_lamp=self.state.leftBlinkerLampRaw, right_lamp=self.state.rightBlinkerLampRaw)
+    return state
+
+
+@pytest.mark.parametrize('clears', (False, True))
+def test_blocked_next_lane_tap_flashes_five_times(monkeypatch, side, clears):
+  sim = ExtensionSim(side, monkeypatch, LaneChangeBsd=1)
+  t0 = sim.first_change()
+  sim.run_until(t0 + 3.5)
+  assert sim.helper.lane_change_state == LCS.laneChangeStarting and not sim.hold
+  sim.blindspot(True)
+  tap_at = sim.t
+  sim.tap()
+  if clears:
+    sim.run_until(tap_at + 1.2)
+    sim.blindspot(False)  # the BSD hold ends about 1 s later, after the third stock flash
+  sim.run_until(tap_at + 4.5)
+  flashes = [t for t in sim.falls if t > tap_at]
+  assert len(sim.pre_at) == 1
+  if clears:
+    assert len(sim.starts) == 2 and flashes[2] < sim.starts[1] < flashes[4]
+  else:
+    assert len(flashes) == 5 and len(sim.starts) == 1
+    assert sim.helper.lane_change_state == LCS.off
 
 
 def test_next_lane_still_needs_torque_when_configured(monkeypatch, side):
