@@ -19,7 +19,7 @@ from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DIS
 from openpilot.selfdrive.carrot.route_congestion_cruise import traffic_snapshot_reason
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
                                                      GuidanceOdometer, atc_turn_done_type)
-from openpilot.selfdrive.carrot.model_decel import ModelDecel
+from openpilot.selfdrive.carrot.model_decel import ModelDecel, scarab_request
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
@@ -304,6 +304,7 @@ class CarrotServ:
     self.atc_route_path = ((), ())
     self.gas_override_speed = 0
     self.model_decel = ModelDecel()
+    self.scarab_decel = ModelDecel(scarab_request)
     self.gas_pressed_state = False
     self.source_last = "none"
 
@@ -397,6 +398,8 @@ class CarrotServ:
     # 0 off (default), 1 start stock-route curve approaches earlier by the planner's decel build-up (all road classes).
     self.vehicleNaviRouteCurveReserve = min(1, max(0, self._get_int_param("VehicleNaviRouteCurveReserve", 0)))
     self.model_decel_ratio = self._get_int_param("ModelDecelRatio", 0)
+    # 0 off (default), 1 Scarab runs next to the steering model for the log only, 2 its deceleration applies as well.
+    self.scarab_decel_ratio = self.model_decel_ratio if self._get_int_param("ScarabDecel", 0) == 2 else 0
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     lower_limit = self.params.get("AutoCurveSpeedLowerLimit")
     self.autoCurveSpeedLowerLimit = 30 if lower_limit is None else int(lower_limit)  # 30: the registered default
@@ -2000,6 +2003,10 @@ class CarrotServ:
     model_decel_speed = self.model_decel.update(sm, current_time, self.model_decel_ratio) if CS is not None else None
     if model_decel_speed is not None:
       speed_n_sources.append((model_decel_speed, "MODEL"))
+    # ScarabDecel 2: Scarab's own request next to it, never more than one more limit in the minimum below.
+    scarab_decel_speed = self.scarab_decel.update(sm, current_time, self.scarab_decel_ratio) if CS is not None else None
+    if scarab_decel_speed is not None:
+      speed_n_sources.append((scarab_decel_speed, "MODEL"))
 
     desired_speed, source = min(speed_n_sources, key=lambda x: x[0])
     # =========================================================

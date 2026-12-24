@@ -58,16 +58,48 @@ def prepare():
   marker = artifact.with_suffix('.stamp')
   if artifact.is_file() and marker.is_file() and marker.read_text() == identity.hexdigest():
     return
+  build(artifact, marker, identity.hexdigest(), device, [runtime.__file__, '--model', key], ROOT / 'models' / f'{key}.onnx')
+
+
+def build(artifact, marker, identity, device, command, onnx):
   env = os.environ | {'DEV': device, 'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1'}
   if device == 'QCOM':
     env.update(IMAGE='1', FLOAT16='1', NOLOCALS='1', JIT_BATCH_SIZE='0', OPENPILOT_HACKS='1')
-  with tempfile.TemporaryDirectory(dir=artifact.parent, prefix=f'.{key}-') as directory:
+  with tempfile.TemporaryDirectory(dir=artifact.parent, prefix=f'.{onnx.stem}-') as directory:
     output = Path(directory) / artifact.name
-    subprocess.run([sys.executable, runtime.__file__, '--model', key, '--onnx', str(ROOT / 'models' / f'{key}.onnx'),
-                    '--output', str(output), '--camera-resolutions', '1928x1208', '1344x760'],
+    subprocess.run([sys.executable, *command, '--onnx', str(onnx), '--output', str(output), '--camera-resolutions', '1928x1208', '1344x760'],
                    env=env, check=True, timeout=600)
     output.replace(artifact)
-    marker.write_text(identity.hexdigest())
+    marker.write_text(identity)
+
+
+def prepare_split_scarab():
+  """ScarabDecel: Scarab in pieces for scarabd.py, built once at the first boot with the setting on."""
+  from openpilot.common.params import Params
+  from openpilot.selfdrive.modeld import scarab_split
+  artifact = scarab_split.ARTIFACT
+  marker = artifact.with_suffix('.stamp')
+  if Params().get_int('ScarabDecel') <= 0:
+    if marker.is_file() and marker.read_text().startswith('failed'):
+      marker.unlink()  # a boot with the setting off allows another try
+    return
+  if catalog.internal_id() == 'scarab':
+    return
+  from openpilot.selfdrive.modeld.helpers import get_tg_input_devices
+  device = get_tg_input_devices('openpilot.selfdrive.modeld.modeld', False)['WARP_DEV']
+  if device == 'CPU' and sys.platform != 'darwin':
+    device = 'CPU:LLVM'
+  identity = scarab_split.identity(device)
+  runtime.ensure_runtime(artifact.parent / '.cheddar-runtime')
+  stamp = marker.read_text() if marker.is_file() else ''
+  if stamp == f'failed {identity}' or (stamp == identity and artifact.is_file()):
+    return
+  artifact.unlink(missing_ok=True)  # scarabd must not load a build of other code
+  try:
+    build(artifact, marker, identity, device, ['-m', 'openpilot.selfdrive.modeld.scarab_split'], ROOT / 'models/scarab.onnx')
+  except Exception:
+    marker.write_text(f'failed {identity}')  # do not hold up every boot with it
+    raise
 
 
 def load_sunnypilot(width, height):
@@ -108,3 +140,7 @@ if __name__ == '__main__':
   except Exception:
     traceback.print_exc()
     catalog.internal_failed()
+  try:
+    prepare_split_scarab()
+  except Exception:
+    traceback.print_exc()  # driving goes on without it (scarabDecel.state unavailable)

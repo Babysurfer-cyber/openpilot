@@ -292,6 +292,7 @@ class CarrotMan:
         self.gps_location_service,
         'navInstruction',
         'carrotNavi',
+        'scarabDecel',
       ]
     )
     self.pm = messaging.PubMaster(['carrotMan', "navRoute", "navInstructionCarrot"])

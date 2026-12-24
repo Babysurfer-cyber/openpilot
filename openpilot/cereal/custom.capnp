@@ -399,7 +399,34 @@ struct ModelManagerSP @0xda96579883444c35 {
   }
 }
 
-struct CustomReserved4 @0x80ae746ee2596b11 {
+# ms-xy1.0: Scarab next to another steering model, for its deceleration request only (ScarabDecel), published by
+# selfdrive/modeld/scarabd.py. Kept on the reserved slot 4 id.
+struct ScarabDecel @0x80ae746ee2596b11 {
+  frameId @0 :UInt32;       # the road camera frame of this answer; 0 while there is none
+  timestampEof @1 :UInt64;
+  state @2 :State;
+  desiredAcceleration @3 :Float32;  # m/s^2, smoothed like modelV2.action
+  shouldStop @4 :Bool;
+  leadProb @5 :Float32;             # Scarab's nearest lead, to compare with modelV2.leadsV3[0]
+  leadDistance @6 :Float32;         # m
+
+  # Timing, to judge whether Scarab fits next to the steering model
+  pieceTimes @7 :List(Float32);     # ms per piece of the last pass
+  longestSlot @8 :Float32;          # ms, the longest camera frame share of the last pass
+  modelTime @9 :Float32;            # ms, mean execution time of the steering model
+  lateFrames @10 :UInt32;           # steering model answers that came too late, last 10 s
+  pauses @11 :UInt32;               # times Scarab gave way in this drive
+  skippedSlots @12 :UInt32;         # shares moved to the next frame because modelV2 came too close to it
+  loadTime @13 :Float32;            # ms, copying the camera pictures to the GPU while the steering model runs
+
+  enum State {
+    starting @0;     # loading, or the first seconds of history
+    running @1;
+    noRoom @2;       # the steering model leaves too little GPU time
+    paused @3;       # the steering model ran late or the device is hot; tried again later
+    stopped @4;      # ran late again and again: off until the next drive
+    unavailable @5;  # not prepared at boot, or an error
+  }
 }
 
 struct CustomReserved5 @0xa5cd762cd951a455 {

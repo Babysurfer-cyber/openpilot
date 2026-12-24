@@ -40,6 +40,7 @@ The code collects several candidates and selects their minimum as `desired_speed
 | Route turn | `MapTurnSpeedFactor`, `TurnSpeedControlMode` |
 | Separate automatic turn control | `AutoTurnControl*` |
 | Model-requested deceleration (trial, off by default) | `ModelDecelRatio` |
+| Scarab-requested deceleration (trial, off by default) | `ScarabDecel=2` + `ModelDecelRatio` |
 
 If raising one value produces no change, another source may already be lower. Check the displayed source, event type, target limit, and remaining distance together.
 
@@ -393,6 +394,26 @@ At 60 km/h with a -2 m/s² request, the projected speed is about 42 km/h.
 
 > [!CAUTION]
 > Values below 100 can cause abrupt braking. Change the setting while parked and start with 100 in a controlled setting.
+
+### Scarab deceleration next to the model (trial) `ScarabDecel`
+
+Found under **Settings → wip → Under test**; the default `0` is off. The selected model (e.g. SC Model) keeps steering, and Scarab runs next to it only to calculate a deceleration request.
+
+| Value | Behavior |
+|---:|---|
+| 0 | Off |
+| 1 | Calculates and logs only. Speed control does not change. |
+| 2 | Scarab's request also becomes a slowing candidate, with the same ratio and conditions as `ModelDecelRatio` above. With that at 0 it does not slow down. |
+
+- Only the lowest of both model requests and the other candidates applies. It is never used to accelerate or steer. The screen shows `MODEL` for both.
+- The car slows when either model asks for it, so unneeded slowing can become more frequent. After a stop without a lead it stays stopped until both models want to go.
+- Scarab runs 5 times a second, so its answer is 0.2-0.4 seconds old. It is not meant for emergency braking. Answers older than 0.6 seconds are dropped.
+- It runs in four shares while the steering model is idle. When the steering model runs late it pauses for a minute, and after the third time in a drive it stays off until that drive ends. Above 88 °C it pauses until the device is below 82 °C.
+- After switching it on and rebooting, the first boot can take some more minutes to prepare Scarab. If that fails, the car drives as usual without it.
+- It does not run when Scarab is the selected model or when the selected model is slow (such as Chronos 1.1).
+
+> [!CAUTION]
+> This has not been validated on the vehicle. Drive with `1` first and check in the log (`scarabDecel`) that the steering model is not delayed before using `2`.
 
 ### Suggested tuning order
 
