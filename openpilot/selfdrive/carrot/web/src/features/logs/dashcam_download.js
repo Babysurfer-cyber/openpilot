@@ -10,7 +10,7 @@ const SELECTED_DOWNLOAD_KINDS = [
   ["qlog", "dashcam_download_qlog", "Small log (qlog)"],
   ["driver", "dashcam_download_driver", "Driver video (dcamera)"],
 ];
-const SELECTED_DOWNLOAD_DEFAULTS = new Set(["road", "rlog"]);
+const SELECTED_DOWNLOAD_DEFAULTS = new Set(["qcamera", "rlog"]);
 
 export function dashcamDownloadFields(epochSeconds) {
   const local = new Date((epochSeconds + KST_OFFSET_SECONDS) * 1000).toISOString();
