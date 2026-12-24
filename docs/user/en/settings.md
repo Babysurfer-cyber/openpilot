@@ -523,7 +523,6 @@ Items in the wip menu are features under test. Their defaults are off or have no
 | Section | Parameter | Title | Default | Range |
 |---|---|---|---:|---|
 | Under test | `ModelDecelRatio` | Model longitudinal deceleration ratio % | 0 | 0~200 (±1) |
-|  | `ScarabDecel` | Scarab deceleration next to the model | 0 | 0~3 (±1) |
 |  | `VehicleNaviHighwayFork` | Stock navi highway exit/fork | 1 | 0~2 (±1) |
 |  | `VehicleNaviRouteCurve` | Stock navi route curve slowdown | 1 | 0~3 (±1) |
 |  | `VehicleNaviRouteCurveTime` | Stock navi curve arrival time | 2 | 0~10 (±1) |

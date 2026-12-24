@@ -85,7 +85,7 @@ class WikiSettingsGeneratorTest(unittest.TestCase):
       catalog_commit=COMMIT,
       generated_at=STAMP,
     )
-    self.assertEqual(len(result.generated_settings), 198)
+    self.assertEqual(len(result.generated_settings), 197)
     # ms-xy1.0: the EV6 HDA2 build has no Tesla, Comma Pedal or blinker-tool lever/indicator settings,
     # and the ms-xy ATC has no right lane change distance.
     for removed in ("TeslaAutoSpeedLimit", "TeslaAutoTurnSignals", "CommaPedalEnabled", "ManualLaneChangeIndicator",
@@ -117,15 +117,15 @@ class WikiSettingsGeneratorTest(unittest.TestCase):
     for added in ("AtcPreLaneChange", "AutoOvertake", "AutoTurnControlHighwayMode", "VehicleNaviRouteCurve",
                   "FarLeadAccelSuppress", "CanfdBlinkerKickHoldMode"):
       self.assertIn(added, result.index["settings"])
-    self.assertEqual(result.index["review"], {"current": 0, "needs_review": 198})
+    self.assertEqual(result.index["review"], {"current": 0, "needs_review": 197})
     self.assertEqual(result.index["locales"], ["ko", "en", "zh"])
-    self.assertEqual(len(result.pages), (198 * 3) + 2)
+    self.assertEqual(len(result.pages), (197 * 3) + 2)
     setting_pages = {
       name: text
       for name, text in result.pages.items()
       if GENERATOR.GENERATED_PAGE_RE.fullmatch(name)
     }
-    self.assertEqual(len(setting_pages), 198 * 3)
+    self.assertEqual(len(setting_pages), 197 * 3)
     self.assertTrue(all(text.count("<!-- CARROT:SETTING:BEGIN ") == 1 for text in setting_pages.values()))
     for name, text in result.pages.items():
       if name.endswith(".md"):

@@ -108,7 +108,6 @@ _services: dict[str, tuple] = {
   "carrotNavi": (True, 2.),
   "carrotNaviMedia": (False, 20., None, QueueSize.BIG),
   "obdData": (True, 1., 10),  # BLE OBD dongle (picked on the Carrot Web Bluetooth page); display/logging only
-  "scarabDecel": (True, 5., 5),  # Scarab's deceleration request next to another steering model (ScarabDecel)
   "modelManagerSP": (False, 1., 1, QueueSize.BIG),  # sunnypilot model downloads for the model selector
 
   # debug

@@ -12,17 +12,11 @@ OFF_ACCEL = -0.1
 STOP_MAX_KPH = 10.
 
 
-# ScarabDecel: an answer is 0.2 s old when it comes out and is replaced 0.2 s later (scarabd.py).
-SCARAB_MAX_AGE_S = 0.6
-
-
-def _long_active(sm):
+def _model_request(sm, now):
+  """(desiredAcceleration, shouldStop) of a current model frame while openpilot controls the speed, or None."""
   # A cap below the current speed would otherwise switch the cruise on by itself (AutoCruiseControl).
-  return sm.alive['carState'] and sm.valid['carState'] and sm.alive['carControl'] and sm['carControl'].longActive
-
-
-def model_request(sm, now):
-  """(desiredAcceleration, shouldStop) of a current frame of the steering model, or None."""
+  if not (sm.alive['carState'] and sm.valid['carState'] and sm.alive['carControl'] and sm['carControl'].longActive):
+    return None
   if not (sm.alive['modelV2'] and sm.valid['modelV2'] and 0 <= now - sm.recv_time['modelV2'] <= MAX_AGE_S):
     return None
   model = sm['modelV2']
@@ -34,47 +28,17 @@ def model_request(sm, now):
   return (accel, model.action.shouldStop) if math.isfinite(accel) else None
 
 
-def scarab_request(sm, now):
-  """The same from Scarab running next to the steering model (ScarabDecel 2 and 3), or None."""
-  if not (sm.alive['scarabDecel'] and sm.valid['scarabDecel']):
-    return None
-  scarab = sm['scarabDecel']
-  if not scarab.timestampEof or not 0 <= now - scarab.timestampEof * 1e-9 <= SCARAB_MAX_AGE_S:
-    return None
-  return (scarab.desiredAcceleration, scarab.shouldStop) if math.isfinite(scarab.desiredAcceleration) else None
-
-
-def steering_is_scarab():
-  """Scarab itself steers: scarabd.py does not run (process_config.scarab_decel) and modelV2 is Scarab's request."""
-  from openpilot.common import big_model_catalog as catalog
-  return catalog.internal_id() == 'scarab'
-
-
 class ModelDecel:
-  """Deceleration-only speed candidate in cluster km/h, the unit of carrot_serv's other speed sources.
+  """Deceleration-only speed candidate in cluster km/h, the unit of carrot_serv's other speed sources."""
 
-  hold_stop: for a request that can end by itself while the car drives on (scarabd.py pauses). A stop it asked for then
-  stays until it answers again, the driver presses the gas or a lead shows up; the car must not start on its own.
-  """
-
-  def __init__(self, request=model_request, *, hold_stop=False):
-    self.request, self.hold_stop = request, hold_stop
+  def __init__(self):
     self.active = False
-    self.holding = False
-
-  @staticmethod
-  def _waiting(sm):
-    car_state = sm['carState']
-    return car_state.vEgo * 3.6 < STOP_MAX_KPH and not car_state.gasPressed and not sm['radarState'].leadOne.status
 
   def update(self, sm, now, percent):
-    usable = 0 < percent <= 200 and _long_active(sm)
-    request = self.request(sm, now) if usable else None
+    request = _model_request(sm, now) if 0 < percent <= 200 else None
     if request is None:
       self.active = False
-      self.holding = usable and self.holding and self._waiting(sm)
-      return 0. if self.holding else None
-    self.holding = False
+      return None
     accel, should_stop = request
     car_state = sm['carState']
     ego_kph = car_state.vEgo * 3.6
@@ -86,7 +50,6 @@ class ModelDecel:
     # behind a lead stays with the radar, which also decides when to follow the lead away.
     if should_stop and ego_kph < STOP_MAX_KPH and not sm['radarState'].leadOne.status:
       self.active = True
-      self.holding = self.hold_stop
       return 0.
 
     if accel <= ON_ACCEL:
