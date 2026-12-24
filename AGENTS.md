@@ -69,16 +69,20 @@
   setting changes that. The bend of the road (30 m fit of lines and edges) is never
   raised. modelV2.action stays the model's own; the raised value is
   controlsState.desiredCurvature. In the wip category; not driven on the car yet.
-- 2026-12-24: ScarabDecel (owner request; wip category, 0 off, 1 calculate and log, 2 also applies;
-  default 0) runs Scarab next to another steering model for its deceleration request only. Nothing
-  steers from it. modeld/scarabd.py answers 5 times a second in four shares, each after modelV2 and
-  before the next frame, because SC Model needs 31 of 50 ms and Scarab about 35 ms. Scarab only looks
-  back in 200 ms steps, so its answers equal those of the whole model at 20 Hz
-  (tools/modeld/check_scarab_split.py). modeld is untouched and has priority: late or dropped
-  modelV2, a slow model or a hot device pause Scarab (scarab_passes.Guard); selfdrived ignores the
-  loss of the process. Mode 2 is a second ModelDecel in carrot_serv with ModelDecelRatio, source
-  MODEL, and the lowest speed wins. internal_model.py builds the pieces at the first boot with the
-  setting on. GPU timing on the C3X is not measured yet: check scarabDecel and modelV2 with 1 first.
+- 2026-12-24: ScarabDecel (owner request; wip category, 0 off, 1 calculate and log, 2 also applies,
+  3 applies without the steering model's own deceleration; default 0) runs Scarab next to another
+  steering model for its deceleration request only. Nothing steers from it. modeld/scarabd.py
+  answers 5 times a second in four shares, each after modelV2 and before the next frame, because SC
+  Model needs 31 of 50 ms and Scarab about 35 ms. Scarab only looks back in 200 ms steps, so its
+  answers equal those of the whole model at 20 Hz (tools/modeld/check_scarab_split.py). modeld is
+  untouched and has priority: late or dropped modelV2, a slow model or a hot device pause Scarab
+  (scarab_passes.Guard); selfdrived ignores the loss of the process. Mode 2 is a second ModelDecel
+  in carrot_serv with ModelDecelRatio, source MODEL, and the lowest speed wins; mode 3 only switches
+  the steering model's one off, with no fallback while Scarab pauses (kept when Scarab itself
+  steers). A stop without a lead that Scarab asked for is held when Scarab stops answering, until it
+  answers, gas or a lead (ModelDecel hold_stop). internal_model.py builds the pieces at the first
+  boot with the setting on. GPU timing on the C3X is not measured yet: check scarabDecel and modelV2
+  with 1 first.
 - 2026-12-23: SlowObjectAhead (owner request; wip category, 0 off, 1 sound + screen mark + log,
   2 also slows down; default 1) reports an object at 8-40 km/h in our lane that is no lead:
   carrot/radar_motion/slow_object.py, run by DPathRadarD. A tunnel cyclist was seen by the front

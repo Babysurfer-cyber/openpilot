@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from openpilot.cereal import car, custom, log
+from openpilot.common import big_model_catalog as catalog
 from openpilot.selfdrive.carrot import carrot_functions
 from openpilot.selfdrive.carrot.tests.test_vehicle_navi_atc import VehicleNaviParams, make_drive
 
@@ -109,6 +110,12 @@ def test_nothing_is_published_while_openpilot_does_not_control_the_speed(monkeyp
   assert drive.model_update().desiredSource != 'MODEL'
 
 
+def steering_model(monkeypatch, tmp_path, key):
+  """The model this boot steers with, as launch froze it (big_model_catalog.freeze_boot)."""
+  monkeypatch.setenv('CARROT_BIG_MODEL_DIR', str(tmp_path))
+  catalog.atomic_json(tmp_path / 'boot-selection.json', {'boot': catalog.boot_id(), 'internal': key})
+
+
 def scarab_drive(monkeypatch, mode, *, ratio=100, model=0., scarab=-2., should_stop=False, age=0.2, **kwargs):
   """The steering model and Scarab next to it (scarabd.py) ask for their own acceleration."""
   drive = model_drive(monkeypatch, ratio, accel=model, **kwargs)
@@ -126,6 +133,11 @@ def scarab_drive(monkeypatch, mode, *, ratio=100, model=0., scarab=-2., should_s
 
   drive.model_update = both_update
   return drive
+
+
+@pytest.fixture(autouse=True)
+def sc_model_steers(monkeypatch, tmp_path):
+  steering_model(monkeypatch, tmp_path, catalog.SUNNYPILOT)
 
 
 @pytest.mark.parametrize('mode', [None, 0, 1])
@@ -156,6 +168,106 @@ def test_scarab_never_accelerates(monkeypatch):
 def test_scarab_uses_the_model_ratio(monkeypatch):
   assert scarab_drive(monkeypatch, 2, ratio=80).model_update().desiredSpeed == 34
   assert scarab_drive(monkeypatch, 2, ratio=0).model_update().desiredSource != 'MODEL'
+
+
+@pytest.mark.parametrize(('model', 'scarab', 'expected'), [
+  (-4., 0., None), (-4., 3., None),   # the steering model alone no longer brakes
+  (0., -2., 42), (-4., -2., 42), (3., -2., 42),
+])
+def test_mode_3_uses_scarab_only(monkeypatch, model, scarab, expected):
+  result = scarab_drive(monkeypatch, 3, model=model, scarab=scarab).model_update()
+  without = model_drive(monkeypatch, 0, accel=0.).model_update()
+  expected = (without.desiredSource, without.desiredSpeed) if expected is None else ('MODEL', expected)
+  assert (result.desiredSource, result.desiredSpeed) == expected
+
+
+def test_mode_3_has_no_fallback_and_uses_the_ratio(monkeypatch):
+  assert scarab_drive(monkeypatch, 3, ratio=80).model_update().desiredSpeed == 34
+  assert scarab_drive(monkeypatch, 3, ratio=0, model=-4.).model_update().desiredSource != 'MODEL'
+  drive = scarab_drive(monkeypatch, 3, model=-4.)
+  drive.sm.valid['scarabDecel'] = False
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+def test_mode_3_starts_again_when_scarab_wants_to(monkeypatch):
+  drive = scarab_drive(monkeypatch, 3, model=-.03, scarab=-.03, should_stop=True, speed_kph=0.)
+  drive.should_stop = True   # the steering model still reports the stop
+  assert drive.model_update().desiredSpeed == 0
+  drive.scarab, drive.scarab_stop = .5, False
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+def test_switching_between_2_and_3_applies_and_releases_the_steering_model(monkeypatch):
+  drive = scarab_drive(monkeypatch, 2, model=-2., scarab=0.)
+  assert drive.model_update().desiredSource == 'MODEL'
+  drive.params.ints['ScarabDecel'] = 3
+  assert drive.model_update().desiredSource != 'MODEL'
+  drive.params.ints['ScarabDecel'] = 2
+  assert drive.model_update().desiredSource == 'MODEL'
+
+
+def test_mode_3_keeps_scarab_as_the_steering_model(monkeypatch, tmp_path):
+  # scarabd does not run then (process_config.scarab_decel); modelV2 is Scarab's own request.
+  steering_model(monkeypatch, tmp_path, 'scarab')
+  drive = scarab_drive(monkeypatch, 3, model=-2.)
+  drive.sm.valid['scarabDecel'] = drive.sm.alive['scarabDecel'] = False
+  assert (drive.model_update().desiredSource, drive.model_update().desiredSpeed) == ('MODEL', 42)
+
+
+def stopped_by_scarab(monkeypatch, mode, speed_kph=0.):
+  drive = scarab_drive(monkeypatch, mode, scarab=-.03, should_stop=True, speed_kph=speed_kph)
+  assert (drive.model_update().desiredSource, drive.model_update().desiredSpeed) == ('MODEL', 0)
+  drive.sm.valid['scarabDecel'] = False   # Scarab pauses: hot, or the steering model runs late
+  return drive
+
+
+@pytest.mark.parametrize('mode', [2, 3])
+def test_a_stop_stays_when_scarab_pauses(monkeypatch, mode):
+  drive = stopped_by_scarab(monkeypatch, mode)
+  for _ in range(100):
+    assert (drive.model_update().desiredSource, drive.model_update().desiredSpeed) == ('MODEL', 0)
+  drive.sm.valid['scarabDecel'], drive.scarab, drive.scarab_stop = True, .5, False
+  assert drive.model_update().desiredSource != 'MODEL'
+  drive.sm.valid['scarabDecel'] = False
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+@pytest.mark.parametrize('release', ['gas', 'lead', 'speed', 'long', 'setting'])
+def test_the_held_stop_ends_for_good(monkeypatch, release):
+  drive = stopped_by_scarab(monkeypatch, 3, speed_kph=5.)
+  assert drive.model_update().desiredSpeed == 0
+  lead = drive.sm.data['radarState'].leadOne
+
+  def apply(on):
+    if release == 'gas':
+      drive.cs.gasPressed = on
+    elif release == 'lead':
+      lead.status = on
+    elif release == 'speed':
+      drive.cs.vEgo = (12. if on else 5.) / 3.6
+    elif release == 'long':
+      drive.sm.data['carControl'].longActive = not on
+    else:
+      drive.params.ints['ScarabDecel'] = 1 if on else 3
+
+  apply(True)
+  assert drive.model_update().desiredSource != 'MODEL'
+  apply(False)
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+def test_a_pause_while_moving_is_no_stop(monkeypatch):
+  drive = scarab_drive(monkeypatch, 3, scarab=-3., should_stop=True, speed_kph=30.)
+  assert drive.model_update().desiredSource == 'MODEL'
+  drive.sm.valid['scarabDecel'] = False
+  assert drive.model_update().desiredSource != 'MODEL'
+
+
+def test_the_steering_models_stop_is_never_held(monkeypatch):
+  drive = model_drive(monkeypatch, 100, accel=-.03, speed_kph=0., should_stop=True)
+  assert drive.model_update().desiredSpeed == 0
+  drive.sm.valid['modelV2'] = False
+  assert drive.model_update().desiredSource != 'MODEL'
 
 
 def test_old_or_invalid_scarab_answers_release_at_once(monkeypatch):
@@ -218,7 +330,7 @@ def test_setting_is_registered_and_off_by_default():
 def test_scarab_setting_is_registered_and_off_by_default():
   settings = json.loads((SELFDRIVE / 'carrot_settings.json').read_text(encoding='utf-8'))
   [item] = [p for p in settings['params'] if p['name'] == 'ScarabDecel']
-  assert (item['group'], item['min'], item['max'], item['default'], item['unit']) == ('wip', 0, 2, 0, 1)
+  assert (item['group'], item['min'], item['max'], item['default'], item['unit']) == ('wip', 0, 3, 0, 1)
   [wip] = [category for category in settings['menu'] if category['id'] == 'WIP']
   assert sum(group['params'].count('ScarabDecel') for group in wip['groups']) == 1
   registered = (SELFDRIVE.parent / 'common/params_keys.h').read_text(encoding='utf-8')

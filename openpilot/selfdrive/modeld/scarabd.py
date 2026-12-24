@@ -6,7 +6,7 @@ fit in one frame. Scarab only looks back in steps of 200 ms, so this process run
 shares, each right after modeld published modelV2 and before the next frame is due.
 
 Nothing steers from here. The result goes out as scarabDecel; carrot_serv uses it only with ScarabDecel 2, as one more
-speed limit next to the steering model's own request (model_decel.py). modeld has priority: this process gives way as
+speed limit next to the steering model's own request, and 3, in place of that request (model_decel.py). modeld has priority: this process gives way as
 soon as modelV2 comes late, and driving goes on without it when it fails (selfdrived ignores it).
 """
 import os

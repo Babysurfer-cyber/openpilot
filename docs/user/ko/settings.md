@@ -529,7 +529,7 @@ wip 메뉴의 항목은 시험 중인 기능입니다. 모두 기본값으로 �
 | 세부 구역 | 파라미터 | 화면 제목 | 기본값 | 범위 |
 |---|---|---|---:|---|
 | 테스트 중 | `ModelDecelRatio` | 모델 종방향 감속 배율 % | 0 | 0~200 (±1) |
-|  | `ScarabDecel` | Scarab 감속 병행 | 0 | 0~2 (±1) |
+|  | `ScarabDecel` | Scarab 감속 병행 | 0 | 0~3 (±1) |
 |  | `VehicleNaviHighwayFork` | 순정내비 고속도로 진출·분기 | 1 | 0~2 (±1) |
 |  | `VehicleNaviRouteCurve` | 순정내비 경로 곡선 감속 | 1 | 0~3 (±1) |
 |  | `VehicleNaviRouteCurveTime` | 순정내비 곡선 목표속도 도달시간 | 2 | 0~10 (±1) |

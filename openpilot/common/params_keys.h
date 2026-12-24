@@ -271,7 +271,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     {"MapTurnSpeedFactor", {PERSISTENT, INT, "90"}},
     {"ModelDecelRatio", {PERSISTENT, INT, "0"}},
-    {"ScarabDecel", {PERSISTENT, INT, "0"}},  // 0 off, 1 run Scarab next to another steering model and log its deceleration request (scarabDecel), 2 also use it as a speed limit (with ModelDecelRatio)
+    {"ScarabDecel", {PERSISTENT, INT, "0"}},  // 0 off, 1 run Scarab next to another steering model and log its deceleration request (scarabDecel), 2 also use it as a speed limit (with ModelDecelRatio), 3 use it instead of the steering model's request
     {"AutoSpeedUptoRoadSpeedLimit", {PERSISTENT, INT, "0"}},
     {"AutoRoadSpeedAdjust", {PERSISTENT, INT, "50"}},
 
