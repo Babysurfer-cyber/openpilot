@@ -230,3 +230,17 @@ def test_active_sunnypilot_bundle_needs_its_download(monkeypatch, tmp_path):
   (tmp_path / 'sunnypilot/sp-test.pkl').write_bytes(b'model')
   assert internal_model.active_sunnypilot_bundle() == SP_INFO
   params.remove('ModelManager_ActiveBundle')
+
+
+def test_files_of_the_removed_scarab_deceleration_are_deleted_at_boot(monkeypatch, tmp_path):
+  models = tmp_path / 'models'
+  models.mkdir()
+  for name in ('scarab-split_tinygrad.pkl', 'scarab-split_tinygrad.stamp', 'scarab_tinygrad.pkl', 'scarab.onnx'):
+    (models / name).write_bytes(b'x')
+  monkeypatch.setattr(internal_model, 'ROOT', tmp_path)
+  internal_model.remove_split_scarab()
+  internal_model.remove_split_scarab()   # nothing left is fine too
+  assert sorted(path.name for path in models.iterdir()) == ['scarab.onnx', 'scarab_tinygrad.pkl']
+  # A file that cannot be deleted must not stop the boot: the launcher shows a failure screen when this module fails.
+  (models / 'scarab-split_tinygrad.pkl').mkdir()
+  internal_model.remove_split_scarab()
