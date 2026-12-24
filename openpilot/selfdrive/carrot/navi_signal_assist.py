@@ -17,6 +17,10 @@ MAX_SERVICE_AGE = 1.0
 MAX_ROAD_AGE = 10.
 RED_CONFIRM = .2
 GREEN_CONFIRM = .7
+# The app drops the red countdown 1-2 s before zero, about when the light really
+# changes, but keeps sending RED until its green arrives (2-5 s later in logs).
+RED_COUNTDOWN_END = 3    # s left; a countdown lost earlier than this is a data gap, not an ended red
+LATE_GREEN_WINDOW = 6.   # s after the last countdown; a red still reported then counts again
 MODE4_NAV_WEIGHT = .70
 MODE4_COMMA_WEIGHT = .30
 
@@ -69,6 +73,9 @@ class NaviSignalDecision:
   # This is independent of the APK's unchanged directionMatchVerified field;
   # it does not claim a camera-verified lane or physical signal identity.
   direction_verified: bool = False
+  # RED whose own countdown has just run out: too late to argue against a model green.
+  # Never a green permission, and it does not release a hold.
+  countdown_ended: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,7 +93,8 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
 
   Navigation recognition has no distance threshold and permits absent distance.
   This is categorical priority, not a calibrated probability or a braking target.
-  Conflicting navigation red/yellow suppresses Comma green to UNKNOWN. A nav
+  Conflicting navigation red/yellow suppresses Comma green to UNKNOWN, except a
+  red whose countdown has just ended: Comma then decides alone. A nav
   green can clear a rolling model-red or model-unknown stop only if the caller
   separately verifies the physical stop-line distance, motion and all safety interlocks;
   the vote itself never authorizes a stopped vehicle to depart.
@@ -95,7 +103,8 @@ def mode4_weighted_signal(comma_state: str, nav: NaviSignalDecision | None, *,
   if (nav is None or comma_state not in ('off', 'red', 'green')
       or not nav.available or not nav.confirmed
       or nav.color not in ('red', 'yellow', 'green')
-      or not nav.direction_verified):
+      or not nav.direction_verified
+      or (nav.color == 'red' and nav.countdown_ended)):
     return fallback
   nav_vote = 'red' if nav.color in ('red', 'yellow') else 'green'
   red_score = MODE4_NAV_WEIGHT * (nav_vote == 'red') + MODE4_COMMA_WEIGHT * (comma_state == 'red')
@@ -126,6 +135,7 @@ class NaviSignalAssist:
     self.cooldown = -math.inf
     self.reference_only = None  # Keep reference-only and guided stop paths isolated.
     self.reset()
+    self._reset_countdown()
 
   def reset(self):
     self.hold = False
@@ -142,6 +152,27 @@ class NaviSignalAssist:
     self.pending_since = -math.inf
     self.count = 0
     self.confirmed = False
+
+  def _reset_countdown(self):
+    self.countdown_key = None
+    self.countdown_left = None
+    self.countdown_seen = -math.inf
+
+  def _countdown_ended(self, now, key, color, remaining):
+    """True shortly after a red counted down to its end without a new color.
+
+    Needs a countdown seen on this same red. A red that never had one, or lost
+    it with time left, keeps its full weight; so does one reported for longer
+    than the late-green window, which may already be the next signal. The last
+    countdown outlives a short source gap, which often falls on the change.
+    """
+    if color != 'red' or key != self.countdown_key:
+      self._reset_countdown()
+    if color == 'red' and remaining is not None and remaining > 0:
+      self.countdown_key, self.countdown_left, self.countdown_seen = key, remaining, now
+      return False
+    return (self.countdown_left is not None and self.countdown_left <= RED_COUNTDOWN_END
+            and 0 <= now - self.countdown_seen <= LATE_GREEN_WINDOW)
 
   def _clear_votes(self, *, clear_release=False):
     self.pending = 'unknown'
@@ -217,20 +248,21 @@ class NaviSignalAssist:
         if group is not None and group != candidate_group:
           return None, 'mixed_groups'
         group = candidate_group
-        by_direction[candidate_direction] = (state, index)
+        remaining = _uint(_get(candidate, 'remainingSec')) if _get(candidate, 'remainingValid') is True else None
+        by_direction[candidate_direction] = (state, index, remaining)
       selected = by_direction.get(direction)
       reason = 'navigation_reference'
       if direction == 'LEFT':
         if selected is not None and selected[0] not in ('RED', 'YELLOW', 'GREEN'):
           # Blinking is not an explicit protected-left permission.
-          selected = ('RED', selected[1])
+          selected = ('RED', selected[1], None)
           reason = 'left_turn_not_allowed'
         elif selected is None:
           straight = by_direction.get('STRAIGHT')
           if straight is None or straight[0] not in ('RED', 'YELLOW', 'GREEN'):
             return None, 'no_left_signal'
           # This is an internal permission veto, never a fabricated wire lamp.
-          selected = ('RED', -1)
+          selected = ('RED', -1, None)
           reason = 'left_turn_not_allowed'
       if selected is None:
         return None, 'no_straight_signal'
@@ -238,11 +270,11 @@ class NaviSignalAssist:
         return None, 'blinking_straight'
     except (AttributeError, TypeError, ValueError, OverflowError):
       return None, 'malformed_candidates'
-    state, _ = selected
+    state, _, remaining = selected
     # signalIndex is an array position, not a physical signal identity. Other
     # indications may appear before the same movement without changing it.
     key = (str(_get(navi, 'sessionId')), group, direction)
-    return (key, state.lower(), *direct_meta, receipt), reason
+    return (key, state.lower(), *direct_meta, receipt, remaining), reason
 
   def update(self, now, navi, *, mode, valid, received_s, enabled, drive, speed,
              gas, brake, turning, departure, direction='STRAIGHT'):
@@ -250,6 +282,7 @@ class NaviSignalAssist:
     finite_now = isinstance(now, (int, float)) and math.isfinite(now)
     if mode != self.mode:
       self.reset()
+      self._reset_countdown()
       self.mode, self.mode_since = mode, now if finite_now else math.inf
       self.cooldown = -math.inf
     if finite_now and not math.isfinite(self.mode_since):
@@ -264,6 +297,7 @@ class NaviSignalAssist:
       # Never inherit a previously guided red hold or confirmed observation
       # when changing to/from reference-only recognition.
       self.reset()
+      self._reset_countdown()
       self.reference_only = reference_only
       self.mode_since = now if finite_now else math.inf
     if reference_only:
@@ -290,7 +324,7 @@ class NaviSignalAssist:
       if observation is None or reason not in ('navigation_reference', 'left_turn_not_allowed'):
         self.reset()
         return NaviSignalDecision(reason=reason)
-      key, color, sequence, stamp, _, receipt = observation
+      key, color, sequence, stamp, _, receipt, remaining = observation
       if receipt < self.mode_since:
         self.reset()
         return NaviSignalDecision(reason='pre_mode_observation')
@@ -329,7 +363,8 @@ class NaviSignalAssist:
                                 sequence=sequence,
                                 session=key[0], distance_m=distance if distance_valid else -1,
                                 distance_valid=distance_valid,
-                                direction_verified=direction in ('STRAIGHT', 'LEFT'))
+                                direction_verified=direction in ('STRAIGHT', 'LEFT'),
+                                countdown_ended=self._countdown_ended(now, key, color, remaining))
     if mode != 3 or not enabled or not drive:
       self.reset()
       self.last_now = now if finite_now else -math.inf
@@ -369,7 +404,7 @@ class NaviSignalAssist:
       return self._unknown('malformed')
     if observation is None:
       return self._unknown(reason)
-    key, color, sequence, stamp, receipt_ns, receipt = observation
+    key, color, sequence, stamp, _, receipt, remaining = observation
     if receipt < self.mode_since:
       return self._unknown('pre_mode_observation')
     if key != self.key:
@@ -418,7 +453,8 @@ class NaviSignalAssist:
                               reason, sequence, key[0],
                               distance_m=distance if distance_valid else -1,
                               distance_valid=distance_valid,
-                              direction_verified=direction in ('STRAIGHT', 'LEFT'))
+                              direction_verified=direction in ('STRAIGHT', 'LEFT'),
+                              countdown_ended=self._countdown_ended(now, key, color, remaining))
 
 
 class NaviSignalRuntime:

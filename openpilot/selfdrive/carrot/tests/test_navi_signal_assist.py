@@ -835,3 +835,97 @@ def test_mode_four_green_release_requires_valid_distance_direction_and_confirmat
   result = mode4_weighted_signal('red', nav_green, allow_green_release=True)
   assert result.safe_state == expected
   assert result.eligible == (direction_verified and confirmed)
+
+
+def countdown(helper, start, seconds, *, state='RED', mode=4, step_s=.5, **changes):
+  """Feed one RED candidate per entry of seconds (None: the app sends no countdown)."""
+  result = None
+  for i, left in enumerate(seconds):
+    now = start + i * step_s
+    lamp = candidate('STRAIGHT', state)
+    lamp.update(remainingValid=left is not None, remainingSec=left or 0)
+    result = step(helper, now, packet(now, candidates=[lamp]), mode=mode, **changes)
+  return result, start + len(seconds) * step_s
+
+
+@pytest.mark.parametrize('mode', [3, 4])
+@pytest.mark.parametrize('last', [1, 2, 3])
+def test_red_whose_countdown_ended_no_longer_overrides_a_model_green(mode, last):
+  helper = NaviSignalAssist()
+  before, now = countdown(helper, 10., [last + 1, last], mode=mode)
+  assert before.confirmed and not before.countdown_ended
+  assert mode4_weighted_signal('green', before).safe_state == 'off'
+  after, _ = countdown(helper, now, [None], mode=mode)
+  assert after.color == 'red' and after.confirmed and after.countdown_ended
+  for model in ('green', 'off', 'red'):  # The model decides alone; navigation adds no green.
+    vote = mode4_weighted_signal(model, after, allow_green_release=True)
+    assert not vote.eligible and vote.safe_state == vote.preferred == model
+
+
+@pytest.mark.parametrize('seconds', [
+  [None] * 8,          # This red never had a countdown.
+  [25, 24, None],      # Lost with time left: missing data, not the end.
+  [5, 4, None],
+  [2, 1, None, 90],    # A new countdown is another red.
+  [2, 1] + [None] * 14,  # Still red long after the end, e.g. the next signal.
+])
+def test_other_reds_without_a_countdown_keep_their_veto(seconds):
+  result, _ = countdown(NaviSignalAssist(), 10., seconds)
+  assert result.confirmed and not result.countdown_ended
+  assert mode4_weighted_signal('green', result).safe_state == 'off'
+
+
+def test_zero_seconds_left_is_an_ended_countdown():
+  result, _ = countdown(NaviSignalAssist(), 10., [2, 1, 0])
+  assert result.countdown_ended
+
+
+@pytest.mark.parametrize('gap,ended', [(1.6, True), (4., True), (7., False)])
+def test_short_source_gap_on_the_change_does_not_forget_the_countdown(gap, ended):
+  helper = NaviSignalAssist()
+  _, now = countdown(helper, 10., [2, 1])
+  stale = step(helper, now - .5 + gap - .05, packet(now - .5), mode=4, received_s=now - .5 + gap - .05)
+  assert not stale.available  # The old packet has expired before the next one arrives.
+  result, _ = countdown(helper, now - .5 + gap, [None, None])
+  assert result.confirmed and result.countdown_ended is ended
+
+
+def test_mode_change_starts_without_an_old_countdown():
+  helper = NaviSignalAssist()
+  _, now = countdown(helper, 10., [2, 1], mode=3)
+  result, _ = countdown(helper, now, [None, None, None], mode=4)
+  assert result.confirmed and not result.countdown_ended
+
+
+@pytest.mark.parametrize('between', ['GREEN', 'YELLOW'])
+def test_another_color_retires_the_ended_countdown(between):
+  helper = NaviSignalAssist()
+  _, now = countdown(helper, 10., [2, 1, None])
+  result, now = countdown(helper, now, [None, None], state=between)
+  assert result.color == between.lower() and not result.countdown_ended
+  result, _ = countdown(helper, now, [None, None])
+  assert result.confirmed and not result.countdown_ended
+
+
+def test_ended_countdown_belongs_to_its_own_navigation_session():
+  helper = NaviSignalAssist()
+  _, now = countdown(helper, 10., [2, 1, None])
+  lamp = candidate('STRAIGHT', 'RED')
+  lamp.update(remainingValid=False, remainingSec=0)
+  for i in range(2):
+    result = step(helper, now + i * .5, packet(now + i * .5, session='another', candidates=[lamp]), mode=4)
+  assert result.confirmed and not result.countdown_ended
+
+
+def test_left_turn_veto_without_a_left_lamp_ignores_the_straight_countdown():
+  helper = NaviSignalAssist()
+  result, _ = countdown(helper, 10., [2, 1, None, None], direction='LEFT')
+  assert result.color == 'red' and result.reason == 'left_turn_not_allowed' and not result.countdown_ended
+
+
+def test_mode_three_departure_hold_outlives_the_countdown_until_green():
+  helper = NaviSignalAssist()
+  result, now = countdown(helper, 10., [2, 1, None, None], mode=3)
+  assert result.countdown_ended and result.hold and not result.released
+  result, _ = countdown(helper, now, [None] * 3, state='GREEN', mode=3)
+  assert result.released and not result.hold
