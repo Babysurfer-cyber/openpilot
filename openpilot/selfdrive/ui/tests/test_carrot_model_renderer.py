@@ -328,3 +328,143 @@ def test_render_stale_data_skips_overlays(monkeypatch):
   renderer._render(object())
 
   assert calls == []
+
+
+def lead_messages(d_rel=None, **valid):
+  lead = SimpleNamespace(status=d_rel is not None, dRel=d_rel or 0.0)
+  sm = FakeSubMaster(modelV2=object(), carState=SimpleNamespace(leftLaneLine=10, rightLaneLine=11, vEgoCluster=10.0),
+                     radarState=SimpleNamespace(leadOne=lead), selfdriveState=SimpleNamespace(enabled=True))
+  sm.valid.update(valid)
+  return sm
+
+
+def path_renderer(length=150.0, mode=0):
+  """A straight road with a model node every meter (for the 150 m path)."""
+  renderer = object.__new__(model_renderer.ModelRenderer)
+  x = np.linspace(0.0, length, 151, dtype=np.float32)
+
+  def points(y):
+    return model_renderer.ModelPoints(raw_points=np.stack([x, np.full_like(x, y), np.zeros_like(x)], 1))
+
+  renderer._path = points(0.0)
+  renderer._lane_lines = [points(y) for y in (-5.1, -1.7, 1.7, 5.1)]
+  renderer._road_edges = [points(y) for y in (-7.0, 7.0)]
+  renderer._lane_line_probs = np.ones(4, dtype=np.float32)
+  renderer._road_edge_stds = np.zeros(2, dtype=np.float32)
+  renderer._car_space_transform = np.eye(3, dtype=np.float32)
+  renderer._clip_region = None
+  renderer._carrot_show_lane_info = 2
+  renderer._carrot_show_path_mode_normal = mode
+  renderer._carrot_show_path_color_normal = renderer._carrot_show_path_color_cruise_off = 0
+  renderer._carrot_show_path_width = 1.0
+  return renderer
+
+
+@pytest.mark.parametrize("length, d_rel, valid, expected", [
+  (150.0, None, True, 100.0),   # no lead: the model path, 100 m at most
+  (60.0, None, True, 60.0),
+  (4.0, None, True, 10.0),      # standing: 10 m at least
+  (150.0, 45.0, True, 45.0),    # up to the lead vehicle
+  (150.0, 4.0, True, 4.0),      # also closer than the 10 m minimum
+  (60.0, 80.0, True, 60.0),     # a lead past the end of the model path changes nothing
+  (150.0, 130.0, True, 100.0),
+  (150.0, -1.0, True, 0.0),
+  (150.0, 45.0, False, 100.0),  # no usable radarState
+])
+def test_draw_distance_ends_at_the_lead(length, d_rel, valid, expected):
+  assert path_renderer(length)._draw_distance(lead_messages(d_rel, radarState=valid)) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("d_rel, expected", [(None, 100.0), (45.5, 45.5)])
+def test_lane_lines_end_at_the_lead_and_road_edges_do_not(monkeypatch, d_rel, expected):
+  renderer = path_renderer()
+  sm = lead_messages(d_rel)
+  renderer._max_distance = renderer._draw_distance(sm)
+  drawn = {}
+
+  def record_dashes(segments, *_args):
+    drawn['left dashed'] = max(float(segment[:, 0].max()) for segment in segments)
+    return []
+
+  def record(line, _y_off, _z_off, max_idx, max_distance, *_args):
+    y = round(float(line[0, 1]), 1)
+    assert line[max_idx, 0] <= max_distance < line[max_idx + 1, 0]
+    drawn[y] = max_distance
+    return np.empty((0, 2), dtype=np.float32)
+
+  monkeypatch.setattr(model_renderer, "project_lane_segments", record_dashes)
+  renderer._map_line_to_polygon = record
+  renderer._draw_lane_lines_carrot(sm)
+
+  # The dashed left line may end in a gap. It never goes past the lead.
+  assert expected - 10.0 < drawn.pop('left dashed') <= expected
+  assert drawn == {-5.1: expected, 1.7: expected, 5.1: expected, -7.0: 100.0, 7.0: 100.0}
+
+
+@pytest.mark.parametrize("mode", [0, 1, 9, 12, 13, 15])
+@pytest.mark.parametrize("d_rel, expected", [(None, 98.0), (45.0, 43.0), (2.0, 0.0), (0.5, 0.0)])
+def test_path_ends_two_meters_before_the_lead(monkeypatch, mode, d_rel, expected):
+  renderer = path_renderer(mode=mode)
+  renderer._carrot_pos_t = 0.0
+  renderer._display_clock = SimpleNamespace(frames=1.0)
+  lengths = []
+
+  def project(points, *_args):
+    lengths.append(float(np.max(points[:, 0])))
+    return np.empty((0, 2), dtype=np.float32)
+
+  monkeypatch.setattr(model_renderer, "project_path", project)
+  sm = lead_messages(d_rel)
+  renderer._max_distance = renderer._draw_distance(sm)
+
+  for _ in range(60):  # modes 9 to 12 move their marks along the path
+    # An empty path still counts as made: the lead box and its texts are drawn next.
+    assert renderer._make_path_data_carrot(sm)
+
+  assert max(lengths) == pytest.approx(expected)
+
+
+def test_lead_box_is_drawn_without_a_path_left():
+  renderer = path_renderer()
+  renderer._refresh_carrot_params = lambda _now: None
+  renderer._make_path_data_carrot = lambda _sm: True
+  renderer._path.projected_points = np.empty((0, 2), dtype=np.float32)
+  renderer._carrot_long_active = True
+  renderer._carrot_show_path_mode, renderer._carrot_show_path_color = 0, 13  # the outlined colors as well
+  renderer._carrot_show_path_end = 1
+  renderer._carrot_colors = model_renderer.PATH_COLORS
+  calls = []
+  renderer._update_path_end_carrot = lambda _sm: calls.append("update")
+  renderer._draw_path_end_overlay_carrot = lambda: calls.append("lead box")
+  renderer._draw_tire_trajectory_carrot = lambda _sm: None
+  renderer._draw_polygon_outline_carrot = lambda *_args: calls.append("outline")
+  renderer._render_diagnostics = SimpleNamespace(call=lambda _name, callback, *args: callback(*args))
+  sm = lead_messages(1.5)
+  sm['longitudinalPlan'] = SimpleNamespace(accels=[0.0])
+
+  renderer._draw_path_carrot(sm)
+
+  assert calls == ["update", "lead box"]
+
+
+def test_paint_sets_the_draw_distance_before_drawing(monkeypatch):
+  renderer = path_renderer()
+  renderer._display_clock = SimpleNamespace(tick=lambda: None)
+  renderer._params_frame = renderer._model_frame = 5
+  drawn = []
+  renderer._draw_carrot_overlays = lambda _sm: drawn.append(renderer._max_distance)
+  sm = lead_messages(45.0)
+  sm['selfdriveState'].experimentalMode = False
+  sm['liveCalibration'] = SimpleNamespace(height=[1.22])
+  sm.recv_frame = dict.fromkeys(("liveCalibration", "modelV2", "carParams"), 5)
+  monkeypatch.setattr(model_renderer.ui_state, "sm", sm, raising=False)
+  monkeypatch.setattr(model_renderer.ui_state, "started_frame", 1, raising=False)
+  import openpilot.selfdrive.ui.stop_object as stop_object
+  monkeypatch.setattr(stop_object, "draw_stop_object", lambda *_args, **_kwargs: None)
+
+  rect = model_renderer.rl.Rectangle(0, 0, 2160, 1080)
+  renderer._paint(rect)
+  sm['radarState'].leadOne.status = False
+  renderer._paint(rect)
+
+  assert drawn == [45.0, 100.0]

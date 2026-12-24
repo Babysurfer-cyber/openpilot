@@ -150,6 +150,8 @@ class RadarLeadInfo:
 
 
 class ModelRenderer(Widget):
+  _max_distance = MAX_DRAW_DISTANCE  # m, how far the path and the lane lines are drawn in this frame
+
   def __init__(self):
     super().__init__()
     self._overlay = OverlayLayer(0)
@@ -241,6 +243,7 @@ class ModelRenderer(Widget):
     # The legacy _update_model/_update_leads results only feed the disabled draw
     # calls, and _draw_path_carrot immediately replaces path.projected_points.
     self._transform_dirty = False
+    self._max_distance = self._draw_distance(sm)
 
     # Legacy renderers are intentionally disabled. Restore their update pipeline
     # together with these draw calls if they are ever enabled again.
@@ -250,6 +253,13 @@ class ModelRenderer(Widget):
     self._draw_carrot_overlays(sm)
     from openpilot.selfdrive.ui.stop_object import draw_stop_object
     draw_stop_object(self, sm, started_frame=ui_state.started_frame)
+
+  def _draw_distance(self, sm) -> float:
+    """ms-xy UIState::max_distance: the model path's length (10-100 m), but no further than the lead vehicle."""
+    distance = float(np.clip(self._path.raw_points[-1, 0], MIN_DRAW_DISTANCE, MAX_DRAW_DISTANCE))
+    if sm.valid['radarState'] and sm['radarState'].leadOne.status:
+      distance = min(max(float(sm['radarState'].leadOne.dRel), 0.0), distance)
+    return distance
 
   def _draw_carrot_overlays(self, sm) -> None:
     timing = self._render_diagnostics
@@ -952,7 +962,7 @@ class ModelRenderer(Widget):
     if self._carrot_show_lane_info == 1 and not np.any(lane_line_visible):
       return
 
-    max_distance = float(np.clip(lane_zero[-1, 0], MIN_DRAW_DISTANCE, MAX_DRAW_DISTANCE))
+    max_distance = self._max_distance
     max_idx = self._get_path_length_idx(lane_zero[:, 0], max_distance)
     left_lane_line = car_state.leftLaneLine
     right_lane_line = car_state.rightLaneLine
@@ -1245,9 +1255,7 @@ class ModelRenderer(Widget):
     if model_position.shape[0] == 0:
       return False
 
-    max_distance = np.clip(model_position[-1, 0], MIN_DRAW_DISTANCE, MAX_DRAW_DISTANCE)
-    max_distance -= 2.0
-
+    max_distance = max(self._max_distance - 2.0, 0.0)
     max_idx = self._get_path_length_idx(model_position[:, 0], max_distance)
     self._carrot_long_active = sm['selfdriveState'].enabled
 
@@ -1264,7 +1272,8 @@ class ModelRenderer(Widget):
     else:
       self._path.projected_points = self._build_path_polygon_update_line_data_dist3_carrot(sm, model_position, self._carrot_show_path_width, 1.22, 1.22, max_distance, False)
 
-    return self._path.projected_points.size != 0
+    # Close behind a lead there is no path left to draw. The lead box and the texts at its end still are.
+    return True
 
 
   def _draw_special_modes_carrot(self, mode: int, color_idx: int, brake_valid: bool):
@@ -1470,7 +1479,7 @@ class ModelRenderer(Widget):
 
     if show_path_mode == 0:
       draw_polygon_solid(self._path.projected_points, self._carrot_colors[show_path_color % 10])
-      if show_path_color >= 10 or brake_valid:
+      if (show_path_color >= 10 or brake_valid) and len(self._path.projected_points) > 2:
         self._draw_polygon_outline_carrot(
           self._path.projected_points,
           MSXY.RED if brake_valid else MSXY.WHITE,
