@@ -24,7 +24,7 @@ from openpilot.common.realtime import Ratekeeper, set_core_affinity
 from openpilot.common.params import Params
 
 from openpilot.selfdrive.carrot.carrot_serv import CarrotServ
-from openpilot.selfdrive.carrot.route_speed import RouteGeometry, route_horizon, route_turn_speed_preview
+from openpilot.selfdrive.carrot.route_speed import RouteGeometry, route_horizon, route_speed_floor, route_turn_speed_preview
 from openpilot.selfdrive.carrot.carrot_navi_control import get_carrot_navi_control
 from openpilot.selfdrive.carrot.carrot_navi_route import MAX_ROUTE_POINTS, RouteSource, coordinates as route_coordinates
 from openpilot.selfdrive.carrot.carrot_navi import detect_advertise_ip
@@ -518,7 +518,7 @@ class CarrotMan:
     # Plan against the same physical targets that update_navi will select: apply the user's factor and floor
     # before braking, then divide the factor out because update_navi applies it to the returned raw speed.
     factor = max(.01, self.carrot_serv.mapTurnSpeedFactor)
-    targets = np.maximum(speeds * factor, self.carrot_serv.autoCurveSpeedLowerLimit)
+    targets = np.maximum(speeds * factor, route_speed_floor(self.carrot_serv.autoCurveSpeedLowerLimit))
     if getattr(self.carrot_serv, 'preview_enabled', False):
       self.carrot_serv.preview_route = tuple(zip(distances, targets))
     out_speed = route_turn_speed_preview(targets, 10., v_ego, deceleration) / factor

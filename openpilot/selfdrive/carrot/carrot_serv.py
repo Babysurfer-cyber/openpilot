@@ -17,6 +17,7 @@ from openpilot.selfdrive.carrot.carrot_navi_control import (CARROT_NAVI_MODE_DIS
                                                              CARROT_NAVI_MODE_REROUTING, CARROT_NAVI_MODE_SAFE,
                                                              CarrotNaviControl, get_carrot_navi_control, reuse_carrot_navi_control)
 from openpilot.selfdrive.carrot.route_congestion_cruise import traffic_snapshot_reason
+from openpilot.selfdrive.carrot.route_speed import route_speed_floor
 from openpilot.selfdrive.carrot.atc_guidance import (ATC_HOLD_DISTANCE_UNVERIFIED, ATC_HOLD_NONE, AtcActivationWindow,
                                                      GuidanceOdometer, atc_turn_done_type)
 from openpilot.selfdrive.carrot.model_decel import ModelDecel
@@ -1268,14 +1269,15 @@ class CarrotServ:
     """Speed the stock route's curves allow now (VehicleNaviRouteCurve). Shadow (1) feeds only the log."""
     self.vehicle_navi_curve_gate = route_curve_gate(self.vehicleNaviRouteCurve, CS, self.vehicle_navi_blocker)
     limit = None
+    floor = route_speed_floor(self.autoCurveSpeedLowerLimit)
     if self.vehicle_navi_curve_gate == "":
       stabilize = None
       if self.vehicleNaviRouteCurveReserve:
         key = (self.vehicleNaviRouteCurve, getattr(CS, 'vehicleNaviRoutePathIndex', None),
-               self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit, self.autoNaviSpeedDecelRate, self.vehicleNaviRouteCurveTime)
+               self.mapTurnSpeedFactor, floor, self.autoNaviSpeedDecelRate, self.vehicleNaviRouteCurveTime)
         stabilize = self.curve_reserve.begin_frame(time.monotonic(), key, v_ego_kph / 3.6)
       limit = route_curve_limit(
-        CS, self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit,
+        CS, self.mapTurnSpeedFactor, floor,
         lambda dist, kph: self.calculate_current_speed(dist, kph, self.vehicleNaviRouteCurveTime, self.autoNaviSpeedDecelRate),
         reserve_decel=self.autoNaviSpeedDecelRate if self.vehicleNaviRouteCurveReserve else None, stabilize=stabilize)
     if limit is None or not self.vehicleNaviRouteCurveReserve:
@@ -1971,7 +1973,7 @@ class CarrotServ:
     if self.turnSpeedControlMode in [1,2]:
       speed_n_sources.append((max(abs(vturn_speed), self.autoCurveSpeedLowerLimit), "VTRUN"))
 
-    route_speed = max(route_speed * self.mapTurnSpeedFactor, self.autoCurveSpeedLowerLimit)
+    route_speed = max(route_speed * self.mapTurnSpeedFactor, route_speed_floor(self.autoCurveSpeedLowerLimit))
     if self.turnSpeedControlMode == 2:
       if -500 < self.xDistToTurn < 500:
         speed_n_sources.append((route_speed, "route"))

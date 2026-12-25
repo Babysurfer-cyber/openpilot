@@ -3,7 +3,7 @@
 carState carries the curves ahead on the car's selected stock-navigation route (opendbc navi_turn.py: distance,
 signed radius; each entry tighter than every nearer one). A curve's target speed is carrot navi's own route table
 (radius -> km/h, atc_route_geometry.CURVE_LOOKUP_*) times MapTurnSpeedFactor, never below
-AutoCurveSpeedLowerLimit. The speed allowed now reaches that target VehicleNaviRouteCurveTime seconds before the
+AutoCurveSpeedLowerLimit or 20 km/h (route_speed.route_speed_floor). The speed allowed now reaches that target VehicleNaviRouteCurveTime seconds before the
 curve at AutoNaviSpeedDecelRate (carrot_serv.calculate_current_speed); the lowest one is the "route" source.
 The radius comes from a fit to recorded EV6 drives (log analysis only, not a vehicle test).
 
