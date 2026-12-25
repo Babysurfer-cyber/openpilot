@@ -438,6 +438,7 @@ def test_atc_is_directly_accessible_and_stock_settings_source_is_first(settings)
   assert set(names) == {name for name in by_name if name.startswith("VehicleNavi")}
   assert {name for section in wip["sections"] for name in section["items"] if name.startswith("VehicleNavi")} == {
     "VehicleNaviHighwayFork", "VehicleNaviRouteCurve", "VehicleNaviRouteCurveTime", "VehicleNaviRouteCurveReserve",
+    "VehicleNaviAtcReserve",
   }
   elsewhere = {name for category in categories for group in category["groups"] if group not in (card, stock, wip)
                for section in group["sections"] for name in section["items"]}

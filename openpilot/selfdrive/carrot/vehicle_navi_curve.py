@@ -10,6 +10,9 @@ The radius comes from a fit to recorded EV6 drives (log analysis only, not a veh
 VehicleNaviRouteCurveReserve (wip, default off) starts that approach earlier by the time the planner needs to
 build its deceleration up (ramp_reserve_s): much earlier for a fast approach to a tight curve, hardly at all for a
 small speed gap. All road classes the mode allows use it.
+
+VehicleNaviAtcReserve (wip, default off) does the same for the stock navigation's ATC turns, exits and forks
+(AtcReserve, used by carrot_serv.update_auto_turn), with ATC_RESERVE_GAIN times the time.
 """
 from dataclasses import dataclass
 import math
@@ -27,6 +30,11 @@ TARGET_BUCKET_KPH = 10  # the shadow log changes when the limiting curve's targe
 # 1.6 m/s^2, and the car finished the approach braking at about 2 m/s^2.
 PLANNER_DECEL_JERK = 0.5
 RESERVE_ACCEL_MAX = 1.0  # m/s^2: the current acceleration counted at most (accelerating needs a longer build-up)
+# ATC targets are far below the approach speed and leave less room than a curve's arrival time. In a closed-loop
+# simulation of the production planner (50-70 km/h to a 20 km/h turn, turn end 4 s, not a vehicle test) the car was
+# still 14-22 km/h over the target at the turn end distance without a reserve, 6-13 with 1.0 and 3-10 with 1.5;
+# 2.0 gains little more (2-7) and starts 55-68 % farther out than without one.
+ATC_RESERVE_GAIN = 1.5
 
 
 @dataclass(frozen=True)
@@ -121,6 +129,34 @@ class CurveReserve:
       return reserve
 
     return stabilize
+
+
+class AtcReserve:
+  """m the stock navigation's ATC point counts as nearer (VehicleNaviAtcReserve), 0 for no speed gap.
+
+  The recorded aEgo jumps by 0.1 m/s^2 rms (up to 1) every 0.05 s and the larger gain would turn that into jumps of
+  several km/h in the ATC speed, so the acceleration is low-pass filtered. In the simulation with the recorded noise
+  0.5 s kept the ATC speed as steady as without the reserve and the approach the same.
+  """
+  ACCEL_TAU_S = 0.5
+  MAX_GAP_S = 0.25  # without an update this long (another item, cancel) the next one starts from its own acceleration
+
+  def __init__(self):
+    self.time = self.a_ego = None
+
+  def update(self, now, v_ego, target_kph, a_ego, decel):
+    try:
+      v_ego, a_ego = max(0.0, float(v_ego)), float(a_ego)
+    except (TypeError, ValueError):
+      v_ego = a_ego = math.nan
+    if not (math.isfinite(v_ego) and math.isfinite(a_ego)):
+      self.time = self.a_ego = None
+      return 0.0
+    dt = now - self.time if self.time is not None else -1.0
+    if 0.0 <= dt <= self.MAX_GAP_S:
+      a_ego = self.a_ego + (a_ego - self.a_ego) * dt / (self.ACCEL_TAU_S + dt)
+    self.time, self.a_ego = now, a_ego
+    return v_ego * ramp_reserve_s(v_ego, target_kph, a_ego, decel) * ATC_RESERVE_GAIN
 
 
 def route_curve_limit(CS, factor, lower_limit, approach, reserve_decel=None, *, stabilize=None):
