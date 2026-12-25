@@ -8,6 +8,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.can_cruise_recovery import CanErrorCruiseRecovery
 from openpilot.selfdrive.carrot.bluetooth.model import BLUETOOTH_CANCEL, CommandReader, REMOTE_BUTTONS
 from openpilot.selfdrive.carrot.navi_congestion_cruise import NaviCongestionCruiseCap
+from openpilot.selfdrive.carrot.route_congestion_cruise import LeadRecognition
 from openpilot.selfdrive.carrot.cruise_gap import cruise_gap_levels, next_gap_personality, supported_gap_levels
 from opendbc.car.hyundai.values import HyundaiFlags
 
@@ -280,6 +281,7 @@ class VCruiseCarrot:
     # Traffic decisions and holds are logged on state changes only, never per frame.
     self.route_congestion_cap = NaviCongestionCruiseCap(
       debug_log=lambda fields: cloudlog.event("route_congestion", **fields))
+    self.congestion_lead = LeadRecognition()
     self._auto_mode_manual_speed_change = False
     self._auto_mode_notification_sent = False
     self._auto_mode_automatic_target_change = False
@@ -437,6 +439,8 @@ class VCruiseCarrot:
     elif self._cruise_cancel_state:
       traffic.release_restriction("cruise_canceled")
     before_traffic_speed = float(v_cruise_kph)
+    lead_recognized = self.congestion_lead.update(sm['radarState'].leadOne if self._carrot_lead_fresh else None,
+                                                  time.monotonic())
     v_cruise_kph, traffic_action = traffic.update(
       before_traffic_speed, float(CS.vEgo) * CV.MS_TO_KPH, sm,
       engaged=(mode5_set_speed and CC.enabled and CS.cruiseState.available
@@ -445,7 +449,8 @@ class VCruiseCarrot:
                and not self._cruise_cancel_state and self._activate_cruise >= 0),
       manual_speed_change=self._auto_mode_manual_speed_change,
       gas_pressed=CS.gasPressed,
-      clear_target_kph=self._route_clear_target(CS), car_state=CS, now_s=time.monotonic(),
+      clear_target_kph=self._route_clear_target(CS), lead_recognized=lead_recognized,
+      car_state=CS, now_s=time.monotonic(),
     )
 
     # Allow zero only when the selected target explicitly requests it.

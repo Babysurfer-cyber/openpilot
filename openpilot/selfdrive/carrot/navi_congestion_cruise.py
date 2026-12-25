@@ -148,6 +148,9 @@ class NaviCongestionCruiseCap:
     if self.carrot.route_key is not None:
       self.ended_zones, self.ended_restricted = [], None
     elif zones and position is not None:
+      # An area that lowered nothing is no history: the stock navigation judges it anew.
+      zones = [zone for zone in zones if not zone.lead_wait]
+      restricted = restricted if restricted in zones else None
       self.ended_zones, self.ended_restricted = self._on_odometer(zones, restricted, odometer - position)
 
     carrot_known = known_level_ahead(snapshot)
@@ -225,6 +228,7 @@ class NaviCongestionCruiseCap:
           self.carrot.processed_zones.append(moved)
         else:
           known.strongest_code, known.clear_done = max(known.strongest_code, moved.strongest_code), moved.clear_done
+          known.lead_wait = moved.lead_wait
           moved = known
         if zone is self.stock.restricted_zone:
           restricted = moved
