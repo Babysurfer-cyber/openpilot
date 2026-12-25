@@ -42,6 +42,13 @@
   Owner scope: stock navigation only; the ATC speed, the point it is reached at
   and the blinker/steering window stay as they are.
 
+- 2026-12-25: AtcRightTurnAssist (wip, default 0; desire_lib/atc_right_turn.py)
+  times the turnRight pulse for ATC right turns. Only the model input changes
+  (DesireHelper.model_desire); modelV2.meta.desire, lamp, speed, BSD and the
+  lane change FSM stay as they are. Never send a second pulse while the model
+  still remembers the first one: offline it weakened the turn by 20-40 %. Left
+  turns and the driver's lever are out of scope (owner decision).
+
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
   2 km bar in the place of CarrotNavi's bar, only after CarrotNavi has given no

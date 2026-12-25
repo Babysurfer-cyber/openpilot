@@ -117,7 +117,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **200 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **201 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -528,6 +528,7 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `VehicleNaviRouteCurveTime` | Stock navi curve arrival time | 2 | 0~10 (±1) |
 |  | `VehicleNaviRouteCurveReserve` | Stock navi curve response reserve | 0 | 0~1 (±1) |
 |  | `VehicleNaviAtcReserve` | Stock navi ATC response reserve | 0 | 0~1 (±1) |
+|  | `AtcRightTurnAssist` | ATC right turn assist | 0 | 0~2 (±1) |
 |  | `AutoModeOption` | Auto mode option | 1 | 1~3 (±1) |
 |  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~2 (±1) |
 |  | `SlowObjectAhead` | Slow object in my lane | 1 | 0~2 (±1) |
@@ -544,6 +545,17 @@ When ATC slows down for a turn, exit or fork of the stock navigation, the slowdo
 - The ATC target speed, the point where it should be reached and the blinker and steering timing do not change.
 - It helps little when the stock navigation first announces the turn close to it. The ATC slowdown of CarrotNavi and other navigation is not changed.
 - Checked on logs and in simulation only, not on the car.
+
+### `AtcRightTurnAssist` — ATC right turn assist
+
+Times the right turn signal that ATC gives the driving model. The model loses the intention to turn about 5 seconds after the signal, and in a right turn along the kerb the signal often came late or was lost before the turn. The default `0` is off.
+
+- `1`: the signal is sent about 3.5 seconds before the turn, estimated from the guidance distance and the speed. When the model has forgotten it before the turn, it is sent again; not while stopped, but at once when the car moves off.
+- `2`: `1`, and the steering command starts up to 0.3 seconds earlier. It applies in full up to 25 km/h and not at 30 km/h or more, and not with models that give the steering value themselves, such as Scarab.
+- Left turns, the blinker, the slowdown, BSD and the steering torque limit do not change.
+- With your own blinker lever on, the turn works as before. To use this setting, leave the blinker to ATC. No new signal is sent while you steer to the left.
+- The car may turn in early toward a driveway just before the junction or toward the inner kerb. Watch it on a quiet road and be ready to steer. Check `1` first, then `2`.
+- Checked only with the SC model on recorded video, not on the car.
 
 ### `LanelessCentering` — lane centering
 

@@ -2,6 +2,8 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from .constants import BLINKER_LEFT, BLINKER_RIGHT
 
+MOTORWAY_LINK_CLASSES = (1, 2, 3)
+
 def classify_maneuver_type(blinker_state: int,
                            carstate,
                            side,                 # SideState
@@ -38,7 +40,7 @@ def classify_maneuver_type(blinker_state: int,
     score_turn += 1
   # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-  if nav_link_class in [1, 2, 3]:
+  if nav_link_class in MOTORWAY_LINK_CLASSES:
     score_turn -= 2
 
   # ATC (내비게이션 자동 턴/차선변경)는 운전자 레버 조작과 무관하게 독립적으로 판단
