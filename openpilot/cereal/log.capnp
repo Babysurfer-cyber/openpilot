@@ -172,6 +172,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     stockSccLeadUnavailable @135;
     stockFcaFault @136;
     radarSlowObject @137;
+    overtakeAdviceLeft @138;
+    overtakeAdviceRight @139;
 
     soundsUnavailableDEPRECATED @47;
   }
@@ -1166,7 +1168,7 @@ struct ModelDataV2 {
     # ms-xy fields, appended after carrot-wip ordinals.
     laneChangeBlocked @39 :UInt8;  # 0: none, 1: BSD, 2: lane line
     atcBlinker @40 :UInt8;  # 0: none, 1: left, 2: right (ATC turn-signal request, CanfdBlinkerKick)
-    autoOvertakeState @41 :UInt8;  # 0: none, 1: overtake waiting, 2: overtaking, 3: return waiting (HUD only)
+    autoOvertakeState @41 :UInt8;  # 0: none, 1: overtake waiting, 2: overtaking, 3: return waiting, 4/5: mode 2 asks for left/right torque, 6/7: mode 3 message overtake left/return right (display only)
     laneChangeWaitReason @42 :UInt8;  # preLaneChange only. 0: none, 1: BSD holds the start, 2: BSD data unavailable, 3: ATC turn signal not confirmed yet, 4: another start condition refuses torque
     atcTurnDone @43 :UInt8;  # 0: none, 1: left, 2: right. AtcTurnBlinkerOff 1: the ATC turn DesireHelper saw completed (atc_turn_tracker); carrot_serv ends that side's current turn item
     clusterLaneIntentDirection @44 :UInt8;  # display only: 0 none, 1 left, 2 right

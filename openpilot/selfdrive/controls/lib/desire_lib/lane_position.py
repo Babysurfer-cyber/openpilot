@@ -31,6 +31,7 @@ LANE_MIN_WIDTH_M = 3.0          # minimum model-estimated highway lane width
 GENERAL_ROAD_LANE_MIN_WIDTH_M = 2.5  # minimum model-estimated general road lane width (ATC lane judgment only)
 LANE_LINE_MIN_PROB = 0.5
 LANE_AVERAGE_S = 1.0
+LANE_SEEN_SHARE = 0.5           # the outer line of a dashed lane fades between two dashes: seen this share of the time
 LANE2_CONFIRM_S = 3.0
 LANE1_LINE_CONFIRM_S = 1.0      # an OEM lane 1 boundary must be seen this long without a break (released at once)
 SAMPLE_T = 1.0                  # same sampling point as lane_math.calculate_lane_width
@@ -102,6 +103,11 @@ class _Average:
     self.values.append(value if math.isfinite(value) else 0.0)
     return sum(self.values) / len(self.values)
 
+  def seen(self, min_width: float) -> bool:
+    """The lane was seen on LANE_SEEN_SHARE of the frames and is min_width wide on those (a frame without it is 0)."""
+    widths = [value for value in self.values if value > 0.0]
+    return len(widths) >= LANE_SEEN_SHARE * self.values.maxlen and sum(widths) >= min_width * len(widths)
+
   def reset(self):
     self.values.clear()
 
@@ -172,6 +178,17 @@ class LanePosition:
 
     self._lane2_timer = self._lane2_timer + DT_MDL if self.in_lane2 else 0.0
     self.lane2_confirmed = self._lane2_timer >= LANE2_CONFIRM_S
+
+  @property
+  def left_lane_seen(self) -> bool:
+    """A real lane on the left although its outer line faded on some frames: left_lane_exists averages those as width 0
+    and loses a 3.1 m lane on a single one. Weaker evidence, only for use with the shared estimate (LaneSides) sure
+    that the lane exists."""
+    return self._left_width.seen(self.min_width)
+
+  @property
+  def right_lane_seen(self) -> bool:
+    return self._right_width.seen(self.min_width)
 
   def _reset_outer(self) -> float:
     self._left_outer.reset()

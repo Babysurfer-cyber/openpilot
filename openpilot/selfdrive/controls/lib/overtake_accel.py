@@ -3,9 +3,12 @@
 CruiseMaxVals0..6 (x0.01 m/s^2 at 0/10/40/60/80/110/140 km/h) cap the cruise acceleration in 'acc' mode. While the
 automatic overtake is overtaking, that cap may rise to OVERTAKE_ACCEL_GAIN x the configured value:
 - Use modelV2.meta.autoOvertakeAccelState, not autoOvertakeState (HUD only).
-- Mode 1: the existing left signal, left lane change and passing phases raise the ceiling.
-- Mode 2: it may rise only after fresh driver approval and confirmed left lamp, or during the resulting left lane
-  change. Waiting, held/withdrawn approval, cancellation and return inhibit the boost, including any residual gain.
+- Mode 1: the left signal, the left lane change and passing in lane 1 raise the ceiling.
+- Mode 2: it may rise only after fresh driver approval and confirmed left lamp, during the resulting left lane change
+  and while passing in lane 1. Waiting, held/withdrawn approval, cancellation and return inhibit the boost, including
+  any residual gain.
+- Passing in lane 1 ends once the lane-2 cars are passed or the return is signaled, at most PASS_ACCEL_MAX_S after the
+  lane change (auto_overtake.AutoOvertake._update_passing).
 - only the upper limit rises. The MPC still follows the lead and keeps its distance; the turn, coast and cut-in limits
   and every lower limit apply unchanged on top of it.
 - never above ACCEL_MAX (opendbc's longitudinal limit, which panda safety also enforces): no limit is bypassed.

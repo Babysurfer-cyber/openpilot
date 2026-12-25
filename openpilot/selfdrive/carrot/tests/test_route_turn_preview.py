@@ -120,7 +120,8 @@ def test_production_uses_physical_targets_once_and_reuses_geometry_cache(monkeyp
   assert man.carrot_navi_route() == first
   assert man._route_geometry is cache
   raw = cache.speeds(0., 400., 0.)[2]
-  assert seen[0] == pytest.approx(np.maximum(raw[:len(seen[0])] * factor, floor))
+  assert seen[0] == pytest.approx(np.maximum(raw[:len(seen[0])] * factor, max(floor, 20.)))   # route: never below 20
+  assert min(seen[0]) == max(floor, 20.)
   assert first[2] * factor == pytest.approx(route_turn_speed_preview(seen[0], 10., 20., 1.5))
   man.navi_points = list(path)
   man.carrot_navi_route()

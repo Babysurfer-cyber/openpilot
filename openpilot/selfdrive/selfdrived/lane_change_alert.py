@@ -9,6 +9,9 @@ A raw blindspot on the selected side keeps the existing blindspot alert. Older m
 AutoOvertake mode 2 waits for the driver's torque with the lane-change FSM and the turn signal off (the lamp lights
 only after the approval). While it waits (modelV2.meta.autoOvertakeState 4 left / 5 right, FSM off) the alert is the
 one of a pending lane change in that direction, so the "Steer ... to Start" prompt is shown as before.
+
+AutoOvertake mode 3 only tells the driver that an overtake (6) or a return (7) is possible: its own message, never a
+"Steer ..." prompt, because torque starts nothing in that mode.
 """
 from openpilot.cereal import log
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (
@@ -20,6 +23,7 @@ LaneChangeState = log.LaneChangeState
 
 # modelV2.meta.autoOvertakeState of a mode 2 request waiting for the driver's torque
 OVERTAKE_TORQUE_REQUEST = {4: LaneChangeDirection.left, 5: LaneChangeDirection.right}
+OVERTAKE_ADVICE_LEFT, OVERTAKE_ADVICE_RIGHT = 6, 7   # mode 3: message only
 
 
 def pre_lane_change_event(direction, left_blindspot: bool, right_blindspot: bool, wait_reason: int):
@@ -35,11 +39,17 @@ def pre_lane_change_event(direction, left_blindspot: bool, right_blindspot: bool
 
 def overtake_request_event(overtake_state, left_blindspot: bool, right_blindspot: bool):
   """Event for an AutoOvertake mode 2 request waiting for torque (autoOvertakeState 4/5) while the FSM is off: the
-  pending lane change's event for that direction (preLaneChangeLeft/Right, or the blindspot alert). None otherwise."""
+  pending lane change's event for that direction (preLaneChangeLeft/Right, or the blindspot alert). The message of
+  mode 3 (6/7) unless that side's blindspot is on. None otherwise."""
   try:
-    direction = OVERTAKE_TORQUE_REQUEST.get(int(getattr(overtake_state, "raw", overtake_state)))
+    state = int(getattr(overtake_state, "raw", overtake_state))
   except (TypeError, ValueError):
     return None
+  if state == OVERTAKE_ADVICE_LEFT:
+    return None if left_blindspot else EventName.overtakeAdviceLeft
+  if state == OVERTAKE_ADVICE_RIGHT:
+    return None if right_blindspot else EventName.overtakeAdviceRight
+  direction = OVERTAKE_TORQUE_REQUEST.get(state)
   if direction is None:
     return None
   return pre_lane_change_event(direction, left_blindspot, right_blindspot, LANE_CHANGE_WAIT_NONE)

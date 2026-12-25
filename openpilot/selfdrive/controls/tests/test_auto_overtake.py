@@ -719,8 +719,8 @@ def test_waived_rear_confirmation_keeps_the_other_return_checks(rig, block):
   assert not rig.run_until(S.SIGNAL_RIGHT, 5.0)
 
 
-@pytest.mark.parametrize("distance", [19.0, 19.9])
-def test_pass_evidence_at_19m_keeps_20m_near_car_block(rig, distance):
+@pytest.mark.parametrize("distance", [19.0, 19.5, 19.8])
+def test_pass_evidence_at_19m_keeps_the_near_car_block(rig, distance):
   rig.to_passing()
   rig.passed_target(dist=distance)
   assert not rig.run_until(S.RETURN_WAIT, 8.0)
@@ -733,6 +733,33 @@ def test_pass_evidence_at_19m_keeps_20m_near_car_block(rig, distance):
   assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
 
 
+@pytest.mark.parametrize("distance", [19.899999618530273, 20.0])
+def test_the_end_of_the_rear_display_is_20m_or_farther(rig, distance):
+  # Owner decision: the EV6 display ends at 19.9/20.0 m, and it showed 19.9 at each of the driver's seven logged
+  # returns. The hold after the last closer value stays.
+  rig.to_passing()
+  rig.passed_target(dist=19.8)
+  assert not rig.run_until(S.RETURN_WAIT, 8.0)
+  rig.passed_target(dist=distance)
+  assert not rig.run_until(S.RETURN_WAIT, ovt_module.REAR_NEAR_HOLD_S - 0.2)
+  assert rig.helper.atc_blinker == 0
+  assert rig.run_until(S.RETURN_WAIT, 0.5)
+  assert rig.run_until(S.SIGNAL_RIGHT, 1.5)
+
+
+def test_a_car_from_far_behind_at_the_display_end_still_blocks_the_return(rig):
+  rig.to_passing()
+  rig.passed_target()
+  assert rig.run_until(S.RETURN_WAIT, 8.0)
+  rig.clear_passed_target()
+  rig.step(frames(0.6))
+  rig.state.rightRearLongDist, rig.state.rightRearLatDist = 19.9, 2.9   # appears there without receding into it
+  for _ in range(frames(5.0)):
+    assert rig.step() == S.RETURN_WAIT
+    assert rig.helper.atc_blinker == 0
+  assert rig.ovt.passed and rig.ovt.reason == "right rear car approaching from far"
+
+
 def test_rear_distance_below_19m_does_not_confirm_pass(rig):
   rig.to_passing()
   rig.passed_target(dist=18.9)
@@ -742,9 +769,9 @@ def test_rear_distance_below_19m_does_not_confirm_pass(rig):
   assert not rig.run_until(S.RETURN_WAIT, 5.0)
 
 
-def test_unavailable_rear_data_does_not_spend_the_19_9m_clearance_hold(rig):
+def test_unavailable_rear_data_does_not_spend_the_near_car_hold(rig):
   rig.to_passing()
-  rig.passed_target(dist=19.9)
+  rig.passed_target(dist=19.8)
   assert not rig.run_until(S.RETURN_WAIT, 8.0)
   assert rig.ovt.rear_confirmed
 

@@ -1,4 +1,5 @@
 """AutoOvertake modes through the real DesireHelper FSM: 0 off, 1 automatic overtake/return, 2 driver torque approval.
+Mode 3 (message only): test_overtake_advice.py.
 
 Speed tables follow the work order (cruise set speed 100 km/h). Steering torque: positive = left, negative = right.
 """
@@ -13,8 +14,8 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib import auto_overtake as ovt_module
 from openpilot.selfdrive.controls.lib.desire_lib import lane_number as ln
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (MODE_APPROVAL, MODE_AUTO, MODE_OFF, AutoOvertake,
-                                                                       TorqueApproval, overtake_mode)
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (MODE_ADVICE, MODE_APPROVAL, MODE_AUTO, MODE_OFF,
+                                                                       AutoOvertake, TorqueApproval, overtake_mode)
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT,
                                                                     OVERTAKE_ACCEL_ACTIVE, OVERTAKE_ACCEL_INHIBIT)
@@ -119,14 +120,15 @@ def policy_return_speed(mode, cruise, speeds, corner=0.):
 
 @pytest.mark.parametrize("raw,mode", [
   (0, MODE_OFF), (1, MODE_AUTO), (2, MODE_APPROVAL), ("2", MODE_APPROVAL), (b"2", MODE_APPROVAL), (b"1", MODE_AUTO),
-  (3, MODE_AUTO), (-1, MODE_OFF), (None, MODE_OFF), ("x", MODE_OFF),
+  (3, MODE_ADVICE), ("3", MODE_ADVICE), (b"3", MODE_ADVICE), (4, MODE_AUTO), (-1, MODE_OFF), (None, MODE_OFF), ("x", MODE_OFF),
 ])
 def test_param_to_mode_keeps_the_old_meaning(raw, mode):
-  # 0/1 are the earlier off/on: an existing "on" stays mode 1. Only an explicit 2 selects driver approval.
+  # 0/1 are the earlier off/on: an existing "on" stays mode 1. Only an explicit 2 selects driver approval
+  # and only an explicit 3 the message alone.
   assert overtake_mode(raw) == mode
 
 
-def test_settings_offer_three_modes_and_keep_the_default():
+def test_settings_offer_four_modes_and_keep_the_default():
   params_keys = (ROOT / "common/params_keys.h").read_text()
   assert '{"AutoOvertake", {PERSISTENT, INT, "0"}}' in params_keys
   settings = json.loads((ROOT / "selfdrive/carrot_settings.json").read_text())
@@ -142,11 +144,12 @@ def test_settings_offer_three_modes_and_keep_the_default():
       for v in o:
         walk(v)
   walk(settings)
-  assert len(items) == 1 and (items[0]["min"], items[0]["max"], items[0]["default"]) == (0, 2, 0)
+  assert len(items) == 1 and (items[0]["min"], items[0]["max"], items[0]["default"]) == (0, 3, 0)
   assert "2: 토크 승인" in items[0]["descr"] and "1: 자동 추월·자동 복귀(기존 동작)" in items[0]["descr"]
-  # ms-xy1.0: the Carrot web settings menu replaces the Qt CarrotPanel: one select with three modes, step 1.
+  assert "3: 메시지 안내만" in items[0]["descr"] and "3: message only" in items[0]["edescr"]
+  # ms-xy1.0: the Carrot web settings menu replaces the Qt CarrotPanel: one select with four modes, step 1.
   assert items[0]["unit"] == 1 and items[0]["control"] == "select"
-  assert len(items[0]["options"]["ko"]) == len(items[0]["options"]["en"]) == len(items[0]["options"]["zh"]) == 3
+  assert len(items[0]["options"]["ko"]) == len(items[0]["options"]["en"]) == len(items[0]["options"]["zh"]) == 4
   overtake = [g for c in settings["menu"] for g in c.get("groups", []) for g in g.get("groups", [g])
               if g.get("id") == "STEER_OVERTAKE"]
   assert overtake and "AutoOvertake" in overtake[0]["params"]
@@ -532,7 +535,7 @@ def test_mode1_still_refuses_general_lane_3(monkeypatch):
   rig = Rig(monkeypatch)
   place(rig, P4)
   assert not rig.run_until(S.ARMED, 12.0)
-  assert rig.ovt.lanes.start_block_reason() == "general lane 3+"
+  assert rig.ovt.lanes.physical_lane_min >= 3 and rig.ovt.lanes.start_block_reason() == "bus lane layout unknown"
 
 
 def test_mode2_overtake_from_lane3_has_no_return(monkeypatch):
@@ -707,14 +710,32 @@ def test_mode2_lane1_evaluation_is_logged_on_change_not_every_frame(monkeypatch)
 # ───────────────────────── mode 2: waiting through a dropout ─────────────────────────
 
 def far_left_dip(rig, on=True):
-  """The model's far-left line probability dips (drive logs: 0.10-0.43 for 0.05-0.45 s): the estimate drops out."""
+  """The model's far-left line probability dips (drive logs: 0.10-0.43 for 0.05-0.45 s)."""
   rig.model.laneLineProbs = [.2 if on else .95, .95, .95, .95]
+
+
+def estimate_dropout(rig, on=True):
+  """No valid OEM line data: the line color, and with it the bus-lane layout and the general lane, is unknown."""
+  rig.state.laneLineInfoValid = not on
+
+
+def test_mode2_a_short_far_left_dip_keeps_the_request_and_the_lane_number(monkeypatch):
+  rig = mode2(monkeypatch)
+  awaiting_left(rig)
+  far_left_dip(rig)
+  for _ in range(frames(0.5)):      # as long as the dips on the drives: lane 1 was seen on half of the last second
+    rig.step()
+    assert rig.ovt.lanes.general_lane == 2 and rig.ovt.lanes.confidence == ln.LaneConfidence.HIGH
+    assert rig.ovt.state == S.SIGNAL_LEFT and rig.ovt.awaiting_approval
+  rig.step(2)                       # it was not any more: the number stays, the start is held
+  assert rig.ovt.lanes.general_lane == 2 and rig.ovt.state == S.SIGNAL_LEFT
+  assert not rig.ovt.awaiting_approval and not rig.ovt.start_allowed
 
 
 def test_mode2_estimate_dropout_holds_the_start_but_keeps_the_request(monkeypatch):
   rig = mode2(monkeypatch)
   awaiting_left(rig)
-  far_left_dip(rig)
+  estimate_dropout(rig)
   torque(rig, 'left')               # the driver presses during the dropout: it approves nothing, nothing is lit
   for _ in range(frames(0.5)):
     rig.step()
@@ -722,7 +743,7 @@ def test_mode2_estimate_dropout_holds_the_start_but_keeps_the_request(monkeypatc
     assert not rig.ovt.start_allowed and not rig.ovt.torque_approved
     lamp_off_while_waiting(rig, 'left')
   assert rig.ovt.lanes.general_lane == 0           # the estimate really dropped out
-  far_left_dip(rig, False)
+  estimate_dropout(rig, False)
   torque(rig, None)
   for _ in range(frames(1.5)):
     rig.step()
@@ -740,7 +761,7 @@ def test_mode2_estimate_dropout_holds_the_start_but_keeps_the_request(monkeypatc
 def test_mode2_dropout_longer_than_the_hold_ends_the_request(monkeypatch):
   rig = mode2(monkeypatch)
   awaiting_left(rig)
-  far_left_dip(rig)
+  estimate_dropout(rig)
   cancels = []
   for i in range(frames(3.0)):
     rig.step()
@@ -1185,7 +1206,7 @@ def test_mode2_a_held_check_after_the_approval_withdraws_it(monkeypatch, cause, 
   if cause == "solid line":
     rig.state.leftLaneLine = WHITE_SOLID
   else:
-    far_left_dip(rig)
+    estimate_dropout(rig)
   set_lamp(rig, 'left', True)          # the lamp lights on the same frame: the check still wins
   rig.lamp_follows_request = True
   for _ in range(frames(0.6)):
@@ -1199,7 +1220,7 @@ def test_mode2_a_held_check_after_the_approval_withdraws_it(monkeypatch, cause, 
   lamp_off_while_waiting(rig, 'left')
   # the request is shown again once the check passes; a new press is needed
   rig.state.leftLaneLine = WHITE_DASHED
-  far_left_dip(rig, False)
+  estimate_dropout(rig, False)
   for _ in range(frames(1.5)):
     rig.step()
     if rig.ovt.awaiting_approval:
@@ -1259,8 +1280,10 @@ def test_mode2_completion_restores_white_lanes_and_no_lamp(monkeypatch):
   assert rig.run_until(S.CHANGING_LEFT, 0.5)
   finish_left(rig)
   assert rig.run_until(S.RETURN_WAIT, 3.0)
-  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_ACTIVE    # passing goes on in lane 1 ...
   assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state == LCS.off
+  rig.step(frames(ovt_module.PASS_OVER_S) + 1)
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT   # ... until no lane-2 car is left to pass
   awaiting_right(rig)                 # the return asks again: no lamp until the right press
   press_once(rig, 'right')
   assert rig.run_until(S.CHANGING_RIGHT, 0.5)
@@ -1320,7 +1343,7 @@ def test_overtake_request_event_table():
   assert overtake_request_event(4, True, False) == EventName.laneChangeBlocked    # that side's raw blindspot
   assert overtake_request_event(4, False, True) == EventName.preLaneChangeLeft    # the other side's does not matter
   assert overtake_request_event(5, False, True) == EventName.laneChangeBlocked
-  for state in (0, 1, 2, 3, 6, None, "x"):
+  for state in (0, 1, 2, 3, 8, None, "x"):
     assert overtake_request_event(state, False, False) is None
 
 

@@ -11,6 +11,9 @@ RETURNING = 3     # 복귀 대기: passed, waiting for lane 2 / returning
 # still off; nothing is signaled or steered until the driver's torque toward that side approves it.
 STEER_LEFT = 4    # 추월: 좌측 조향
 STEER_RIGHT = 5   # 복귀: 우측 조향
+# AutoOvertake mode 3 (message only): every check passed; the driver decides and changes lanes.
+ADVICE_LEFT = 6   # 추월 가능: 왼쪽 차로
+ADVICE_RIGHT = 7  # 복귀 가능: 오른쪽 차로
 
 _LABELS = {
   WAITING: "추월 대기",
@@ -18,11 +21,17 @@ _LABELS = {
   RETURNING: "복귀 대기",
   STEER_LEFT: "추월: 좌측 조향",
   STEER_RIGHT: "복귀: 우측 조향",
+  ADVICE_LEFT: "추월 가능: 왼쪽 차로",
+  ADVICE_RIGHT: "복귀 가능: 오른쪽 차로",
 }
 
 
 def requests_torque(state: int) -> bool:
   return state in (STEER_LEFT, STEER_RIGHT)
+
+
+def is_advice(state: int) -> bool:
+  return state in (ADVICE_LEFT, ADVICE_RIGHT)
 
 
 def waiting_steer_direction(state: int, lane_change_state: int) -> int:

@@ -1,7 +1,7 @@
 """Distance-domain CarrotNavi route-turn speeds; no camera/bump or CAN policy.
 
 Ported from ajouatom/openpilot carrot-wip (dfcb8ec00, 4f5d82ffa, afc25184a, a5350e34c, fc3d9d146).
-The stock-navi route curve (vehicle_navi_curve.py) is separate and does not use this module.
+The stock-navi route curve (vehicle_navi_curve.py) is separate; only the lowest route speed (route_speed_floor) is shared.
 """
 import math
 from collections.abc import Sequence
@@ -13,8 +13,18 @@ import numpy as np
 ROUTE_RESPONSE_SECONDS = 2.0
 ROUTE_EXTRA_LEAD_SECONDS = 2.0
 ROUTE_STEP_M = 10.0
+ROUTE_MIN_SPEED_KPH = 20.0  # a "route" slowdown never goes below this (owner decision)
 V_CURVE_LOOKUP_BP = [0., 1./800., 1./670., 1./560., 1./440., 1./360., 1./265., 1./190., 1./135., 1./85., 1./55., 1./30., 1./25.]
 V_CRUVE_LOOKUP_VALS = [300, 150, 120, 110, 100, 90, 80, 70, 60, 50, 40, 15, 5]
+
+
+def route_speed_floor(curve_lower_limit_kph: float) -> float:
+  """Lowest target speed of the "route" source (CarrotNavi route turns and stock-route curves).
+
+  AutoCurveSpeedLowerLimit is shared with the camera's curve speed (VTRUN) and may be set lower than the map's
+  geometry deserves. Raising it above ROUTE_MIN_SPEED_KPH still raises the route's floor too.
+  """
+  return max(ROUTE_MIN_SPEED_KPH, float(curve_lower_limit_kph))
 
 
 def route_horizon(v_ego: float, deceleration: float) -> float:

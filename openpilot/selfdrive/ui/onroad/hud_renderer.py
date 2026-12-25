@@ -939,7 +939,7 @@ class HudRenderer(Widget):
       return
     x = max(8, min(hud_left, int(rect.width) - width - 8))
     y = hud_top - height - gap
-    if state == auto_overtake_hud.WAITING or auto_overtake_hud.requests_torque(state):
+    if state == auto_overtake_hud.WAITING or auto_overtake_hud.requests_torque(state) or auto_overtake_hud.is_advice(state):
       text_color = rl.Color(255, 200, 60, 255)
     elif state == auto_overtake_hud.OVERTAKING:
       text_color = MSXY.GREEN

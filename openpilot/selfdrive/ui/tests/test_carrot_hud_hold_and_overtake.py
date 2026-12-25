@@ -65,4 +65,6 @@ def test_labels():
   assert hud.label(hud.RETURNING) == "복귀 대기"
   assert hud.label(hud.STEER_LEFT) == "추월: 좌측 조향"
   assert hud.label(hud.STEER_RIGHT) == "복귀: 우측 조향"
+  assert hud.label(hud.ADVICE_LEFT) == "추월 가능: 왼쪽 차로"
+  assert hud.label(hud.ADVICE_RIGHT) == "복귀 가능: 오른쪽 차로"
   assert hud.label(9) is None

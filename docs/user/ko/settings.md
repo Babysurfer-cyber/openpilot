@@ -226,7 +226,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **199개 파라미터**가 있으며 �
 |  | `LaneChangeBsd` | 차선변경 BSD | 0 | -1~1 (±1) |
 |  | `LaneLineCheck` | 차선변경 차선판단 | 0 | 0~2 (±1) |
 |  | `HumanLikeLaneChanges` | 차선변경 속도 미리 맞춤 | 꺼짐 | 켜기/끄기 |
-| 자동 추월 | `AutoOvertake` | ATC: 자동 추월 | 0 | 0~2 (±1) |
+| 자동 추월 | `AutoOvertake` | ATC: 자동 추월 | 0 | 0~3 (±1) |
 |  | `BusLaneSchedule` | ATC: 버스전용차로 운영시간 적용 | 0 | 0~1 (±1) |
 | 토크 계수 | `NNFF` | NNFF 토크 제어 | 꺼짐 | 켜기/끄기 |
 |  | `NNFFLite` | NNFF-Lite 토크 제어 | 꺼짐 | 켜기/끄기 |

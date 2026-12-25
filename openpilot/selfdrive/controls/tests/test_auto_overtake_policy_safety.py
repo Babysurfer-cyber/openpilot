@@ -119,8 +119,8 @@ def test_invalid_or_wrong_lane_rear_observation_cannot_mark_passed(inputs, dista
   assert not policy.passed and not policy.rear_confirmed
 
 
-@pytest.mark.parametrize('distance,expected', [(19.99, False), (20., True), (25.5, True)])
-def test_measured_right_rear_clearance_keeps_original_length_and_margin(inputs, distance, expected):
+@pytest.mark.parametrize('distance,expected', [(19.8, False), (19.899999618530273, True), (20., True), (25.5, True)])
+def test_measured_right_rear_clearance_is_the_display_end(inputs, distance, expected):
   policy = AutoOvertake()
   observed_rear(inputs, distance=distance)
   policy._track_rear(inputs.cs)

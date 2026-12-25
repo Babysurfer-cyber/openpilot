@@ -226,7 +226,7 @@ The result depends heavily on whether the car uses stock SCC and which button me
 |  | `LaneChangeBsd` | LaneChange BSD | 0 | -1~1 (±1) |
 |  | `LaneLineCheck` | LaneChange LineCheck | 0 | 0~2 (±1) |
 |  | `HumanLikeLaneChanges` | Human-like Lane Change Speed | off | on/off |
-| Auto Overtake | `AutoOvertake` | ATC: Auto overtake | 0 | 0~2 (±1) |
+| Auto Overtake | `AutoOvertake` | ATC: Auto overtake | 0 | 0~3 (±1) |
 |  | `BusLaneSchedule` | ATC: Bus-only lane schedule | 0 | 0~1 (±1) |
 | Torque Coefficients | `NNFF` | NNFF Torque Control | off | on/off |
 |  | `NNFFLite` | NNFF-Lite Torque Control | off | on/off |
