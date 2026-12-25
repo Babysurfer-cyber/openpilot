@@ -723,11 +723,11 @@ def test_mode2_a_short_far_left_dip_keeps_the_request_and_the_lane_number(monkey
   rig = mode2(monkeypatch)
   awaiting_left(rig)
   far_left_dip(rig)
-  for _ in range(2):                # the camera's 1 s average still shows lane 1
+  for _ in range(frames(0.5)):      # as long as the dips on the drives: lane 1 was seen on half of the last second
     rig.step()
     assert rig.ovt.lanes.general_lane == 2 and rig.ovt.lanes.confidence == ln.LaneConfidence.HIGH
     assert rig.ovt.state == S.SIGNAL_LEFT and rig.ovt.awaiting_approval
-  rig.step(frames(0.4))             # it does not any more: the number stays, the start is held
+  rig.step(2)                       # it was not any more: the number stays, the start is held
   assert rig.ovt.lanes.general_lane == 2 and rig.ovt.state == S.SIGNAL_LEFT
   assert not rig.ovt.awaiting_approval and not rig.ovt.start_allowed
 

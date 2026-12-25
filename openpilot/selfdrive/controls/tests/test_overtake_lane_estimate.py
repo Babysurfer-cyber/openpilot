@@ -70,14 +70,105 @@ def test_a_solid_left_line_still_stops_the_start(rig):
 @pytest.mark.parametrize("camera,estimate,exists", [
   (True, True, True), (True, None, True), (True, False, False),
   (False, True, False), (False, None, False), (False, False, False)])
-def test_the_estimate_only_denies_a_lane(direction, side, camera, estimate, exists):
-  # It lags about 2 s where a lane ends: it never stands in for a lane the camera does not show.
+def test_the_estimate_never_stands_in_for_the_camera(direction, side, camera, estimate, exists):
+  # It lags about 2 s where a lane ends: a lane the camera does not show at all stays out.
   policy = AutoOvertake()
   policy.lane.left_lane_exists = policy.lane.right_lane_exists = camera
   policy.sides = SimpleNamespace(exists=lambda s: estimate if s == side else not estimate)
   assert policy._lane_exists(direction) is exists
   policy.sides = None
   assert policy._lane_exists(direction) is camera
+
+
+# ───────────────────────── the dashed outer line fades between two dashes ─────────────────────────
+
+NARROW = ((-4.85, -1.75, 1.75, 4.85), (-6.2, 6.2))   # 3.1 m lanes beside ego, as the model measures them on the drives
+
+
+def faded(rig, dim, period=20, lines=NARROW, seconds=1.0):
+  """The outer line of both sides fades on dim of every period frames (drive logs: probability 0.23-0.50)."""
+  place(rig, lines)
+  for i in range(frames(seconds)):
+    outer = .4 if i % period < dim else .8
+    rig.model.laneLineProbs = [outer, .95, .95, outer]
+    yield rig.step()
+
+
+@pytest.mark.parametrize("dim,seen", [(0, True), (1, True), (5, True), (10, True), (11, False), (20, False)])
+@pytest.mark.parametrize("direction", [BLINKER_LEFT, BLINKER_RIGHT])
+def test_a_fading_outer_line_keeps_the_lane_while_the_estimate_is_sure(rig, direction, dim, seen):
+  for _ in faded(rig, 0, seconds=4.0):
+    pass
+  for _ in faded(rig, dim, seconds=3.0):
+    pass
+  assert rig.ovt.sides.exists(LEFT if direction == BLINKER_LEFT else RIGHT) is True
+  assert rig.ovt._lane_exists(direction) is seen
+  if dim:   # the average with width 0 loses the 3.1 m lane on a single frame
+    assert not rig.ovt.lane.left_lane_exists and not rig.ovt.lane.right_lane_exists
+
+
+@pytest.mark.parametrize("estimate", [None, False])
+def test_a_fading_outer_line_is_no_lane_without_a_sure_estimate(rig, estimate):
+  for _ in faded(rig, 5, seconds=4.0):
+    pass
+  assert rig.ovt._lane_exists(BLINKER_LEFT) and rig.ovt._lane_exists(BLINKER_RIGHT)
+  rig.ovt.sides = SimpleNamespace(exists=lambda side: estimate)
+  assert not rig.ovt._lane_exists(BLINKER_LEFT) and not rig.ovt._lane_exists(BLINKER_RIGHT)
+  rig.ovt.sides = None
+  assert not rig.ovt._lane_exists(BLINKER_LEFT) and not rig.ovt._lane_exists(BLINKER_RIGHT)
+
+
+def test_a_space_narrower_than_a_lane_is_never_seen(rig):
+  # 2.9 m on the frames that show the line: below LANE_MIN_WIDTH_M, however often it is seen
+  for _ in faded(rig, 5, lines=((-4.65, -1.75, 1.75, 4.65), (-6.2, 6.2)), seconds=4.0):
+    pass
+  rig.ovt.sides = SimpleNamespace(exists=lambda side: True)
+  assert not rig.ovt._lane_exists(BLINKER_LEFT) and not rig.ovt._lane_exists(BLINKER_RIGHT)
+
+
+def test_an_overtake_starts_beside_a_fading_line(rig):
+  assert S.SIGNAL_LEFT in faded(rig, 5, seconds=12.0)
+  assert rig.ovt.session.start_physical == 2
+
+
+# ───────────────────────── the radar measurement of the lead drops out ─────────────────────────
+
+def radar_gap(rig, on=True):
+  """The camera alone shows the lead: shorter distance, other speed (drive logs: 0.05-0.2 s, then the same car)."""
+  lead = rig.radar.leadOne
+  lead.status, lead.radar = True, not on
+  lead.dRel, lead.vLead = (52., 100 / 3.6) if on else (60., 85 / 3.6)
+
+
+def test_a_short_radar_gap_of_the_lead_does_not_restart_the_wait(rig):
+  for i in range(frames(8.0)):
+    radar_gap(rig, on=i % 40 >= 36)   # 0.2 s of every 2 s
+    if rig.step() == S.SIGNAL_LEFT:
+      break
+  assert rig.ovt.state == S.SIGNAL_LEFT
+
+
+def test_a_longer_radar_gap_is_no_radar_lead(rig):
+  assert rig.run_until(S.ARMED, 8.0)
+  radar_gap(rig)
+  gap = frames(ovt_module.LEAD_RADAR_GAP_S)
+  for i in range(gap + 1):
+    rig.step()
+    assert rig.ovt._trigger(rig.state, rig.radar, rig.carrot, LCS.off)[0] is (i < gap)
+  assert rig.ovt._trigger(rig.state, rig.radar, rig.carrot, LCS.off)[1] == "no radar lead"
+
+
+@pytest.mark.parametrize("lead", [{"status": False}, {"speed": float("nan")}, {"dist": 0.}])
+def test_no_lead_or_an_unusable_radar_value_is_not_bridged(rig, lead):
+  assert rig.run_until(S.ARMED, 8.0)
+  rig.lead(status=lead.get("status", True), dist=lead.get("dist", 60.))
+  if "speed" in lead:
+    rig.radar.leadOne.vLead = lead["speed"]
+  rig.step()
+  assert rig.ovt._trigger(rig.state, rig.radar, rig.carrot, LCS.off) == (False, "no radar lead")
+  radar_gap(rig)   # the camera shows a car again: there is no radar measurement to keep
+  rig.step()
+  assert rig.ovt._trigger(rig.state, rig.radar, rig.carrot, LCS.off) == (False, "no radar lead")
 
 
 # ───────────────────────── lane 1: the right line read as yellow ─────────────────────────

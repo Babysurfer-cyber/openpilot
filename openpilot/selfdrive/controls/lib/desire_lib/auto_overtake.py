@@ -116,6 +116,7 @@ ROUTE_MANEUVER_PASSED_M = -200.0
 ROUTE_DIST_PLAUSIBLE_M = 1_000_000.0
 TRIGGER_CONFIRM_S = 3.0
 TRIGGER_LOST_S = 0.5
+LEAD_RADAR_GAP_S = 0.2          # the lead shown by the camera alone this long is still the car the radar just measured
 
 # target-lane safety
 SIDE_CLEAR_CONFIRM_S = 1.0
@@ -414,6 +415,8 @@ class AutoOvertake:
     self.trigger_timer = 0.0
     self.trigger_lost_timer = 0.0
     self.clear_timer = 0.0
+    self.radar_lead: tuple[float, float] | None = None   # (dRel, vLead) of the last radar lead, LEAD_RADAR_GAP_S
+    self.radar_lead_age = 0.0
 
     self.lamp_confirmed = False
     self.lamp_on_timer = 0.0         # time since the lamp was first seen on
@@ -606,6 +609,19 @@ class AutoOvertake:
       valid = side_bsd_data_valid(carstate, side) and (side == "left" or bool(carstate.rightRearRadarValid))
       self.rear[side].update(getattr(carstate, dist, 0.0), getattr(carstate, lat, 0.0), valid, carstate.vEgo)
 
+  def _update_lead(self, radarState):
+    """The radar measurement of the lead drops out for a few frames while the camera keeps showing the car. Keep the
+    last one for LEAD_RADAR_GAP_S; no lead at all or an unusable radar value ends it at once."""
+    lead = radarState.leadOne
+    if not lead.status or lead.radar:
+      usable = lead.status and lead.dRel > 0.0 and math.isfinite(_finite(lead.vLead))
+      self.radar_lead = (float(lead.dRel), float(lead.vLead)) if usable else None
+      self.radar_lead_age = 0.0
+      return
+    self.radar_lead_age += DT_MDL
+    if self.radar_lead_age > LEAD_RADAR_GAP_S + 1e-6:
+      self.radar_lead = None
+
   def _update_bsd(self, carstate):
     for side, blindspot in (("left", carstate.leftBlindspot), ("right", carstate.rightBlindspot)):
       self.bsd_hold[side] = BSD_HOLD_S if blindspot else max(0.0, self.bsd_hold[side] - DT_MDL)
@@ -623,12 +639,16 @@ class AutoOvertake:
     return v_cruise if V_CRUISE_MIN_KPH <= v_cruise <= V_CRUISE_MAX_KPH else math.nan
 
   def _lane_exists(self, direction: int) -> bool:
-    """A real lane beside ego in the camera's view of this moment. The shared estimate can only deny it: it lags where
-    a lane ends (lane_sides), so it never stands in for a lane the camera does not show."""
+    """A real lane beside ego in the camera's view of the last second. The shared estimate can deny it. It lags where a
+    lane ends (lane_sides), so it never stands in for a lane the camera does not show; only while it is sure of the
+    lane do frames on which the outer line faded between two dashes not count as "no lane" (LanePosition *_lane_seen)."""
     left = direction == BLINKER_LEFT
-    if self.sides is not None and self.sides.exists(LEFT if left else RIGHT) is False:
+    estimate = self.sides.exists(LEFT if left else RIGHT) if self.sides is not None else None
+    if estimate is False:
       return False
-    return self.lane.left_lane_exists if left else self.lane.right_lane_exists
+    if self.lane.left_lane_exists if left else self.lane.right_lane_exists:
+      return True
+    return estimate is True and (self.lane.left_lane_seen if left else self.lane.right_lane_seen)
 
   def _side_safe(self, carstate, radarState, direction: int, check_lane: bool = True) -> tuple[bool, str]:
     """check_lane False: only the cars (BSD, rear side, front gap), not the camera's view of the lane."""
@@ -718,10 +738,11 @@ class AutoOvertake:
     else:
       lead_slower, left_scan, left_faster = LEAD_SLOWER_THAN_CRUISE_KPH, LEFT_LANE_SCAN_M, LEFT_LANE_FASTER_KPH
     lead = radarState.leadOne
-    if not (lead.status and lead.radar and math.isfinite(_finite(lead.vLead))
-            and 0.0 < lead.dRel <= LEAD_MAX_DIST_M):
+    measured = lead.status and lead.radar
+    d_rel, v_lead = (lead.dRel, _finite(lead.vLead)) if measured else self.radar_lead or (0.0, math.nan)
+    if not (math.isfinite(v_lead) and 0.0 < d_rel <= LEAD_MAX_DIST_M):
       return False, "no radar lead"
-    lead_kph = float(lead.vLead) * CV.MS_TO_KPH
+    lead_kph = float(v_lead) * CV.MS_TO_KPH
     if lead_kph < LEAD_MIN_SPEED_KPH:
       return False, "lead below 60"
     # Float32 radar speed can round an exact threshold slightly above its nominal value.
@@ -1126,6 +1147,7 @@ class AutoOvertake:
       # Nothing runs off a highway link or while the feature/LFA ATC master toggle/auto lane change is off (mode 3 does
       # not need the auto lane change).
       self.trigger_timer = 0.0
+      self.radar_lead = None
       if self.active:
         self.cancel("disabled" if link_ok else "not highway")
       self.lane.reset()
@@ -1141,6 +1163,7 @@ class AutoOvertake:
                                            ("canError", "radarFault", "wrongConfig", "radarUnavailableTemporary"))
     if not carstate.canValid or radar_fault:
       self.trigger_timer = 0.0
+      self.radar_lead = None
       self.lane.reset()
       self.lanes.reset()
       self._finish_return_check("invalid vehicle/radar data")
@@ -1150,6 +1173,7 @@ class AutoOvertake:
 
     self._update_bsd(carstate)
     self._update_rear(carstate)
+    self._update_lead(radarState)
     self.lane.update(modeldata, carstate.leftLaneLine)
     self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
                       apply_schedule=apply_schedule, sides=sides)
