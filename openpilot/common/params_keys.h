@@ -262,7 +262,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VehicleNaviRouteCurveTime", {PERSISTENT, INT, "2"}},  // s before a stock-route curve to reach its speed
     {"VehicleNaviRouteCurveReserve", {PERSISTENT, INT, "0"}},  // 0 off, 1 start stock-route curve approaches earlier by the planner's decel build-up
     {"VehicleNaviAtcReserve", {PERSISTENT, INT, "0"}},  // 0 off, 1 start stock-navigation ATC slowdowns earlier by the planner's decel build-up
-    {"AtcRightTurnAssist", {PERSISTENT, INT, "0"}},  // 0 off, 1 tell the driving model about an ATC right turn by the time to it, 2 also start the steering earlier
     {"AutoRoadSpeedLimitOffset", {PERSISTENT, INT, "-1"}},
     {"AutoNaviSpeedBumpTime", {PERSISTENT, INT, "1"}},
     {"AutoNaviSpeedBumpSpeed", {PERSISTENT, INT, "35"}},

@@ -20,7 +20,6 @@ from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.common.gps import get_gps_location_service
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.selfdrive.controls.lib.desire_lib.atc_right_turn import SteerLead
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import GPS_MAX_AGE_S
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import car_state_receipt_fresh
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
@@ -63,8 +62,7 @@ def get_lat_smooth_seconds_dynamic(model_output: dict[str, np.ndarray],
 
 
 def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
-                          lat_action_t: float, long_action_t: float, v_ego: float, lat_smooth_seconds: float, vEgoStopping: float,
-                          right_turn_lead_s: float = 0.0) -> log.ModelDataV2.Action:
+                          lat_action_t: float, long_action_t: float, v_ego: float, lat_smooth_seconds: float, vEgoStopping: float) -> log.ModelDataV2.Action:
   plan = model_output['plan'][0]
   desired_accel, should_stop, _, desired_velocity_now = get_accel_from_plan(plan[:,Plan.VELOCITY][:,0],
                                                    plan[:,Plan.ACCELERATION][:,0],
@@ -86,14 +84,6 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
                                                   ModelConstants.T_IDXS,
                                                   v_ego,
                                                   lat_action_t)
-      if right_turn_lead_s > 0.0:
-        # ms-xy1.0: AtcRightTurnAssist 2 (atc_right_turn.py). Right is positive: only an earlier start, never less curvature.
-        desired_curvature = max(desired_curvature,
-                                get_curvature_from_plan(plan[:,Plan.T_FROM_CURRENT_EULER][:,2],
-                                                        plan[:,Plan.ORIENTATION_RATE][:,2],
-                                                        ModelConstants.T_IDXS,
-                                                        v_ego,
-                                                        lat_action_t + right_turn_lead_s))
   else:
     desired_accel = model_output['action'][0,1]
     desired_curvature = model_output['action'][0,0] / (max(2.5, v_ego))**2
@@ -307,7 +297,6 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
-  steer_lead = SteerLead()
   nav_input = MapInput()
 
 
@@ -339,7 +328,7 @@ def main(demo=False):
     sm.update(0)
     if hasattr(model, 'update'):
       model.update(sm, meta_main)
-    desire = DH.model_desire  # DH.desire, plus the ATC right turn signal of AtcRightTurnAssist
+    desire = DH.desire
     is_rhd = False   # ms-xy1.0: no driver monitoring; EV6 (Korea) is left-hand drive
     frame_id = sm["roadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
@@ -426,8 +415,7 @@ def main(demo=False):
       else:
         lat_delay_dynamic = sm["liveDelay"].lateralDelay + lat_smooth_seconds_dynamic
 
-      action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds_dynamic, vEgoStopping,
-                                     right_turn_lead_s=steer_lead.update(DH.atc_right_turn.steer_lead, v_ego))
+      action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds_dynamic, vEgoStopping)
       prev_action = action
       fill_model_msg(modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,

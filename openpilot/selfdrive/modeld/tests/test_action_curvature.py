@@ -94,37 +94,3 @@ def test_action_output_wins_over_curvature_output(action_functions):
   output = {'plan': plan, 'action': np.array([[1., 0.]]), 'desired_curvature': np.array([[-.004]])}
   previous = SimpleNamespace(desiredCurvature=0., desiredAcceleration=0., desiredVelocity=10.)
   assert action_functions.get_action_from_model(output, previous, .3, .4, 10., 0., .05).desiredCurvature == pytest.approx(.01)
-
-
-def turn_plan(entering):
-  """A right turn (yaw rate and yaw positive): the yaw rate still rises (entering) or falls (leaving) along the plan."""
-  t = np.asarray(ModelConstants.T_IDXS)
-  rate = np.clip(.05 + .25 * t, 0., .4) if entering else np.clip(.4 - .25 * t, 0., .4)
-  plan = np.zeros((1, ModelConstants.IDX_N, ModelConstants.PLAN_WIDTH))
-  plan[0, :, Plan.VELOCITY][:, 0] = 4.
-  plan[0, :, Plan.ORIENTATION_RATE][:, 2] = rate
-  plan[0, :, Plan.T_FROM_CURRENT_EULER][:, 2] = np.concatenate([[0.], np.cumsum((rate[1:] + rate[:-1]) / 2 * np.diff(t))])
-  return plan
-
-
-def curvature(functions, plan, lead, **extra):
-  previous = SimpleNamespace(desiredCurvature=0., desiredAcceleration=0., desiredVelocity=4.)
-  return functions.get_action_from_model({'plan': plan, **extra}, previous, .4, .4, 4., 0., .05, right_turn_lead_s=lead).desiredCurvature
-
-
-def test_right_turn_lead_starts_earlier_and_ends_the_same(action_functions):
-  # ms-xy1.0: AtcRightTurnAssist 2
-  entering, leaving = turn_plan(True), turn_plan(False)
-  assert curvature(action_functions, entering, .3) > curvature(action_functions, entering, 0.) * 1.2
-  assert curvature(action_functions, leaving, .3) == curvature(action_functions, leaving, 0.)
-
-
-def test_right_turn_lead_never_adds_left_curvature(action_functions):
-  left = -turn_plan(True)
-  left[0, :, Plan.VELOCITY][:, 0] = 4.
-  assert curvature(action_functions, left, .3) == curvature(action_functions, left, 0.)
-
-
-def test_right_turn_lead_leaves_models_with_their_own_steering_output(action_functions):
-  for extra in ({'action': np.array([[.5, 0.]])}, {'desired_curvature': np.array([[.01]])}):
-    assert curvature(action_functions, turn_plan(True), .3, **extra) == curvature(action_functions, turn_plan(True), 0., **extra)

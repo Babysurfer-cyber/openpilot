@@ -15,7 +15,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (
   OVERTAKE_ACCEL_IDLE, OVERTAKE_ACCEL_INHIBIT, DESIRES, TURN_DESIRES
 )
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState, side_bsd_data_valid
-from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import MOTORWAY_LINK_CLASSES, classify_maneuver_type
+from openpilot.selfdrive.controls.lib.desire_lib.maneuver_classifier import classify_maneuver_type
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_lamp_guard import OneTouchLampGuard
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import AutoOvertake, MODE_APPROVAL, OvertakeState, overtake_mode
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLaneSchedule, BusOperation
@@ -32,9 +32,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChange
 from openpilot.selfdrive.controls.lib.desire_lib.manual_lane_move import ManualLaneMove
 from openpilot.selfdrive.controls.lib.desire_lib.one_touch_bsd import OneTouchBsd
 from openpilot.selfdrive.controls.lib.desire_lib.remote_signal import RemoteSignal
-from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import (TURN_START_STEER_DEG, TURN_TYPES, AtcTurnTracker,
-                                                                        TurnState)
-from openpilot.selfdrive.controls.lib.desire_lib.atc_right_turn import AtcRightTurnAssist
+from openpilot.selfdrive.controls.lib.desire_lib.atc_turn_tracker import TURN_TYPES, AtcTurnTracker
 from openpilot.selfdrive.controls.lib.desire_lib.blinker_owner import SOURCE_ATC, SOURCE_OVERTAKE, BlinkerOwnership
 
 
@@ -269,10 +267,6 @@ class DesireHelper:
     self.atcTurnBlinkerOff = 0
     self.atc_turn_tracker = AtcTurnTracker()
     self.atc_turn_done_side = BLINKER_NONE
-    # 모델에 보내는 ATC 우회전 신호의 시점(atc_right_turn.py). AtcRightTurnAssist 0: 사용 안 함(model_desire = desire),
-    # 1: 거리·속도로 계산한 시점에 보내고 모델이 잊으면 다시 보냄, 2: 1 + 조향 명령을 조금 일찍 시작.
-    self.atcRightTurnAssist = 0
-    self.atc_right_turn = AtcRightTurnAssist()
     # ATC 차선변경("atc left/right")의 옆 차로 판단(lane_number.LaneContext.atc_lane_gate). AtcLaneCountGate 0: 섀도
     # (기록만, 기본), 1: 보류·차단이면 그 ATC 차선변경 요청과 깜빡이를 내지 않습니다. 분기("fork left/right") 안내의
     # 판단은 설정값과 무관하게 기록만 합니다(atc_fork_record).
@@ -446,7 +440,6 @@ class DesireHelper:
       self.atcPreLaneChange = self._param_bool("AtcPreLaneChange")
       self.busLaneSchedule = self.params.get_int("BusLaneSchedule")
       self.atcTurnBlinkerOff = self.params.get_int("AtcTurnBlinkerOff")
-      self.atcRightTurnAssist = self.params.get_int("AtcRightTurnAssist")
       self.atcLaneCountGate = self.params.get_int("AtcLaneCountGate")
 
   def _make_model_turn_speed(self, modeldata):
@@ -469,27 +462,6 @@ class DesireHelper:
       self.turn_disable_count = int(10.0 / DT_MDL)
     else:
       self.turn_disable_count = max(0, self.turn_disable_count - 1)
-
-  @property
-  def model_desire(self):
-    """The desire modeld gives the driving model. Same as self.desire unless AtcRightTurnAssist signals a right turn."""
-    return self.atc_right_turn.model_desire
-
-  def _update_atc_right_turn(self, carstate, modeldata, *, base_active):
-    """base_active: ATC's own "turn right" request leads this frame (no driver, overtake or command request)."""
-    tracker = self.atc_turn_tracker
-    anchor = self.atc_item_now.anchor
-    active = bool(
-      base_active and self.enable_turn_desires and anchor is not None
-      and self.turn_disable_count == 0 and self.desire_disable_count == 0
-      and tracker.side == BLINKER_RIGHT and tracker.state in (TurnState.APPROACH, TurnState.TURNING)
-      and getattr(carstate, 'navLinkClass', 0) not in MOTORWAY_LINK_CLASSES)  # as in classify_maneuver_type
-    self.atc_right_turn.update(
-      mode=self.atcRightTurnAssist, active=active,
-      turning=tracker.state == TurnState.TURNING or carstate.steeringAngleDeg <= -TURN_START_STEER_DEG,  # right negative
-      driver_against=bool(carstate.steeringPressed and carstate.steeringTorque > 0),  # left positive
-      remaining=anchor - self.odometer if anchor is not None else 0.0, v_ego=carstate.vEgo,
-      turn_prob=modeldata.meta.desireState[log.Desire.turnRight], base=self.desire)
 
   # ─────────────────────────────────────────────
   # blinkers/ATC (원본 로직 유지, side 계산은 별개)
@@ -1602,10 +1574,6 @@ class DesireHelper:
       elif self.desire in (log.Desire.keepLeft, log.Desire.keepRight):
         self.desire = log.Desire.none
 
-    self._update_atc_right_turn(carstate, modeldata, base_active=(
-      lateral_active and desire_enabled and atc_enabled and not driver_enabled and not ovt_enabled
-      and blinker_state == BLINKER_RIGHT and atc_type_now == "turn right" and self.carrot_lane_change_count == 0))
-
     self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
     self._update_one_touch_bsd(carstate, lateral_active=lateral_active, bsd_car_state_fresh=bsd_car_state_fresh)
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
@@ -1694,8 +1662,6 @@ class DesireHelper:
     elif self.atc_turn_tracker.log_event:
       mode = "apply" if self.atcTurnBlinkerOff == 1 else "shadow"
       self.desireLog = f"{self.atc_turn_tracker.log_event} [{mode}]"
-    elif self.atc_right_turn.event:
-      self.desireLog = self.atc_right_turn.take_event()
     elif self.atc_lane_gate_event:
       self.desireLog = self.atc_lane_gate_event
     elif self.auto_overtake.cancel_event and self.desireLog == desire_log_at_start:
