@@ -3,7 +3,7 @@ import unittest  # noqa: TID251 -- standalone CI intentionally uses the standard
 from types import SimpleNamespace as NS
 
 from openpilot.selfdrive.carrot.route_congestion_cruise import (
-  RouteCongestionCruiseCap, imminent_route_jam, imminent_route_traffic,
+  LeadRecognition, RouteCongestionCruiseCap, imminent_route_jam, imminent_route_traffic,
 )
 
 NOW = 1000.0
@@ -422,6 +422,174 @@ class TestTrafficZoneOneShot(unittest.TestCase):
     self.sm.move(1300, 3, [(0, 2000, 1)])
     self.assertEqual(self.act(3, 1300, 70., clear=110.), (70., ''))
     self.assertEqual(self.act(4, 1310, 70., clear=110.), (70., ''))
+
+
+class TestLeadRecognition(unittest.TestCase):
+  def run_lead(self, spans):
+    """[(seconds, dRel, radar)], dRel None = no car: the state at the end of every span, updated at 20 Hz."""
+    recognition, now, states = LeadRecognition(), 0., []
+    for seconds, distance, radar in spans:
+      for _ in range(round(seconds * 20)):
+        now += .05
+        state = recognition.update(NS(status=distance is not None, dRel=distance or 0., radar=radar), now)
+      states.append(state)
+    return states
+
+  def test_recognized_after_a_second_and_lost_after_four(self):
+    self.assertEqual(self.run_lead([(.9, 40., True), (.3, 40., True), (3.9, None, False), (.3, None, False)]),
+                     [False, True, True, False])
+
+  def test_distance_limits(self):
+    self.assertEqual(self.run_lead([(3, 149., True)]), [True])
+    self.assertEqual(self.run_lead([(3, 151., True)]), [False])
+    self.assertEqual(self.run_lead([(3, 99., False)]), [True])
+    self.assertEqual(self.run_lead([(3, 101., False)]), [False])
+
+  def test_one_radar_measurement_keeps_the_car(self):
+    self.assertEqual(self.run_lead([(2, 90., True), (3, None, False), (.05, 112., True), (3, None, False)]), [True] * 4)
+
+  def test_a_flickering_camera_car_does_not(self):
+    self.assertEqual(self.run_lead([(2, 90., False)] + [(1, None, False), (.5, 95., False)] * 3)[-1], False)
+
+  def test_unusable_lead_data_is_no_car(self):
+    recognition = LeadRecognition()
+    for index in range(40):
+      recognition.update(NS(status=True, dRel=30., radar=True), index * .05)
+    self.assertTrue(recognition.update(None, 2.))
+    self.assertFalse(recognition.update(None, 6.1))
+
+
+class TestReductionWaitsForTheLead(unittest.TestCase):
+  """Slow/jam lowers the set speed only while no car ahead is recognized; the rest of the section stays as it was."""
+  def setUp(self):
+    self.sm = NaviSM()
+    self.events = []
+    self.cap = RouteCongestionCruiseCap(debug_log=self.events.append)
+    self.set(1, [(0, 1000, 1), (1000, 400, 3), (1400, 200, 2), (1600, 400, 1)])
+    self.seq, self.speed = 0, 110.
+
+  def set(self, seq, sections):
+    self.sm.move(600, seq, sections)
+
+  def act(self, progress, lead, clear=110., **kwargs):
+    self.seq += 1
+    self.sm.move(progress, self.seq)
+    inputs = {'engaged': True} | kwargs
+    self.speed, action = self.cap.update(self.speed, 100., self.sm, lead_recognized=lead, clear_target_kph=clear,
+                                         now_s=NOW, **inputs)
+    return self.speed, action
+
+  def test_no_reduction_behind_a_recognized_car(self):
+    for progress in (810, 830, 1000, 1200, 1390):
+      self.assertEqual(self.act(progress, True), (110., ''))
+    self.assertEqual([e['action'] for e in self.events if e['kind'] == 'lead_wait'], ['jam'])
+    self.assertFalse([e for e in self.events if e['kind'] == 'action'])
+
+  def test_reduction_once_the_car_is_lost_in_the_jam(self):
+    self.act(810, True)
+    self.act(830, True)
+    self.assertEqual(self.act(1100, True), (110., ''))
+    self.assertEqual(self.act(1110, False), (70., 'jam'))
+    self.assertEqual(self.events[-1]['reason'], 'lead_lost')
+    # Once per area, as ever: the driver's own speed stands.
+    self.speed = 100.
+    self.assertEqual(self.act(1120, False), (100., ''))
+    self.assertEqual(self.act(1130, True), (100., ''))
+
+  def test_the_car_is_lost_before_the_jam_starts(self):
+    self.act(810, True)
+    self.act(830, True)
+    self.assertEqual(self.act(850, False), (70., 'jam'))
+
+  def test_no_late_reduction_where_the_road_is_free(self):
+    self.act(810, True)
+    self.act(830, True)
+    self.sm.move(1000, 3, [(0, 2000, 1)])  # the jam has gone, and the return is held: no trusted limit
+    self.assertEqual(self.act(1010, False, clear=None), (110., ''))
+    self.assertEqual(self.act(1020, False, clear=None), (110., ''))
+
+  def test_no_reduction_while_the_driver_is_on_the_gas_or_presses_a_button(self):
+    self.act(810, True)
+    self.act(830, True)
+    self.assertEqual(self.act(1100, False, gas_pressed=True), (110., ''))
+    self.assertEqual(self.act(1110, False, manual_speed_change=True), (110., ''))
+    self.assertEqual(self.act(1120, False, engaged=False), (110., ''))
+    self.assertEqual(self.act(1130, False), (70., 'jam'))
+
+  def test_a_recognized_car_does_not_undo_a_reduction(self):
+    self.act(810, False)
+    self.assertEqual(self.act(830, False), (70., 'jam'))
+    self.assertEqual(self.act(840, True), (70., ''))
+    self.assertEqual(self.act(850, False), (70., ''))
+
+  def test_automatic_increases_stay_blocked_while_waiting(self):
+    self.speed = 80.
+    self.act(810, True)
+    self.act(830, True)
+    limits = {'limit_4a3': 100., 'limit_4be': 100.}
+    self.assertEqual(self.cap.automatic_cap_kph, 70.)
+    self.assertEqual(self.cap.limit_automatic_increase(110., 80., manual=False, **limits), 80.)
+    self.assertEqual(self.cap.limit_automatic_increase(110., 80., manual=True, **limits), 110.)
+
+  def test_the_return_is_the_same_as_after_a_reduction(self):
+    for clear in (110., 50.):  # the posted limit plus offset, also where that is lower
+      with self.subTest(clear=clear):
+        self.setUp()
+        self.act(810, True)
+        self.act(830, True)
+        self.sm.move(1000, 3, [(0, 1000, 1), (1000, 400, 3), (1400, 600, 1)])
+        self.assertEqual(self.act(1410, True, clear=clear), (110., ''))
+        self.assertEqual(self.act(1420, True, clear=clear), (clear, 'clear'))
+        self.assertIsNone(self.cap.automatic_cap_kph)
+
+  def test_jam_to_slow_behind_a_car(self):
+    for speed, clear, expected in ((110., 110., 110.), (110., 100., 100.), (110., 80., 80.), (75., 110., 90.)):
+      with self.subTest(speed=speed, clear=clear):
+        self.setUp()
+        self.speed = speed
+        self.act(810, True)
+        self.act(830, True)
+        self.act(1410, True, clear=clear)
+        self.assertEqual(self.act(1420, True, clear=clear), (expected, 'slow_restore'))
+        self.assertEqual(self.cap.automatic_cap_kph, 90.)
+        # The slow section's own cap waits too.
+        self.assertEqual(self.act(1430, False, clear=clear), (90., 'slow') if expected > 90. else (expected, ''))
+
+  def test_jam_to_slow_after_a_reduction_is_unchanged_behind_a_car(self):
+    self.act(810, False)
+    self.assertEqual(self.act(830, False), (70., 'jam'))
+    self.act(1410, True)
+    self.assertEqual(self.act(1420, True), (90., 'slow_restore'))
+
+  def test_a_slow_section_that_turns_into_a_jam_while_waiting(self):
+    self.set(1, [(0, 1000, 1), (1000, 1000, 2)])
+    self.act(910, True)
+    self.act(920, True)
+    self.assertEqual(self.act(1000, False), (90., 'slow'))
+    self.sm.move(1000, 3, [(0, 1000, 1), (1000, 1000, 3)])
+    self.act(1010, True)
+    self.assertEqual(self.act(1020, True), (90., ''))
+    self.assertEqual(self.act(1100, False), (70., 'jam'))
+
+  def test_a_jam_reported_as_slow_and_back_while_waiting(self):
+    self.act(810, True)
+    self.act(830, True)
+    self.sm.move(1000, 3, [(0, 1000, 1), (1000, 1000, 2)])
+    self.assertEqual(self.act(1010, False, clear=None), (90., 'slow'))
+    self.sm.move(1000, 3, [(0, 1000, 1), (1000, 1000, 3)])
+    self.assertEqual(self.act(1020, False, clear=None), (70., 'jam'))
+
+  def test_an_area_is_judged_anew_after_a_cancel_while_waiting(self):
+    self.act(810, True)
+    self.act(830, True)
+    self.cap.release_restriction('cruise_canceled')
+    self.act(1100, False)
+    self.assertEqual(self.act(1110, False), (70., 'jam'))
+    # After a reduction it stays handled, as before.
+    self.cap.release_restriction('cruise_canceled')
+    self.speed = 110.
+    self.act(1120, False)
+    self.assertEqual(self.act(1130, False), (110., ''))
 
 
 if __name__ == '__main__':

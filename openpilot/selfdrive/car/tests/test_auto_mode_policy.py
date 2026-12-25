@@ -616,6 +616,48 @@ def test_100m_route_slow_cap_independent_of_ego_speed(auto_drive, monkeypatch):
   assert len(chimes) == 1
 
 
+def test_congestion_reduction_waits_for_a_recognized_lead(auto_drive, monkeypatch):
+  """Owner request 2026-12-25: behind a recognized car the set speed stays; it is lowered once that car is lost."""
+  drive = auto_drive
+  helper = configure(drive, speed=110., pure=100., mixed=100., prior=100.)
+  drive.state.vEgo = drive.state.vEgoCluster = 25.
+  chimes = []
+  monkeypatch.setattr(helper, '_auto_mode_chime', lambda: chimes.append(True))
+  meta = {'present': True, 'sequence': 1, 'receivedMonoTimeNanos': 1_000_000_000}
+  nav = custom.CarrotNaviState.new_message(
+    schemaVersion=1, sessionId='lead', connected=True,
+    navigationStatus={'meta': meta, 'guidanceActive': True, 'offRoute': False, 'routePresent': True},
+    route={'meta': meta, 'totalDistanceM': 20_000, 'remainingDistanceM': 11_100, 'trafficPresent': True,
+           'trafficSections': [{'startDistanceM': 0, 'lengthM': 9_000, 'congestionCode': 1},
+                               {'startDistanceM': 9_000, 'lengthM': 11_000, 'congestionCode': 3}]},
+  )
+  drive.sm.seen = {'carrotNavi': True}
+
+  def run(seconds, start, traffic=True, **lead):
+    speeds = []
+    for index in range(round(seconds * 10)):
+      now = start + index * .1
+      for item in (nav.route.meta, nav.navigationStatus.meta):
+        item.sequence = round(now * 10)
+        item.receivedMonoTimeNanos = round((now - .01) * 1e9)
+      drive.sm.data['carrotNavi'] = nav
+      drive.sm.alive['carrotNavi'] = drive.sm.valid['carrotNavi'] = traffic
+      drive.sm.recv_time['carrotNavi'] = now
+      drive.sm.data['radarState'].leadOne = {'status': bool(lead), 'vLeadK': 25., **lead}
+      drive.sm.alive['radarState'] = drive.sm.valid['radarState'] = True
+      speeds.append(step(drive, now))
+    return speeds
+
+  run(1.5, 1., traffic=False, dRel=45., radar=True)
+  assert set(run(3., 2.5, dRel=45., radar=True)) == {110.}
+  assert not chimes and 'Auto traffic' not in helper.log
+  assert set(run(3.8, 5.5)) == {110.}  # lost, but not for four seconds yet
+  assert run(1., 9.3)[-1] == 70.
+  assert len(chimes) == 1
+  assert helper.log == 'Auto traffic jam: 110 -> 70 km/h'
+  assert set(run(2., 10.3, dRel=45., radar=True)) == {70.}
+
+
 @pytest.mark.parametrize(('limit', 'expected'), [(100., 90.), (70., 80.)])
 def test_jam_to_slow_restores_capped_offset_through_full_update(auto_drive, monkeypatch, limit, expected):
   drive = auto_drive

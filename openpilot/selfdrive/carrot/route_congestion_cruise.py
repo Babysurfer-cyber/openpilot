@@ -25,6 +25,14 @@ safety paths remain authoritative.
 The processed zone also supplies a ceiling for automatic increases. The
 caller reconciles it with the road-limit target after selecting this frame's
 one-shot action and honoring driver speed choices.
+
+A slow/jam section lowers the set speed only while no car ahead is properly
+recognized (owner request 2026-12-25): a recognized car already sets the pace,
+and the announced start of a jam can be more than a kilometer early. The
+reduction then waits (ProcessedTrafficZone.lead_wait) and is made once the car
+ahead has been lost near or inside a slow/jam section. Everything else about
+the section -- the ceiling for automatic increases and the return to the
+posted limit plus offset, also below the current set speed -- is unchanged.
 """
 from __future__ import annotations
 
@@ -42,6 +50,14 @@ SERVICE_TIMEOUT_S = 1.0
 ITEM_TIMEOUT_S = 3.0
 MAX_SECTIONS = 128
 
+# A car ahead counts as recognized once it is seen without a break for LEAD_CONFIRM_S, and as lost after LEAD_LOST_S
+# without it. Meanwhile one radar measurement is enough to keep it; the camera alone, which sees a car near its limit
+# only now and then, has to see it for LEAD_CONFIRM_S again.
+LEAD_RADAR_MAX_M = 150.
+LEAD_CAMERA_MAX_M = 100.
+LEAD_CONFIRM_S = 1.0
+LEAD_LOST_S = 4.0
+
 TRAFFIC_CAPS = {
   2: (SLOW_TRIGGER_DISTANCE_M, SLOW_MAX_SET_SPEED_KPH),
   3: (JAM_TRIGGER_DISTANCE_M, JAM_MAX_SET_SPEED_KPH),
@@ -56,6 +72,31 @@ UNANCHORED_MARGIN_M = 100.          # position uncertainty of a zone carried wit
 
 DebugLog = Callable[[dict], None]
 SnapshotSource = Callable[[Any, float], tuple["RouteTrafficSnapshot | None", str]]
+
+
+class LeadRecognition:
+  """Whether a car ahead is properly recognized (radarState.leadOne, None while its data is not usable)."""
+  def __init__(self) -> None:
+    self.recognized = False
+    self.seen_since_s: float | None = None
+    self.unsure_since_s: float | None = None
+
+  def update(self, lead: Any, now_s: float) -> bool:
+    seen = lead is not None and lead.status and lead.dRel <= (LEAD_RADAR_MAX_M if lead.radar else LEAD_CAMERA_MAX_M)
+    if not seen:
+      self.seen_since_s = None
+    elif self.seen_since_s is None:
+      self.seen_since_s = now_s
+    if self.seen_since_s is not None and now_s - self.seen_since_s >= LEAD_CONFIRM_S:
+      self.recognized = True
+      self.unsure_since_s = None
+    elif self.recognized and seen and lead.radar:
+      self.unsure_since_s = None
+    elif self.unsure_since_s is None:
+      self.unsure_since_s = now_s
+    elif now_s - self.unsure_since_s >= LEAD_LOST_S:
+      self.recognized = False
+    return self.recognized
 
 
 @dataclass(frozen=True)
@@ -267,6 +308,8 @@ class ProcessedTrafficZone:
   # its position is an odometry estimate, it suppresses repeats within
   # UNANCHORED_MARGIN_M and it can never trigger a restoration.
   anchored: bool = True
+  # The set speed has not been lowered for this area: a car ahead is recognized. Only the restricting zone still acts on it.
+  lead_wait: bool = False
 
 
 @dataclass(frozen=True)
@@ -347,6 +390,9 @@ class RouteCongestionCruiseCap:
       return
     old_cap = self.automatic_cap_kph
     self.restricted_zone = None
+    if zone.lead_wait and reason != "clear":
+      # Nothing was lowered, so the area is judged anew, for example after a cancel inside it.
+      self.processed_zones = [z for z in self.processed_zones if z is not zone]
     self.debug_speed_key = None
     self._clear_candidate()
     self._emit("restriction", reason, self.current_snapshot, previous_cap_kph=old_cap,
@@ -431,7 +477,8 @@ class RouteCongestionCruiseCap:
     if zone is None:
       return {}
     return {"zone_start_m": round(zone.start_m), "zone_end_m": round(zone.end_m),
-            "zone_code": zone.strongest_code, "zone_anchored": zone.anchored, "zone_clear_done": zone.clear_done}
+            "zone_code": zone.strongest_code, "zone_anchored": zone.anchored, "zone_clear_done": zone.clear_done,
+            "zone_lead_wait": zone.lead_wait}
 
   # --- SafeGuiding coordinate system -------------------------------------
 
@@ -679,7 +726,8 @@ class RouteCongestionCruiseCap:
 
   def update(self, target_kph: float, ego_kph: float, sm: Any, *, engaged: bool,
              manual_speed_change: bool = False, gas_pressed: bool = False,
-             clear_target_kph: float | None = None, now_s: float | None = None) -> tuple[float, str]:
+             clear_target_kph: float | None = None, lead_recognized: bool = False,
+             now_s: float | None = None) -> tuple[float, str]:
     """Return (setpoint, action): slow/jam/slow_restore/clear or empty."""
     sample_time = time.monotonic() if now_s is None else now_s
     self._integrate_odometry(ego_kph, sample_time)
@@ -742,6 +790,10 @@ class RouteCongestionCruiseCap:
     section, action, hold = self._select_action(snapshot, clear_target_kph)
     if section is None:
       self._clear_candidate()
+      if not lead_recognized:
+        setpoint, action = self._lower_after_wait(snapshot, target_kph)
+        if action:
+          return setpoint, action
       self._hold(hold, snapshot, self._zone_key(), **self._zone_fields(self.restricted_zone))
       return target_kph, ""
 
@@ -759,14 +811,34 @@ class RouteCongestionCruiseCap:
       return target_kph, ""
     reason, previous_code = self.candidate_reason, self.candidate_previous_code
     self._clear_candidate()
-    setpoint, action = self._apply(snapshot, section, action, target_kph, clear_target_kph)
+    setpoint, action = self._apply(snapshot, section, action, target_kph, clear_target_kph, lead_recognized)
     if action:
+      waiting = action in ("slow", "jam") and self.restricted_zone is not None and self.restricted_zone.lead_wait
       self.debug_hold_key = None
-      self._emit("action", reason, snapshot, previous_code=previous_code, action=action,
+      self._emit("lead_wait" if waiting else "action", reason, snapshot, previous_code=previous_code, action=action,
                  set_before=target_kph, set_after=setpoint,
                  section_start_m=section.start_m, section_end_m=section.end_m, section_code=section.code,
                  **self._zone_fields(self.restricted_zone))
+      if waiting:
+        return target_kph, ""
     return setpoint, action
+
+  def _lower_after_wait(self, snapshot: RouteTrafficSnapshot, target_kph: float) -> tuple[float, str]:
+    """The reduction that waited for a car ahead, made once it is lost near or inside a slow/jam section."""
+    zone = self.restricted_zone
+    section = _approaching(snapshot, (2, 3)) if zone is not None and zone.lead_wait else None
+    if zone is None or section is None:
+      return target_kph, ""
+    cap_kph = TRAFFIC_CAPS[section.code][1]
+    zone.lead_wait = cap_kph > TRAFFIC_CAPS[zone.strongest_code][1]  # a jam reported as slow now may still come back
+    if target_kph <= cap_kph:
+      return target_kph, ""
+    action = "jam" if section.code == 3 else "slow"
+    self.debug_hold_key = None
+    self._emit("action", "lead_lost", snapshot, action=action, set_before=target_kph, set_after=cap_kph,
+               section_start_m=section.start_m, section_end_m=section.end_m, section_code=section.code,
+               **self._zone_fields(zone))
+    return cap_kph, action
 
   def _zone_key(self) -> Any:
     zone = self.restricted_zone
@@ -781,7 +853,7 @@ class RouteCongestionCruiseCap:
                pending_action=self.candidate_action)
 
   def _apply(self, snapshot: RouteTrafficSnapshot, section: TrafficSection, action: str,
-             target_kph: float, clear_target_kph: float | None) -> tuple[float, str]:
+             target_kph: float, clear_target_kph: float | None, lead_recognized: bool = False) -> tuple[float, str]:
     if action == "clear":
       if self.restricted_zone is None:
         return target_kph, ""
@@ -801,8 +873,13 @@ class RouteCongestionCruiseCap:
         prior.clear_done = True
       zone.start_m, zone.end_m = section.start_m, section.end_m
       zone.strongest_code, zone.clear_done = 2, False
+      setpoint = min(float(clear_target_kph), SLOW_MAX_SET_SPEED_KPH)
+      if prior.lead_wait and lead_recognized:
+        # Nothing was lowered in the jam: the slow section's own cap waits for the car ahead too.
+        setpoint = max(setpoint, min(target_kph, float(clear_target_kph)))
+      zone.lead_wait = setpoint > SLOW_MAX_SET_SPEED_KPH
       self.restricted_zone = zone
-      return min(float(clear_target_kph), SLOW_MAX_SET_SPEED_KPH), "slow_restore"
+      return setpoint, "slow_restore"
 
     zone = self._match_zone(section)
     if zone is None:
@@ -820,4 +897,5 @@ class RouteCongestionCruiseCap:
       zone.clear_done = False
       zone.anchored = True  # Worsened: re-anchored to the section seen in these coordinates.
     self.restricted_zone = zone
+    zone.lead_wait = lead_recognized and target_kph > TRAFFIC_CAPS[section.code][1]
     return min(target_kph, TRAFFIC_CAPS[section.code][1]), action

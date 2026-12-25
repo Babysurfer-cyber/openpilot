@@ -381,3 +381,41 @@ def test_the_log_names_the_source():
   drive.to(500)
   assert [e['reason'] for e in drive.events if e['kind'] == 'source'] == ['stock', 'carrot']
   assert next(e for e in drive.events if e['kind'] == 'action')['session'] == 'stock'
+
+
+def test_the_stock_navigations_reduction_waits_for_the_car_ahead_too():
+  drive = Drive(stock=[(0, 1000, 1), (1000, 2000, 3), (2000, 9000, 1)])
+  assert drive.to(1200, lead_recognized=True) == 110.
+  assert drive.names == []
+  assert drive.cap.automatic_cap_kph == 70.
+  assert drive.to(1300, lead_recognized=False) == 70.
+  assert drive.names == ['jam']
+  assert drive.to(2300, lead_recognized=True) == 110.
+  assert drive.names == ['jam', 'clear']
+
+
+@pytest.mark.parametrize('lead', (True, False))
+def test_a_waiting_area_survives_a_change_of_source(lead):
+  jam = [(0, 1000, 1), (1000, 4000, 3), (4000, 9000, 1)]
+  drive = Drive(stock=jam, carrot=jam)
+  drive.to(1200, lead_recognized=True)
+  drive.connected = False
+  drive.to(1500, lead_recognized=True)
+  assert drive.on_stock
+  assert drive.speed == 110. and drive.cap.automatic_cap_kph == 70.
+  drive.connected = True
+  drive.to(1800, lead_recognized=True)
+  assert not drive.on_stock
+  assert drive.to(1900, lead_recognized=lead) == (110. if lead else 70.)
+  assert drive.names == ([] if lead else ['jam'])
+
+
+@pytest.mark.parametrize('level', (2, 3))
+def test_the_end_of_guidance_while_waiting_leaves_the_area_to_the_stock_navigation(level):
+  # Nothing was lowered for CarrotNavi's jam, so it must not count as handled for the stock navigation.
+  drive = Drive(stock=[(0, 1000, 1), (1000, 4000, level), (4000, 9000, 1)], carrot=[(0, 1000, 1), (1000, 4000, 3), (4000, 9000, 1)])
+  drive.to(1200, lead_recognized=True)
+  drive.carrot = None
+  drive.to(1500, lead_recognized=True)
+  assert drive.on_stock and drive.speed == 110.
+  assert drive.to(1600, lead_recognized=False) == {2: 90., 3: 70.}[level]

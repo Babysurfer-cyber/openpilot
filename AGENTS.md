@@ -28,6 +28,14 @@
   /dev/shm/carrot-bluetooth/remote.json; keep names and addresses out of that
   file. Owner request.
 
+- 2026-12-25: In Auto Mode a slow/jam section lowers the set speed (90/70) only
+  while no car ahead is properly recognized; behind a recognized car the
+  reduction waits and is made once that car has been lost for 4 s near or inside
+  the section (route_congestion_cruise.py, LeadRecognition). Radar up to 150 m,
+  camera alone up to 100 m. Keep the 100/200 m trigger distances. The return to
+  the posted limit plus the saved offset may lower the set speed; that is
+  intended, do not "fix" it. Owner decisions.
+
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
   2 km bar in the place of CarrotNavi's bar, only after CarrotNavi has given no
