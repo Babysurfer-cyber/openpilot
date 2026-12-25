@@ -10,6 +10,7 @@ show it. This adds the existing prompt sound (EventName.audioPrompt) once:
   a withdrawn approval) does not sound again and again.
 A lost or invalid modelV2 forgets the previous state, so a request still shown when it comes back counts as new
 (the per-direction interval still applies). Display/sound only: nothing here feeds control.
+Mode 3 (states 6/7) is a silent message and never sounds.
 """
 from openpilot.common.realtime import DT_CTRL
 

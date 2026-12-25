@@ -1,4 +1,5 @@
 """AutoOvertake modes through the real DesireHelper FSM: 0 off, 1 automatic overtake/return, 2 driver torque approval.
+Mode 3 (message only): test_overtake_advice.py.
 
 Speed tables follow the work order (cruise set speed 100 km/h). Steering torque: positive = left, negative = right.
 """
@@ -13,8 +14,8 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib import auto_overtake as ovt_module
 from openpilot.selfdrive.controls.lib.desire_lib import lane_number as ln
-from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (MODE_APPROVAL, MODE_AUTO, MODE_OFF, AutoOvertake,
-                                                                       TorqueApproval, overtake_mode)
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import (MODE_ADVICE, MODE_APPROVAL, MODE_AUTO, MODE_OFF,
+                                                                       AutoOvertake, TorqueApproval, overtake_mode)
 from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import OvertakeState as S
 from openpilot.selfdrive.controls.lib.desire_lib.constants import (BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT,
                                                                     OVERTAKE_ACCEL_ACTIVE, OVERTAKE_ACCEL_INHIBIT)
@@ -119,14 +120,15 @@ def policy_return_speed(mode, cruise, speeds, corner=0.):
 
 @pytest.mark.parametrize("raw,mode", [
   (0, MODE_OFF), (1, MODE_AUTO), (2, MODE_APPROVAL), ("2", MODE_APPROVAL), (b"2", MODE_APPROVAL), (b"1", MODE_AUTO),
-  (3, MODE_AUTO), (-1, MODE_OFF), (None, MODE_OFF), ("x", MODE_OFF),
+  (3, MODE_ADVICE), ("3", MODE_ADVICE), (b"3", MODE_ADVICE), (4, MODE_AUTO), (-1, MODE_OFF), (None, MODE_OFF), ("x", MODE_OFF),
 ])
 def test_param_to_mode_keeps_the_old_meaning(raw, mode):
-  # 0/1 are the earlier off/on: an existing "on" stays mode 1. Only an explicit 2 selects driver approval.
+  # 0/1 are the earlier off/on: an existing "on" stays mode 1. Only an explicit 2 selects driver approval
+  # and only an explicit 3 the message alone.
   assert overtake_mode(raw) == mode
 
 
-def test_settings_offer_three_modes_and_keep_the_default():
+def test_settings_offer_four_modes_and_keep_the_default():
   params_keys = (ROOT / "common/params_keys.h").read_text()
   assert '{"AutoOvertake", {PERSISTENT, INT, "0"}}' in params_keys
   settings = json.loads((ROOT / "selfdrive/carrot_settings.json").read_text())
@@ -142,11 +144,12 @@ def test_settings_offer_three_modes_and_keep_the_default():
       for v in o:
         walk(v)
   walk(settings)
-  assert len(items) == 1 and (items[0]["min"], items[0]["max"], items[0]["default"]) == (0, 2, 0)
+  assert len(items) == 1 and (items[0]["min"], items[0]["max"], items[0]["default"]) == (0, 3, 0)
   assert "2: 토크 승인" in items[0]["descr"] and "1: 자동 추월·자동 복귀(기존 동작)" in items[0]["descr"]
-  # ms-xy1.0: the Carrot web settings menu replaces the Qt CarrotPanel: one select with three modes, step 1.
+  assert "3: 메시지 안내만" in items[0]["descr"] and "3: message only" in items[0]["edescr"]
+  # ms-xy1.0: the Carrot web settings menu replaces the Qt CarrotPanel: one select with four modes, step 1.
   assert items[0]["unit"] == 1 and items[0]["control"] == "select"
-  assert len(items[0]["options"]["ko"]) == len(items[0]["options"]["en"]) == len(items[0]["options"]["zh"]) == 3
+  assert len(items[0]["options"]["ko"]) == len(items[0]["options"]["en"]) == len(items[0]["options"]["zh"]) == 4
   overtake = [g for c in settings["menu"] for g in c.get("groups", []) for g in g.get("groups", [g])
               if g.get("id") == "STEER_OVERTAKE"]
   assert overtake and "AutoOvertake" in overtake[0]["params"]
@@ -1338,7 +1341,7 @@ def test_overtake_request_event_table():
   assert overtake_request_event(4, True, False) == EventName.laneChangeBlocked    # that side's raw blindspot
   assert overtake_request_event(4, False, True) == EventName.preLaneChangeLeft    # the other side's does not matter
   assert overtake_request_event(5, False, True) == EventName.laneChangeBlocked
-  for state in (0, 1, 2, 3, 6, None, "x"):
+  for state in (0, 1, 2, 3, 8, None, "x"):
     assert overtake_request_event(state, False, False) is None
 
 

@@ -1400,6 +1400,8 @@ def test_naver_signal_pill_needs_fresh_data_and_room(panel, kwargs, rect_width, 
   (3, "복귀 대기", (120, 200, 255)),
   (4, "추월: 좌측 조향", (255, 200, 60)),
   (5, "복귀: 우측 조향", (255, 200, 60)),
+  (6, "추월 가능: 왼쪽 차로", (255, 200, 60)),
+  (7, "복귀 가능: 오른쪽 차로", (255, 200, 60)),
 ])
 def test_auto_overtake_pill(panel, state, text, color):
   module = panel.module

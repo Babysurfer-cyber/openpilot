@@ -69,6 +69,10 @@
   setting changes that. The bend of the road (30 m fit of lines and edges) is never
   raised. modelV2.action stays the model's own; the raised value is
   controlsState.desiredCurvature. In the wip category; not driven on the car yet.
+- 2026-12-25: AutoOvertake 3 (owner request) only shows a message when an overtake or a return is possible. It judges
+  like mode 2 (DRIVER_MODES in desire_lib/auto_overtake.py) but must never request a lane change, light a lamp, blink
+  the cluster lane, raise the acceleration limit or react to torque; no sound. A build without it reads a stored 3 as
+  mode 1 (automatic).
 - 2026-12-25: LanelessCentering (owner request, wip category, default 0 = off) is a new feature, not the removed
   lane mode: the model's curvature stays the target and controlsd adds a little (at 100 %: 0.15 m/s2 on a straight) toward the lane
   centre. controls/lib/laneless_centering.py is a port of bin9208's Rust controlsd (centering.rs and

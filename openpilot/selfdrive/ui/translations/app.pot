@@ -1149,6 +1149,14 @@ msgid "Object Ahead"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Left Lane Clear to Overtake"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Right Lane Clear to Return"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Slow Object Ahead"
 msgstr ""
 

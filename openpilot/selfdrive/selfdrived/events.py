@@ -1147,6 +1147,23 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     #  AlertStatus.normal, AlertSize.small,
     #  Priority.LOW, VisualAlert.none, AudibleAlert.stopping, 3.),
   },
+  # AutoOvertake mode 3: only a message, without a sound. The driver decides and changes lanes.
+  EventName.overtakeAdviceLeft: {
+    ET.WARNING: Alert(
+      "Left Lane Clear to Overtake",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventName.overtakeAdviceRight: {
+    ET.WARNING: Alert(
+      "Right Lane Clear to Return",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
   EventName.audioPrompt: {
      ET.WARNING: EngagementAlert(AudibleAlert.prompt),
   },

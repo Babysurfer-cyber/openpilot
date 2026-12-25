@@ -815,6 +815,14 @@ msgid "Object Ahead"
 msgstr "전방 물체 주의"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Left Lane Clear to Overtake"
+msgstr "왼쪽 차로로 추월 가능"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Right Lane Clear to Return"
+msgstr "오른쪽 차로로 복귀 가능"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Slow Object Ahead"
 msgstr "전방 저속 물체 주의"
 
