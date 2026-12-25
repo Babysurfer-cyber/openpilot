@@ -117,7 +117,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **199 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **200 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -527,6 +527,7 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `VehicleNaviRouteCurve` | Stock navi route curve slowdown | 1 | 0~3 (±1) |
 |  | `VehicleNaviRouteCurveTime` | Stock navi curve arrival time | 2 | 0~10 (±1) |
 |  | `VehicleNaviRouteCurveReserve` | Stock navi curve response reserve | 0 | 0~1 (±1) |
+|  | `VehicleNaviAtcReserve` | Stock navi ATC response reserve | 0 | 0~1 (±1) |
 |  | `AutoModeOption` | Auto mode option | 1 | 1~3 (±1) |
 |  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~2 (±1) |
 |  | `SlowObjectAhead` | Slow object in my lane | 1 | 0~2 (±1) |
@@ -534,6 +535,15 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 |  | `LanelessCentering` | Lane Centering | 0 | 0~200 (±10) |
 |  | `LanelessCenteringAuto` | Lane Centering: Automatic Strength | 1 | 0~1 (±1) |
+
+### `VehicleNaviAtcReserve` — stock navi ATC response reserve
+
+When ATC slows down for a turn, exit or fork of the stock navigation, the slowdown starts earlier the larger the gap between the current speed and the ATC target speed is. The default `0` is off.
+
+- It eases the late, hard braking just before the turn on a fast approach. A slow approach hardly changes.
+- The ATC target speed, the point where it should be reached and the blinker and steering timing do not change.
+- It helps little when the stock navigation first announces the turn close to it. The ATC slowdown of CarrotNavi and other navigation is not changed.
+- Checked on logs and in simulation only, not on the car.
 
 ### `LanelessCentering` — lane centering
 

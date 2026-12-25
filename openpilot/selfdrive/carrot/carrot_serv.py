@@ -24,7 +24,8 @@ from openpilot.selfdrive.carrot.model_decel import ModelDecel
 from openpilot.selfdrive.carrot.atc_route_geometry import AtcRouteGeometry
 from openpilot.selfdrive.carrot.atc_speed_policy import AtcApproach, atc_city_turn_speed, highway_maneuver_speed, road_class
 from openpilot.selfdrive.carrot.vehicle_navi_curve import (ROUTE_CURVE_ALL, ROUTE_CURVE_HIGHWAY, ROUTE_CURVE_SHADOW,
-                                                           CurveReserve, route_curve_gate, route_curve_limit, target_bucket)
+                                                           AtcReserve, CurveReserve, route_curve_gate,
+                                                           route_curve_limit, target_bucket)
 
 # Stock navigation (vNAVI): the car's ADASIS selected route (CarState.vehicleNaviTurn*).
 VEHICLE_NAVI_TURN_SOURCE_ADASIS = 2
@@ -259,6 +260,9 @@ class CarrotServ:
     self.vehicleNaviRouteCurve = ROUTE_CURVE_SHADOW
     self.vehicleNaviRouteCurveTime = 2.0
     self.curve_reserve = CurveReserve()
+    self.vehicleNaviAtcReserve = 0
+    self.atc_reserve = AtcReserve()
+    self.vehicle_navi_atc_reserve_m = 0.0  # m the current ATC approach is moved earlier, 0 without the setting
     self.vehicle_navi_curve_gate = "off"
     self.vehicle_navi_curve = None  # RouteCurveLimit of this frame, None without a usable curve
     self.vehicle_navi_curve_reference = 0.0  # km/h the limit is compared with in the log
@@ -397,6 +401,8 @@ class CarrotServ:
     self.vehicleNaviRouteCurveTime = float(min(10, max(0, self._get_int_param("VehicleNaviRouteCurveTime", 2))))
     # 0 off (default), 1 start stock-route curve approaches earlier by the planner's decel build-up (all road classes).
     self.vehicleNaviRouteCurveReserve = min(1, max(0, self._get_int_param("VehicleNaviRouteCurveReserve", 0)))
+    # 0 off (default), 1 the same for the stock navigation's ATC turns, exits and forks.
+    self.vehicleNaviAtcReserve = min(1, max(0, self._get_int_param("VehicleNaviAtcReserve", 0)))
     self.model_decel_ratio = self._get_int_param("ModelDecelRatio", 0)
     #self.autoNaviSpeedDecelRate = float(self.params.get_int("AutoNaviSpeedDecelRate")) * 0.01
     lower_limit = self.params.get("AutoCurveSpeedLowerLimit")
@@ -985,6 +991,16 @@ class CarrotServ:
     except Exception:
       pass
 
+  def _vehicle_navi_atc_reserve(self, v_ego_kph, sm, atc_speed, decel):
+    """m this ATC approach starts earlier for the planner's deceleration build-up (VehicleNaviAtcReserve).
+
+    Only for the stock navigation's item. It grows with the gap between the car's speed and the ATC speed and is 0
+    for none; the ATC speed, where it must be reached and the steering/blinker window do not change.
+    """
+    if not (self.vehicleNaviAtcReserve and self.vehicle_navi_tbt_active):
+      return 0.0
+    return self.atc_reserve.update(time.monotonic(), v_ego_kph / 3.6, atc_speed, sm["carState"].aEgo, decel)
+
   def update_auto_turn(self, v_ego_kph, sm, x_turn_info, x_dist_to_turn, check_steer=False, *, highway=False,
                        controlled_access=False):
     turn_speed, turn_end, map_change = self._atc_turn_settings()
@@ -1079,13 +1095,17 @@ class CarrotServ:
         atc_type += " canceled"
 
     atc_desired = 250
+    reserve = 0.0
     # A canceled fork is not taken: its ATC deceleration ends with the cancel (carrot-wip update_auto_turn).
     # Camera, bump, road limit, curve, lead and the planner's acceleration limits are separate and stay.
     if atc_speed > 0 and x_dist_to_turn > 0 and not (check_steer and self.atc_paused):
       decel = self.autoNaviSpeedDecelRate
       safe_sec = 2.0
-      atc_desired = min(atc_desired, self.calculate_current_speed(x_dist_to_turn - atc_dist, atc_speed, safe_sec, decel))
-
+      if check_steer:
+        reserve = self._vehicle_navi_atc_reserve(v_ego_kph, sm, atc_speed, decel)
+      atc_desired = min(atc_desired, self.calculate_current_speed(x_dist_to_turn - atc_dist - reserve, atc_speed, safe_sec, decel))
+    if check_steer:
+      self.vehicle_navi_atc_reserve_m = reserve
 
     return atc_desired, atc_type, atc_speed, atc_dist
 
@@ -1337,6 +1357,7 @@ class CarrotServ:
       "vnavi_curve_mode": self.vehicleNaviRouteCurve,
       "vnavi_curve_reserve": self.vehicleNaviRouteCurveReserve,
       "vnavi_curve_gate": self.vehicle_navi_curve_gate,
+      "vnavi_atc_reserve": self.vehicleNaviAtcReserve,
       "vnavi_curve": target_bucket(curve, self.vehicle_navi_curve_reference),
       "traffic_valid": traffic_valid,
       "traffic_reason": traffic_reason,
@@ -2082,7 +2103,7 @@ class CarrotServ:
       preview = []
       if distance_ok and self.autoTurnControlEnabled and not self.atc_paused and atc_mode in (2, 3):
         if not atc_done_type and atc_desired < 250:
-          preview.append(('atc', self.xDistToTurn - self.atcDist, self.atcSpeed, 2.))
+          preview.append(('atc', self.xDistToTurn - self.atcDist - self.vehicle_navi_atc_reserve_m, self.atcSpeed, 2.))
         if atc_desired_next < 250:
           preview.append(('atc2', self.xDistToTurnNext - next_offset, next_speed, 2.))
       curve = self.vehicle_navi_curve

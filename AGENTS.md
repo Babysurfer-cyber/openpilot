@@ -36,6 +36,12 @@
   the posted limit plus the saved offset may lower the set speed; that is
   intended, do not "fix" it. Owner decisions.
 
+- 2026-12-25: VehicleNaviAtcReserve (wip, default 0) starts the ATC slowdown for
+  the stock navigation's turns, exits and forks earlier the larger the speed gap
+  is (vehicle_navi_curve.AtcReserve, 1.5 times the curve reserve, aEgo filtered).
+  Owner scope: stock navigation only; the ATC speed, the point it is reached at
+  and the blinker/steering window stay as they are.
+
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
   2 km bar in the place of CarrotNavi's bar, only after CarrotNavi has given no
