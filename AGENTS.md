@@ -69,6 +69,14 @@
   setting changes that. The bend of the road (30 m fit of lines and edges) is never
   raised. modelV2.action stays the model's own; the raised value is
   controlsState.desiredCurvature. In the wip category; not driven on the car yet.
+- 2026-12-25: LanelessCentering (owner request, wip category, default 0 = off) is a new feature, not the removed
+  lane mode: the model's curvature stays the target and controlsd adds a little (at 100 %: 0.15 m/s2 on a straight) toward the lane
+  centre. controls/lib/laneless_centering.py is a port of bin9208's Rust controlsd (centering.rs and
+  centering_strength.rs, identical output) with the same Params names; keep it comparable line by line. Ours is when it
+  may act: carrot/radar_motion/line_object.py (run by DPathRadarD while the setting is above 0) reports vehicles and
+  objects on each lane line, and the pull toward that side is released until 3 s after. A line the detector does not
+  see, or a missing detector (EnableCornerRadar 0), also releases it. CameraYawTrimDeg does not move the SC model; this does.
+  controlsState.laneCenteringAccel is what it adds. Checked on logs and in simulation; not driven on the car yet.
 - 2026-12-24: ScarabDecel (Scarab running next to the steering model for its deceleration request only, PR #234/#235)
   was removed at the owner's request after a trial drive. Do not bring it back. The steering model's own deceleration
   (ModelDecelRatio) and Scarab as a selectable model stay.

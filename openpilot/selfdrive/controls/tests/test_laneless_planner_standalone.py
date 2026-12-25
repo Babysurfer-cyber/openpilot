@@ -18,6 +18,7 @@ import numpy as np
 from opendbc.car.lateral_geometry import LateralGeometry
 from openpilot.selfdrive.selfdrived.vehicle_faults import inhibit_faulted_controls
 from openpilot.selfdrive.controls.lib.lane_change_strength import LaneChangeStrength
+from openpilot.selfdrive.controls.lib.laneless_centering import LanelessCentering
 from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate, lateral_vehicle_parameters
 from openpilot.selfdrive.controls.lib.steer_ratio import resolve_vehicle_model_steer_ratio
 from openpilot.selfdrive.controls.lib.drive_helpers import laneless_curvature_smooth_tau
@@ -170,6 +171,7 @@ def create_controls(settings=None, source=None):
   # Lateral already running: the first-engagement latch is covered by test_wip_lateral_ports.
   control.lateral_started = True
   control.lane_change_strength = LaneChangeStrength()
+  control.laneless_centering = LanelessCentering(control.params)
   return control, namespace["clip_curvature"]
 
 

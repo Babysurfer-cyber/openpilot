@@ -21,6 +21,7 @@ from openpilot.selfdrive.carrot.radar_motion.nose_in import (
   points_from_live_tracks,
 )
 from openpilot.selfdrive.carrot.radar_motion import slow_object
+from openpilot.selfdrive.carrot.radar_motion.line_object import LineObjectDetector, LineSide
 from openpilot.selfdrive.carrot.radar_motion.primary import vision_lead_from_model
 from openpilot.selfdrive.carrot.radar_motion import (
   DPathRadarController,
@@ -37,6 +38,8 @@ NOSE_IN_PARAM = "LowSpeedNoseIn"  # 0 off, 1 shadow (log only), 2 apply (leadTwo
 NOSE_IN_APPLY = 2
 SLOW_OBJECT_PARAM = "SlowObjectAhead"  # 0 off, 1 alert, screen mark and log, 2 also leadTwo
 SLOW_OBJECT_APPLY = 2
+CENTERING_PARAM = "LanelessCentering"  # above 0: watch the lane lines for controlsd
+CENTERING_READ_FRAMES = 20
 MAX_POSE_AGE_S = 0.20
 MAX_POSE_FUTURE_S = 0.05
 EMPTY_LEAD = {
@@ -104,6 +107,10 @@ def _param_int(params: Params, key: str, default: int = 0) -> int:
     return default
 
 
+def _line_object(side: LineSide) -> dict[str, Any]:
+  return {"valid": side.valid, "status": side.status, "moving": side.moving, "dRel": side.d_rel, "outside": side.outside}
+
+
 def _log_nose_in(fields: dict[str, Any]) -> None:
   from openpilot.common.swaglog import cloudlog
   cloudlog.event("nose_in_shadow", **fields)
@@ -123,7 +130,7 @@ class DPathRadarD:
   """Own and publish radarState without importing controls.radard."""
 
   def __init__(self, CP: car.CarParams) -> None:
-    params = Params()
+    params = self._params = Params()
     enable_radar_tracks = effective_radar_track_mode(
       CP.brand,
       CP.radarUnavailable,
@@ -151,6 +158,10 @@ class DPathRadarD:
     self.slow_object = slow_object.SlowObjectDetector() if slow_object_mode >= 1 else None
     self.slow_object_apply = slow_object_mode >= SLOW_OBJECT_APPLY
     self.slow_object_log = _log_slow_object
+    self.line_object = LineObjectDetector()
+    self.line_object_failed = False
+    self._frame = 0
+    self._centering = False
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData) -> None:
     self.radar_state_valid = sm.all_checks()
@@ -225,6 +236,7 @@ class DPathRadarD:
     self.radar_state.leadsRight2 = [with_source(lead) for lead in output.leads_right2]
     self._update_nose_in(time_s, v_ego, sm, rr, output)
     self._update_slow_object(time_s, v_ego, sm, rr, output)
+    self._update_line_objects(time_s, v_ego, sm, rr)
 
   def _update_nose_in(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData, output: Any) -> None:
     """Log low-speed nose-ins; in apply mode publish a held nose as leadTwo."""
@@ -296,6 +308,35 @@ class DPathRadarD:
       try:
         from openpilot.common.swaglog import cloudlog
         cloudlog.exception("slow_object_ahead disabled")
+      except Exception:
+        pass
+
+  def _update_line_objects(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData) -> None:
+    """Publish what is on the lines of our lane; not valid (the default) keeps LanelessCentering from pulling."""
+    if self._frame % CENTERING_READ_FRAMES == 0:
+      self._centering = _param_int(self._params, CENTERING_PARAM) > 0
+      if not self._centering:
+        self.line_object.reset()
+    self._frame += 1
+    if not self._centering or self.line_object_failed:
+      return
+    try:
+      car_state = sm["carState"]
+      left, right = self.line_object.update(
+        time_s=time_s,
+        v_ego=v_ego,
+        points=slow_object.points_from_live_tracks(rr.points),
+        model=sm["modelV2"],
+        blindspot=(bool(car_state.leftBlindspot), bool(car_state.rightBlindspot)),
+      )
+      self.radar_state.lineObjectLeft = _line_object(left)
+      self.radar_state.lineObjectRight = _line_object(right)
+    except Exception:
+      # Never interrupt the radar. Without the detector LanelessCentering stays released.
+      self.line_object_failed = True
+      try:
+        from openpilot.common.swaglog import cloudlog
+        cloudlog.exception("line_object disabled")
       except Exception:
         pass
 

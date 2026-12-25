@@ -729,7 +729,9 @@
             "LowSpeedNoseIn",
             "SlowObjectAhead",
             "FarLeadAccelSuppress",
-            "LaneChangeStrength"
+            "LaneChangeStrength",
+            "LanelessCentering",
+            "LanelessCenteringAuto"
           ]
         }
       ]
@@ -4337,6 +4339,39 @@
       "default": 100,
       "unit": 5,
       "display_unit": "percent"
+    },
+    {
+      "group": "wip",
+      "name": "LanelessCentering",
+      "title": "차선중앙 보정(0%)",
+      "descr": "모델이 한쪽으로 치우쳐 갈 때 차선 중앙으로 살짝 당김. 0: 사용 안 함, 100: 기본(직선에서 최대 횡가속 0.15m/s²), 200: 최대. 처음에는 100 권장.\n차선이 흐려지거나 커브가 급해지면 서서히 놓고, 차선변경·깜빡이·회전·ATC·핸들 조작이 시작되면 빨리 놓음. 약 30km/h 이상에서 작동.\n당기는 쪽 차선 위에 차량이나 장애물이 레이더에 잡히면 놓고, 지나간 뒤 3초 후 다시 작동. 레이더에 안 잡히는 물체는 알 수 없으므로 주의 필요.\n코너레이더 사용이 0이면 차선 위 물체를 볼 수 없어 작동하지 않음. 카메라YAW보정은 0으로 두고 사용. 재시작 없이 적용됨. 실차 검증 전(로그와 시뮬레이션만).",
+      "egroup": "wip",
+      "etitle": "Lane Centering(0%)",
+      "edescr": "Gently pulls the car toward the lane centre when the model holds to one side. 0: off, 100: default (up to 0.15 m/s² on a straight), 200: maximum. Start with 100.\nLets go slowly as lines fade or a curve tightens, and quickly on a lane change, blinker, turn, ATC or driver steering. Works above about 30 km/h.\nLets go while the radar sees a vehicle or an object on the line of the side it pulls to, until 3 s after passing it. It cannot know what the radar does not see: stay alert.\nDoes nothing while Enable Corner radar is 0, because the lines cannot be watched then. Keep Camera YAW Correction at 0. Applies without a restart. Not validated on the vehicle (logs and simulation only).",
+      "cgroup": "wip",
+      "ctitle": "车道居中修正(0%)",
+      "cdescr": "模型偏向一侧时，将车辆轻轻拉回车道中央。0：关闭，100：默认（直道最大横向加速度 0.15m/s²），200：最大。建议先用 100。\n车道线变淡或弯道变急时逐渐放手；变道、转向灯、转弯、ATC 或驾驶员转向开始时迅速放手。约 30km/h 以上工作。\n雷达在拉向一侧的车道线上发现车辆或障碍物时放手，通过 3 秒后恢复。雷达看不到的物体无法判断，请保持注意。\n角雷达设为 0 时无法监视车道线，因此不工作。摄像头 YAW 修正请保持 0。无需重启即可生效。尚未实车验证（仅日志与仿真）。",
+      "min": 0,
+      "max": 200,
+      "default": 0,
+      "unit": 10,
+      "display_unit": "percent"
+    },
+    {
+      "group": "wip",
+      "name": "LanelessCenteringAuto",
+      "title": "차선중앙 보정: 세기 자동(1)",
+      "descr": "0: 차선중앙 보정에 정한 세기를 그대로 사용\n1: 보정 때문에 생기는 핸들 잔떨림을 주행 중에 재서 세기를 50~100% 사이로 맞춤. 차선중앙 보정에 정한 값을 넘지 않음.\n차선중앙 보정이 0이면 작동하지 않음. 재시작 없이 적용됨.",
+      "egroup": "wip",
+      "etitle": "Lane Centering: Automatic Strength(1)",
+      "edescr": "0: use the strength set in Lane Centering as it is.\n1: measure the small wheel shake centering causes while driving and set the strength between 50 and 100 % to suit. Never above the value set in Lane Centering.\nDoes nothing while Lane Centering is 0. Applies without a restart.",
+      "cgroup": "wip",
+      "ctitle": "车道居中修正：自动强度(1)",
+      "cdescr": "0：直接使用车道居中修正设定的强度\n1：行驶中测量修正造成的方向盘细微抖动，将强度自动调整到 50~100% 之间，不会超过车道居中修正的设定值。\n车道居中修正为 0 时不工作。无需重启即可生效。",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "unit": 1
     }
   ]
 }
