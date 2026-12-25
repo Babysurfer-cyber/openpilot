@@ -10,6 +10,7 @@ import pytest
 from openpilot.cereal import car, log
 from openpilot.selfdrive.controls.lib.lane_change_strength import (GAIN_RATE, MAX_LAT_ACCEL, MAX_STRENGTH, ROAD_WEIGHTS,
                                                                    LaneChangeStrength, road_curvature)
+from openpilot.selfdrive.controls.lib.laneless_centering import LanelessCentering
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 STARTING = log.LaneChangeState.laneChangeStarting
@@ -139,7 +140,7 @@ def test_without_usable_lines_the_model_is_followed(broken):
   assert outputs[-1] == pytest.approx(.0021, abs=1e-7)
 
 
-def run_controlsd(setting, *, lat_active=True, steering=False, frames=100, part=.5):
+def run_controlsd(setting, *, lat_active=True, steering=False, frames=100, part=.5, stored=None, messages=None):
   """The production state_control with real messages; everything around the lateral target is replaced."""
   path = Path(__file__).parents[1] / "controlsd.py"
   tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -157,8 +158,8 @@ def run_controlsd(setting, *, lat_active=True, steering=False, frames=100, part=
   }
   exec(compile(tree, str(path), "exec"), namespace)
   controls = namespace["Controls"].__new__(namespace["Controls"])
-  stored = {"LaneChangeStrength": setting}
-  controls.params = SimpleNamespace(get_float=lambda _: 0., get_bool=lambda _: False, get_int=lambda key: stored[key])
+  stored = {"LaneChangeStrength": setting, **(stored or {})}
+  controls.params = SimpleNamespace(get_float=lambda _: 0., get_bool=lambda _: False, get_int=lambda key: stored.get(key, 0))
   controls.CP = SimpleNamespace(brand="hyundai", minSteerSpeed=0., openpilotLongitudinalControl=True,
                                 lateralTuning=SimpleNamespace(which=lambda: "none"))
   controls.CI = SimpleNamespace(get_pid_accel_limits=lambda *_: (-3., 2.))
@@ -171,15 +172,19 @@ def run_controlsd(setting, *, lat_active=True, steering=False, frames=100, part=
   controls.steer_limited_by_controls, controls.lateral_started = False, True
   controls.curvature = controls.desired_curvature = 0.
   controls.lane_change_strength, controls.lane_change_strength_setting = LaneChangeStrength(), 1.
+  controls.laneless_centering = LanelessCentering(controls.params)
 
   class SubMaster(dict):
-    frame, updated, recv_frame = 0, {"modelV2": True}, {"longitudinalPlan": 0}
+    frame, updated, recv_frame = 0, {"modelV2": True}, {"longitudinalPlan": 0, "modelV2": 0, "radarState": 0}
   controls.sm = SubMaster(
     carState=car.CarState.new_message(vEgo=V, gearShifter="drive", latEnabled=lat_active, steeringPressed=steering),
     liveParameters=SimpleNamespace(stiffnessFactor=1., steerRatio=15., angleOffsetDeg=0., roll=0.), longitudinalPlan=None,
     modelV2=model(part / V ** 2), selfdriveState=SimpleNamespace(enabled=True, active=True), onroadEvents=[], radarState=None)
+  controls.sm.update(messages or {})
   for frame in range(frames):
     controls.sm.frame, controls.sm.updated = frame, {"modelV2": frame % 5 == 0}
+    if frame % 5 == 0:
+      controls.sm.recv_frame.update(modelV2=frame, radarState=frame)
     controls.state_control()
   return followed[-1] * V ** 2
 

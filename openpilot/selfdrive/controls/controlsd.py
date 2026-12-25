@@ -17,6 +17,7 @@ from opendbc.car.vehicle_model import VehicleModel
 
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature, laneless_curvature_smooth_tau
 from openpilot.selfdrive.controls.lib.lane_change_strength import LaneChangeStrength
+from openpilot.selfdrive.controls.lib.laneless_centering import LanelessCentering
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl, MIN_LATERAL_CONTROL_SPEED
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -64,6 +65,7 @@ class Controls:
     self.lateral_started = False
     self.lane_change_strength = LaneChangeStrength()
     self.lane_change_strength_setting = self.params.get_int("LaneChangeStrength") * 0.01
+    self.laneless_centering = LanelessCentering(self.params)
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -197,14 +199,18 @@ class Controls:
 
     if self.sm.frame % 50 == 0:
       self.lane_change_strength_setting = self.params.get_int("LaneChangeStrength") * 0.01
+      self.laneless_centering.read_settings()
     if not CC.latActive:
       new_desired_curvature = self.curvature
       self.lane_change_strength.reset()
+      self.laneless_centering.reset()
     else:
       # carrot-wip 4e9f9869a: damp low-speed (<30 km/h) straight-road wobble; 0.1 s above 30 km/h and in turns.
       # LaneChangeStrength (owner setting): a stronger lane change than the model asks for, 100% = the model's own.
       target_curvature = self.lane_change_strength.update(model_v2, self.sm.updated['modelV2'], CS.vEgo, CS.steeringPressed,
                                                           self.lane_change_strength_setting)
+      # LanelessCentering (owner setting, 0 = off): a small pull toward the lane centre on top of the model's steering.
+      target_curvature += self.laneless_centering.update(self.sm, CS, self.desired_curvature, self.curvature)
       laneless_tau = laneless_curvature_smooth_tau(CS.vEgo, target_curvature, self.desired_curvature)
       new_desired_curvature = smooth_value(target_curvature, self.desired_curvature, laneless_tau)
 
@@ -335,6 +341,7 @@ class Controls:
     cs.longitudinalPlanMonoTime = self.sm.logMonoTime['longitudinalPlan']
     cs.lateralPlanMonoTime = self.sm.logMonoTime['modelV2']
     cs.desiredCurvature = self.desired_curvature
+    cs.laneCenteringAccel = float(self.laneless_centering.accel)
     cs.longControlState = self.LoC.long_control_state
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)

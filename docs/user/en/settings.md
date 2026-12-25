@@ -117,7 +117,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **197 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **199 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -126,7 +126,7 @@ The ms-xy1.0 `carrot_settings.json` has **197 parameters**, all shown in the men
 | Vehicle & Hardware | 22 | Hyundai·Kia, Indicator Control, CANFD·HDA, Radar, Camera & Chimes, Vehicle Aux, Device Hardware |
 | Display | 31 | On-screen Info, Path Display, Brightness & View, External HUD |
 | System | 9 | Record & Power, Camera, Network & Map, Sound, Software |
-| wip | 9 | Under test |
+| wip | 12 | Under test |
 
 ## ATC · Auto Turn
 
@@ -532,6 +532,20 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `SlowObjectAhead` | Slow object in my lane | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | Predictive acceleration limit | 0 | 0~3 (±1) |
 |  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
+|  | `LanelessCentering` | Lane Centering | 0 | 0~200 (±10) |
+|  | `LanelessCenteringAuto` | Lane Centering: Automatic Strength | 1 | 0~1 (±1) |
+
+### `LanelessCentering` — lane centering
+
+Adds a small correction to the model's steering that pulls the car toward the lane centre when the driving model holds to one side. The default `0` is off. Start with `100` on a quiet road. No restart is needed.
+
+- On a straight the correction is at most 0.15 m/s² of lateral acceleration at `100`. `200` pulls up to twice as hard but also shakes the wheel more.
+- It works above about 30 km/h. It lets go slowly as lines fade or a curve tightens, and quickly when a lane change, a blinker, an intersection turn, ATC or driver steering begins.
+- While the radar sees a vehicle or an object standing or driving on the line of the side it pulls to, it lets go, and pulls again only 3 seconds after passing it. The median barrier on the left is recognised as a wall and does not count.
+- It cannot know about objects the radar does not see, such as traffic cones, people or low objects. Where the model moves aside a little for one, the correction may pull back toward the centre: keep your hands on the wheel and watch.
+- With `LanelessCenteringAuto` at `1` it measures the small wheel shake it causes while driving and sets its strength between 50 and 100 %. `LanelessCentering` is then the upper limit.
+- It does nothing while `EnableCornerRadar` is `0`, because the lines cannot be watched then. Keep `CameraYawTrimDeg` at `0`.
+- Checked on logs and in simulation only, not on the car yet.
 
 ## Signal Assistance Mode (Trial)
 

@@ -744,6 +744,17 @@ struct RadarState @0x9a185389d6fdd05f {
   leadsCutIn @21 : List(LeadData);
   leadCutInRisk @22 : LeadData;
   slowObject @23 :SlowObject;
+  lineObjectLeft @24 :LineObject;
+  lineObjectRight @25 :LineObject;
+
+  # A vehicle or an object on a line of the ego lane (LanelessCentering setting): no pull toward that side.
+  struct LineObject {
+    valid @0 :Bool;      # the detector runs and sees this line
+    status @1 :Bool;     # something is on it, or was within the last 3 s
+    moving @2 :Bool;
+    dRel @3 :Float32;    # m, of the last detection
+    outside @4 :Float32; # m from the line to the radar point, positive outside the lane
+  }
 
   # A slow moving object in the ego lane that only the radars see (SlowObjectAhead setting).
   struct SlowObject {
@@ -887,6 +898,7 @@ struct ControlsState @0x97ff69c53601abf1 {
   forceDecel @51 :Bool;
 
   activeLaneLine @67 : Bool;
+  laneCenteringAccel @68 :Float32;  # m/s2 LanelessCentering adds to the model's steering, positive to the right
 
   lateralControlState :union {
     pidState @53 :LateralPIDState;
