@@ -49,6 +49,9 @@ Modes (AutoOvertake param, overtake_mode()): 0 off, 1 automatic overtake and aut
     in the adjacent lane, a car approaching from beyond the EV6's 20 m display range, a short time-to-contact, or
     rear data that cannot report a clear lane blocks; a new rear risk before the line aborts an automatic change.
     The front corner distance (left/rightLongDist) closer than the front gap blocks too.
+  * Acceleration limit (accel_state, overtake_accel.py): raised from the left signal on and, in lane 1, until the lane-2
+    cars are passed or the return is signaled, at most PASS_ACCEL_MAX_S (_update_passing; owner decision: ending it on
+    arrival left the overtaken car beside ego for longer). An overtake that does not end in general lane 1 ends it.
   * Mode 1 return speed: no lane-2 car within RIGHT_LANE_SLOW_SCAN_M at or below cruise - 5 km/h (the set speed,
     not ego speed). Without a valid set speed, or with a front-right corner object the radar does not track (its
     speed is unknown), the return waits.
@@ -96,7 +99,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERAT
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneConfidence, LaneLayout, LaneNumber
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import BusLaneMonitor, LanePosition, line_is_dashed
 from openpilot.selfdrive.controls.lib.desire_lib.lane_sides import LEFT, RIGHT, LaneSides
-from openpilot.selfdrive.controls.lib.desire_lib.rear_side import RearSideMonitor
+from openpilot.selfdrive.controls.lib.desire_lib.rear_side import REAR_SAT_M, RearSideMonitor
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import side_bsd_data_valid
 
 LaneChangeState = log.LaneChangeState
@@ -137,11 +140,13 @@ LANE1_MIN_S = 5.0
 PASS_MARGIN_M = 14.0
 TARGET_LENGTH_M = 5.0
 REAR_PASSED_M = TARGET_LENGTH_M + PASS_MARGIN_M   # a lane-2 car at least this far behind ego
-REAR_CLEARANCE_M = 20.0        # keep the existing close-rear safety threshold independent of pass evidence
+REAR_CLEARANCE_M = REAR_SAT_M   # 19.9/20.0 m: the display's end, the car is 20 m behind or farther (owner decision)
 REAR_NEAR_HOLD_S = 2.0          # a lane-2 car closer than REAR_CLEARANCE_M blocks the return at least this long
 REAR_MIN_DIST_M = 0.1           # display corner radar: 0 m means nothing detected
 REAR_CONFIRM_TIMEOUT_S = 60.0   # in lane 1 this long without a car measured 19 m behind: stop waiting for one
 RIGHT_LANE_SLOW_SCAN_M = 100.0
+PASS_ACCEL_MAX_S = 20.0         # the raised acceleration limit goes on in lane 1 while passing, at most this long
+PASS_OVER_S = 1.0               # ... and ends once no lane-2 car is left to pass for this long
 
 COOLDOWN_S = 10.0
 
@@ -435,6 +440,8 @@ class AutoOvertake:
     self.rear_distance = 0.0
     self.passed = False
     self.lane1_timer = 0.0
+    self.pass_accel_timer = 0.0      # after an automatic overtake reached lane 1: raised acceleration limit left
+    self.pass_over_timer = 0.0       # no lane-2 car left to pass this long
 
     self.bsd_hold = {"left": 0.0, "right": 0.0}
     self.rear = {"left": RearSideMonitor("left"), "right": RearSideMonitor("right")}
@@ -467,6 +474,11 @@ class AutoOvertake:
     return DISPLAY[self.state]
 
   @property
+  def _passing_in_lane1(self) -> bool:
+    """In lane 1 after an automatic overtake, not past the lane-2 cars yet (_update_passing)."""
+    return self.state in (OvertakeState.PASSING, OvertakeState.RETURN_WAIT) and self.pass_accel_timer > 0.0
+
+  @property
   def accel_state(self) -> int:
     """Longitudinal permission, not the HUD state (which also shows held requests as 2)."""
     if self.mode == MODE_APPROVAL:
@@ -476,9 +488,11 @@ class AutoOvertake:
       if (self.state == OvertakeState.SIGNAL_LEFT and self.approval.approved
           and self.lamp_confirmed and self.request == self.lamp == BLINKER_LEFT):
         return OVERTAKE_ACCEL_ACTIVE
+      if self._passing_in_lane1:
+        return OVERTAKE_ACCEL_ACTIVE   # the approved overtake goes on until the lane-2 cars are passed
       # Waiting, held, withdrawing, right-return or cancelled: do not carry a previous boost into an unapproved request.
       return OVERTAKE_ACCEL_INHIBIT
-    if self.mode == MODE_AUTO and self.state in (OvertakeState.SIGNAL_LEFT, OvertakeState.CHANGING_LEFT, OvertakeState.PASSING):
+    if self.mode == MODE_AUTO and (self.state in (OvertakeState.SIGNAL_LEFT, OvertakeState.CHANGING_LEFT) or self._passing_in_lane1):
       return OVERTAKE_ACCEL_ACTIVE
     return OVERTAKE_ACCEL_IDLE
 
@@ -576,6 +590,9 @@ class AutoOvertake:
     self.passed = False
     self.lane1_timer = 0.0
 
+  def _end_passing(self):
+    self.pass_accel_timer = self.pass_over_timer = 0.0
+
   def cancel(self, reason: str, cooldown: bool = True):
     if self.state != OvertakeState.IDLE:
       # IDLE shows no debug line: record why a visible sequence ended, once (DesireHelper logs it last).
@@ -587,6 +604,7 @@ class AutoOvertake:
     self.session = None
     self.lane_lost_timer = 0.0
     self._reset_target()
+    self._end_passing()
     self._set_state(OvertakeState.IDLE, reason)
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
@@ -812,12 +830,14 @@ class AutoOvertake:
     """Any lane-2 car measured REAR_PASSED_M behind confirms the pass; the radar does not identify the car.
 
     Some display-radar streams stop reporting a car before 20 m. Accept pass evidence at 19 m,
-    but keep the separate 20 m near-car return block. A lane-2 car seen closer than 20 m blocks return for
-    REAR_NEAR_HOLD_S. BSD, the lane-2 front gap and the slow-car check still apply on every frame.
+    but keep the separate near-car return block: a lane-2 car measured closer than REAR_CLEARANCE_M blocks the return
+    for REAR_NEAR_HOLD_S. The display ends at 19.9/20.0 m, so both values mean 20 m or farther (at every logged return
+    of the driver it showed 19.9). A car that appears there from far behind is blocked by rear_side.RearSideMonitor.
+    BSD, the lane-2 front gap and the slow-car check still apply on every frame.
 
     The overtaken car may never be measured (it left the highway, or the display radar missed it). After
     REAR_CONFIRM_TIMEOUT_S in lane 1 the 19 m confirmation is waived; a lane-2 car actually measured closer than
-    20 m behind still blocks the return.
+    REAR_CLEARANCE_M behind still blocks the return.
     """
     if not carstate.rightRearRadarValid:
       self.rear_distance = 0.0
@@ -866,6 +886,20 @@ class AutoOvertake:
     if speeds and slowest <= v_cruise_kph - RETURN_SLOWER_THAN_CRUISE_KPH + SPEED_EPS_KPH:
       return False, "slow car in lane 2"
     return True, "lane 2 speed ok" if speeds else "lane 2 empty"
+
+  def _update_passing(self, carstate, radarState):
+    """How long the raised acceleration limit goes on in lane 1. It ends for good PASS_OVER_S after the last lane-2 car
+    that keeps the return waiting (too slow ahead, beside, closer than REAR_CLEARANCE_M behind), after
+    PASS_ACCEL_MAX_S, or when the return is signaled. Only the limit: speed and distance control stay as they are."""
+    if self.pass_accel_timer <= 0.0:
+      return
+    self.pass_accel_timer = max(0.0, self.pass_accel_timer - DT_MDL)
+    behind = rear_right_distance(carstate) if carstate.rightRearRadarValid else 0.0
+    to_pass = (not self._return_speed(carstate, radarState)[0] or self.bsd_hold["right"] > 0.0
+               or 0.0 < behind < REAR_CLEARANCE_M)
+    self.pass_over_timer = 0.0 if to_pass else self.pass_over_timer + DT_MDL
+    if self.pass_over_timer >= PASS_OVER_S or self.state not in (OvertakeState.PASSING, OvertakeState.RETURN_WAIT):
+      self._end_passing()
 
   def _return_lane_safe(self, carstate, radarState, carrotMan, check_lane: bool = True) -> tuple[bool, str]:
     if check_lane and not self._in_target_lane():
@@ -1292,6 +1326,7 @@ class AutoOvertake:
       result = self._changing(BLINKER_LEFT, fsm_state)
       if result == "done":
         self._reset_target()  # only evidence measured from lane 1 counts
+        self.pass_accel_timer, self.pass_over_timer = PASS_ACCEL_MAX_S, 0.0
         if self.mode == MODE_APPROVAL:
           if self.session.lane1_return:
             self._set_state(OvertakeState.RETURN_WAIT, "overtaken, return check")
@@ -1304,6 +1339,7 @@ class AutoOvertake:
       return
 
     # ── in lane 1 ──
+    self._update_passing(carstate, radarState)
     if self._atc_holds_side(carrotMan, "right"):
       self.cancel("ATC exit has priority")
       return

@@ -1280,8 +1280,10 @@ def test_mode2_completion_restores_white_lanes_and_no_lamp(monkeypatch):
   assert rig.run_until(S.CHANGING_LEFT, 0.5)
   finish_left(rig)
   assert rig.run_until(S.RETURN_WAIT, 3.0)
-  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_ACTIVE    # passing goes on in lane 1 ...
   assert rig.helper.atc_blinker == 0 and rig.helper.lane_change_state == LCS.off
+  rig.step(frames(ovt_module.PASS_OVER_S) + 1)
+  assert rig.helper.auto_overtake_accel_state == OVERTAKE_ACCEL_INHIBIT   # ... until no lane-2 car is left to pass
   awaiting_right(rig)                 # the return asks again: no lamp until the right press
   press_once(rig, 'right')
   assert rig.run_until(S.CHANGING_RIGHT, 0.5)
