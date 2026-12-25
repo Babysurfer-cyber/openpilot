@@ -154,10 +154,16 @@ def test_in_the_bus_lane_is_refused(rig):
 
 
 def test_general_lane_3_or_more_is_refused(rig):
-  # physical 4+: general 3+ with or without a bus-only lane
+  # physical 4+: general 3+ with or without a bus-only lane. The estimate tells "3 or more" only.
   place(rig, P4)
   never_arms(rig)
-  assert rig.ovt.lanes.general_lane_min >= 3 and rig.ovt.lanes.start_block_reason() == "general lane 3+"
+  assert rig.ovt.lanes.physical_lane_min >= 3 and rig.ovt.lanes.start_block_reason() == "bus lane layout unknown"
+
+
+def test_general_lane_3_or_more_is_told_by_the_camera_rules_alone():
+  feed = Feed()
+  feed.road(P4)
+  assert feed.tick(4.0).general_lane_min >= 3 and feed.lanes.start_block_reason() == "general lane 3+"
 
 
 def test_physical_3_without_a_tracked_bus_lane_is_refused(rig):

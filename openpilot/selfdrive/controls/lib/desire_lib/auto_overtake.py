@@ -26,6 +26,9 @@ General lanes (lane_number.LaneNumber; whether a bus-only lane counts follows th
 never counts it, APPLY counts it only once bus_lane_schedule confirms it closed):
   * An overtake starts only in general lane 2 with HIGH confidence. General lane 1, general lane 3+, an unknown lane
     number or bus-lane layout, a lane count mismatch and a single general lane are all refused.
+  * The number comes from the lane estimate shared with ATC (LaneSides, DesireHelper.lane_context): short dips of a
+    line probability no longer lose it. Whether there is a lane beside ego is still the camera's view of the moment
+    (_lane_exists), which the estimate can only deny.
   * The start records an OvertakeSession: general lane 2, its physical lane, the lane layout (bus-only lane, map
     lane count) and the bus-only lane's operation, both as numbered and as scheduled. The left change must end in
     general lane 1 = that physical lane - 1 of the same layout; passing and the return run only while the estimate
@@ -87,6 +90,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.constants import (BLINKER_NONE,
 from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import OPERATION_TEXT, BusOperation
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import BusLane, LaneConfidence, LaneLayout, LaneNumber
 from openpilot.selfdrive.controls.lib.desire_lib.lane_position import BusLaneMonitor, LanePosition, line_is_dashed
+from openpilot.selfdrive.controls.lib.desire_lib.lane_sides import LEFT, RIGHT, LaneSides
 from openpilot.selfdrive.controls.lib.desire_lib.rear_side import RearSideMonitor
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import side_bsd_data_valid
 
@@ -381,6 +385,7 @@ class AutoOvertake:
   def __init__(self) -> None:
     self.lane = LanePosition()
     self.lanes = LaneNumber()
+    self.sides: LaneSides | None = None   # the shared lane estimate (DesireHelper.lane_context), read only
     self.bus_lane = BusLaneMonitor()
     self.session: OvertakeSession | None = None
     self.session_bus_operation = BusOperation.UNKNOWN   # the last scheduled operation seen during the session
@@ -600,6 +605,14 @@ class AutoOvertake:
     v_cruise = _finite(getattr(carstate, "vCruise", math.nan))
     return v_cruise if V_CRUISE_MIN_KPH <= v_cruise <= V_CRUISE_MAX_KPH else math.nan
 
+  def _lane_exists(self, direction: int) -> bool:
+    """A real lane beside ego in the camera's view of this moment. The shared estimate can only deny it: it lags where
+    a lane ends (lane_sides), so it never stands in for a lane the camera does not show."""
+    left = direction == BLINKER_LEFT
+    if self.sides is not None and self.sides.exists(LEFT if left else RIGHT) is False:
+      return False
+    return self.lane.left_lane_exists if left else self.lane.right_lane_exists
+
   def _side_safe(self, carstate, radarState, direction: int, check_lane: bool = True) -> tuple[bool, str]:
     """check_lane False: only the cars (BSD, rear side, front gap), not the camera's view of the lane."""
     side = "left" if direction == BLINKER_LEFT else "right"
@@ -608,12 +621,12 @@ class AutoOvertake:
     if not side_bsd_data_valid(carstate, side):
       return False, f"{side} BSD data unavailable"
     if direction == BLINKER_LEFT:
-      if check_lane and not self.lane.left_lane_exists:
+      if check_lane and not self._lane_exists(direction):
         return False, "no lane 1"
       line = carstate.leftLaneLine
       leads = adjacent_lane_leads(radarState.leadsLeft)
     else:
-      if check_lane and not self.lane.right_lane_exists:
+      if check_lane and not self._lane_exists(direction):
         return False, "no lane 2"
       line = carstate.rightLaneLine
       leads = adjacent_lane_leads(radarState.leadsRight)
@@ -730,7 +743,7 @@ class AutoOvertake:
       if lanes.confidence == LaneConfidence.HIGH or self._session_lane_shown():
         return ""
       return "lane number not confirmed"
-    if lanes.physical_lane_min >= 3 and self.lane.left_lane_exists:
+    if lanes.physical_lane_min >= 3 and self._lane_exists(BLINKER_LEFT):
       return ""
     if lanes.bus_lane == BusLane.UNKNOWN:
       return "bus lane layout unknown"
@@ -1038,12 +1051,14 @@ class AutoOvertake:
   def update(self, *, carstate, modeldata, radarState, carrotMan, lateral_active: bool, enabled: bool,
              need_torque: int, lane_change_delay: float, driver_lever: bool, fsm_state, fsm_direction,
              crossing_window_open: bool = True, bus_operation: BusOperation = BusOperation.UNKNOWN,
-             apply_schedule: bool = False, mode: int = MODE_AUTO):
+             apply_schedule: bool = False, mode: int = MODE_AUTO, sides: LaneSides | None = None):
     """crossing_window_open: DesireHelper can still abort the executing lane change before the line (its BSD abort
     window). Without it a blue line seen mid-change is the far line of the target lane, never the crossed one.
     bus_operation / apply_schedule: bus_lane_schedule's answer and whether the general lanes are numbered with it.
-    mode: overtake_mode(AutoOvertake); a change while active ends the sequence and any pending approval."""
+    mode: overtake_mode(AutoOvertake); a change while active ends the sequence and any pending approval.
+    sides: the lane estimate ATC uses, already updated with this frame; None keeps the camera rules alone."""
     self.approval.track(carstate)   # every frame: a press that began before the request must never approve it
+    self.sides = sides
     self.request = self.lamp = BLINKER_NONE
     self.start_allowed = False
     self.awaiting_approval = False
@@ -1092,7 +1107,7 @@ class AutoOvertake:
     self._update_rear(carstate)
     self.lane.update(modeldata, carstate.leftLaneLine)
     self.lanes.update(self.lane, modeldata, carstate, fsm_state, fsm_direction, bus_operation=bus_operation,
-                      apply_schedule=apply_schedule)
+                      apply_schedule=apply_schedule, sides=sides)
     self._update_return_check()
     self._log_session_operation()
 

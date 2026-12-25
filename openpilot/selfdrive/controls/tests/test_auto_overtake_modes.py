@@ -532,7 +532,7 @@ def test_mode1_still_refuses_general_lane_3(monkeypatch):
   rig = Rig(monkeypatch)
   place(rig, P4)
   assert not rig.run_until(S.ARMED, 12.0)
-  assert rig.ovt.lanes.start_block_reason() == "general lane 3+"
+  assert rig.ovt.lanes.physical_lane_min >= 3 and rig.ovt.lanes.start_block_reason() == "bus lane layout unknown"
 
 
 def test_mode2_overtake_from_lane3_has_no_return(monkeypatch):
@@ -707,14 +707,32 @@ def test_mode2_lane1_evaluation_is_logged_on_change_not_every_frame(monkeypatch)
 # ───────────────────────── mode 2: waiting through a dropout ─────────────────────────
 
 def far_left_dip(rig, on=True):
-  """The model's far-left line probability dips (drive logs: 0.10-0.43 for 0.05-0.45 s): the estimate drops out."""
+  """The model's far-left line probability dips (drive logs: 0.10-0.43 for 0.05-0.45 s)."""
   rig.model.laneLineProbs = [.2 if on else .95, .95, .95, .95]
+
+
+def estimate_dropout(rig, on=True):
+  """No valid OEM line data: the line color, and with it the bus-lane layout and the general lane, is unknown."""
+  rig.state.laneLineInfoValid = not on
+
+
+def test_mode2_a_short_far_left_dip_keeps_the_request_and_the_lane_number(monkeypatch):
+  rig = mode2(monkeypatch)
+  awaiting_left(rig)
+  far_left_dip(rig)
+  for _ in range(2):                # the camera's 1 s average still shows lane 1
+    rig.step()
+    assert rig.ovt.lanes.general_lane == 2 and rig.ovt.lanes.confidence == ln.LaneConfidence.HIGH
+    assert rig.ovt.state == S.SIGNAL_LEFT and rig.ovt.awaiting_approval
+  rig.step(frames(0.4))             # it does not any more: the number stays, the start is held
+  assert rig.ovt.lanes.general_lane == 2 and rig.ovt.state == S.SIGNAL_LEFT
+  assert not rig.ovt.awaiting_approval and not rig.ovt.start_allowed
 
 
 def test_mode2_estimate_dropout_holds_the_start_but_keeps_the_request(monkeypatch):
   rig = mode2(monkeypatch)
   awaiting_left(rig)
-  far_left_dip(rig)
+  estimate_dropout(rig)
   torque(rig, 'left')               # the driver presses during the dropout: it approves nothing, nothing is lit
   for _ in range(frames(0.5)):
     rig.step()
@@ -722,7 +740,7 @@ def test_mode2_estimate_dropout_holds_the_start_but_keeps_the_request(monkeypatc
     assert not rig.ovt.start_allowed and not rig.ovt.torque_approved
     lamp_off_while_waiting(rig, 'left')
   assert rig.ovt.lanes.general_lane == 0           # the estimate really dropped out
-  far_left_dip(rig, False)
+  estimate_dropout(rig, False)
   torque(rig, None)
   for _ in range(frames(1.5)):
     rig.step()
@@ -740,7 +758,7 @@ def test_mode2_estimate_dropout_holds_the_start_but_keeps_the_request(monkeypatc
 def test_mode2_dropout_longer_than_the_hold_ends_the_request(monkeypatch):
   rig = mode2(monkeypatch)
   awaiting_left(rig)
-  far_left_dip(rig)
+  estimate_dropout(rig)
   cancels = []
   for i in range(frames(3.0)):
     rig.step()
@@ -1185,7 +1203,7 @@ def test_mode2_a_held_check_after_the_approval_withdraws_it(monkeypatch, cause, 
   if cause == "solid line":
     rig.state.leftLaneLine = WHITE_SOLID
   else:
-    far_left_dip(rig)
+    estimate_dropout(rig)
   set_lamp(rig, 'left', True)          # the lamp lights on the same frame: the check still wins
   rig.lamp_follows_request = True
   for _ in range(frames(0.6)):
@@ -1199,7 +1217,7 @@ def test_mode2_a_held_check_after_the_approval_withdraws_it(monkeypatch, cause, 
   lamp_off_while_waiting(rig, 'left')
   # the request is shown again once the check passes; a new press is needed
   rig.state.leftLaneLine = WHITE_DASHED
-  far_left_dip(rig, False)
+  estimate_dropout(rig, False)
   for _ in range(frames(1.5)):
     rig.step()
     if rig.ovt.awaiting_approval:

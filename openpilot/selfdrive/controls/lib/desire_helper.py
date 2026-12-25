@@ -895,7 +895,7 @@ class DesireHelper:
         fsm_state=previous_lane_change_state, fsm_direction=self.lane_change_direction,
         crossing_window_open=bool(self.bsd_abort_allowed
                                   and previous_lane_change_state == LaneChangeState.laneChangeStarting),
-        bus_operation=self.bus_operation, apply_schedule=apply_schedule,
+        bus_operation=self.bus_operation, apply_schedule=apply_schedule, sides=self.lane_context.sides,
       )
     except Exception:
       traceback.print_exc()

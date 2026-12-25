@@ -14,8 +14,8 @@ Bus-only lane and its operating hours (bus_lane_schedule.BusLaneSchedule, BusLan
 
 Sources (vehicle CAN + camera), every one of them display/decision input only:
   * driving model (camera), through LanePosition: the ego lane, one neighbor lane per side and the road edges.
-  * LaneSides (ATC's LaneContext only): the probability of each number of lanes left and right of ego, from the same
-    camera data, the OEM lines and the map count. The automatic overtake's own LaneNumber runs without it.
+  * LaneSides: the probability of each number of lanes left and right of ego, from the same camera data, the OEM
+    lines and the map count. ATC's LaneContext runs it; the automatic overtake's own LaneNumber reads the same one.
   * OEM front camera (carState.leftLaneLine / rightLaneLine, laneLineInfoValid): color and type of the two ego lines.
     On a Korean expressway the bus-only lane is lane 1 and its boundary with lane 2 is painted blue.
   * stock navigation 0x4B4 MAP_LANE_COUNT (carState.vehicleNaviMapLaneCount / Valid): the map's lane count.
@@ -42,7 +42,10 @@ Bus-only lane:
   PRESENT  (position 1) physical 2 with a blue ego-left line (within BLUE_HOLD_S), or physical 1 with a blue
            ego-right line (ego is in the bus-only lane).
   ABSENT   physical 2 with a white ego-left line, or physical 1 with a white ego-right line, and no blue ego line
-           within BLUE_HOLD_S. A white line read as yellow for less than YELLOW_FLICKER_S stays white.
+           within BLUE_HOLD_S. A white line read as yellow for less than YELLOW_FLICKER_S stays white. In physical 1
+           the camera can read the dashed white line on the right as yellow for much longer (up to 35 s in the logs,
+           16 % of the highway time): there ABSENT stands for LANE1_NO_BUS_HOLD_S after the last white reading of the
+           line between lanes 1 and 2, from either side of it, until a blue line is seen.
   UNKNOWN  anything else. A general lane number is then unknown: nothing guesses it.
 
 general lane = physical lane - 1 with an excluded bus-only lane at physical 1, = physical lane without one or with
@@ -91,6 +94,7 @@ BUS_EVIDENCE_MAX_AGE_S = 300.0   # a tracked bus-only lane is at most this old (
 MAP_LANE_COUNT_RANGE = (1, 14)
 RENUMBER_HOLD_S = 10.0           # a general number changed by the schedule alone: no start for this long
 YELLOW_FLICKER_S = LANE1_LINE_CONFIRM_S  # a white line read as yellow for less than this is still the white line
+LANE1_NO_BUS_HOLD_S = 60.0       # in lane 1: "no bus-only lane" stands this long after the last white reading
 ATC_GATE_DROPOUT_HOLD_S = 1.0    # ATC lane gate: an estimate dropout keeps the previous judgment this long
 ATC_GATE_UNKNOWN_REASON = "lane beside ego unknown"
 ATC_GATE_DROPOUT_REASONS = (ATC_GATE_UNKNOWN_REASON,)
@@ -199,6 +203,8 @@ class LaneNumber:
     self._right_blue_hold = 0.0
     self._left_white_age = math.inf   # time since the ego line was last read white
     self._right_white_age = math.inf
+    self._no_bus_age = math.inf       # time since physical 1 or 2 showed no bus-only lane; a blue line ends it
+    self._info_gap = 0.0              # time without valid OEM line data
     self._bus_seen_t = -math.inf      # last frame with physical 2 and a blue ego-left line
     self._stable_timer = 0.0
     self._last_key: tuple[int, int, BusLane, int, int] | None = None
@@ -294,7 +300,7 @@ class LaneNumber:
              sides: LaneSides | None = None) -> None:
     """lane: the LanePosition already updated with this frame. bus_operation: BusLaneSchedule's answer.
     apply_schedule: number with it (APPLY); otherwise a bus-only lane is always excluded (SHADOW).
-    sides: LaneSides already updated with this frame; None keeps the camera rules alone (auto overtake)."""
+    sides: LaneSides already updated with this frame; None keeps the camera rules alone."""
     self._t += DT_MDL
     self.bus_operation = bus_operation
     self.schedule_applied = apply_schedule
@@ -322,17 +328,23 @@ class LaneNumber:
     by_camera = numbered == camera and camera in (1, 2)
     physical, source = numbered, ("" if not numbered else "camera" if by_camera else "estimated")
     bus, position, in_bus = BusLane.UNKNOWN, 0, False
+    no_bus = no_blue and (white_right if numbered == 1 else white_left)
+    self._info_gap = 0.0 if info_valid else self._info_gap + DT_MDL
+    if not no_blue or self._info_gap > YELLOW_FLICKER_S:
+      self._no_bus_age = math.inf
+    else:
+      self._no_bus_age = 0.0 if no_bus and numbered in (1, 2) else self._no_bus_age + DT_MDL
     if numbered == 1:
       if self._right_blue_hold > 0.0 and self._left_blue_hold <= 0.0:
         bus, position, in_bus = BusLane.PRESENT, 1, True
-      elif white_right and no_blue:
+      elif no_bus or info_valid and self._no_bus_age <= LANE1_NO_BUS_HOLD_S:
         bus = BusLane.ABSENT
     elif numbered == 2:
       if self._left_blue_hold > 0.0 and self._right_blue_hold <= 0.0:
         bus, position = BusLane.PRESENT, 1
         if line_is_blue(left_line):
           self._bus_seen_t = self._t
-      elif white_left and no_blue:
+      elif no_bus:
         bus = BusLane.ABSENT
 
     self._follow_lane_change(modeldata, fsm_state, fsm_direction)
@@ -540,8 +552,8 @@ class LaneContext:
 
   sides  LaneSides: whether a lane exists on each side. The ATC lane gate judges with it.
   lanes  LaneNumber: physical lane, bus-only lane and its operation, numbered with the estimate of sides.
-  The general-lane-2 rule of the automatic overtake is not applied to ATC, and the overtake keeps its own LaneNumber
-  without the estimate. The LanePosition here uses lane_min_width(): 2.5 m off the highway (the overtake 3.0 m)."""
+  The general-lane-2 rule of the automatic overtake is not applied to ATC. The overtake keeps its own LaneNumber (its
+  LanePosition uses 3.0 m on every road, the one here lane_min_width(): 2.5 m off the highway) and reads sides."""
   def __init__(self) -> None:
     self.lane = LanePosition()
     self.lanes = LaneNumber()
