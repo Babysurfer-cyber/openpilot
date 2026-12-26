@@ -45,8 +45,8 @@ TURN_R_LEFT, TURN_R_RIGHT = 24.0, 115.0
 # of the turn arrow's, so all four icons land on the same visible center of the slot.
 LANE_L_LEFT, LANE_L_RIGHT = 157.0, 241.0
 LANE_R_LEFT, LANE_R_RIGHT = 27.0, 111.0
-# direction_rotary.png (200 x 200): the ring of arrows, scaled to the same image size.
-ROUNDABOUT_LEFT, ROUNDABOUT_RIGHT = 47.0, 222.0
+# roundabout.png: the ring of arrows, centered in its image.
+ROUNDABOUT_LEFT, ROUNDABOUT_RIGHT = 66.0, 195.0
 
 
 class Icon(IntEnum):
