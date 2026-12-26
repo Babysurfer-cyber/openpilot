@@ -117,7 +117,7 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **200 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **201 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
@@ -126,7 +126,7 @@ The ms-xy1.0 `carrot_settings.json` has **200 parameters**, all shown in the men
 | Vehicle & Hardware | 22 | Hyundai·Kia, Indicator Control, CANFD·HDA, Radar, Camera & Chimes, Vehicle Aux, Device Hardware |
 | Display | 31 | On-screen Info, Path Display, Brightness & View, External HUD |
 | System | 9 | Record & Power, Camera, Network & Map, Sound, Software |
-| wip | 12 | Under test |
+| wip | 14 | Under test |
 
 ## ATC · Auto Turn
 
@@ -535,6 +535,7 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 |  | `LanelessCentering` | Lane Centering | 0 | 0~200 (±10) |
 |  | `LanelessCenteringAuto` | Lane Centering: Automatic Strength | 1 | 0~1 (±1) |
+|  | `StockGapColor` | Cluster gap stock color | 0 | 0~1 (±1) |
 
 ### `VehicleNaviAtcReserve` — stock navi ATC response reserve
 
@@ -556,6 +557,15 @@ Adds a small correction to the model's steering that pulls the car toward the la
 - With `LanelessCenteringAuto` at `1` it measures the small wheel shake it causes while driving and sets its strength between 50 and 100 %. `LanelessCentering` is then the upper limit.
 - It does nothing while `EnableCornerRadar` is `0`, because the lines cannot be watched then. Keep `CameraYawTrimDeg` at `0`.
 - Checked on logs and in simulation only, not on the car yet.
+
+### `StockGapColor` — cluster gap stock color
+
+Passes the display value that the stock camera adds to its gap level on to the cluster. It is a trial, to see whether the color of the gap display follows the drive mode as in stock while openpilot drives. The default `0` is off.
+
+- The number of bars stays openpilot's own gap level. Speed control and the real following gap do not change.
+- At a standstill, while the stock camera sends no gap level, the last value is kept.
+- The added value was seen only in logs of drives in ECO with the driving style link on (long press of the gap button). Which value and color NORMAL and SPORT give is not known yet.
+- It applies without a restart. Set it back to `0` if the display looks wrong. Not checked on the car yet.
 
 ## Signal Assistance Mode (Trial)
 
