@@ -24,7 +24,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, Ca
                                                                     atc_item, same_item)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
-  AtcRightAdmission, admission_applies, is_solid, right_admission_clear)
+  AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
@@ -210,6 +210,8 @@ class DesireHelper:
     self.atc_guidance_block = ""
     # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
     self.atc_right_admission = AtcRightAdmission()
+    # 우측 진출 대기 중 우측 차선이 계속 "미확정"인지의 연속 확인. 토크 시작에만 씁니다(atc_admission.py).
+    self.atc_undecided_line = AtcRightAdmission()
     # 고속도로 분기 전 사전 차로 이동(atc_pre_lane.py, AtcPreLaneChange, 기본 꺼짐).
     self.atcPreLaneChange = False
     self.atc_pre_lane_signal = AtcPreLaneSignal()
@@ -840,6 +842,8 @@ class DesireHelper:
     atc_right_admission_ready = self.atc_right_admission.update(
       right_clear_now, int(getattr(modeldata, "timestampEof", 0)), line_raw=carstate.rightLaneLine,
       waiting=self.lane_change_state == LaneChangeState.preLaneChange)
+    right_line_undecided = self.atc_undecided_line.update(
+      line_undecided(carstate, self.right, car_state_fresh=bsd_car_state_fresh), int(getattr(modeldata, "timestampEof", 0)))
 
     # 고속도로 분기 1km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
     # 취소된 ATC 지점(atc_canceled)이나 사전 이동이 취소된 지점에서는 다시 요청하지 않습니다.
@@ -1194,6 +1198,10 @@ class DesireHelper:
             atc_driver_confirm = atc_lane_change_requested and driver_enabled
             atc_geometry_release = atc_lane_change_only and auto_lane_change_trigger
             atc_line_release = (atc_driver_confirm or atc_geometry_release) and side_clear_without_line
+            # 우측 진출만: 차선이 "미확정"이면 운전자 토크로 시작할 수 있습니다. 토크 없이는 아무것도 시작하지 않습니다.
+            atc_undecided_torque = (atc_lane_change_only and atc_lamp_gate and not pre_lane_right
+                                    and blinker_state == BLINKER_RIGHT and self.atc_type == "fork right"
+                                    and right_line_undecided and side_clear_without_line)
 
             if not desire_enabled or below_lane_change_speed:
               self.lane_change_state = LaneChangeState.off
@@ -1224,7 +1232,7 @@ class DesireHelper:
               block_released_auto = (block_released or bsd_retry) and not atc_lane_change_retry_line_blocked
               start_gate = (side.lane_change_available_geom and self.lane_change_delay == 0) or \
                            side.lane_line_info_edge_detect or solid_line_blocked or block_released_auto or \
-                           atc_line_release
+                           atc_line_release or atc_undecided_torque
 
               # After the third physical OFF edge, do not launch a delayed
               # one-touch lane change until a *fourth actual ON* is observed.
@@ -1257,7 +1265,7 @@ class DesireHelper:
                   or pre_lane_right_start
                 )):
                   # 여기서는 시작 직전 안전성 체크
-                  return side.lane_change_available or atc_line_release
+                  return side.lane_change_available or atc_line_release or bool(torque and atc_undecided_torque)
                 return False
 
               if gate_starts(torque_applied):
