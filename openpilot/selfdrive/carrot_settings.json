@@ -732,8 +732,7 @@
             "FarLeadAccelSuppress",
             "LaneChangeStrength",
             "LanelessCentering",
-            "LanelessCenteringAuto",
-            "StockGapColor"
+            "LanelessCenteringAuto"
           ]
         }
       ]
@@ -4392,22 +4391,6 @@
       "min": 0,
       "max": 1,
       "default": 1,
-      "unit": 1
-    },
-    {
-      "group": "wip",
-      "name": "StockGapColor",
-      "title": "계기판 차간거리 순정 색상(0)",
-      "descr": "테스트 중인 기능. 계기판 차간거리 표시에 순정 카메라가 붙이는 표시 값을 그대로 붙임. 드라이브 모드별 색상이 순정처럼 바뀌는지 확인용.\n0: 사용 안 함\n1: 사용\n칸 수는 오픈파일럿 값 그대로이고 가감속과 차간거리도 바뀌지 않음.\n순정 카메라가 값을 보내지 않는 동안(정차 등)에는 마지막 값을 유지함.\n운전 스타일 연동(차간거리 버튼 길게 누름)을 켠 상태의 로그에서만 확인함. 재시작 없이 적용됨. 실차 검증 전.",
-      "egroup": "wip",
-      "etitle": "Cluster gap stock color(0)",
-      "edescr": "Feature under test. Adds the display value the stock camera uses to the gap shown in the cluster, to check whether its color follows the drive mode as in stock.\n0: Off\n1: On\nThe number of bars stays openpilot's own. Speed control and the following gap do not change.\nKeeps the last value while the stock camera sends none, for example at a standstill.\nSeen only in logs with the driving style link on (long press of the gap button). Applies without a restart. Not yet vehicle tested.",
-      "cgroup": "wip",
-      "ctitle": "仪表车距原厂颜色(0)",
-      "cdescr": "测试中的功能。在仪表的车距显示中加入原厂摄像头使用的显示值，用于确认颜色是否像原厂一样随驾驶模式变化。\n0: 关闭\n1: 开启\n格数仍为 openpilot 的值，加减速和跟车距离不变。\n原厂摄像头不发送该值时(如停车)保持最后的值。\n仅在开启驾驶风格联动(长按车距按钮)的日志中确认过。无需重启即可生效，尚未实车验证。",
-      "min": 0,
-      "max": 1,
-      "default": 0,
       "unit": 1
     }
   ]
