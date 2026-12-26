@@ -12,7 +12,6 @@ from opendbc.car.hyundai.blocked_lane_change_blinker import BlockedLaneChangeBli
 from opendbc.car.hyundai import blinker_kick
 from opendbc.car.hyundai.blinker_kick import BlinkerKick
 from opendbc.car.hyundai.one_touch_bsd_warning import OneTouchBsdWarning
-from opendbc.car.hyundai.stock_gap_style import StockGapStyle
 from opendbc.car.hyundai.stop_object import SignalStopObject
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR, CAN_GEARS, HyundaiExtFlags
 from opendbc.car.interfaces import CarControllerBase
@@ -185,7 +184,6 @@ class CarController(CarControllerBase):
     self.accel_last = 0
     self.accel_value_last = 0.0  # aReqValue of the last camera-SCC frame: the jerk filter ramps from it
     self.stop_object = SignalStopObject()
-    self.gap_style = StockGapStyle()
     # ms-xy1.0: carrot-wip 8ff0609d4 HUD-only lead lateral smoothing, owned per vehicle.
     self.display_lead_lateral = hyundaicanfd.DisplayLeadLateralFilter()
     self.apply_torque_last = 0
@@ -343,7 +341,6 @@ class CarController(CarControllerBase):
       self.canfd_debug = params.get_int("CanfdDebug")
       self.camera_scc_params = params.get_int("HyundaiCameraSCC")
       self.enable_corner_radar = params.get_int("EnableCornerRadar")
-      self.gap_style.set_enabled(params.get_int("StockGapColor") > 0)
 
     actuators = CC.actuators
     hud_control = CC.hudControl
@@ -533,7 +530,6 @@ class CarController(CarControllerBase):
             msg, self.accel_value_last = hyundaicanfd.create_acc_control_scc2(
               self.packer, self.CAN, CC.enabled, self.accel_value_last, accel, stopping, CC.cruiseControl.override,
               set_speed_in_units, hud_control, self.hyundai_jerk, CS, self.stop_object, hud_lateral=hud_lateral,
-              gap_style=self.gap_style,
             )
             if msg is not None:
               can_sends.append(msg)

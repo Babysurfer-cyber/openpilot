@@ -7,7 +7,6 @@ from opendbc.car.hyundai.values import HyundaiFlags, HyundaiExtFlags
 from opendbc.car.hyundai.one_touch_bsd_warning import lfa_warning_fields
 from opendbc.car.hyundai.lane_change_blink_hold import LaneChangeBlinkHold
 from opendbc.car.hyundai.blinker_kick import LAMP_PERIOD
-from opendbc.car.hyundai.stock_gap_style import StockGapStyle
 from opendbc.car.hyundai.stop_object import SignalStopObject
 from openpilot.common.params import Params
 from openpilot.common.filter_simple import FirstOrderFilter
@@ -531,8 +530,7 @@ def _apply_scc_lead(values, radar_state, model_v2=None, hud_lateral=None):
       del _apply_scc_lead._filt_dist
 
 def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopping, gas_override, set_speed, hud_control, hyundai_jerk, CS,
-                            stop_object: SignalStopObject | None = None, hud_lateral=None,
-                            gap_style: StockGapStyle | None = None):
+                            stop_object: SignalStopObject | None = None, hud_lateral=None):
   """Returns (SCC_CONTROL frame or None, the aReqValue sent): aReqValue ramps from the previous frame's value."""
   if stop_object is not None:
     stop_object.active = False
@@ -587,8 +585,7 @@ def create_acc_control_scc2(packer, CAN, enabled, accel_value_last, accel, stopp
   values["VSetDis"] = set_speed
   values["JerkLowerLimit"] = jerk_l if enabled else 1
   values["JerkUpperLimit"] = jerk_u
-  bars = hud_control.leadDistanceBars
-  values["DISTANCE_SETTING"] = bars if gap_style is None else gap_style.apply(bars, CS.scc_control["DISTANCE_SETTING"])
+  values["DISTANCE_SETTING"] = hud_control.leadDistanceBars
 
   values["DriveMode"] = 0 # 0: Default, 1: Comfort Mode, 2:Normal mode, 3:Dynamic mode, reserved
 
