@@ -364,6 +364,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneChangeStrength", {PERSISTENT, INT, "100"}},
     {"LanelessCentering", {PERSISTENT, INT, "0"}},
     {"LanelessCenteringAuto", {PERSISTENT, INT, "1"}},
+    {"StockGapColor", {PERSISTENT, INT, "0"}},  // 0 off, 1 add the stock camera's gap style (SCC DISTANCE_SETTING +5/+10) to the gap shown in the cluster
     {"LanelessCenteringLearned", {PERSISTENT, INT, "80"}},
     {"LaneChangeBsd", {PERSISTENT, INT, "0"}},
     {"LaneLineCheck", {PERSISTENT, INT, "0"}},

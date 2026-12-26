@@ -36,6 +36,14 @@
   the posted limit plus the saved offset may lower the set speed; that is
   intended, do not "fix" it. Owner decisions.
 
+- 2026-12-26: StockGapColor (wip, default 0) adds the style the stock camera puts
+  on its gap level (SCC_CONTROL DISTANCE_SETTING +0/+5/+10, seen +10 in ECO with
+  the driving style link on) to openpilot's own bars in the cluster message
+  (opendbc hyundai/stock_gap_style.py). It copies the camera and never derives the
+  style from the drive mode: what NORMAL and SPORT add, and that this sets the
+  color, is not confirmed. Drive mode on the EV6: 0x35 byte 7 bits 2-3, 0 ECO,
+  1 NORMAL, 2 SPORT (one parked log).
+
 - 2026-12-25: VehicleNaviAtcReserve (wip, default 0) starts the ATC slowdown for
   the stock navigation's turns, exits and forks earlier the larger the speed gap
   is (vehicle_navi_curve.AtcReserve, 1.5 times the curve reserve, aEgo filtered).
