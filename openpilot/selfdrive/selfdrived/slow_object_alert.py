@@ -11,7 +11,8 @@ class SlowObjectAlert:
     self.last_alert_s = -math.inf
 
   def update(self, cs: Any, sm: Any, enabled: bool) -> bool:
-    """True once for a new object. An object first seen while the driver uses a pedal may still alert afterwards."""
+    """True once for a new object. An object first seen while the driver uses a pedal, or within MIN_INTERVAL_S of
+    the previous alert, may still alert afterwards while it is reported."""
     if not enabled or not sm.updated["radarState"] or not sm.valid["radarState"]:
       return False
     obj = sm["radarState"].slowObject
@@ -19,9 +20,9 @@ class SlowObjectAlert:
       return False
     if not sm["carControl"].longActive or cs.brakePressed or cs.gasPressed or sm["longitudinalPlan"].fcw:
       return False
-    self.alerted_id = int(obj.objectId)
     now = sm.logMonoTime["radarState"] * 1e-9
     if now - self.last_alert_s < self.MIN_INTERVAL_S:
       return False
+    self.alerted_id = int(obj.objectId)
     self.last_alert_s = now
     return True

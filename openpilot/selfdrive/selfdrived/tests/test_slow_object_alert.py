@@ -29,11 +29,19 @@ def test_one_alert_per_object():
   assert alert.update(NO_PEDAL, Messages(t=201.0, object_id=2), True)
 
 
-def test_objects_close_together_sound_once():
+def test_an_object_soon_after_an_alert_sounds_when_the_interval_is_over():
+  alert = SlowObjectAlert()
+  assert alert.update(NO_PEDAL, Messages(t=100.0, object_id=1), True)
+  assert not any(alert.update(NO_PEDAL, Messages(t=t, object_id=2), True) for t in (104.0, 107.0, 109.95))
+  assert alert.update(NO_PEDAL, Messages(t=110.0, object_id=2), True)
+  assert not any(alert.update(NO_PEDAL, Messages(t=t, object_id=2), True) for t in (110.05, 121.0))
+
+
+def test_an_object_gone_before_the_interval_is_over_stays_silent():
   alert = SlowObjectAlert()
   assert alert.update(NO_PEDAL, Messages(t=100.0, object_id=1), True)
   assert not alert.update(NO_PEDAL, Messages(t=104.0, object_id=2), True)
-  assert not alert.update(NO_PEDAL, Messages(t=111.0, object_id=2), True)
+  assert not alert.update(NO_PEDAL, Messages(t=111.0, object_id=2, status=False), True)
   assert alert.update(NO_PEDAL, Messages(t=112.0, object_id=3), True)
 
 
