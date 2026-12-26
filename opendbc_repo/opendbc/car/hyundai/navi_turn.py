@@ -9,7 +9,8 @@ does not take (sub-path flags set, type 0x49) give a highway exit/fork hint
 (Carrot xTurnInfo 3 fork left / 4 fork right); a junction where the route keeps
 the main carriageway gives none. A roundabout is not a right turn: before it the
 point is a roundabout (Carrot xTurnInfo 5: slowdown only, no blinker, no steering),
-and the right turn follows at its exit. A recalculation of the route shortly before
+and the right turn follows at its exit. Every roundabout, also one without those hints,
+marks its last metres before the exit for the right turn signal alone. A recalculation of the route shortly before
 a motorway exit/fork keeps that hint for a few seconds. The 0x4BA curvature profile of the selected
 route becomes a short list of curves ahead (distance, radius) for an optional
 route-curve speed limit. The unguided most-probable path (MPP, route state 0)
@@ -56,6 +57,9 @@ RING_NODE_GAP_M = 60.0  # nodes of one ring
 RING_EXIT_MAX_M = 80.0  # exit node after the last ring node
 RING_ENTRY_AHEAD_M = 30.0  # LinkClass 6 this close before an entry node means that ring
 RING_ENTERED_M = 20.0  # past the entry node: entered, even without LinkClass 6
+# Right turn signal at every roundabout exit (owner decision 2026-12-26): no slowdown, no steering, whatever the angles.
+RING_EXIT_SIGNAL_M = 25.0  # before the exit node, but never before the entry
+RING_EXIT_SIGNAL_END_M = 10.0  # past it
 CITY_LINK_CLASSES = (0, 5)  # 4A3 LinkClass observed on EV6 ordinary roads; motorway/IC/JC excluded
 ODOMETER_JITTER_M = 0.5
 MPP_MAX_AGE_NS = 10_000_000_000
@@ -181,6 +185,7 @@ class NaviTurnOutput:
   segment_lane_count: int = 0
   segment_fow: int = 0
   segment_lane_valid: bool = False
+  ring_exit: bool = False  # right turn signal for a roundabout exit of the selected route, nothing else
   fork_info: int = 0  # 0 none, 3 fork left, 4 fork right (selected route on a motorway/IC/JC link)
   fork_distance: float = 0.0
   fork_kind: int = 0  # 0 none, 1 exit (the route leaves the main carriageway), 2 split
@@ -312,6 +317,7 @@ class NaviTurn:
     if not live or self.explicit_tbt_seen:
       return None
     self._update_rings(distance, link_class)
+    out.ring_exit = link_class in (*CITY_LINK_CLASSES, ROUNDABOUT_LINK_CLASS) and self._at_ring_exit(distance, now)
     # A ring entry is only slowed down for: once passed, it gives way to the exit.
     self.points = [p for p in self._remaining(self.points, distance, now)
                    if p["ring"] is None or p["ring_exit"] or p["passed"] is None]
@@ -388,14 +394,19 @@ class NaviTurn:
       if ahead <= -RING_ENTERED_M or (link_class == ROUNDABOUT_LINK_CLASS and ahead <= RING_ENTRY_AHEAD_M):
         ring["entered"] = True
 
-  def _ring_node(self, target, fow):
+  def _at_ring_exit(self, distance, now):
+    return any(r["entered"] and r["exit"] is not None and now - r["created"] >= PUBLISH_DELAY_NS and
+               max(r["entry"], r["exit"] - RING_EXIT_SIGNAL_M) <= distance <= r["exit"] + RING_EXIT_SIGNAL_END_M
+               for r in self.rings)
+
+  def _ring_node(self, timestamp, target, fow):
     """(ring, is its exit) of a route node, (None, False) away from roundabouts. Nodes arrive in route order."""
     ring = next((r for r in reversed(self.rings) if r["entry"] - SAME_POINT_M < target), None)
     if fow == ROUNDABOUT_FOW:
       # The last ring node can lie on the exit node; a node clearly beyond the exit starts the next roundabout.
       end = ring and (ring["last"] + RING_NODE_GAP_M if ring["exit"] is None else ring["exit"] + SAME_POINT_M)
       if ring is None or target > end:
-        ring = {"entry": target, "last": target, "exit": None, "entered": False}
+        ring = {"entry": target, "last": target, "exit": None, "entered": False, "created": timestamp}
         self.rings.append(ring)
         self.rings.sort(key=lambda r: r["entry"])
         del self.rings[MAX_POINTS:]
@@ -546,7 +557,7 @@ class NaviTurn:
     if not (0 < offset <= MAX_OFFSET_M and abs(angle) <= MAX_TURN_ANGLE):
       return
     target = distance + offset
-    ring, ring_exit = self._ring_node(target, lane_fow & 0xF)
+    ring, ring_exit = self._ring_node(timestamp, target, lane_fow & 0xF)
     # A roundabout entered with a turn is also left with one: its right exit counts at any angle.
     if abs(angle) < MIN_TURN_ANGLE and not (ring_exit and angle > 0 and self._ring_point(ring, False)):
       return

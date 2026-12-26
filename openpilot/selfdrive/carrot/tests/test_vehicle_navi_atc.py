@@ -201,6 +201,56 @@ def test_roundabout_reaches_the_navigation_model_as_an_approach_only(vnavi):
   assert instruction.maneuverDistance == pytest.approx(80.)
 
 
+def atc_mode(vnavi, mode, *, separate=None, enabled=True):
+  vnavi.params.ints = {'AutoTurnControl': mode} | ({} if separate is None else {'VehicleNaviAtcMode': separate})
+  vnavi.params.bools = {'VehicleNaviRouteDrive': True, 'AutoTurnControlEnabled': enabled,
+                        'VehicleNaviAtcSeparateSettings': separate is not None}
+  vnavi.serv.update_params()
+
+
+def exit_signal(vnavi):
+  return vnavi.update().atcRoundaboutExit
+
+
+def test_roundabout_exit_signal_is_a_lamp_and_nothing_else(vnavi):
+  """A flat roundabout: the signal, but no ATC item, slowdown or guidance."""
+  atc_mode(vnavi, 2)
+  before = vnavi.update()
+  assert not before.atcRoundaboutExit
+  vnavi.cs.vehicleNaviRoundaboutExit = True
+  result = vnavi.update()
+  assert result.atcRoundaboutExit
+  assert (result.atcType, result.xTurnInfo, result.vehicleNaviAtcActive) == ('none', -1, False)
+  assert (result.desiredSpeed, result.desiredSource) == (before.desiredSpeed, before.desiredSource)
+  vnavi.cs.vehicleNaviRoundaboutExit = False
+  assert not exit_signal(vnavi)
+
+
+@pytest.mark.parametrize('mode,separate,enabled,signal', (
+  (0, None, True, False), (1, None, True, True), (2, None, True, True), (3, None, True, False), (2, None, False, False),
+  (0, 1, True, True), (0, 2, True, True), (2, 0, True, False), (2, 3, True, False), (0, 2, False, False)))
+def test_roundabout_exit_signal_follows_the_atc_mode(vnavi, mode, separate, enabled, signal):
+  """Modes 1 and 2 signal and steer; 0 and 3 (speed only) do not. The stock navigation's own mode counts if it is set."""
+  atc_mode(vnavi, mode, separate=separate, enabled=enabled)
+  vnavi.cs.vehicleNaviRoundaboutExit = True
+  assert exit_signal(vnavi) == signal
+
+
+def test_roundabout_exit_signal_needs_the_stock_route_to_own_the_turns(vnavi):
+  atc_mode(vnavi, 2)
+  vnavi.cs.vehicleNaviRoundaboutExit = True
+  assert exit_signal(vnavi)
+  assert vnavi.update(message=navigation_message()).atcRoundaboutExit is False  # CarrotNavi guides to a destination
+
+
+def test_roundabout_exit_signal_needs_the_route_drive_switch(vnavi):
+  atc_mode(vnavi, 2)
+  vnavi.params.bools['VehicleNaviRouteDrive'] = False
+  vnavi.serv.update_params()
+  vnavi.cs.vehicleNaviRoundaboutExit = True
+  assert not exit_signal(vnavi)
+
+
 @pytest.mark.parametrize('info', (0, 6, 7, 8, 9, 10))
 def test_other_stock_guidance_codes_are_not_city_turns(vnavi, info):
   stock_turn(vnavi.cs, info=info, distance=60.)

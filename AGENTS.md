@@ -51,8 +51,11 @@
   ._held_fork); city turns are not. (3) A roundabout (STUB form of way 9) is
   xTurnInfo 5 before the entry: slowdown only, no signal; the exit is a right turn
   once the ring is entered (LinkClass 6). The driver signals left for the entry.
-  (4) A slow object first seen within 10 s of the previous alert sounds when the
-  10 s are over if it is still there.
+  The right signal alone starts 25 m before the exit of every roundabout, also a
+  flat one, never before the entry (carState.vehicleNaviRoundaboutExit ->
+  carrotMan.atcRoundaboutExit -> DesireHelper): lamp only, no turn item, slowdown
+  or desire may come from it. (4) A slow object first seen within 10 s of the
+  previous alert sounds when the 10 s are over if it is still there.
 
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a

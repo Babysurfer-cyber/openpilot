@@ -2,10 +2,13 @@
 import pytest
 
 from opendbc.car.hyundai.navi_turn import (
-  FORK_HOLD_M, FORK_HOLD_NS, FORK_KIND_EXIT, FORK_LEFT, FORK_RIGHT, MAX_OFFSET_M, PASSED_HOLD_M, ROUNDABOUT,
-  ROUNDABOUT_LINK_CLASS, ROUTE_INVALID, ROUTE_MPP, ROUTE_RESET,
+  FORK_HOLD_M, FORK_HOLD_NS, FORK_KIND_EXIT, FORK_LEFT, FORK_RIGHT, MAX_OFFSET_M, PASSED_HOLD_M,
+  RING_ENTERED_M, RING_EXIT_SIGNAL_END_M, RING_EXIT_SIGNAL_M, ROUNDABOUT, ROUNDABOUT_LINK_CLASS, ROUTE_INVALID, ROUTE_MPP, ROUTE_RESET,
 )
-from opendbc.car.hyundai.tests.test_navi_turn import MAIN3, MOTORWAY, RAMP1, SEC, Rig, fork, junction, other, segment, stub
+from opendbc.car import structs
+from opendbc.car.hyundai.tests.test_navi_turn import (
+  MAIN3, MOTORWAY, RAMP1, SEC, Rig, car_state_with, fork, junction, other, segment, stub,
+)
 
 RESET = segment(route=ROUTE_RESET, path=0)
 EXIT = 12.65625  # the angle of a recorded exit
@@ -278,3 +281,131 @@ def test_no_guidance_inside_the_ring_or_on_a_motorway():
   assert rig.result[0] == ROUNDABOUT
   assert rig.step(link=ROUNDABOUT_LINK_CLASS) is None
   assert rig.step(link=MOTORWAY) is None
+
+
+# --- right turn signal before every roundabout exit (lamp only) ---
+
+FLAT = ((0, 36.5625), (18, -9.84375), (27, 0.0), (40, 26.71875))
+SHARP = ((0, 73.125), (18, -9.84375), (27, 0.0), (40, 45.0))
+
+
+def signals(rig, meters, link):
+  """[(m from the entry node of a ring 300 m ahead of the start, signal, turn info)] while driving on."""
+  out = []
+  for _ in range(meters):
+    turn = rig.step(move=1.0, link=link)
+    out.append((round(rig.distance - rig.start) - 300, rig.turn.output.ring_exit, turn and turn[0]))
+  return out
+
+
+def through(nodes, link_inside=ROUNDABOUT_LINK_CLASS):
+  rig = Rig().route()
+  rig.start = rig.distance
+  ring(rig, *nodes)
+  return rig, signals(rig, 298, CITY) + signals(rig, nodes[-1][0], link_inside) + signals(rig, 60, CITY)
+
+
+@pytest.mark.parametrize("nodes", [FLAT, SHARP])
+def test_right_signal_from_25_m_before_the_exit_to_10_m_after_it(nodes):
+  _, trace = through(nodes)
+  on = [m for m, signal, _ in trace if signal]
+  assert on == list(range(40 - int(RING_EXIT_SIGNAL_M), 40 + int(RING_EXIT_SIGNAL_END_M) + 1))
+
+
+def test_the_signal_gives_a_flat_roundabout_no_guidance():
+  _, trace = through(FLAT)
+  assert {turn for _, _, turn in trace} == {None}
+
+
+def test_the_guidance_of_a_sharp_roundabout_is_unchanged_by_the_signal():
+  _, trace = through(SHARP)
+  assert {turn for m, _, turn in trace if m < -1} == {ROUNDABOUT}
+  assert {turn for m, _, turn in trace if 0 <= m < 38} == {None}  # inside the ring: signal, but no turn yet
+  assert next(m for m, _, turn in trace if turn == 2) == 39
+
+
+def test_a_small_roundabout_never_signals_before_its_entry():
+  _, trace = through(((0, 36.5625), (10, -9.84375), (18, 26.71875)))
+  on = [m for m, signal, _ in trace if signal]
+  assert on == list(range(18 + int(RING_EXIT_SIGNAL_END_M) + 1))
+
+
+def test_without_the_roundabout_link_the_signal_waits_until_the_ring_is_surely_entered():
+  _, trace = through(((0, 36.5625), (10, -9.84375), (30, 26.71875)), link_inside=CITY)
+  assert next(m for m, signal, _ in trace if signal) == int(RING_ENTERED_M)
+
+
+def test_no_signal_without_a_known_exit_or_away_from_a_roundabout():
+  rig = Rig().route()
+  rig.start = rig.distance
+  rig.step([stub(300, 36.5625, lane_fow=RING)])
+  rig.step([stub(320, -9.84375, lane_fow=RING)])
+  rig.wait(1.0)
+  assert not any(s for _, s, _ in signals(rig, 298, CITY) + signals(rig, 60, ROUNDABOUT_LINK_CLASS))
+  rig = Rig().route()
+  rig.start = rig.distance
+  rig.step([stub(300, 73.125, lane_fow=ROAD)])
+  rig.wait(1.0)
+  assert not any(s for _, s, _ in signals(rig, 360, CITY))
+
+
+def test_two_roundabouts_in_a_row_signal_once_each():
+  rig = Rig().route()
+  rig.start = rig.distance
+  ring(rig, *FLAT)
+  ring(rig, *FLAT, base=400)
+  trace = signals(rig, 298, CITY) + signals(rig, 40, ROUNDABOUT_LINK_CLASS) + signals(rig, 60, CITY)
+  trace += signals(rig, 40, ROUNDABOUT_LINK_CLASS) + signals(rig, 40, CITY)
+  assert [m for m, signal, _ in trace if signal] == [*range(15, 51), *range(115, 151)]
+
+
+@pytest.mark.parametrize("end", ["reset", "mpp", "invalid", "off_route", "reverse", "tbt", "position", "motorway"])
+def test_the_signal_ends_with_the_route(end):
+  rig = Rig().route()
+  rig.start = rig.distance
+  ring(rig, *FLAT)
+  signals(rig, 298, CITY)
+  assert signals(rig, 22, ROUNDABOUT_LINK_CLASS)[-1][1]
+  link = ROUNDABOUT_LINK_CLASS
+  if end == "reset":
+    rig.step([RESET], link=link)
+  elif end == "mpp":
+    rig.step([segment(route=ROUTE_MPP)], link=link)
+  elif end == "invalid":
+    rig.step([segment(route=ROUTE_INVALID)], link=link)
+  elif end == "off_route":
+    rig.step([stub(300, 0.0, on_route=False)], link=link)
+  elif end == "reverse":
+    rig.step(link=link, reverse=True)
+  elif end == "tbt":
+    rig.step(link=link, tbt=True)
+  elif end == "position":
+    rig.position = False
+    rig.wait(3.0, link=link)
+  else:
+    rig.step(link=MOTORWAY)
+  assert not rig.turn.output.ring_exit
+
+
+def test_a_ring_seen_only_inside_waits_the_publish_delay():
+  rig = Rig().route()
+  rig.step([stub(2, 36.5625, lane_fow=RING)], link=ROUNDABOUT_LINK_CLASS)
+  rig.step([stub(20, 26.71875, lane_fow=ROAD)], link=ROUNDABOUT_LINK_CLASS)
+  rig.step(move=3.0, link=ROUNDABOUT_LINK_CLASS)
+  assert not rig.turn.output.ring_exit
+  rig.wait(1.0, link=ROUNDABOUT_LINK_CLASS)
+  assert rig.turn.output.ring_exit
+
+
+def test_car_state_copies_the_signal_only():
+  rig = Rig().route()
+  rig.start = rig.distance
+  ring(rig, *FLAT)
+  signals(rig, 298, CITY)
+  signals(rig, 25, ROUNDABOUT_LINK_CLASS)
+  cs = car_state_with(rig)
+  for link, on in ((ROUNDABOUT_LINK_CLASS, True), (MOTORWAY, False)):
+    ret = structs.CarState.new_message(navDataValid=True, navLinkClass=link, gearShifter=structs.CarState.GearShifter.drive)
+    cs._update_vehicle_navi_turn(rig.parser, ret)
+    assert ret.vehicleNaviRoundaboutExit is on
+    assert (ret.vehicleNaviTurnInfo, ret.vehicleNaviForkInfo) == (0, 0)

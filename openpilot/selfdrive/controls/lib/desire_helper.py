@@ -150,6 +150,8 @@ class DesireHelper:
     self.atc_type = ""
     self.atc_active = 0  # 0: 없음, 1: ATC 동작, 2: 충돌
     self.atc_blinker = 0  # CanfdBlinkerKick: 0 없음, 1 좌, 2 우 (ATC가 켜려는 방향지시등)
+    self.roundabout_exit_lamp = False  # 회전교차로 출구에서 우측 방향지시등을 요청 중
+    self.roundabout_exit_declined = False  # 이 출구에서는 운전자가 왼쪽/비상등으로 바꿈
     # 켜진 램프의 점등 주체(blinker_owner.py). ATC가 직접 켠 램프만 새 ATC 방향과의 충돌에서 제외합니다.
     self.blinker_owner = BlinkerOwnership()
     self.atc_owner_event = ""
@@ -1629,11 +1631,25 @@ class DesireHelper:
     self.remote_blinker = int(self.remote_signal.side)
     if self.remote_blinker and self.atc_blinker != self.remote_blinker:
       self.atc_blinker = 0
+    # 순정내비 경로의 회전교차로 출구: 우측 방향지시등만 켭니다. 차선변경·회전 요청(desire)은 만들지 않으며, 레버, 리모컨,
+    # 추월, 진행 중인 차선변경, 왼쪽 ATC 요청이 먼저입니다. 켜진 동안 운전자가 왼쪽이나 비상등을 켜면 그 출구에서는 다시 켜지 않습니다.
+    ring_exit = bool(carrot_man_fresh and getattr(carrotMan, "atcRoundaboutExit", False))
+    self.roundabout_exit_declined = ring_exit and (self.roundabout_exit_declined
+                                                   or (self.roundabout_exit_lamp and bool(carstate.leftBlinker)))
+    exit_lamp = (ring_exit and not self.roundabout_exit_declined and self.atc_blinker == 0
+                 and self.remote_blinker == 0 and atc_st in (BLINKER_NONE, BLINKER_RIGHT) and not ovt_enabled
+                 and not driver_enabled and carstate.blinkerLever == 0 and not carstate.leftBlinker
+                 and self.lane_change_state == LaneChangeState.off)
+    if exit_lamp:
+      self.atc_blinker = BLINKER_RIGHT
+      if not self.roundabout_exit_lamp and not self.atc_owner_event:
+        self.atc_owner_event = "ATC: roundabout exit, right signal only"
+    self.roundabout_exit_lamp = ring_exit and self.atc_blinker == BLINKER_RIGHT
     if atc_turn_request != self.atc_blinker:
       atc_turn_request = 0  # the overtake or remote lamp took the output
     # 이번 프레임에 차량에 요청한 램프와 그 주체(다음 점등의 주체 판정용).
     if self.atc_blinker in (BLINKER_LEFT, BLINKER_RIGHT):
-      overtake_owned = ovt_enabled or self.atc_blinker != (int(atc_st) if atc_lamp else 0)
+      overtake_owned = not exit_lamp and (ovt_enabled or self.atc_blinker != (int(atc_st) if atc_lamp else 0))
       self.blinker_owner.note_request(self.atc_blinker, SOURCE_OVERTAKE if overtake_owned else SOURCE_ATC)
     self.atc_turn_tracker.observe_output(
       request=atc_turn_request, lamp_left=bool(getattr(carstate, 'leftBlinkerLampRaw', False)),

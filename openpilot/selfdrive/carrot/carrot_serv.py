@@ -1290,6 +1290,13 @@ class CarrotServ:
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None
 
+  def _roundabout_exit_signal(self, CS):
+    """Right turn signal at a roundabout exit of the stock route: ATC on in a mode that signals and steers (1, 2), and
+    no other navigation owns the turns. Lamp only: not an ATC item, so no slowdown, guidance or steering follows."""
+    mode = self.vehicleNaviAtcMode if self.vehicleNaviAtcSeparateSettings else self.autoTurnControl
+    return bool(self.vehicleNaviRouteDrive and self.vehicle_navi_blocker is None and self.autoTurnControlEnabled
+                and mode in (1, 2) and CS is not None and CS.vehicleNaviRoundaboutExit)
+
   def _update_vehicle_navi_curve(self, CS, v_ego_kph):
     """Speed the stock route's curves allow now (VehicleNaviRouteCurve). Shadow (1) feeds only the log."""
     self.vehicle_navi_curve_gate = route_curve_gate(self.vehicleNaviRouteCurve, CS, self.vehicle_navi_blocker)
@@ -2101,6 +2108,7 @@ class CarrotServ:
     msg.carrotMan.xTurnCountDown = int(left_tbt_sec)
     msg.carrotMan.atcType = self.atcType
     msg.carrotMan.vehicleNaviAtcActive = bool(self.vehicle_navi_tbt_active)
+    msg.carrotMan.atcRoundaboutExit = self._roundabout_exit_signal(CS)
     # New ATC requests need a guidance distance that is counted on a known odometer (atc_guidance.py).
     distance_ok = self.atc_distance_verified and self.atc_distance_known
     msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED
