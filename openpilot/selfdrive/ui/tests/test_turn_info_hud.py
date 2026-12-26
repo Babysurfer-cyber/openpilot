@@ -252,6 +252,11 @@ def test_stock_navigation_box_icon_blink_alpha_and_lane_blink():
   assert canceled.lane_blink == AtcLaneBlink()
   assert box("turn right prepare", on=False).vnavi.icon == vehicle_navi_hud.Icon.TURN_R
   assert box("fork left", turn=3).vnavi.icon == vehicle_navi_hud.Icon.LANE_CHANGE_L
+  # A roundabout ahead: its own image, steady (no signal belongs to it).
+  for on in (True, False):
+    frame = box("straight", on=on, turn=5)
+    assert frame.vnavi == hud.VehicleNaviBox(vehicle_navi_hud.Icon.ROUNDABOUT, True, 1.0, 800)
+    assert not frame.lane_blink.direction
   assert box("turn right done").vnavi is None
   assert box("atc right", active=False).vnavi is None
   assert box("", turn=6).vnavi is None
@@ -446,7 +451,8 @@ def test_korean_ui_follows_the_ui_language(monkeypatch):
 class Painter:
   def __init__(self):
     self.calls = []
-    for name in ("_ic_turn_l", "_ic_turn_r", "_ic_turn_u", "_ic_lane_change_l", "_ic_lane_change_r", "_ic_navi_point"):
+    for name in ("_ic_turn_l", "_ic_turn_r", "_ic_turn_u", "_ic_lane_change_l", "_ic_lane_change_r", "_ic_navi_point",
+                 "_ic_roundabout"):
       setattr(self, name, name)
 
   def _rbox(self, x, y, w, h, color, radius, stroke=0, stroke_color=None):

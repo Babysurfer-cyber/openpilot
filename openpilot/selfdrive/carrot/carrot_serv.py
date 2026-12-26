@@ -86,8 +86,13 @@ def check_navi_numbers(data, int_fields=(), float_fields=()):
           raise ValueError(f"invalid navigation number: {key}") from e
 
 
-# ms-xy1.0: xTurnInfo written from the stock route (city turn 1/2, highway exit/fork 3/4) as navigation maneuvers.
-VEHICLE_NAVI_NAV_MANEUVERS = {1: ("turn", "left"), 2: ("turn", "right"), 3: ("fork", "left"), 4: ("fork", "right")}
+# ms-xy1.0: xTurnInfo written from the stock route (city turn 1/2, highway exit/fork 3/4, roundabout ahead 5) as
+# navigation maneuvers. "roundabout" shows the navigation model the approach only, not an exit.
+VEHICLE_NAVI_NAV_MANEUVERS = {1: ("turn", "left"), 2: ("turn", "right"), 3: ("fork", "left"), 4: ("fork", "right"),
+                              5: ("roundabout", "straight")}
+# City guidance of the stock route (vehicleNaviTurnInfo): a turn, or a roundabout ahead (slowdown only; its exit follows
+# as a right turn).
+VEHICLE_NAVI_CITY_TURNS = (1, 2, 5)
 
 nav_type_mapping = {
   12: ("turn", "left", 1),
@@ -1240,7 +1245,7 @@ class CarrotServ:
       return None
 
   def _apply_vehicle_navi_tbt(self, sm, CS, delta_dist):
-    """Feed a selected-route city turn or highway exit/fork into the existing xTurnInfo/xDistToTurn.
+    """Feed a selected-route city turn, roundabout or highway exit/fork into the existing xTurnInfo/xDistToTurn.
 
     The distance is replaced from carState every frame (never counted down
     twice here). A new item starts only ahead of the car; a published one may
@@ -1253,7 +1258,7 @@ class CarrotServ:
     turn = None
     candidate = None
     if self.vehicleNaviRouteDrive and self.vehicle_navi_blocker is None and CS is not None:
-      if int(CS.vehicleNaviTurnSource) == VEHICLE_NAVI_TURN_SOURCE_ADASIS and int(CS.vehicleNaviTurnInfo) in (1, 2):
+      if int(CS.vehicleNaviTurnSource) == VEHICLE_NAVI_TURN_SOURCE_ADASIS and int(CS.vehicleNaviTurnInfo) in VEHICLE_NAVI_CITY_TURNS:
         candidate = int(CS.vehicleNaviTurnInfo), float(CS.vehicleNaviTurnDistance)
       elif self.vehicleNaviHighwayFork == VEHICLE_NAVI_FORK_ACTIVE:
         candidate = self._vehicle_navi_fork(CS)
@@ -1284,6 +1289,13 @@ class CarrotServ:
         self.szTBTMainText = ""
     self.vehicle_navi_tbt_active = False
     self.vehicle_navi_written = None
+
+  def _roundabout_exit_signal(self, CS):
+    """Right turn signal at a roundabout exit of the stock route: ATC on in a mode that signals and steers (1, 2), and
+    no other navigation owns the turns. Lamp only: not an ATC item, so no slowdown, guidance or steering follows."""
+    mode = self.vehicleNaviAtcMode if self.vehicleNaviAtcSeparateSettings else self.autoTurnControl
+    return bool(self.vehicleNaviRouteDrive and self.vehicle_navi_blocker is None and self.autoTurnControlEnabled
+                and mode in (1, 2) and CS is not None and CS.vehicleNaviRoundaboutExit)
 
   def _update_vehicle_navi_curve(self, CS, v_ego_kph):
     """Speed the stock route's curves allow now (VehicleNaviRouteCurve). Shadow (1) feeds only the log."""
@@ -1346,7 +1358,7 @@ class CarrotServ:
       "carrot_mode_raw": self.carrot_navi_mode_raw,
       "atc_source": blocker if blocker is not None else ("vehicle_navi" if self.vehicleNaviRouteDrive else "none"),
       "vnavi_block": vnavi_block,
-      "vnavi_route": vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS and vnavi_info in (1, 2),
+      "vnavi_route": vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS and vnavi_info in VEHICLE_NAVI_CITY_TURNS,
       "vnavi_turn": vnavi_info if vnavi_source == VEHICLE_NAVI_TURN_SOURCE_ADASIS else -1,
       "vnavi_atc": bool(self.vehicle_navi_tbt_active),
       # Highway exit/fork: 3 left, 4 right; kind 1 exit, 2 split. In shadow (mode 1) this log is all it does.
@@ -2096,6 +2108,7 @@ class CarrotServ:
     msg.carrotMan.xTurnCountDown = int(left_tbt_sec)
     msg.carrotMan.atcType = self.atcType
     msg.carrotMan.vehicleNaviAtcActive = bool(self.vehicle_navi_tbt_active)
+    msg.carrotMan.atcRoundaboutExit = self._roundabout_exit_signal(CS)
     # New ATC requests need a guidance distance that is counted on a known odometer (atc_guidance.py).
     distance_ok = self.atc_distance_verified and self.atc_distance_known
     msg.carrotMan.atcHoldReason = ATC_HOLD_NONE if distance_ok or self.xTurnInfo <= 0 else ATC_HOLD_DISTANCE_UNVERIFIED

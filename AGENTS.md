@@ -42,6 +42,21 @@
   Owner scope: stock navigation only; the ATC speed, the point it is reached at
   and the blinker/steering window stay as they are.
 
+- 2026-12-26: Owner decisions on ATC with the stock navigation. (1) While a right
+  exit/fork waits, a right line the camera has not decided yet (undecided 0.3 s, not
+  yellow) no longer blocks steering torque; nothing starts without torque and a solid
+  line blocks as before (atc_admission.line_undecided). In recorded drives such a line
+  became solid as often as dashed. (2) An exit/fork within 500 m is kept through a
+  route recalculation until the new route answers, at most 6 s (navi_turn
+  ._held_fork); city turns are not. (3) A roundabout (STUB form of way 9) is
+  xTurnInfo 5 before the entry: slowdown only, no signal; the exit is a right turn
+  once the ring is entered (LinkClass 6). The driver signals left for the entry.
+  The right signal alone starts 25 m before the exit of every roundabout, also a
+  flat one, never before the entry (carState.vehicleNaviRoundaboutExit ->
+  carrotMan.atcRoundaboutExit -> DesireHelper): lamp only, no turn item, slowdown
+  or desire may come from it. (4) A slow object first seen within 10 s of the
+  previous alert sounds when the 10 s are over if it is still there.
+
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a
   2 km bar in the place of CarrotNavi's bar, only after CarrotNavi has given no

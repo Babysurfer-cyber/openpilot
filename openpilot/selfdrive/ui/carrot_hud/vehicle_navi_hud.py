@@ -45,28 +45,35 @@ TURN_R_LEFT, TURN_R_RIGHT = 24.0, 115.0
 # of the turn arrow's, so all four icons land on the same visible center of the slot.
 LANE_L_LEFT, LANE_L_RIGHT = 157.0, 241.0
 LANE_R_LEFT, LANE_R_RIGHT = 27.0, 111.0
+# roundabout.png: the ring of arrows, centered in its image.
+ROUNDABOUT_LEFT, ROUNDABOUT_RIGHT = 66.0, 195.0
 
 
 class Icon(IntEnum):
   """Which image the box shows: the ATC lane change toward the turn lane ("atc left/right") and a highway
-  exit/fork (xTurnInfo 3/4) show the lane change arrow, everything else the turn arrow of xTurnInfo."""
+  exit/fork (xTurnInfo 3/4) show the lane change arrow, a roundabout ahead (5) its own image, everything else the
+  turn arrow of xTurnInfo."""
   TURN_L = 0
   TURN_R = 1
   LANE_CHANGE_L = 2
   LANE_CHANGE_R = 3
+  ROUNDABOUT = 4
 
 
 _ICON_NAMES = {Icon.TURN_L: "ic_turn_l", Icon.TURN_R: "ic_turn_r",
-               Icon.LANE_CHANGE_L: "ic_lane_change_l", Icon.LANE_CHANGE_R: "ic_lane_change_r"}
+               Icon.LANE_CHANGE_L: "ic_lane_change_l", Icon.LANE_CHANGE_R: "ic_lane_change_r",
+               Icon.ROUNDABOUT: "ic_roundabout"}
 _ARROW_EXTENTS = {Icon.TURN_L: (TURN_L_LEFT, TURN_L_RIGHT), Icon.TURN_R: (TURN_R_LEFT, TURN_R_RIGHT),
-                  Icon.LANE_CHANGE_L: (LANE_L_LEFT, LANE_L_RIGHT), Icon.LANE_CHANGE_R: (LANE_R_LEFT, LANE_R_RIGHT)}
+                  Icon.LANE_CHANGE_L: (LANE_L_LEFT, LANE_L_RIGHT), Icon.LANE_CHANGE_R: (LANE_R_LEFT, LANE_R_RIGHT),
+                  Icon.ROUNDABOUT: (ROUNDABOUT_LEFT, ROUNDABOUT_RIGHT)}
 _C_SPACE = " \t\n\v\f\r"
 _CANCELED_SUFFIX = " canceled"
 
 
 def drawn_turn(turn: int) -> bool:
-  """xTurnInfo values the stock-navigation box draws: 1 turn left, 2 turn right, 3 fork left, 4 fork right."""
-  return 1 <= turn <= 4
+  """xTurnInfo values the stock-navigation box draws: 1 turn left, 2 turn right, 3 fork left, 4 fork right,
+  5 roundabout ahead."""
+  return 1 <= turn <= 5
 
 
 def icon_name(icon: Icon) -> str:
@@ -108,6 +115,8 @@ def icon_for(turn: int, atc_type: str) -> Icon:
     return Icon.LANE_CHANGE_L
   if turn == 4:
     return Icon.LANE_CHANGE_R
+  if turn == 5:
+    return Icon.ROUNDABOUT
   t = normalized_atc_type(atc_type)
   if t.endswith(_CANCELED_SUFFIX):
     t = t[:-len(_CANCELED_SUFFIX)]

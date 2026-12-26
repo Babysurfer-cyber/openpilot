@@ -167,6 +167,7 @@ class HudRenderer(Widget):
     self._ic_lane_change_l = gui_app.texture('images/lane_change_l.png')
     self._ic_lane_change_r = gui_app.texture('images/lane_change_r.png')
     self._ic_turn_u = gui_app.texture('images/turn_u.png')
+    self._ic_roundabout = gui_app.texture('images/roundabout.png')
     self._ic_navi_point = gui_app.texture('images/navi_point.png')
     # ms-xy TurnInfoDrawer: compact CarrotNavi HUD, SafeGuiding bar, stock-navigation ATC box (top left)
     self._turn_info = TurnInfoHud()

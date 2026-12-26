@@ -40,7 +40,8 @@ ICON_OFFSET_X = {1: -60, 2: 60, 3: -60, 4: 60}
 ICON_TEXTURES = {1: "_ic_turn_l", 2: "_ic_turn_r", 3: "_ic_lane_change_l", 4: "_ic_lane_change_r", 7: "_ic_turn_u"}
 VNAVI_TEXTURES = {vehicle_navi_hud.Icon.TURN_L: "_ic_turn_l", vehicle_navi_hud.Icon.TURN_R: "_ic_turn_r",
                   vehicle_navi_hud.Icon.LANE_CHANGE_L: "_ic_lane_change_l",
-                  vehicle_navi_hud.Icon.LANE_CHANGE_R: "_ic_lane_change_r"}
+                  vehicle_navi_hud.Icon.LANE_CHANGE_R: "_ic_lane_change_r",
+                  vehicle_navi_hud.Icon.ROUNDABOUT: "_ic_roundabout"}
 
 SAFE_W = 640
 SAFE_BAR_X = vehicle_navi_hud.SAFE_BAR_X + BAR_SIDE_MARGIN
@@ -296,7 +297,7 @@ class TurnInfoHud:
     return RouteBar(state, segments, atc_fraction, safe_marks)
 
   def _vehicle_navi_turn(self, sm, width: float) -> None:
-    """Stock navigation (vNAVI) ATC: only the next turn or exit/fork and its distance; no ETA or route bar."""
+    """Stock navigation (vNAVI) ATC: only the next turn, roundabout or exit/fork and its distance; no ETA or route bar."""
     if width < MIN_WIDTH or not _alive(sm, "carrotMan"):
       return
     cm = sm["carrotMan"]

@@ -14,6 +14,12 @@ Re-evaluated from carrot-wip's atc_dashed_ready (desire_helper) and atc_gap.righ
 - BSD (raw and its 1 s hold, whatever LaneChangeBsd says), the EV6 BSD data validity and the side-object check stay
   part of it. A BSD release alone never starts the change.
 
+Undecided line, right exit only (owner decision 2026-12-26): where an exit lane opens, the OEM camera often reports the
+line as undecided for a few seconds before it calls it dashed. While a right exit waits, a line that stayed undecided for
+ADMISSION_CONFIRM_S no longer blocks torque toward the exit: the driver has looked at the line. In recorded drives the
+line after such a reading was as often solid as dashed, so it never starts anything without torque. A solid or
+yellow line blocks as before; BSD, the side object, the lamp confirmation and LaneChangeDelay apply unchanged.
+
 Unchanged:
 - Torque toward the change keeps the existing driver-confirmed start.
 - Left ATC (always torque), one-touch, overtake and the LANECHANGE command are not affected.
@@ -27,6 +33,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.side_state import SIDE_OBJECT_R
 
 # white dashed, white DLM inner dashed, blue dashed, blue DLM inner dashed (carState.*LaneLine = color * 10 + type)
 ADMITTED_DASHED_LINES = (10, 15, 30, 35)
+UNDECIDED_LINES = (2, 6, 12, 16, 32, 36)  # undecided or DLM inner undecided: no color, white, blue; never yellow
 # The same continuous-clear time the side-object check needs before it releases a radar target.
 ADMISSION_CONFIRM_S = SIDE_OBJECT_RELEASE_S
 ADMISSION_CONFIRM_FRAMES = int(round(ADMISSION_CONFIRM_S / DT_MDL))
@@ -41,6 +48,12 @@ FRONT_PREDICT_S = 4.0
 def is_solid(lane_line_raw) -> bool:
   # Solid or double line with the solid stripe on the ego side, in any color.
   return int(lane_line_raw) % 10 in (1, 4)
+
+
+def line_undecided(carstate, side, *, car_state_fresh: bool) -> bool:
+  """A current OEM observation of the side's line that is neither dashed nor solid yet."""
+  return bool(car_state_fresh and carstate.canValid and carstate.laneLineInfoValid
+              and side.lane_line_info_raw in UNDECIDED_LINES)
 
 
 def admission_applies(side) -> bool:

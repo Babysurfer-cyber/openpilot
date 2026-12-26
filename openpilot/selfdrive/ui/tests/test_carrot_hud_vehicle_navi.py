@@ -47,12 +47,16 @@ def test_icon_selection():
   for t in ("fork right prepare", "fork right", " FORK RIGHT CANCELED ", "", "none", "fork left", "turn right"):
     assert icon_for(4, t) == Icon.LANE_CHANGE_R
   assert hud.atc_canceled("fork right canceled") and not hud.atc_canceled("fork right")
-  # The box draws turns and forks only.
-  assert all(hud.drawn_turn(turn) for turn in (1, 2, 3, 4))
-  assert not any(hud.drawn_turn(turn) for turn in (-1, 0, 5, 6, 7, 8))
+  # A roundabout ahead (xTurnInfo 5) has one image, whatever the ATC type.
+  for t in ("straight prepare", "straight", "", "none", "atc right", "turn right"):
+    assert icon_for(5, t) == Icon.ROUNDABOUT
+  # The box draws turns, forks and roundabouts only.
+  assert all(hud.drawn_turn(turn) for turn in (1, 2, 3, 4, 5))
+  assert not any(hud.drawn_turn(turn) for turn in (-1, 0, 6, 7, 8))
   assert hud.icon_name(Icon.TURN_L) == "ic_turn_l" and hud.icon_name(Icon.TURN_R) == "ic_turn_r"
   assert hud.icon_name(Icon.LANE_CHANGE_L) == "ic_lane_change_l"
   assert hud.icon_name(Icon.LANE_CHANGE_R) == "ic_lane_change_r"
+  assert hud.icon_name(Icon.ROUNDABOUT) == "ic_roundabout"
 
 
 def test_normalized_atc_type_is_ascii_c_locale():
@@ -76,6 +80,9 @@ def test_atc_intent_blink():
     assert not hud.atc_intent_active(3, t) and not hud.atc_intent_active(4, t)
   assert not hud.atc_intent_active(3, "fork right") and not hud.atc_intent_active(4, "fork left")
   assert not hud.atc_intent_active(1, "fork left") and not hud.atc_intent_active(2, "fork right")
+  # A roundabout ahead has no signal of its own: it never flashes.
+  for t in ("straight", "straight prepare", "turn right", "atc right", "turn left", "atc left"):
+    assert not hud.atc_intent_active(5, t)
 
 
 def test_lane_change_icons_centered():
@@ -85,7 +92,7 @@ def test_lane_change_icons_centered():
     left = hud.icon_x(icon) + hud.arrow_left(icon) * SCALE
     right = hud.icon_x(icon) + hud.arrow_right(icon) * SCALE
     assert left >= hud.ICON_SLOT_X and right <= hud.ICON_SLOT_X + hud.ICON_SIZE
-    assert hud.TEXT_X - right >= 40.0
+    assert hud.TEXT_X - right >= (30.0 if icon == Icon.ROUNDABOUT else 40.0)
   # Glow (alpha >= 1, right edge exclusive): lane_change_l 142-254, lane_change_r 14-126 of 268.
   assert hud.icon_x(Icon.LANE_CHANGE_L) + 142.0 * SCALE >= hud.BOX_X + 16
   assert hud.icon_x(Icon.LANE_CHANGE_L) + 254.0 * SCALE <= hud.TEXT_X - 40

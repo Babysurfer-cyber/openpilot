@@ -1156,6 +1156,7 @@ class CarState(CarStateBase):
     ret.vehicleNaviForkDistance = out.fork_distance
     ret.vehicleNaviForkKind = out.fork_kind
     ret.vehicleNaviForkLaneCount = out.fork_lane_count
+    ret.vehicleNaviRoundaboutExit = out.ring_exit
     ret.vehicleNaviCurveValid = out.curve_valid
     ret.vehicleNaviCurveDistances = out.curve_distances
     ret.vehicleNaviCurveRadii = out.curve_radii

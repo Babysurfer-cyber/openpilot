@@ -24,7 +24,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, Ca
                                                                     atc_item, same_item)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
-  AtcRightAdmission, admission_applies, is_solid, right_admission_clear)
+  AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
@@ -150,6 +150,8 @@ class DesireHelper:
     self.atc_type = ""
     self.atc_active = 0  # 0: 없음, 1: ATC 동작, 2: 충돌
     self.atc_blinker = 0  # CanfdBlinkerKick: 0 없음, 1 좌, 2 우 (ATC가 켜려는 방향지시등)
+    self.roundabout_exit_lamp = False  # 회전교차로 출구에서 우측 방향지시등을 요청 중
+    self.roundabout_exit_declined = False  # 이 출구에서는 운전자가 왼쪽/비상등으로 바꿈
     # 켜진 램프의 점등 주체(blinker_owner.py). ATC가 직접 켠 램프만 새 ATC 방향과의 충돌에서 제외합니다.
     self.blinker_owner = BlinkerOwnership()
     self.atc_owner_event = ""
@@ -210,6 +212,8 @@ class DesireHelper:
     self.atc_guidance_block = ""
     # 우측 ATC가 알려진 점선을 토크 없이 넘을 때의 연속 확인(atc_admission.py).
     self.atc_right_admission = AtcRightAdmission()
+    # 우측 진출 대기 중 우측 차선이 계속 "미확정"인지의 연속 확인. 토크 시작에만 씁니다(atc_admission.py).
+    self.atc_undecided_line = AtcRightAdmission()
     # 고속도로 분기 전 사전 차로 이동(atc_pre_lane.py, AtcPreLaneChange, 기본 꺼짐).
     self.atcPreLaneChange = False
     self.atc_pre_lane_signal = AtcPreLaneSignal()
@@ -840,6 +844,8 @@ class DesireHelper:
     atc_right_admission_ready = self.atc_right_admission.update(
       right_clear_now, int(getattr(modeldata, "timestampEof", 0)), line_raw=carstate.rightLaneLine,
       waiting=self.lane_change_state == LaneChangeState.preLaneChange)
+    right_line_undecided = self.atc_undecided_line.update(
+      line_undecided(carstate, self.right, car_state_fresh=bsd_car_state_fresh), int(getattr(modeldata, "timestampEof", 0)))
 
     # 고속도로 분기 1km 이내 사전 차로 이동(기본 꺼짐): 대상 방향을 ATC 차선변경 요청으로 보냅니다.
     # 취소된 ATC 지점(atc_canceled)이나 사전 이동이 취소된 지점에서는 다시 요청하지 않습니다.
@@ -1194,6 +1200,10 @@ class DesireHelper:
             atc_driver_confirm = atc_lane_change_requested and driver_enabled
             atc_geometry_release = atc_lane_change_only and auto_lane_change_trigger
             atc_line_release = (atc_driver_confirm or atc_geometry_release) and side_clear_without_line
+            # 우측 진출만: 차선이 "미확정"이면 운전자 토크로 시작할 수 있습니다. 토크 없이는 아무것도 시작하지 않습니다.
+            atc_undecided_torque = (atc_lane_change_only and atc_lamp_gate and not pre_lane_right
+                                    and blinker_state == BLINKER_RIGHT and self.atc_type == "fork right"
+                                    and right_line_undecided and side_clear_without_line)
 
             if not desire_enabled or below_lane_change_speed:
               self.lane_change_state = LaneChangeState.off
@@ -1224,7 +1234,7 @@ class DesireHelper:
               block_released_auto = (block_released or bsd_retry) and not atc_lane_change_retry_line_blocked
               start_gate = (side.lane_change_available_geom and self.lane_change_delay == 0) or \
                            side.lane_line_info_edge_detect or solid_line_blocked or block_released_auto or \
-                           atc_line_release
+                           atc_line_release or atc_undecided_torque
 
               # After the third physical OFF edge, do not launch a delayed
               # one-touch lane change until a *fourth actual ON* is observed.
@@ -1257,7 +1267,7 @@ class DesireHelper:
                   or pre_lane_right_start
                 )):
                   # 여기서는 시작 직전 안전성 체크
-                  return side.lane_change_available or atc_line_release
+                  return side.lane_change_available or atc_line_release or bool(torque and atc_undecided_torque)
                 return False
 
               if gate_starts(torque_applied):
@@ -1621,11 +1631,25 @@ class DesireHelper:
     self.remote_blinker = int(self.remote_signal.side)
     if self.remote_blinker and self.atc_blinker != self.remote_blinker:
       self.atc_blinker = 0
+    # 순정내비 경로의 회전교차로 출구: 우측 방향지시등만 켭니다. 차선변경·회전 요청(desire)은 만들지 않으며, 레버, 리모컨,
+    # 추월, 진행 중인 차선변경, 왼쪽 ATC 요청이 먼저입니다. 켜진 동안 운전자가 왼쪽이나 비상등을 켜면 그 출구에서는 다시 켜지 않습니다.
+    ring_exit = bool(carrot_man_fresh and getattr(carrotMan, "atcRoundaboutExit", False))
+    self.roundabout_exit_declined = ring_exit and (self.roundabout_exit_declined
+                                                   or (self.roundabout_exit_lamp and bool(carstate.leftBlinker)))
+    exit_lamp = (ring_exit and not self.roundabout_exit_declined and self.atc_blinker == 0
+                 and self.remote_blinker == 0 and atc_st in (BLINKER_NONE, BLINKER_RIGHT) and not ovt_enabled
+                 and not driver_enabled and carstate.blinkerLever == 0 and not carstate.leftBlinker
+                 and self.lane_change_state == LaneChangeState.off)
+    if exit_lamp:
+      self.atc_blinker = BLINKER_RIGHT
+      if not self.roundabout_exit_lamp and not self.atc_owner_event:
+        self.atc_owner_event = "ATC: roundabout exit, right signal only"
+    self.roundabout_exit_lamp = ring_exit and self.atc_blinker == BLINKER_RIGHT
     if atc_turn_request != self.atc_blinker:
       atc_turn_request = 0  # the overtake or remote lamp took the output
     # 이번 프레임에 차량에 요청한 램프와 그 주체(다음 점등의 주체 판정용).
     if self.atc_blinker in (BLINKER_LEFT, BLINKER_RIGHT):
-      overtake_owned = ovt_enabled or self.atc_blinker != (int(atc_st) if atc_lamp else 0)
+      overtake_owned = not exit_lamp and (ovt_enabled or self.atc_blinker != (int(atc_st) if atc_lamp else 0))
       self.blinker_owner.note_request(self.atc_blinker, SOURCE_OVERTAKE if overtake_owned else SOURCE_ATC)
     self.atc_turn_tracker.observe_output(
       request=atc_turn_request, lamp_left=bool(getattr(carstate, 'leftBlinkerLampRaw', False)),

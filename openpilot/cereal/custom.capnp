@@ -63,6 +63,7 @@ struct CarrotMan @0x81c2f05a394cf4af {
 	atcGuideStartDistanceM @47 : Float32;
 	atcHoldReason @48 : UInt8;
 	accelPreview @49 :List(AccelPreview);
+	atcRoundaboutExit @50 :Bool; # right turn signal for a roundabout exit of the stock route: lamp only
 }
 
 struct AccelPreview {
