@@ -6,11 +6,11 @@ carrot-wip signals toward the fork side up to ATC_PRE_LANE_MAX_DIST_M before a f
 at a time, stopping in the last lane (stock lane position, else the model's lane geometry). This fork has no lane
 position on the EV6 (carrotNavi laneCurrent has no lane count or current lane): the model's geometry is the only
 "last lane" check (a lane-wide space must be seen on that side), and the pre-lane signal is shown only while the
-target-side line is a known dashed line (white or blue, fresh OEM lane data) with no solid line in the last
-ATC_SOLID_HOLD_S. A shoulder or a solid line next to the car is never signaled toward.
+target-side line is a known dashed line (white or blue, fresh OEM lane data) for the full signal on-delay.
+A shoulder or a solid line next to the car is never signaled toward.
 
 Every start keeps the existing ATC lane change gates in desire_helper (BSD and its hold, BSD data validity,
-side-object, real lamp confirmation, LaneChangeDelay, solid-line hold, LaneChangeNeedTorque). In addition:
+side-object, real lamp confirmation, LaneChangeDelay, LaneChangeNeedTorque). In addition:
 - Right: a torque-free start only through a fresh sustained right admission (atc_admission.right_admission_clear,
   ADMISSION_CONFIRM_S counted from the waiting state, so each lane gets a new confirmation). Without a known dashed
   line there is no torque-free start.
@@ -56,7 +56,7 @@ def target_lane_seen(side) -> bool:
 
 
 def pre_lane_direction(*, enabled, lateral_active, carrot_man, carrot_man_fresh, carstate, left_side, right_side,
-                       line_hold, now_ns) -> int:
+                       now_ns) -> int:
   """Side to move toward ahead of a freeway fork/exit, or BLINKER_NONE."""
   if not (enabled and lateral_active and carrot_man_fresh):
     return BLINKER_NONE
@@ -80,8 +80,6 @@ def pre_lane_direction(*, enabled, lateral_active, carrot_man, carrot_man_fresh,
     if not target_lane_seen(side):
       return BLINKER_NONE
     if not (carstate.canValid and carstate.laneLineInfoValid and side.lane_line_info_raw in ADMITTED_DASHED_LINES):
-      return BLINKER_NONE
-    if line_hold.held(direction):
       return BLINKER_NONE
     return direction
   except (AttributeError, TypeError, ValueError, OverflowError):

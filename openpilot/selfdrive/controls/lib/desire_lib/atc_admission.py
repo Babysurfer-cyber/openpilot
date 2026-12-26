@@ -17,9 +17,8 @@ Re-evaluated from carrot-wip's atc_dashed_ready (desire_helper) and atc_gap.righ
 Unchanged:
 - Torque toward the change keeps the existing driver-confirmed start.
 - Left ATC (always torque), one-touch, overtake and the LANECHANGE command are not affected.
-- Lines without a known type (raw 0 or 20, cars without OEM lane data) keep their existing admission.
-
-Every torque-free ATC start also waits for the solid-line hold (atc_line_hold.py).
+- Cars without OEM line observations retain their geometry path. Once a solid line is seen, an unknown or yellow
+  reading cannot clear it. The existing continuous right admission clears it without an extra timer.
 """
 import math
 
@@ -37,6 +36,11 @@ MAX_FRAME_GAP_NS = int(2.5 * DT_MDL * 1e9)
 FRONT_GAP_MIN_M = 5.0
 # The same prediction horizon as SideState.update_obstacles' side-object check.
 FRONT_PREDICT_S = 4.0
+
+
+def is_solid(lane_line_raw) -> bool:
+  # Solid or double line with the solid stripe on the ego side, in any color.
+  return int(lane_line_raw) % 10 in (1, 4)
 
 
 def admission_applies(side) -> bool:
@@ -103,13 +107,20 @@ class AtcRightAdmission:
     self.count = 0
     self.last_timestamp_ns = 0
     self.armed = False
+    self.after_solid = False
 
-  def update(self, clear: bool, timestamp_ns: int) -> bool:
+  def update(self, clear: bool, timestamp_ns: int, *, line_raw: int = 0, waiting: bool = False) -> bool:
     gap = timestamp_ns - self.last_timestamp_ns
     if timestamp_ns <= 0 or self.last_timestamp_ns <= 0 or not 0 < gap <= MAX_FRAME_GAP_NS:
       self.count = 0
     self.last_timestamp_ns = timestamp_ns
     self.count = self.count + 1 if clear else 0
+    # Observe the line even before navigation asks for a change. Time alone cannot turn missing data into clearance.
+    if is_solid(line_raw):
+      self.after_solid = True
+    # Keep the same requirement while the maneuver waits for lamp feedback or another gate to release.
+    elif self.ready and not waiting:
+      self.after_solid = False
     return self.ready
 
   @property
