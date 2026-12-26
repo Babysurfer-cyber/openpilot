@@ -13,7 +13,6 @@ import pytest
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMISSION_CONFIRM_FRAMES
-from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_FRAMES
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (
   ATC_PRE_LANE_CANCEL_TRAVEL_M, ATC_PRE_LANE_MAX_DIST_M, ATC_PRE_LANE_ON_S, AtcPreLaneSignal, effective_atc_type)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import AtcItem, CanceledAtcRequest
@@ -24,8 +23,8 @@ from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, fra
 EXECUTING = (LCS.laneChangeStarting, LCS.laneChangeFinishing)
 WHITE_DASHED, BLUE_DASHED, YELLOW_DASHED, SOLID = 10, 30, 20, 21
 ATC_WINDOW_M = 350.  # carrot_serv's ATC window start at 100 km/h
-# Solid -> dashed: the solid-line hold, then the pre-lane on-delay.
-SIGNAL_FRAMES = ATC_SOLID_HOLD_FRAMES + frames(ATC_PRE_LANE_ON_S)
+# Solid -> dashed: only the pre-lane signal on-delay.
+SIGNAL_FRAMES = 1 + frames(ATC_PRE_LANE_ON_S)
 
 
 class Rig(admission.Rig):
@@ -135,7 +134,7 @@ def test_setting_ships_disabled():
 def test_freeway_right_signals_and_starts_after_a_fresh_admission(rig, line):
   rig.solid(line)
   n_lamp = rig.frames_to_lamp()
-  assert n_lamp is not None and n_lamp >= SIGNAL_FRAMES
+  assert n_lamp == SIGNAL_FRAMES
   rig.step()  # the request follows one frame after the type change (desire_helper ignores its first frame)
   assert rig.helper.atc_pre_lane_move
   n_start = rig.frames_to_start()
@@ -175,14 +174,14 @@ def test_no_signal_from_the_last_lane(rig):
   rig.never(5.)
 
 
-def test_a_solid_line_ends_the_signal_and_waits_for_the_hold(rig):
+def test_a_solid_line_ends_the_signal_and_restarts_the_on_delay(rig):
   signaled(rig)
   rig.solid(SOLID)
   rig.step()
   assert rig.lamp == 0
   rig.solid(WHITE_DASHED)
   n = rig.frames_to_lamp()
-  assert n is not None and n >= SIGNAL_FRAMES
+  assert n == SIGNAL_FRAMES
 
 
 # ───────────────────── road, guidance and data validity ─────────────────────

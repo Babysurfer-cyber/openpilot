@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from openpilot.cereal import log
-from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_FRAMES
+from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMISSION_CONFIRM_FRAMES
 from openpilot.selfdrive.controls.tests.test_atc_right_admission import WHITE_DASHED, Rig
 from openpilot.selfdrive.selfdrived.atc_announce import AtcLaneChangeAnnouncer
 
@@ -124,19 +124,19 @@ def test_announced_on_the_frame_desire_helper_starts_the_atc_change(monkeypatch)
   rig.atc()
   feed = Feed()
   observe(rig, feed)
-  rig.solid(WHITE_DASHED)  # armed at once; starts after the dashed-line admission and the solid-line hold
+  rig.solid(WHITE_DASHED)  # armed at once; starts after the dashed-line admission
   announced = []
-  for n in range(1, 3 * ATC_SOLID_HOLD_FRAMES + 1):
+  for n in range(1, 60 + 1):
     rig.step()
     if observe(rig, feed):
       announced.append((n, rig.helper.lane_change_state))
-  assert announced == [(ATC_SOLID_HOLD_FRAMES, LCS.laneChangeStarting)]
+  assert announced == [(ADMISSION_CONFIRM_FRAMES, LCS.laneChangeStarting)]
 
 
 def test_a_driver_one_touch_start_during_atc_is_not_announced(monkeypatch):
   rig = Rig(monkeypatch)
   rig.solid(WHITE_DASHED)
-  rig.step(ATC_SOLID_HOLD_FRAMES)
+  rig.step(20)
   rig.carrot.atcType = 'atc right'
   feed = Feed()
   observe(rig, feed)

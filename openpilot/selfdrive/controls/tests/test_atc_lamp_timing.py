@@ -129,7 +129,8 @@ def test_no_start_without_a_confirmed_lamp(monkeypatch, side, mode, path):
     rig.step(30)
     rig.atc()
     rig.step(5)
-    rig.solid(0)
+    rig.state.laneLineInfoValid = True
+    rig.solid(10)  # fresh white dashed; raw 0 has no confirmed color
   else:
     rig.blindspot()
     rig.atc()
@@ -198,11 +199,32 @@ def test_trigger_before_the_delay_waits_for_it(monkeypatch, side, monitor, path)
   if path == 'new_lane':
     rig.open_lane()
   elif path == 'dashed':
-    rig.solid(0)
+    rig.state.laneLineInfoValid = True
+    rig.solid(10)  # fresh white dashed; raw 0 has no confirmed color
   else:
     rig.blindspot(False)
   n = rig.frames_to_start(torque=torque_for(rig))
   assert n is not None and n + 2 >= frames(wait)
+
+
+@pytest.mark.parametrize('line', (0, 20, 21))
+def test_lamp_cannot_release_an_unconfirmed_line_after_solid(monkeypatch, line):
+  rig = Rig('right', monkeypatch)
+  rig.state.laneLineInfoValid = True
+  rig.solid(21)
+  rig.atc()
+  rig.step(10)
+  rig.lamp_mode = 'dead'
+  rig.step(frames(LAMP_LOST_S) + 2)
+  rig.solid(10)
+  rig.step(frames(.5))
+  assert rig.helper.atc_lamp_armed
+  rig.solid(line)
+  rig.lamp_mode = 'follow'
+  assert rig.frames_to_start(2.) is None
+  assert rig.helper.atc_lamp_confirm.confirmed
+  rig.solid(10)
+  assert rig.frames_to_start() == frames(.3)
 
 
 def test_bsd_after_the_lamp_still_blocks(monkeypatch, side):

@@ -1,21 +1,14 @@
-"""A torque-free ATC lane change waits ATC_SOLID_HOLD_S after the last solid reading on that side.
-
-See desire_lib/atc_line_hold.py. Reproduced before the hold: one yellow or unknown-color dashed frame between solid
-right readings started a torque-free right ATC change, which went on after the line read solid again; at the last
-lane, the next lane appearing started it across a line that read solid.
-"""
+"""Torque-free ATC checks the current line and sustained admission without a separate delay after a solid."""
 import pytest
 
-from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import (ATC_SOLID_HOLD_FRAMES, AtcSolidLineHold,
-                                                                         is_solid)
-from openpilot.selfdrive.controls.lib.desire_lib.constants import BLINKER_LEFT, BLINKER_NONE, BLINKER_RIGHT
+from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import ADMISSION_CONFIRM_FRAMES, is_solid
 from openpilot.selfdrive.controls.tests.test_atc_right_admission import (BLUE_DASHED, EXECUTING, SOLID, WHITE_DASHED,
                                                                           YELLOW_DASHED, Rig)
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, frames
 
 WHITE_SOLID, DLM_INNER_SOLID, DLM_INNER_DASHED = 11, 14, 15
 # Every dashed reading: inside and outside the right-side dashed-line admission (atc_admission.py).
-DASHED_READINGS = (YELLOW_DASHED, 0, WHITE_DASHED, BLUE_DASHED, DLM_INNER_DASHED)
+DASHED_READINGS = (WHITE_DASHED, BLUE_DASHED, DLM_INNER_DASHED)
 SOLID_READINGS = (SOLID, WHITE_SOLID, DLM_INNER_SOLID)
 
 
@@ -44,10 +37,10 @@ def last_lane_then_next_lane_appears(rig):
 
 # ───────────────────── the reproduced flicker ─────────────────────
 
-@pytest.mark.parametrize('line', DASHED_READINGS)
+@pytest.mark.parametrize('line', (*DASHED_READINGS, YELLOW_DASHED, 0))
 @pytest.mark.parametrize('solid', SOLID_READINGS)
-@pytest.mark.parametrize('dashed_frames', (1, 5, ATC_SOLID_HOLD_FRAMES - 1))
-def test_dashed_readings_shorter_than_the_hold_between_solid_readings_never_start(rig, solid, line, dashed_frames):
+@pytest.mark.parametrize('dashed_frames', (1, 3, ADMISSION_CONFIRM_FRAMES - 1))
+def test_dashed_readings_shorter_than_the_confirmation_between_solid_readings_never_start(rig, solid, line, dashed_frames):
   rig.solid(solid)
   rig.atc()
   rig.solid(line)
@@ -55,34 +48,46 @@ def test_dashed_readings_shorter_than_the_hold_between_solid_readings_never_star
     assert rig.step() not in EXECUTING
   rig.solid(solid)
   never_starts(rig, 3.)
-  assert rig.helper.atc_line_hold.armed == BLINKER_NONE
+  assert not rig.helper.atc_right_admission.armed
 
 
 # ───────────────────── a real solid -> dashed transition ─────────────────────
 
 @pytest.mark.parametrize('line', DASHED_READINGS)
-def test_solid_to_dashed_starts_when_the_hold_ends(rig, line):
+def test_solid_to_dashed_starts_after_admission_alone(rig, line):
   rig.atc()
   rig.solid(line)  # the first frame without a solid reading
-  assert rig.frames_to_start() == ATC_SOLID_HOLD_FRAMES
+  assert rig.frames_to_start() == ADMISSION_CONFIRM_FRAMES
   assert rig.helper.lane_change_atc_request
 
 
-def test_a_solid_reading_during_the_hold_restarts_it(rig):
+@pytest.mark.parametrize('atc_type', ['fork right', 'atc right'])
+def test_start_on_the_sixth_clear_frame_even_after_a_solid(rig, atc_type):
+  rig.carrot.atcType = atc_type
+  assert rig.step(10) == LCS.preLaneChange
+  rig.solid(DLM_INNER_DASHED)
+  for _ in range(frames(.3) - 1):
+    assert rig.step() == LCS.preLaneChange
+  assert rig.step() == LCS.laneChangeStarting
+  assert rig.helper.lane_change_atc_request
+
+
+def test_a_solid_reading_during_confirmation_restarts_it(rig):
   rig.atc()
   rig.solid(WHITE_DASHED)
-  never_starts(rig, .5)
+  for _ in range(ADMISSION_CONFIRM_FRAMES - 1):
+    assert rig.step() not in EXECUTING
   rig.solid(SOLID)
   assert rig.step() not in EXECUTING
   rig.solid(WHITE_DASHED)
-  assert rig.frames_to_start() == ATC_SOLID_HOLD_FRAMES
+  assert rig.frames_to_start() == ADMISSION_CONFIRM_FRAMES
 
 
-def test_the_restart_after_the_hold_keeps_every_start_condition(rig):
+def test_the_restart_after_the_confirmation_keeps_every_start_condition(rig):
   rig.atc()
   rig.solid(WHITE_DASHED)
   rig.step(5)
-  rig.blindspot()  # BSD (LaneChangeBsd=1) while the hold runs out
+  rig.blindspot()  # BSD (LaneChangeBsd=1) before admission completes
   never_starts(rig, 2.)
   rig.blindspot(False)
   # The BSD release is the next trigger: its 1 s hold and the dashed-line confirmation, as before.
@@ -99,8 +104,8 @@ def test_next_lane_appearing_does_not_cross_a_solid_reading_without_torque(monke
   rig.solid(solid)
   last_lane_then_next_lane_appears(rig)
   assert rig.frames_to_start(3.) is None
-  rig.solid(WHITE_DASHED)  # the line reads dashed: the change starts once the hold ends
-  assert rig.frames_to_start() == ATC_SOLID_HOLD_FRAMES
+  rig.solid(WHITE_DASHED)  # the line reads dashed: the change starts after the full admission
+  assert rig.frames_to_start() == ADMISSION_CONFIRM_FRAMES
 
 
 @pytest.mark.parametrize('check', (0, 1, 2))
@@ -114,17 +119,16 @@ def test_next_lane_appearing_across_a_solid_reading_still_starts_with_torque(mon
 @pytest.mark.parametrize('line', (0, 12))
 def test_next_lane_appearing_without_a_solid_reading_is_not_delayed(monkeypatch, line):
   # 0: cars without OEM lane-type data; 12: an undecided white line.
-  rig = Rig(monkeypatch)
-  rig.solid(line)
-  rig.step(ATC_SOLID_HOLD_FRAMES)
+  rig = Rig(monkeypatch, initial_line=line)
+  rig.step(20)
   last_lane_then_next_lane_appears(rig)
   n = rig.frames_to_start()
-  assert n is not None and n < ATC_SOLID_HOLD_FRAMES
+  assert n is not None and n < frames(1.)
 
 
 # ───────────────────── what the hold does not cover ─────────────────────
 
-def test_torque_toward_the_change_starts_at_once_during_the_hold(rig):
+def test_torque_toward_the_change_starts_at_once_after_a_solid(rig):
   rig.atc()
   rig.solid(YELLOW_DASHED)
   assert rig.frames_to_start(.1, torque=1) == 1
@@ -164,43 +168,17 @@ def test_is_solid(raw, solid):
   assert is_solid(raw) == solid
 
 
-def test_the_hold_counts_model_frames_since_the_last_solid_reading():
-  hold = AtcSolidLineHold()
-  assert not hold.held(BLINKER_LEFT) and not hold.held(BLINKER_RIGHT)  # nothing seen yet
-  hold.update_lines(0, SOLID)
-  assert hold.held(BLINKER_RIGHT) and not hold.held(BLINKER_LEFT)
-  for _ in range(ATC_SOLID_HOLD_FRAMES - 1):
-    hold.update_lines(0, YELLOW_DASHED)
-    assert hold.held(BLINKER_RIGHT)
-  hold.update_lines(0, YELLOW_DASHED)
-  assert not hold.held(BLINKER_RIGHT)
-  hold.update_lines(DLM_INNER_SOLID, YELLOW_DASHED)
-  assert hold.held(BLINKER_LEFT) and not hold.held(BLINKER_RIGHT)
+@pytest.mark.parametrize('line', [0, 12, 20, 25])
+def test_unconfirmed_line_does_not_bypass_admission_on_lane_opening(rig, line):
+  last_lane_then_next_lane_appears(rig)
+  rig.solid(line)
+  never_starts(rig, 3.)
 
 
-def test_release_is_once_on_the_frame_the_hold_ends():
-  hold = AtcSolidLineHold()
-  hold.update_lines(0, SOLID)
-  hold.update_lines(0, YELLOW_DASHED)
-  hold.arm(BLINKER_RIGHT)
-  for _ in range(ATC_SOLID_HOLD_FRAMES - 2):
-    hold.update_lines(0, YELLOW_DASHED)
-    assert not hold.release(BLINKER_RIGHT, True)
-  hold.update_lines(0, YELLOW_DASHED)
-  assert hold.release(BLINKER_RIGHT, True)
-  hold.update_lines(0, YELLOW_DASHED)
-  assert not hold.release(BLINKER_RIGHT, True)
-
-
-@pytest.mark.parametrize('change', ('solid_again', 'direction', 'scope'))
-def test_release_disarms(change):
-  hold = AtcSolidLineHold()
-  hold.update_lines(0, SOLID)
-  hold.arm(BLINKER_RIGHT)
-  hold.update_lines(0, SOLID if change == 'solid_again' else YELLOW_DASHED)
-  direction = BLINKER_LEFT if change == 'direction' else BLINKER_RIGHT
-  assert not hold.release(direction, change != 'scope')
-  assert hold.armed == BLINKER_NONE
-  for _ in range(2 * ATC_SOLID_HOLD_FRAMES):
-    hold.update_lines(0, YELLOW_DASHED)
-    assert not hold.release(BLINKER_RIGHT, True)
+def test_cancel_before_confirmation_discards_the_pending_change(rig):
+  rig.atc()
+  rig.solid(WHITE_DASHED)
+  rig.step(ADMISSION_CONFIRM_FRAMES - 1)
+  rig.carrot.atcType = ''
+  never_starts(rig, 2.)
+  assert not rig.helper.atc_right_admission.armed

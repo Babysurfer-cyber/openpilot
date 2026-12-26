@@ -1,6 +1,6 @@
 """Right ATC across a known dashed line: armed by the existing trigger, started only after a clear admission run.
 
-See desire_lib/atc_admission.py. Left ATC, one-touch, torque-confirmed starts and lines without a known type keep
+See desire_lib/atc_admission.py. Left ATC, one-touch, torque-confirmed starts and cars without OEM line data keep
 their existing behavior.
 """
 import math
@@ -10,7 +10,6 @@ import pytest
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   ADMISSION_CONFIRM_FRAMES, ADMITTED_DASHED_LINES, FRONT_GAP_MIN_M, FRONT_PREDICT_S, AtcRightAdmission,
   admission_applies, right_front_clear)
-from openpilot.selfdrive.controls.lib.desire_lib.atc_line_hold import ATC_SOLID_HOLD_FRAMES
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.tests import test_lane_change_timeout as base
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, frames
@@ -21,13 +20,13 @@ WHITE_DASHED, BLUE_DASHED, YELLOW_DASHED, SOLID = 10, 30, 20, 21
 
 
 class Rig(base.Rig):
-  def __init__(self, monkeypatch, side='right', **params):
+  def __init__(self, monkeypatch, side='right', initial_line=SOLID, **params):
     params.setdefault('LaneChangeBsd', 1)
     params.setdefault('LaneChangeNeedTorque', 0)
     self.radar_fresh = True
     super().__init__(side, monkeypatch, **params)
     self.state.laneLineInfoValid = True
-    self.solid(SOLID)
+    self.solid(initial_line)
     self.step(30)
 
   def step(self, n=1):
@@ -90,12 +89,12 @@ def test_dashed_with_yellow_or_unknown_color_dlm_never_starts_without_torque(rig
 
 
 @pytest.mark.parametrize('line', (YELLOW_DASHED, 0))
-def test_lines_outside_the_admission_start_when_the_solid_line_hold_ends(rig, line):
-  # Not armed by the admission: the edge starts the change as soon as the solid-line hold that every torque-free
-  # ATC start waits for has ended (atc_line_hold.py; before it, on the edge frame itself).
+def test_unknown_or_yellow_after_solid_needs_a_confirmed_dashed_line(rig, line):
   rig.atc()
   dashed(rig, line)
-  assert rig.frames_to_start() == ATC_SOLID_HOLD_FRAMES
+  assert rig.frames_to_start(3.) is None
+  dashed(rig)
+  assert rig.frames_to_start() == ADMISSION_CONFIRM_FRAMES
 
 
 def test_torque_toward_the_change_keeps_the_immediate_driver_confirmed_start(rig):
