@@ -24,6 +24,35 @@ def border_lamps(car_state, live: bool, pulse: bool) -> tuple[bool, bool]:
   return bool(car_state.leftBlinker) and pulse, bool(car_state.rightBlinker) and pulse
 
 
+def corner_texts(sm, params) -> tuple[str, str, str, str]:
+  """Top left, top right, bottom left and bottom right texts; params is a BorderParamSnapshot.
+
+  No centre texts: ms-xy removed the lateral plan debug line at the bottom, and the cruise log (logCarrot) at the top
+  is removed at the owner's request.
+  """
+  top_left = params.top_left
+  try:
+    if sm.alive["carParams"] and sm["carParams"].openpilotLongitudinalControl:
+      top_left = params.top_left_op_long
+  except Exception:
+    pass
+
+  parts = []
+  try:
+    if sm.alive["liveDelay"]:
+      live_delay = sm["liveDelay"]
+      parts.append(f"LD[{live_delay.calPerc:.0f}%,{live_delay.lateralDelay:.2f}]")
+    if sm.alive["liveTorqueParameters"]:
+      ltp = sm["liveTorqueParameters"]
+      parts.append(f"LT[{ltp.calPerc:.0f}%,{'ON' if ltp.liveValid else 'OFF'}]" +
+                   f"({ltp.latAccelFactorFiltered:.2f}/{ltp.frictionCoefficientFiltered:.2f})")
+    if sm.alive["liveParameters"]:
+      parts.append(f"SR({sm['liveParameters'].steerRatio:.1f},{params.custom_sr:.1f})")
+  except Exception:
+    parts = []
+  return top_left, ", ".join(parts), params.bottom_left, params.bottom_right
+
+
 @dataclass(frozen=True)
 class BorderBars:
   decel_x: int | None   # bottom bar, None when hidden; x relative to the border rect

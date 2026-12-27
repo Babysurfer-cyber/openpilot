@@ -53,7 +53,7 @@ def test_ui_updates_onroad_policy_even_without_a_render(big_ui, device_type):
     assert include_little == (device_type in ('tici', 'tizi'))
     assert extra_onroad_cores == ((7,) if device_type in ('tici', 'tizi') else ())
     return SimpleNamespace(update=lambda onroad, **kw: calls.append(onroad))
-  main = load_function("openpilot/selfdrive/ui/ui.py", "main", {
+  run = load_function("openpilot/selfdrive/ui/ui.py", "run", {
     "TICI": True, "BIG_UI": big_ui, "DisplayScheduler": scheduler,
     "HARDWARE": SimpleNamespace(get_device_type=lambda: device_type),
     "gc": SimpleNamespace(disable=lambda: events.append("gc_disabled")),
@@ -62,7 +62,7 @@ def test_ui_updates_onroad_policy_even_without_a_render(big_ui, device_type):
     "gui_app": SimpleNamespace(init_window=lambda _: None, render=lambda: iter([True, False, True])),
     "ui_state": ui_state, "MainLayout": lambda: None, "MiciMainLayout": lambda: None,
   })
-  main()
+  run(None)  # the current screen, no native renderer
   assert events == ["gc_disabled", (0,), "sched_other"]
   assert calls == [False, True, False, True]
 

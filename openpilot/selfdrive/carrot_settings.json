@@ -580,6 +580,7 @@
           "zh": "亮度与视图",
           "params": [
             "ShowCustomBrightness",
+            "CarrotUiRenderer",
             "ShowModelView",
             "ShowCameraWithCluster"
           ]
@@ -809,6 +810,7 @@
       "name": "AutoTurnControlHighwayMode",
       "title": "ATC: 고속도로 분기 속도 방식(0)",
       "descr": "고속도로·자동차전용도로의 ATC 회전·분기 목표속도.\n0: 기존(분기=제한속도, 회전=턴속도)\n1: 고정(고속도로 분기 고정 속도)\n2: 적응형(진입속도의 80%, 최소 50km/h·본선 제한속도의 60%)\n곡선·카메라·선행차·제한속도 감속이 더 낮으면 그 값을 따름. 2는 실차 검증 전이라 기본값으로 쓰지 않음.",
+      "related": ["AutoTurnControlHighwaySpeed"],
       "egroup": "ATC · Auto Turn",
       "etitle": "ATC: Freeway fork speed mode(0)",
       "edescr": "ATC turn/fork target on freeways and expressways.\n0: existing (fork = road limit, turn = turn speed)\n1: fixed (freeway fixed fork speed)\n2: adaptive (80% of the approach speed, at least 50 km/h and 60% of the main road limit)\nLower curve, camera, lead and limit targets still apply. Verify 2 on the vehicle before relying on it.",
@@ -3755,6 +3757,37 @@
       "default": 100,
       "unit": 5,
       "display_unit": "percent"
+    },
+    {
+      "group": "화면",
+      "name": "CarrotUiRenderer",
+      "title": "주행 화면 모양(0)",
+      "descr": "0: 기존 화면\n1: 모던 화면. 표시 자리는 기존 화면과 같음\n재부팅 후 적용. 모던 화면을 시작하지 못하면 기존 화면으로 돌아감",
+      "egroup": "DISPLAY",
+      "etitle": "Driving Screen Style(0)",
+      "edescr": "0: Current screen\n1: Modern screen, with everything in the same place\nReboot to apply. Falls back to the current screen if Modern cannot start.",
+      "cgroup": "显示",
+      "ctitle": "行车画面样式(0)",
+      "cdescr": "0: 原有画面\n1: 现代画面，显示位置与原有画面相同\n重启后生效。现代画面无法启动时回到原有画面。",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": 1,
+      "control": "select",
+      "options": {
+        "ko": [
+          "0 기존",
+          "1 모던"
+        ],
+        "en": [
+          "0 Current",
+          "1 Modern"
+        ],
+        "zh": [
+          "0 原有",
+          "1 现代"
+        ]
+      }
     },
     {
       "group": "화면",

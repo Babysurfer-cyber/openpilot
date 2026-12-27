@@ -1,0 +1,133 @@
+use model::hud::{Distance, Mode, RouteBar, SlowObject, Turn, TurnIcon};
+use model::{Alert, AlertSize, Device, Hud, Point3, UiSnapshot};
+use scene::Scene;
+
+use crate::ui::testing::fonts;
+use crate::{Frame, Layer, Layers, Screen};
+
+fn distance(number: &str) -> Distance {
+    (number.into(), "m".into())
+}
+
+/// 순정 내비 안내와 막대가 있고 자동 모드로 달리는 화면.
+fn driving() -> UiSnapshot {
+    let mut now = UiSnapshot::default();
+    now.drive.started = true;
+    now.car.speed_kph = 98.0;
+    now.road.path = (0..33).map(|i| Point3 { x: i as f32 * 3.0, y: 0.0, z: 1.2 }).collect();
+    let bar = RouteBar { parts: vec![(0.0, 1.0, 1)], marks: vec![0.1], ..RouteBar::default() };
+    let turn = Turn { icon: TurnIcon::LaneChangeR, shown: true, alpha: 1.0, distance: distance("800") };
+    now.hud = Some(Hud {
+        live: true,
+        mode: Mode { kind: 5, text: "AUTO".into(), ..Mode::default() },
+        bar: Some(bar),
+        turn: Some(turn),
+        lanes: vec![(1, 2); 3],
+        device: vec![("VOLT".into(), "13.8V".into(), false); 4],
+        ..Hud::waiting()
+    });
+    now
+}
+
+/// 나타나는 움직임이 끝난 다음의 화면.
+fn compose(now: &UiSnapshot, layers: Layers) -> Scene {
+    let (fonts, mut scene) = (fonts(), Scene::default());
+    let mut screen = Screen::new(Device::C3, "ko");
+    for step in 0..160 {
+        let frame = Frame { snapshot: now, time: 1.0 + f64::from(step) * 0.05, video: None, layers };
+        screen.compose(frame, &fonts, &mut scene);
+    }
+    scene
+}
+
+/// 그린 것의 수. 빛과 글자를 모두 센다.
+fn drawn(now: &UiSnapshot, layers: Layers) -> usize {
+    let scene = compose(now, layers);
+    scene.glyphs.len() + scene.vertices.len() + scene.icon_parts.len()
+}
+
+fn only(layer: Layer) -> Layers {
+    Layers::only([layer])
+}
+
+fn change(change: impl FnOnce(&mut Hud)) -> UiSnapshot {
+    let mut now = driving();
+    change(now.hud.as_mut().unwrap());
+    now
+}
+
+/// 이 브랜치가 쓰지 않는 표시는 값이 있어도 나오지 않는다.
+#[test]
+fn what_this_branch_removed_stays_off() {
+    let now = driving();
+    let bare = drawn(&now, Layers::only([]));
+    for layer in [
+        Layer::Clock,
+        Layer::DriverMonitor,
+        Layer::DeviceStatus,
+        Layer::LaneMode,
+        Layer::TurnGuide,
+        Layer::CarrotMark,
+        Layer::ComputeBadge,
+        Layer::JunctionBadge,
+    ] {
+        assert_eq!(drawn(&now, only(layer)), bare, "{layer:?}");
+    }
+    assert!(drawn(&now, only(Layer::Hud)) > bare);
+}
+
+/// 파이썬 값이 끊기면 오래된 안내를 남기지 않는다. 현재속도와 앞차, 경고는 남는다.
+#[test]
+fn a_stale_text_leaves_only_the_speed() {
+    let live = compose(&driving(), only(Layer::Hud)).glyphs.len();
+    let stale = compose(&change(|hud| hud.live = false), only(Layer::Hud)).glyphs.len();
+    assert!(live > stale && stale > 0, "{live} {stale}");
+}
+
+/// 기존 화면처럼 `ShowLaneInfo`가 차선과 도로 경계를 켜고 끈다.
+#[test]
+fn the_lane_setting_is_followed() {
+    let mut now = driving();
+    now.road.lanes = [0, 1, 2, 3].map(|_| now.road.path.clone());
+    (now.road.lane_probs, now.road.lane_show) = ([0.9; 4], [1.0; 4]);
+    let count = |now: &mut UiSnapshot, lane_info| {
+        now.hud.as_mut().unwrap().lane_info = lane_info;
+        drawn(now, only(Layer::LaneLine))
+    };
+    assert!(count(&mut now, 0) < count(&mut now, 1));
+    assert_eq!(count(&mut now, 1), count(&mut now, 2));
+}
+
+/// 경고 카드가 덮을 자리면 차로 안내가 비키고, 그 자리의 상태 줄이 돌아온다.
+#[test]
+fn a_card_takes_the_place_of_the_lanes() {
+    let mut now = driving();
+    let quiet = compose(&now, only(Layer::Hud));
+    now.drive.alert =
+        Some(Alert { text1: "핸들을 잡으세요".into(), size: AlertSize::Full, ..Alert::default() });
+    let alerted = compose(&now, only(Layer::Hud));
+    assert!(alerted.icon_parts.len() < quiet.icon_parts.len());
+    assert!(alerted.glyphs.len() > quiet.glyphs.len() - 3);
+}
+
+#[test]
+fn the_slow_object_is_boxed_on_the_road() {
+    let slow = SlowObject { distance: 20.0, left: 0.0, speed: "17".into(), braking: true };
+    let with = drawn(&change(|hud| hud.slow = Some(slow)), only(Layer::Hud));
+    assert!(with > drawn(&driving(), only(Layer::Hud)));
+}
+
+/// 설정속도가 바뀐 순간 커져도 옆의 숫자를 덮지 않는다.
+#[test]
+fn the_set_speed_stays_in_its_place() {
+    let widest = |pump| {
+        let now = change(|hud| {
+            *hud = Hud { live: true, ..Hud::waiting() };
+            hud.cruise.text = "100".into();
+            hud.cruise.pump = pump;
+        });
+        let scene = compose(&now, only(Layer::Hud));
+        scene.glyphs.iter().map(|glyph| glyph.x).fold(0.0, f32::max)
+    };
+    assert!((widest(10.0) - widest(0.0)).abs() < 40.0);
+}

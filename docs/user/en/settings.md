@@ -117,16 +117,16 @@ Ignoring `x0.01`, `x0.001`, `cm`, `km/h`, or `%` can make a value appear one hun
 
 ## Settings map
 
-The ms-xy1.0 `carrot_settings.json` has **200 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
+The ms-xy1.0 `carrot_settings.json` has **201 parameters**, all shown in the menu below; there are no search-only settings. The tables are generated from the settings file; see the detailed description in Carrot Web for what each value means.
 
 | Category | Settings | Sections |
 |---|---:|---|
 | ATC · Auto Turn | 16 | General ATC, Stock Navi ATC |
 | Driving | 109 | Start & Auto, Buttons & Presets, Steering, Speed & Decel, Stock Navi (vNAVI), Cruise & Gap |
 | Vehicle & Hardware | 22 | Hyundai·Kia, Indicator Control, CANFD·HDA, Radar, Camera & Chimes, Vehicle Aux, Device Hardware |
-| Display | 31 | On-screen Info, Path Display, Brightness & View, External HUD |
+| Display | 32 | On-screen Info, Path Display, Brightness & View, External HUD |
 | System | 9 | Record & Power, Camera, Network & Map, Sound, Software |
-| wip | 12 | Under test |
+| wip | 13 | Under test |
 
 ## ATC · Auto Turn
 
@@ -405,7 +405,7 @@ Turn-signal output is enabled with **Panda/SPAS Indicator Output** (`CanfdBlinke
 <a id="display"></a>
 ## Display
 
-Display contains 31 settings. External-HUD settings control the layout and output of separate display hardware.
+Display contains 32 settings. External-HUD settings control the layout and output of separate display hardware.
 
 With `CarrotVisionEnabled` on, the external HUD and web camera view can be used together. Simultaneous video use may increase device load. See the [Carrot Web guide](carrot-web.md).
 
@@ -416,6 +416,13 @@ Onroad, the main UI uses CPU 6 and the external HUD uses CPU 7 with low-priority
 Negative relative speed means the gap is closing; positive relative speed means it is opening. Lead values display as zero when no lead is detected, and this setting changes only the diagnostic display, with no effect on vehicle control.
 
 `ShowCameraWithCluster=0` keeps the existing default: while the external HUD is connected, the on-device camera is hidden. Set it to `1` to show the on-device camera video.
+
+`CarrotUiRenderer` (Driving Screen Style) selects how the driving screen is drawn. `0` is the current screen and `1` is the modern screen rebuilt in Rust. The default is `0`. A change **applies after a reboot**.
+
+- The modern screen keeps the speed panel, guidance icons, traffic bar, signals and auto-overtake label where the current screen has them. Home, settings and the sidebar menu are unchanged.
+- What differs: the road fills the whole screen without the navy border. While cruise is on, the set speed, the steering wheel picture and the top and bottom edges turn orange. A vehicle beside or behind the car (BSD) is shown in red on that edge of the screen. Alerts appear as a card at the bottom center.
+- If the modern screen cannot start, the current screen returns: for the rest of that boot after one failure, and until this setting is saved again after failures in three boots in a row.
+- When turning it on for the first time, check the picture, alerts and touch **while parked**.
 
 `ShowModelView` (Driving Screen Layout) is the carrot-wip comma 4 screen setting. It stays in the menu, but the C3/C3X screen of this build does not use it.
 
@@ -471,6 +478,7 @@ The normal and road camera HUDs use the same fixed TPMS position below the accel
 |  | `ShowPathColor` | Show Path Color | 12 | 0~20 (±1) |
 |  | `ShowPathColorCruiseOff` | Show Path Color:CruiseOFF | 1 | 0~19 (±1) |
 | Brightness & View | `ShowCustomBrightness` | Onroad Screen Brightness | 100 | 0~100 (±5) |
+|  | `CarrotUiRenderer` | Driving Screen Style | 0 | 0~1 (±1) |
 |  | `ShowModelView` | Driving Screen Layout | 0 | 0~3 (±1) |
 |  | `ShowCameraWithCluster` | On-device Camera with External HUD | 0 | 0~1 (±1) |
 | Basic | `ClusterHud` | External HUD Display | 0 | 0~1 (±1) |
