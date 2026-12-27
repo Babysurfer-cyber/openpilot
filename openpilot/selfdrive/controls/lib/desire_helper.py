@@ -44,6 +44,8 @@ BSD_ABORT_MAX_DISTANCE_STEP = 0.35
 BSD_ABORT_MAX_FRAME_GAP_NS = 150_000_000
 # 한 안내 항목에서 ATC 차로 판단이 허용에서 보류로 바뀔 수 있는 횟수(이후 그 항목은 보류 유지).
 ATC_LANE_GATE_MAX_DROPS = 2
+# 소리 전용: 토크로만 시작되는 상태(우측 ATC, 미확정 차선)가 이만큼 이어지면 토크 안내음을 요청합니다(곧 자동 시작될 때의 깜빡임 제외).
+TORQUE_ONLY_CUE_FRAMES = int(round(0.5 / DT_MDL))
 
 
 class ManualBoundaryCrossing:
@@ -185,6 +187,7 @@ class DesireHelper:
     self.cluster_lane_intent_direction = BLINKER_NONE  # display only
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
     self.lane_change_torque_required = False
+    self.torque_only_frames = 0  # sound only: the change waits for torque and no torque-free start is pending
     self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
 
     # ▼▼▼ [추가] 레버 원터치 판단용 변수 ▼▼▼
@@ -712,6 +715,7 @@ class DesireHelper:
     self.torque_start_ready = False
     self.lane_change_torque_required = False
     needs_input = False
+    torque_only = False
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
     desire_log_at_start = self.desireLog
@@ -1330,6 +1334,15 @@ class DesireHelper:
               if (self.atc_lamp_armed and atc_lamp_ready and side.lane_change_available and not bsd_active
                   and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
                 self.torque_start_ready = True
+              # Sound only. A right ATC toward a lane that was there all along has no torque-free trigger (a new lane,
+              # solid to dashed, a cleared obstacle), so it waits for torque unless one of them has armed the start.
+              atc_right_waits = (atc_lamp_gate and blinker_state == BLINKER_RIGHT and self.atc_type in ("fork right", "atc right")
+                                 and not pre_lane_right and not atc_turn_lane_change_held
+                                 and not self.atc_right_admission.armed and not self.atc_lamp_armed)
+              # LaneLineCheck 2: the driver's own request waits for torque until an undecided line is reported dashed.
+              driver_line_waits = driver_enabled and solid_line_blocked and not atc_line_release
+              torque_only = ((atc_right_waits or driver_line_waits) and not torque_applied and not bsd_active
+                             and not side.side_object_detected and not is_solid(side.lane_line_info_raw))
 
               # 사전 차로 이동의 우측 토크 없는 시작은 어느 경로든 알려진 점선과 새 연속 확인이 있어야 합니다.
               if (self.lane_change_state == LaneChangeState.laneChangeStarting and pre_lane_right
@@ -1589,9 +1602,11 @@ class DesireHelper:
     self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
     self._update_one_touch_bsd(carstate, lateral_active=lateral_active, bsd_car_state_fresh=bsd_car_state_fresh)
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
-    self.lane_change_torque_required = bool(needs_input and lateral_active and not steering_pressed_cancel
-                                            and self.lane_change_state == LaneChangeState.preLaneChange
-                                            and self.lane_change_wait_reason == LANE_CHANGE_WAIT_NONE)
+    torque_would_start = bool(lateral_active and not steering_pressed_cancel
+                              and self.lane_change_state == LaneChangeState.preLaneChange
+                              and self.lane_change_wait_reason == LANE_CHANGE_WAIT_NONE)
+    self.torque_only_frames = self.torque_only_frames + 1 if torque_only and torque_would_start else 0
+    self.lane_change_torque_required = torque_would_start and (needs_input or self.torque_only_frames >= TORQUE_ONLY_CUE_FRAMES)
 
     # Display only. Observe the final FSM/request; never influence its gates.
     self.cluster_lane_intent_direction = BLINKER_NONE
