@@ -290,6 +290,25 @@ def test_section_control_reaches_existing_section_speed_path(navi_drive):
   assert result.desiredSpeed == 80
 
 
+@pytest.mark.parametrize('section', (False, True))
+def test_screens_get_the_posted_limit_while_the_car_slows_to_the_safety_factor(navi_drive, monkeypatch, section):
+  original_get_int = navi_drive.serv.params.get_int
+  monkeypatch.setattr(navi_drive.serv.params, 'get_int',
+                      lambda key: 105 if key == 'AutoNaviSpeedSafetyFactor' else original_get_int(key))
+  message = navigation_message(sdi=not section)
+  message.guidanceCurrent.meta.present = False
+  if section:
+    message.speed.sectionPresent = message.speed.sectionActive = True
+    message.speed.sectionSpeedLimitKph = 60
+    message.speed.sectionRemainingDistanceM = 500
+  else:
+    message.speed.sdiDistanceM = 1
+  navi_drive.sm.data['carState'].vEgo = navi_drive.sm.data['carState'].vEgoCluster = 100. / 3.6
+  result = navi_drive.update(message=message)
+  assert (result.xSpdLimit, result.nRoadLimitSpeed) == (60, 60)
+  assert (result.desiredSource, result.desiredSpeed) == ('section' if section else 'CAM', 63)
+
+
 def test_same_sequence_tombstone_and_reappearance_clear_and_restore_guidance(navi_drive):
   message = navigation_message()
   assert navi_drive.update(message=message).atcType == 'turn left'

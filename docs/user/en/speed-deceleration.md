@@ -175,6 +175,8 @@ External disconnection, off-route status, a new navigation session, a traveled-d
 | 60 km/h | 105% | 63 km/h |
 | 100 km/h | 95% | 95 km/h |
 
+The factor applies to the deceleration target only. The speed limit sign on the screen shows the posted limit without the factor.
+
 This does not guarantee speedometer error or any legal tolerance. A wrong input limit produces a wrong target.
 
 ### `AutoNaviSpeedCtrlEnd`

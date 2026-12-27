@@ -129,6 +129,7 @@ def test_valid_waze_datagram_is_unchanged(drive):
                           "kisawazereportid": "id_camera", "kisawazealertdist": "300 M"})
   serv = drive.serv
   assert (serv.nRoadLimitSpeed, serv.szPosRoadName, serv.xSpdLimit, serv.xSpdDist, serv.xSpdType) == (60, "road", 65, 300, 101)
+  assert serv.xSpdPosted == 60
 
 
 # --- receivers ---
