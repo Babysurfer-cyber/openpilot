@@ -171,8 +171,9 @@
   controlsState.desiredCurvature. In the wip category; not driven on the car yet.
 - 2026-12-27: the double tap for a torque request (modelV2.meta.laneChangeTorqueRequired, event audioLaneTorque) is
   sound only and never changes a start gate. It is a permanent alert because steering assist changes lanes with
-  cruise off too. A right ATC with LaneChangeNeedTorque 0 asks after 0.5 s when no torque-free start is armed
-  (ATC_RIGHT_CUE_FRAMES). A solid line stays silent on purpose: the sound must not invite crossing it.
+  cruise off too. With LaneChangeNeedTorque 0 it asks after 0.5 s (TORQUE_ONLY_CUE_FRAMES) when a right ATC has no
+  torque-free start armed, and when the driver's own request waits at an undecided line (LaneLineCheck 2). A solid
+  line stays silent on purpose: the sound must not invite crossing it.
 - 2026-12-25: AutoOvertake 3 (owner request) only shows a message when an overtake or a return is possible. It judges
   like mode 2 (DRIVER_MODES in desire_lib/auto_overtake.py) but must never request a lane change, light a lamp, blink
   the cluster lane, raise the acceleration limit or react to torque; no sound. A build without it reads a stored 3 as

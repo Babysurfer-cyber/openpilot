@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from openpilot.cereal import car, log
-from openpilot.selfdrive.controls.lib.desire_helper import ATC_RIGHT_CUE_FRAMES
+from openpilot.selfdrive.controls.lib.desire_helper import TORQUE_ONLY_CUE_FRAMES
 from openpilot.selfdrive.controls.tests.test_atc_right_admission import BLUE_DASHED, SOLID, WHITE_DASHED, YELLOW_DASHED, Rig, dashed
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, frames
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
@@ -38,7 +38,7 @@ def test_right_atc_toward_an_existing_lane_asks_for_torque(monkeypatch, kind, li
   rig.carrot.atcType = kind
   cues = cue_frames(rig, 6.)
   assert rig.helper.lane_change_state == LCS.preLaneChange  # nothing starts it but torque
-  assert ATC_RIGHT_CUE_FRAMES <= cues[0] <= ATC_RIGHT_CUE_FRAMES + 3
+  assert TORQUE_ONLY_CUE_FRAMES <= cues[0] <= TORQUE_ONLY_CUE_FRAMES + 3
   assert cues == list(range(cues[0], frames(6.) + 1))
   assert rig.frames_to_start(1., torque=1) is not None
   assert not rig.helper.lane_change_torque_required
@@ -82,11 +82,49 @@ def test_no_cue_across_a_solid_line_or_without_steering(monkeypatch):
   assert cue_frames(rig, 3.) == []
 
 
+@pytest.mark.parametrize('side', ('left', 'right'))
+@pytest.mark.parametrize('line', (UNDECIDED, 2, 6, 16, 32))
+def test_one_touch_at_an_undecided_line_asks_for_torque(monkeypatch, side, line):
+  rig = Rig(monkeypatch, side=side, initial_line=line, LaneLineCheck=2)
+  rig.tap()
+  cues = cue_frames(rig, 2.)
+  assert rig.helper.lane_change_state == LCS.preLaneChange
+  assert TORQUE_ONLY_CUE_FRAMES - 2 <= cues[0] <= TORQUE_ONLY_CUE_FRAMES + 3
+  assert cues == list(range(cues[0], frames(2.) + 1))
+  assert rig.frames_to_start(1., torque=1) is not None
+  assert not rig.helper.lane_change_torque_required
+
+
+def test_one_touch_stays_silent_when_the_line_turns_dashed_or_a_car_is_beside(monkeypatch):
+  rig = Rig(monkeypatch, initial_line=UNDECIDED, LaneLineCheck=2)
+  rig.tap()
+  assert cue_frames(rig, 0.3) == []
+  dashed(rig)
+  assert rig.step() == LCS.laneChangeStarting   # by itself, as before
+  rig = Rig(monkeypatch, initial_line=UNDECIDED, LaneLineCheck=2)
+  rig.blindspot()
+  rig.tap()
+  assert cue_frames(rig, 2.) == []
+  rig = Rig(monkeypatch, initial_line=UNDECIDED, LaneLineCheck=2)
+  rig.tap()
+  assert cue_frames(rig, 1.)
+  rig.helper.right.side_object_detected = True
+  monkeypatch.setattr(type(rig.helper.right), 'update_obstacles', lambda *args, **kwargs: None)
+  assert cue_frames(rig, 1.) == []
+
+
+@pytest.mark.parametrize('check', (0, 1, 2))
+def test_one_touch_at_a_solid_line_stays_silent(monkeypatch, check):
+  rig = Rig(monkeypatch, initial_line=11, LaneLineCheck=check)
+  rig.tap()
+  assert cue_frames(rig, 2.) == []
+
+
 def test_left_atc_and_the_torque_setting_ask_at_once(monkeypatch):
   for side, need in (('left', 0), ('right', 1)):
     rig = Rig(monkeypatch, side=side, initial_line=WHITE_DASHED, LaneChangeNeedTorque=need)
     rig.carrot.atcType = 'atc ' + side
-    assert cue_frames(rig, 1.)[0] < ATC_RIGHT_CUE_FRAMES
+    assert cue_frames(rig, 1.)[0] < TORQUE_ONLY_CUE_FRAMES
 
 
 @pytest.mark.parametrize('alert_types', ([ET.PERMANENT], [ET.PERMANENT, ET.WARNING]), ids=('cruise off', 'cruise on'))
