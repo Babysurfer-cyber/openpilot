@@ -21,6 +21,31 @@ Select the white carrot icon on the device to show a large QR code for its curre
 
 Carrot Web is a local device-management interface. Do not expose it directly to the internet or give its address, a remote-support link, or terminal access to an untrusted person.
 
+<a id="new-web"></a>
+## The new Carrot Web
+
+Port 7000 opens the new Carrot Web, rebuilt in Rust. There is no setting for it. The previous interface opens at the same address only when the new one cannot start, and the next boot tries the new one again.
+
+| Menu | Main purpose |
+|---|---|
+| Drive | Live video with the HUD, destination and screen recording |
+| Logs | Segment playback, analysis, downloads and transfers, and screen recordings |
+| Settings | Carrot settings, search, favorites and change history |
+| System | Updates, driving models, Bluetooth, backup and restore, diagnostics, device settings and power |
+| Terminal | Local terminal |
+
+These functions work as in the previous interface:
+
+- **Full-resolution playback**: select `fcamera` in the log player to play the original front video. Select it again to return to qcamera. The choice is kept for the next playback. If the browser cannot play HEVC, or a segment has no original, qcamera plays instead.
+- **Download a time range**: on the Logs page, choose the start and end (Korea Standard Time) and the file types to get the original segments of that time as one TAR file. The front, wide and standard video and the full log are all selected at first.
+- **Download selected**: gets only the selected segments as one ZIP file. qcamera and rlog are selected at first. One file type of a single segment downloads as the original file.
+- **Driving models**: choose from the models of this branch, such as Scarab, SC and Chronos 1.1. The choice is saved and applies after a restart.
+- **Bluetooth remote**: shows the button names, the battery and connection state, and signals that are not supported yet. It follows the same rules as [Bluetooth](#bluetooth-connections-and-the-obd2-dongle) below.
+
+The AR overlay on the video and the terminal link for an outside helper exist only in the previous interface. The terminal of the new web is for the same network only.
+
+If you cannot connect, check the current address and network of the device first. The sections below describe the previous interface, which opens when the new one cannot start.
+
 ## Pages at a glance
 
 Navigation may appear as a left rail on a wide display or a bottom bar on a portrait phone.

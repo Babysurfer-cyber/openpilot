@@ -28,6 +28,36 @@
   /dev/shm/carrot-bluetooth/remote.json; keep names and addresses out of that
   file. Owner request.
 
+- 2026-12-27: Owner request: the driving screen can be the modern one of
+  carrot-wip, written in Rust (selfdrive/ui/onroad_native), with the layout of
+  this branch. CarrotUiRenderer 0 (default) keeps the current screen, 1 is the
+  modern one, applied after a reboot; a failed start returns to the current
+  screen. Speed box, guidance icons, traffic bar, signal and overtake marks stay
+  where the current screen has them; do not move them to carrot-wip's places.
+  hud_renderer.py stays the only place that decides what the HUD says:
+  native_hud.py sends the finished values to both. A side blocked by the blind
+  spot is red, one colour for every source ("bsd는 구분하지 말고 빨간색으로").
+  Left out on purpose: driver monitoring, clock and date, lane mode text, impact
+  notice, Jetlink. prebuilt/aarch64 has to be rebuilt after a source change
+  (README there); its test says so.
+
+- 2026-12-27: Owner request: carrot-wip's Rust Carrot Web (selfdrive/carrot/
+  webapp, vision) replaces the Python one on port 7000, with no setting to
+  choose. The Python web stays in the tree only as the automatic fallback when
+  the new one cannot start (scripts/carrot_web_native.sh). Added here and to be
+  kept when carrot-wip is merged: fcamera playback in the log player, the time
+  range download (front, wide, standard video and rlog in one TAR), the ZIP of
+  picked segments with qcamera and rlog checked first, this branch's model list
+  (sunnypilot/models/selection.py), the Wi-Fi record in the diagnostics capture
+  and the remote battery state for the driving screen. Left out: CarrotWebMode,
+  the one-time switch to Modern, eGPU/Jetson/JetLink pages, steering research
+  upload. Nothing is sent outside by default; keep it that way. The device runs
+  web_prebuilt/aarch64, built by webapp/deploy/build-device.sh from a commit and
+  committed right after it. Rebuild it after every change to the webapp,
+  vision, onroad_native, cereal, carrot_settings.json or params_keys.h. A new
+  setting shows up without that, but a settings backup and the reset to
+  defaults do not know it yet. test_carrot_web_prebuilt.py says so.
+
 - 2026-12-25: In Auto Mode a slow/jam section lowers the set speed (90/70) only
   while no car ahead is properly recognized; behind a recognized car the
   reduction waits and is made once that car has been lost for 4 s near or inside
