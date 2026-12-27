@@ -39,7 +39,8 @@
   spot is red, one colour for every source ("bsd는 구분하지 말고 빨간색으로").
   Left out on purpose: driver monitoring, clock and date, lane mode text, impact
   notice, Jetlink. prebuilt/aarch64 has to be rebuilt after a source change
-  (README there); its test says so. The limit sign of the modern panel is large,
+  (README there); its test says so. A change to openpilot/cereal/*.capnp counts
+  too: with an older library the device falls back to the current screen. The limit sign of the modern panel is large,
   without the word LIMIT; a camera adds a red CAM tag and glow to it.
 
 - 2026-12-27: Owner requests for the modern driving screen only (the current
