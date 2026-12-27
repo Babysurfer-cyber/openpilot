@@ -36,12 +36,16 @@ AudibleAlert = car.CarControl.HUDControl.AudibleAlert
 ButtonType = car.CarState.ButtonEvent.Type
 
 
+# Private playback key. Keep the shared prompt and the car HUD enum unchanged.
+LANE_TORQUE_SOUND = -1
+
 sound_list: dict[int, tuple[str, int | None, float]] = {
   # AudibleAlert, file name, play count (none for infinite)
   AudibleAlert.engage: ("engage.wav", 1, float(Params().get_int("SoundVolumeAdjustEngage"))/100.),
   AudibleAlert.disengage: ("disengage.wav", 1, float(Params().get_int("SoundVolumeAdjustEngage"))/100.),
   AudibleAlert.refuse: ("refuse.wav", 1, MAX_VOLUME),
 
+  LANE_TORQUE_SOUND: ("torque_tap.wav", 1, MAX_VOLUME),
   AudibleAlert.prompt: ("prompt.wav", 1, MAX_VOLUME),
   AudibleAlert.promptRepeat: ("prompt.wav", None, MAX_VOLUME),
   AudibleAlert.promptDistracted: ("prompt_distracted.wav", None, MAX_VOLUME),
@@ -258,6 +262,8 @@ class Soundd:
         ret[written_frames:written_frames+frames_to_write] = sound_data[current_sound_frame:current_sound_frame+frames_to_write]
         written_frames += frames_to_write
         self.current_sound_frame += frames_to_write
+        if alert == LANE_TORQUE_SOUND:
+          break  # Leave the partial final buffer zero-filled, without replaying its tail.
 
     return ret * dm_warning_volume(alert, alert_type, volume)
 
@@ -290,7 +296,7 @@ class Soundd:
       # The event lasts 0.2s, but the spoken lane announcement is longer.
       # Let it finish once before navigation countdown replaces it. Real
       # selfdrive alerts still interrupt immediately through the normal path.
-      if (self.current_alert == AudibleAlert.laneChange and self.current_alert in self.loaded_sounds and
+      if (self.current_alert in (AudibleAlert.laneChange, LANE_TORQUE_SOUND) and self.current_alert in self.loaded_sounds and
           self.current_sound_frame < len(self.loaded_sounds[self.current_alert])):
         return new_alert
       count_down = sm['carrotMan'].leftSec
@@ -309,6 +315,8 @@ class Soundd:
     if sm.updated['selfdriveState'] or sm.updated['carrotMan']:
       new_alert = sm['selfdriveState'].alertSound.raw
       alert_type = sm['selfdriveState'].alertType if new_alert != AudibleAlert.none else ""
+      if new_alert == AudibleAlert.prompt and alert_type == "audioLaneTorque/warning":
+        new_alert = LANE_TORQUE_SOUND
       new_alert = self.update_carrot_alert(sm, new_alert)
       self.update_alert(new_alert, alert_type)
     elif check_selfdrive_timeout_alert(sm):

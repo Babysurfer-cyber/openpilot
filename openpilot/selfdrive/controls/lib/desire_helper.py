@@ -184,6 +184,7 @@ class DesireHelper:
     self.one_touch_obstacle_direction = BLINKER_NONE  # display only
     self.cluster_lane_intent_direction = BLINKER_NONE  # display only
     self.lane_change_wait_reason = LANE_CHANGE_WAIT_NONE  # modelV2.meta.laneChangeWaitReason
+    self.lane_change_torque_required = False
     self.torque_start_ready = False  # HUD only: torque toward the change would start it on this frame
 
     # ▼▼▼ [추가] 레버 원터치 판단용 변수 ▼▼▼
@@ -709,6 +710,8 @@ class DesireHelper:
              gps_location=None, gps_fresh=False, now_unix_s=None):
     self.lane_change_blocked = 0
     self.torque_start_ready = False
+    self.lane_change_torque_required = False
+    needs_input = False
     overtake_aborted = False
     previous_lane_change_state = self.lane_change_state
     desire_log_at_start = self.desireLog
@@ -1224,6 +1227,8 @@ class DesireHelper:
               if ovt_start:
                 self.lane_change_state = LaneChangeState.laneChangeStarting
               self.torque_start_ready = ovt_ready
+              # Mode 2 already requested approval before entering this state.
+              needs_input = not self.auto_overtake.requires_torque and self.laneChangeNeedTorque > 0
             else:
               # 차선변경 시작 조건:
               solid_line_blocked = (self.laneLineCheck >= 2) and (not side.lane_change_available_geom) and \
@@ -1273,6 +1278,11 @@ class DesireHelper:
               if gate_starts(torque_applied):
                 self.lane_change_state = LaneChangeState.laneChangeStarting
               self.torque_start_ready = gate_starts(True)
+              # Do not prompt for optional torque during automatic dashed-line confirmation.
+              needs_input = (not torque_applied and not bsd_active and not (atc_turn_lane_change_held and atc_owns_request)
+                             and not is_solid(side.lane_line_info_raw)
+                             and (self.laneChangeNeedTorque > 0 or self.next_lane_change or atc_lane_change_manual_only
+                                  or atc_undecided_torque))
 
               if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_owns_request
                   and not side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
@@ -1579,6 +1589,9 @@ class DesireHelper:
     self._update_lane_change_blocked(carstate, side, driver_enabled, blinker_state)
     self._update_one_touch_bsd(carstate, lateral_active=lateral_active, bsd_car_state_fresh=bsd_car_state_fresh)
     self._update_lane_change_wait_reason(carstate, ovt_enabled, bsd_car_state_fresh)
+    self.lane_change_torque_required = bool(needs_input and lateral_active and not steering_pressed_cancel
+                                            and self.lane_change_state == LaneChangeState.preLaneChange
+                                            and self.lane_change_wait_reason == LANE_CHANGE_WAIT_NONE)
 
     # Display only. Observe the final FSM/request; never influence its gates.
     self.cluster_lane_intent_direction = BLINKER_NONE

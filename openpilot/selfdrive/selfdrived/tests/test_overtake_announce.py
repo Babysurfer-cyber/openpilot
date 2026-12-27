@@ -52,9 +52,36 @@ def test_lost_model_forgets_the_state_but_keeps_the_interval():
   assert run(announcer, [4]) == 1                     # a request shown when the model comes back counts as new
 
 
-def test_selfdrived_adds_the_existing_prompt_event():
+def test_selfdrived_adds_the_dedicated_torque_event():
   from pathlib import Path
   src = (Path(__file__).resolve().parents[1] / "selfdrived.py").read_text()
   assert "self.overtake_announcer = OvertakeTorqueAnnouncer()" in src
   block = src.split("self.overtake_announcer.update(", 1)[1].split("\n\n", 1)[0]
-  assert "self.events.add(EventName.audioPrompt)" in block
+  assert "self.events.add(EventName.audioLaneTorque)" in block
+
+
+def test_torque_only_when_required_and_visible_once_per_pending_change():
+  a = OvertakeTorqueAnnouncer()
+  m = SimpleNamespace(laneChangeState=1, laneChangeDirection=1, laneChangeTorqueRequired=False)
+  assert not a.update(True, True, m)  # automatic
+  m.laneChangeTorqueRequired = True
+  assert not a.update(True, True, m, False)  # blind spot
+  assert not a.update(True, False, m)
+  assert a.update(True, True, m)
+  assert not any(a.update(True, True, m) for _ in range(1500))
+  assert not a.update(True, True, m, False)
+  assert not a.update(True, True, m)
+  m.laneChangeDirection = 2
+  assert a.update(True, True, m)
+  m.laneChangeState = 2
+  assert not a.update(True, True, m)
+  m.laneChangeState = 1
+  assert a.update(True, True, m)
+
+
+def test_no_tap_on_advice_or_blocked_overtake():
+  a = OvertakeTorqueAnnouncer()
+  assert run(a, [6, 7]) == 0
+  m = SimpleNamespace(autoOvertakeState=4)
+  assert not a.update(True, True, m, False)
+  assert a.update(True, True, m)

@@ -325,6 +325,12 @@ class SelfdriveD:
     if event is not None:
       self.events.add(event)
 
+    # Only the visible steer prompt is eligible; BSD and other waits stay silent.
+    prompt = event in (EventName.preLaneChangeLeft, EventName.preLaneChangeRight)
+    if self.overtake_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'],
+                                      self.sm.updated['modelV2'], meta, prompt):
+      self.events.add(EventName.audioLaneTorque)
+
     if self.vehicle_fault_monitor.update_pandas(
         self.sm['pandaStates'], self.sm.logMonoTime['pandaStates'] * 1e-9,
         valid=self.sm.all_checks(['pandaStates'])):
@@ -619,10 +625,6 @@ class SelfdriveD:
     if self.atc_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
                                  self.sm['modelV2'].meta, carrot_ok, self.sm['carrotMan'].atcType):
       self.events.add(EventName.audioLaneChange)
-    # 자동 추월 모드 2: 운전자 토크 요청(좌/우)이 처음 표시될 때 기존 안내음을 한 번만 재생합니다(반복 없음).
-    if self.overtake_announcer.update(self.sm.alive['modelV2'] and self.sm.valid['modelV2'], self.sm.updated['modelV2'],
-                                      self.sm['modelV2'].meta):
-      self.events.add(EventName.audioPrompt)
 
     if self.sm.alive['carrotMan']:
       atc_type = self.sm['carrotMan'].atcType
