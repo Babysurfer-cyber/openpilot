@@ -1164,8 +1164,10 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
   },
 
+  # Steering assist changes lanes with cruise off too (latActive without selfdriveState.active), where only
+  # permanent alerts are created. The request itself already requires active steering.
   EventName.audioLaneTorque: {
-    ET.WARNING: EngagementAlert(AudibleAlert.prompt),
+    ET.PERMANENT: EngagementAlert(AudibleAlert.prompt),
   },
   EventName.audioPrompt: {
      ET.WARNING: EngagementAlert(AudibleAlert.prompt),

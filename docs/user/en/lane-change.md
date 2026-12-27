@@ -59,6 +59,8 @@ The same maneuver can feel faster or slower with different scenes or installed m
 
 Value `1` can reduce unintended immediate entry for drivers who signal well in advance. Torque confirmation is not a safety-confirmation button; the driver must check again before nudging the wheel.
 
+When a lane change waits for the driver's torque, a double tap sounds once per request, also with steering assist alone and cruise off. Even at `0`, a left ATC waits for torque, and so does a right ATC with nothing to start it automatically (the next lane was there all along). There is no sound at a solid line.
+
 ### `LaneChangeDelay` — wait before entry
 
 The displayed value is multiplied by `0.1 seconds`. For example, `10` means 1.0 second.

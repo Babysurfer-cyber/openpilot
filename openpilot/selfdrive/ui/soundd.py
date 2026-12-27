@@ -315,7 +315,7 @@ class Soundd:
     if sm.updated['selfdriveState'] or sm.updated['carrotMan']:
       new_alert = sm['selfdriveState'].alertSound.raw
       alert_type = sm['selfdriveState'].alertType if new_alert != AudibleAlert.none else ""
-      if new_alert == AudibleAlert.prompt and alert_type == "audioLaneTorque/warning":
+      if new_alert == AudibleAlert.prompt and alert_type.startswith("audioLaneTorque/"):
         new_alert = LANE_TORQUE_SOUND
       new_alert = self.update_carrot_alert(sm, new_alert)
       self.update_alert(new_alert, alert_type)
