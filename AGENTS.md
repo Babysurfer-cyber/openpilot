@@ -60,7 +60,9 @@
   and shines when the car is far (chosen from three drawings): from 25 m on the
   frame gets thicker and brighter and light spreads outward, full from 55 m
   (lead_box.rs lit, tokens lead-box.c3.far*). Within 25 m the frame looks as
-  before; source colours, digits and danger colours keep their meaning.
+  before; source colours, digits and danger colours keep their meaning. The bar at
+  the top that moved with the steering angle is gone there; the light at the top
+  still shows the steering state. The current (raylib) screen keeps its bar.
 
 - 2026-12-27: Owner request: the modern driving screen shows carrot-wip's cut-in
   animation (road/cut_in.rs, drawing unchanged). Its only trigger there, the

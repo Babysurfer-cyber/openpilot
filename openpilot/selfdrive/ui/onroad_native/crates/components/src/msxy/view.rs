@@ -99,7 +99,7 @@ pub(super) fn draw_lanes(ui: &Ui<'_>, hud: &Hud, rect: Rect, p: &mut Painter<'_>
 /// 가장자리. 깜빡이 상자는 실제 등과 같이 켜지고 꺼진다. `onroad/augmented_road_view.py` `_draw_border_carrot`
 pub(super) fn draw_border(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     const TALL: f32 = 200.0;
-    /// 조향과 감속 막대의 굵기
+    /// 감속 막대의 굵기
     const THICK: f32 = 14.0;
     let (width, height) = (ui.width(), ui.height());
     let k = width / crate::size(ui.device).0;
@@ -108,9 +108,6 @@ pub(super) fn draw_border(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
         p.glow(Point::new(width / 2.0, height), wide * 0.6, 60.0, RED, 0.30);
         let bar = Rect::new((width - wide) / 2.0, height - THICK, wide, THICK);
         p.fill_rounded(bar, THICK / 2.0, RED);
-    }
-    if hud.steer.1 > 0.0 {
-        p.fill_rounded(Rect::new(hud.steer.0 * k, 0.0, hud.steer.1 * k, THICK), THICK / 2.0, AMBER);
     }
     for (x, lamp) in [(0.0, hud.lamps[0]), (width - EDGE, hud.lamps[1])] {
         let rect = Rect::new(x, (height - TALL) / 2.0, EDGE, TALL);

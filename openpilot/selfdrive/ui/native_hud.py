@@ -268,5 +268,5 @@ class NativeHud:
     held = bool(car_state.leftBlinker), bool(car_state.rightBlinker)
     bars = self._bars.update(float(car_state.aEgo), float(car_state.steeringAngleDeg), float(SCREEN_W))
     return {"lamps": [2 if on else 1 if waiting else 0 for on, waiting in zip(lit, held, strict=True)],
-            "decel": bars.decel_width if bars.decel_x is not None else 0, "steer": [bars.steer_x, bars.steer_width],
+            "decel": bars.decel_width if bars.decel_x is not None else 0,
             "corners": list(corner_texts(sm, self._border_params.refresh(now)))}
