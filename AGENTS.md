@@ -51,6 +51,27 @@
   (reverse gear); the path and the lane lines do not turn red with the brake
   lights, as on the current screen.
 
+- 2026-12-27: Owner request: the modern driving screen shows carrot-wip's cut-in
+  animation (road/cut_in.rs, drawing unchanged). Its only trigger there, the
+  model's lead 2 s ahead, came 5 times in 62 logged minutes with the SC model, for
+  0.2 to 0.6 s. ingest steady/ahead.rs therefore also takes the nearest car of
+  radarState.leadsCutIn (17 times, 13 of them became the lead within 6 s) and
+  keeps the animation on for at least 1 s. Display only: radard, the planner and
+  the messages are unchanged. Not below 4 m/s, during our own lane change, or on
+  the side of our blinker.
+- 2026-12-27: Taken over from carrot-wip (568de5b..6e09f80, owner's choice) for the
+  modern driving screen: the path lies on the same floor as the lane lines
+  (ingest steady/floor.rs), a sharp bend keeps the path whole and evenly wide
+  (steady/bend.rs), touching the wheel for less than 0.2 s keeps the path colour
+  and the colour fills in from the car after a release (path_tint.rs). Left out:
+  its red tint before a slowdown (path_tint.rs asks for it only without our HUD),
+  because the path must not turn red while the car slows down. For the web: a
+  saved setting outside its range no longer blocks the settings page, bell
+  notifications, terminal reconnect/copy/paste, log list order, upload retry.
+  Left out: support for helpers over the internet, the recovery page on port
+  6999 and the "fit" video mode. The driving screen's old renderer and
+  CarrotUiRenderer stay (owner decision the same day).
+
 - 2026-12-27: Owner request: the limit sign shows the posted limit in front of a
   phone app camera or section too. AutoNaviSpeedSafetyFactor (105 %) stays in
   carrot_serv.xSpdLimit for the deceleration; carrotMan.xSpdLimit and

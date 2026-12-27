@@ -42,6 +42,12 @@ These functions work as in the previous interface:
 - **Driving models**: choose from the models of this branch, such as Scarab, SC and Chronos 1.1. The choice is saved and applies after a restart.
 - **Bluetooth remote**: shows the button names, the battery and connection state, and signals that are not supported yet. It follows the same rules as [Bluetooth](#bluetooth-connections-and-the-obd2-dongle) below.
 
+The new interface also has these functions:
+
+- **Bell notifications**: the bell at the top tells you that a reboot is required, an update is available or complete, how a log transfer ended, and which settings were added or removed. Open an entry to see what changed and to go to the related page. Added and removed settings are compared with the list this browser saw last.
+- **Terminal**: a lost connection comes back by itself, and the last screen is still there after a visit to another page. After you select **Detach** or end the session, it stays disconnected. Copy, paste, the arrow keys and Enter are always in view, and an arrow key repeats while it is held. **Paste** can only insert the text (**Insert only**) or run it at once (**Run**).
+- **Segment list**: an opened drive shows the newest segments first and up to ten of them at once if the screen is tall enough. The order can be changed in the log menu.
+
 The AR overlay on the video and the terminal link for an outside helper exist only in the previous interface. The terminal of the new web is for the same network only.
 
 If you cannot connect, check the current address and network of the device first. The sections below describe the previous interface, which opens when the new one cannot start.
