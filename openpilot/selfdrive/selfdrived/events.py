@@ -1164,6 +1164,9 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
   },
 
+  EventName.audioLaneTorque: {
+    ET.WARNING: EngagementAlert(AudibleAlert.prompt),
+  },
   EventName.audioPrompt: {
      ET.WARNING: EngagementAlert(AudibleAlert.prompt),
   },
