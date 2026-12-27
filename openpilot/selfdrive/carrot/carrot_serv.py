@@ -244,7 +244,8 @@ class CarrotServ:
     self.atc_distance_verified = True
     self.atc_distance_known = True  # this frame's travel was counted
     self.atc_window = AtcActivationWindow()
-    self.xSpdLimit = 0
+    self.xSpdLimit = 0  # the speed to slow down to: the posted limit with AutoNaviSpeedSafetyFactor applied
+    self.xSpdPosted = 0  # the limit on the sign, for the screens and nRoadLimitSpeed
     self.xSpdDist = 0
     self.xSpdType = -1
 
@@ -857,6 +858,7 @@ class CarrotServ:
     # 0:감속안함,1:과속카메라,2:+사고방지턱,3:+이동식카메라
     if self.nSdiType in [0,1,2,3,4,7,8, 75, 76] and self.nSdiSpeedLimit > 0 and self.autoNaviSpeedCtrlMode > 0:
       self.xSpdLimit = self.nSdiSpeedLimit * self.autoNaviSpeedSafetyFactor
+      self.xSpdPosted = self.nSdiSpeedLimit
       self.xSpdDist = self.nSdiDist
       self.xSpdType = self.nSdiType
       if self.nSdiBlockType in [2,3]:
@@ -1176,6 +1178,7 @@ class CarrotServ:
       if xSpdType >= 0:
         offset = 5 if self.is_metric else 5 * CV.MPH_TO_KPH
         self.xSpdLimit = self.nRoadLimitSpeed + offset
+        self.xSpdPosted = self.nRoadLimitSpeed
 
         self.xSpdDist = distance
         self.xSpdType =xSpdType
@@ -1691,7 +1694,7 @@ class CarrotServ:
     if is_car_cam:
       raw_limit = CS.speedLimit
     elif is_app_cam:
-      raw_limit = self.xSpdLimit
+      raw_limit = self.xSpdPosted
     elif CS is not None and getattr(CS, 'speedLimit', 0) > 0:
       raw_limit = CS.speedLimit
     else:
@@ -1776,7 +1779,7 @@ class CarrotServ:
         sdi_speed = self.xSpdLimit
         self.active_carrot = 4
 
-      final_xSpdLimit = self.xSpdLimit
+      final_xSpdLimit = self.xSpdPosted
       final_xSpdDist = self.xSpdDist
       final_xSpdType = self.xSpdType
 
