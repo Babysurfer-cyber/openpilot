@@ -444,6 +444,7 @@ def main(demo=False):
       modelv2_send.modelV2.meta.autoOvertakeState = DH.auto_overtake_state
       modelv2_send.modelV2.meta.autoOvertakeAccelState = DH.auto_overtake_accel_state
       modelv2_send.modelV2.meta.laneChangeWaitReason = DH.lane_change_wait_reason
+      modelv2_send.modelV2.meta.laneChangeTorqueRequired = DH.lane_change_torque_required
       modelv2_send.modelV2.meta.atcTurnDone = DH.atc_turn_done_side
       modelv2_send.modelV2.meta.desireLog = DH.desireLog #carrot
 

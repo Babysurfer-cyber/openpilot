@@ -1,16 +1,5 @@
-"""AutoOvertake mode 2: one prompt sound when the driver's steering torque is requested.
-
-modelV2.meta.autoOvertakeState 4 (left torque request) and 5 (right torque request) are shown only while the request
-waits for the driver's approval with every check passing. The turn signal stays off then (it lights only after the
-approval) and the lane-change FSM stays off; the HUD label, the "Steer ... to Start" prompt and center steer icon
-(lane_change_alert.overtake_request_event, auto_overtake_hud::waiting_steer_direction) and the cluster's blinking lane
-show it. This adds the existing prompt sound (EventName.audioPrompt) once:
-- on the model frame the state enters 4 or 5 (from any other value), and
-- at most once per REPEAT_MIN_S per direction, so a request that drops and comes back (a car briefly in the gap,
-  a withdrawn approval) does not sound again and again.
-A lost or invalid modelV2 forgets the previous state, so a request still shown when it comes back counts as new
-(the per-direction interval still applies). Display/sound only: nothing here feeds control.
-Mode 3 (states 6/7) is a silent message and never sounds.
+"""One cue per torque request. Mode 2 keeps its per-side cooldown across brief gaps.
+Ordinary and ATC requests use the final start gates reported by DesireHelper.
 """
 from openpilot.common.realtime import DT_CTRL
 
@@ -26,18 +15,31 @@ class OvertakeTorqueAnnouncer:
   def __init__(self, dt: float = DT_CTRL):
     self.dt = dt
     self.state_last: int | None = None
+    self.pending_direction = 0
     self.since = {"left": REPEAT_MIN_S, "right": REPEAT_MIN_S}
 
-  def update(self, model_ok: bool, model_updated: bool, meta) -> bool:
+  def update(self, model_ok: bool, model_updated: bool, meta, prompt: bool = True) -> bool:
     """Called every selfdrived cycle. True on the frame the prompt should sound."""
     for side in self.since:
       self.since[side] = min(REPEAT_MIN_S, self.since[side] + self.dt)
     if not model_ok:
       self.state_last = None
+      self.pending_direction = 0
       return False
     if not model_updated:
       return False
-    state = as_int(getattr(meta, "autoOvertakeState", 0))
+    # log.LaneChangeState: 0 off, 1 preLaneChange. Keep the latch across temporary
+    # waits in the same maneuver, including directionless preparation frames.
+    phase = as_int(getattr(meta, "laneChangeState", 0))
+    if phase != 1:
+      self.pending_direction = 0
+    if phase == 1 and prompt and getattr(meta, "laneChangeTorqueRequired", False):
+      direction = as_int(meta.laneChangeDirection)
+      if direction in (1, 2) and direction != self.pending_direction:
+        self.pending_direction = direction
+        self.state_last = None
+        return True
+    state = as_int(getattr(meta, "autoOvertakeState", 0)) if prompt and phase == 0 else 0
     entered = state in REQUEST_STATES and state != self.state_last
     self.state_last = state
     if not entered:

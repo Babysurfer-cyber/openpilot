@@ -174,6 +174,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     radarSlowObject @137;
     overtakeAdviceLeft @138;
     overtakeAdviceRight @139;
+    audioLaneTorque @140;
 
     soundsUnavailableDEPRECATED @47;
   }
@@ -1175,6 +1176,7 @@ struct ModelDataV2 {
     autoOvertakeAccelState @45 :UInt8; # longitudinal boost: 0 idle/ramp out, 1 active, 2 inhibit (mode 2)
     oneTouchObstacleDirection @46 :UInt8;  # display only: 0 none, 1 left, 2 right. BSD on the side of the driver's one-touch, until its lamp ends or the line is crossed
     remoteBlinker @47 :UInt8;  # 0: none, 1: left, 2: right (Bluetooth remote turn-signal request, CanfdBlinkerKick)
+    laneChangeTorqueRequired @48 :Bool; # Audio only: a pending lane change needs driver input.
   }
 
   enum ConfidenceClass {
