@@ -53,7 +53,9 @@
   the new one cannot start (scripts/carrot_web_native.sh). Added here and to be
   kept when carrot-wip is merged: fcamera playback in the log player, the time
   range download (front, wide, standard video and rlog in one TAR), the ZIP of
-  picked segments with qcamera and rlog checked first, this branch's model list
+  picked segments with qcamera and rlog checked first (picked from a drive that
+  is still being recorded, it holds exactly the picked segments; retry reads the
+  list again), this branch's model list
   (sunnypilot/models/selection.py), the Wi-Fi record in the diagnostics capture
   and the remote battery state for the driving screen. Left out: CarrotWebMode,
   the one-time switch to Modern, eGPU/Jetson/JetLink pages, steering research

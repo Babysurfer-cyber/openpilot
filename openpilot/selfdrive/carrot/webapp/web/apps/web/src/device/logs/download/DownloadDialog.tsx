@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show, untrack } from 'solid-js';
 import { dashcamVideoUrl, type DashcamDownloadPreview, type DashcamFile } from '@carrot/protocol';
 import { Button, Checkbox, Dialog, Spinner } from '@carrot/ui';
 import type { Locale } from '@/shared/lib/shell-copy';
@@ -7,7 +7,7 @@ import { fileSize } from '../file-size';
 import { labels } from '../labels';
 import { downloadLabels } from './labels';
 import { defaults, downloadUrl, previewDownload, selectable } from './session';
-import type { SegmentSelection } from '../snapshot';
+import { refreshed, type SegmentSelection } from '../snapshot';
 import './download.css';
 
 type Kind = DashcamFile['kind'];
@@ -17,27 +17,34 @@ export function DownloadDialog(props: {
 }) {
   const t = () => downloadLabels[props.locale];
   const logs = () => labels[props.locale];
+  const [selection, setSelection] = createSignal(untrack(() => props.selection));
   // The low-resolution original is a transport stream that phones cannot open or save to their gallery.
   const clip = () => {
-    const { route, all, ids } = props.selection;
+    const { route, all, ids } = selection();
     return props.convert && !all && ids.length === 1 ? route + '--' + ids[0] : undefined;
   };
   // Replacing the link during its click would cancel the download.
   const saved = () => { window.setTimeout(() => { props.close(); props.done?.(); }); };
   const [attempt, retry] = createSignal(0);
   const [preview, setPreview] = createSignal<DashcamDownloadPreview>();
-  const [failed, setFailed] = createSignal(false);
+  const [failed, setFailed] = createSignal<'error' | 'gone'>();
   const [kinds, setKinds] = createSignal(defaults);
 
-  createEffect(() => ({ selection: props.selection, attempt: attempt() }), ({ selection }) => {
+  createEffect(() => ({ chosen: props.selection, attempt: attempt() }), ({ chosen, attempt }) => {
     const request = new AbortController();
     const { signal } = request;
-    setFailed(false);
+    setFailed(undefined);
     setPreview(undefined);
-    void previewDownload(selection, signal).then(data => {
-      if (!signal.aborted) setPreview(data);
-    }).catch(() => {
-      if (!signal.aborted) setFailed(true);
+    void (async () => {
+      // The device refuses a list it no longer has, however often it is asked.
+      const current = attempt ? await refreshed(chosen, signal) : chosen;
+      const data = current && await previewDownload(current, signal);
+      if (signal.aborted) return;
+      if (!current || !data) return setFailed('gone');
+      setSelection(current);
+      setPreview(data);
+    })().catch(() => {
+      if (!signal.aborted) setFailed('error');
     });
     return () => request.abort();
   });
@@ -65,15 +72,18 @@ export function DownloadDialog(props: {
     if (!kinds().length) return t().choose;
     const { files, bytes } = plan();
     if (!files) return t().none;
-    return [logs().segments(props.selection.count), t().files(files), fileSize(bytes, props.locale)].join(' · ');
+    return [logs().segments(selection().count), t().files(files), fileSize(bytes, props.locale)].join(' · ');
   };
+
+  // Exclusions and whole trips only show the new number of segments.
+  const removed = () => props.selection.all ? 0 : props.selection.count - selection().count;
 
   return (
     <Dialog open class="log-download" title={t().title} closeLabel={logs().close} onClose={props.close}
       footer={<>
         <Button onClick={props.close}>{t().cancel}</Button>
         <Show when={plan().files ? preview() : undefined} fallback={<Button variant="primary" disabled>{t().save}</Button>}>
-          {data => <a class="cw-btn cw-btn--primary" download="" href={downloadUrl(props.selection, data().stamp, kinds())}
+          {data => <a class="cw-btn cw-btn--primary" download="" href={downloadUrl(selection(), data().stamp, kinds())}
             onClick={saved}>
             {t().save}
           </a>}
@@ -81,7 +91,7 @@ export function DownloadDialog(props: {
       </>}>
       <Show when={!failed()} fallback={
         <div class="device-logs__status">
-          <span role="alert">{t().error}</span>
+          <span role="alert">{failed() === 'gone' ? t().gone : t().error}</span>
           <Button size="sm" onClick={() => retry(n => n + 1)}>{logs().retry}</Button>
         </div>
       }>
@@ -97,14 +107,17 @@ export function DownloadDialog(props: {
           <LoadingDelay><span role="status"><Spinner size="sm" /> {logs().loading}</span></LoadingDelay>
         }>{data => <>
           <p class="log-download__summary cw-supporting-text" role="status">{summary()}</p>
+          <Show when={removed()}>
+            <p class="log-download__summary cw-supporting-text">{t().removed(removed())}</p>
+          </Show>
           <Show when={props.single}>
             <details class="log-download__single">
-              <summary>{t().single} · {props.selection.route}--{props.selection.ids[0]}</summary>
+              <summary>{t().single} · {selection().route}--{selection().ids[0]}</summary>
               <For each={selectable}>{kind => (
                 <Show when={option(kind)?.files} fallback={<Button size="sm" disabled>{t()[kind]}</Button>}>
                   <a class="cw-btn cw-btn--sm" data-download-kind={kind} onClick={saved}
                     download={kind === 'video' && clip() ? clip() + '.mp4' : ''}
-                    href={kind === 'video' && clip() ? dashcamVideoUrl(clip()!) : downloadUrl(props.selection, data().stamp, [kind])}>
+                    href={kind === 'video' && clip() ? dashcamVideoUrl(clip()!) : downloadUrl(selection(), data().stamp, [kind])}>
                     {t()[kind]}
                   </a>
                 </Show>

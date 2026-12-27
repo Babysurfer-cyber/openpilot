@@ -314,6 +314,9 @@ export async function verifyDashcam(root, host) {
     const refreshed = await api(segments + '?offset=0&limit=1&order=desc');
     assert.equal(refreshed.total, 104);
     assert.notEqual(refreshed.revision, asc.revision);
+    // The list from before the last segment still names exactly what it showed.
+    const listed = files + '/preview?' + new URLSearchParams({ revision: asc.revision, all: true });
+    assert.equal((await api(listed)).selected, 103);
     assert.deepEqual(refreshed.items, [{ segment: tail, index: 103, start: start + 6180, end: start + 6240, video: true }]);
     await verifyTailSources(api, url);
     assert.deepEqual(await api(recent, 'PATCH', { segment: tail }), { segment: tail });

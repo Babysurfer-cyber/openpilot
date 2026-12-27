@@ -11,6 +11,10 @@ use std::sync::Arc;
 
 impl index::View<'_> {
     /// IDs are exact segment suffixes. In all mode they describe exclusions.
+    ///
+    /// The trip may have changed since the caller listed it. A recording gains a
+    /// segment every minute, so a list that is now the start of a longer one still
+    /// means the segments it showed. Any other list only stands for the IDs it names.
     pub(super) fn selected(
         &self,
         route: &str,
@@ -21,13 +25,19 @@ impl index::View<'_> {
         if !index::valid_route(route) {
             return Err(Error::Invalid);
         }
-        let names = self.route(route)?;
-        if revision != index::segment_revision(names) {
-            return Err(Error::Missing);
-        }
-        if ids.len() > names.len() {
-            return Err(Error::Invalid);
-        }
+        let current = self.route(route)?;
+        let listed = index::listed(current, revision);
+        let names = match listed {
+            Some(names) => names,
+            None if all => return Err(Error::Missing),
+            None => current,
+        };
+        // An ID that the caller's own list never held is a mistake. Otherwise it was removed since.
+        let absent = if listed.is_some() {
+            Error::Invalid
+        } else {
+            Error::Missing
+        };
         let mut requested: HashSet<_> = ids.iter().map(String::as_str).collect();
         if requested.len() != ids.len() {
             return Err(Error::Invalid);
@@ -40,7 +50,10 @@ impl index::View<'_> {
                 segments.push(name);
             }
         }
-        if !requested.is_empty() || segments.is_empty() {
+        if !requested.is_empty() {
+            return Err(absent);
+        }
+        if segments.is_empty() {
             return Err(Error::Invalid);
         }
         Ok(segments)

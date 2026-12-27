@@ -102,10 +102,87 @@ fn only_exact_ids_from_the_current_visible_route_are_admitted() {
         catalog.download("../", &revision, true, &[]).unwrap_err(),
         Error::Invalid
     );
+    // The finished segment is stored now, but it was not in the list.
     record(&hidden, "rlog", 950);
     assert_eq!(
-        catalog.download(A, &revision, true, &[]).unwrap_err(),
-        Error::Missing
+        catalog
+            .download(A, &revision, false, &["4".into()])
+            .unwrap_err(),
+        Error::Invalid
+    );
+}
+
+#[test]
+fn a_recording_that_went_on_still_gives_the_segments_that_were_listed() {
+    let root = Fixture::new();
+    for index in [0, 1, 2] {
+        record(&root.add(A, index), "rlog", 800);
+    }
+    let mut catalog = Catalog::new(root.0.clone());
+    let page = catalog.segments(A, 0, 10, false).unwrap();
+    assert_eq!(page.total, 3);
+    let list = page.revision;
+    let ids = |all, ids: &[&str], catalog: &mut Catalog| {
+        let ids: Vec<_> = ids.iter().map(|id| (*id).to_owned()).collect();
+        catalog
+            .download(A, &list, all, &ids)
+            .map(|plan| (plan.indices, plan.stamp))
+    };
+    let choices: [(bool, &[&str]); 3] = [(true, &[]), (true, &["1"]), (false, &["0", "2"])];
+    let before = choices.map(|(all, list)| ids(all, list, &mut catalog).unwrap());
+    assert_eq!(before.each_ref().map(|(index, _)| index.len()), [3, 2, 2]);
+    // The next minute is written, then finished, then a new trip starts.
+    let next = root.add(A, 3);
+    record(&next, "rlog", 860);
+    fs::write(next.join("rlog.lock"), []).unwrap();
+    let writer = writing(&next, "rlog");
+    assert_eq!(catalog.segments(A, 0, 10, false).unwrap().total, 3);
+    let after = |catalog: &mut Catalog| choices.map(|(all, list)| ids(all, list, catalog).unwrap());
+    assert_eq!(after(&mut Catalog::new(root.0.clone())), before);
+    drop(writer);
+    let mut catalog = Catalog::new(root.0.clone());
+    assert_eq!(catalog.segments(A, 0, 10, false).unwrap().total, 4);
+    assert_eq!(after(&mut catalog), before);
+    record(&root.add(B, 0), "rlog", 900);
+    assert_eq!(after(&mut Catalog::new(root.0.clone())), before);
+    let mut catalog = Catalog::new(root.0.clone());
+    let upload = catalog.upload(A, &list, true, &[], false).unwrap();
+    assert_eq!(upload.segments.len(), 3);
+}
+
+#[test]
+fn a_list_that_lost_segments_only_serves_the_ids_that_are_left() {
+    let root = Fixture::new();
+    for index in [0, 1, 2] {
+        record(&root.add(A, index), "rlog", 800);
+    }
+    let mut catalog = Catalog::new(root.0.clone());
+    let list = catalog.segments(A, 0, 10, false).unwrap().revision;
+    let ids = |list: &[&str]| list.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    let kept = catalog
+        .download(A, &list, false, &ids(&["1", "2"]))
+        .unwrap();
+    fs::remove_dir_all(root.0.join(format!("{A}--0"))).unwrap();
+    let mut catalog = Catalog::new(root.0.clone());
+    let plan = catalog
+        .download(A, &list, false, &ids(&["1", "2"]))
+        .unwrap();
+    assert_eq!((plan.indices, plan.stamp), (kept.indices, kept.stamp));
+    for (all, ids) in [
+        (false, ids(&["0", "1"])),
+        (true, ids(&[])),
+        (true, ids(&["1"])),
+    ] {
+        assert_eq!(
+            catalog.download(A, &list, all, &ids).unwrap_err(),
+            Error::Missing
+        );
+    }
+    assert_eq!(
+        catalog
+            .download(A, &list, false, &ids(&["1", "1"]))
+            .unwrap_err(),
+        Error::Invalid
     );
 }
 

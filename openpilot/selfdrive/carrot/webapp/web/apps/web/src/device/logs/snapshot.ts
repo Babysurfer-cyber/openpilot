@@ -49,13 +49,12 @@ export function segmentId(item: DashcamSegment) {
   return item.segment;
 }
 
-// Fetch independently of the visible list. Selection, scroll position and
-// newest-first sorting must not change which segments contribute to a trip.
-export async function wholeRoute(
-  route: string, signal: AbortSignal, fetchPage = segmentPage, expected?: Page<DashcamSegment>,
+// Fetch independently of the visible list, one revision from the first page to the last.
+async function eachSegment(
+  route: string, signal: AbortSignal, fetchPage: typeof segmentPage, expected: Page<DashcamSegment> | undefined,
+  visit: (item: DashcamSegment, suffix: string) => void,
 ) {
   const limit = 100;
-  const unique = new Map<number, DashcamSegment>();
   let page = expected;
   let offset = 0;
   do {
@@ -67,11 +66,41 @@ export async function wholeRoute(
       const suffix = name.slice(route.length + 2);
       if (!name.startsWith(route + '--') || !/^\d+$/.test(suffix) || Number(suffix) !== item.index)
         throw new HttpError('invalid');
-      // Numeric aliases (e.g. --01 and --1) describe one logical segment.
-      if (!unique.has(item.index) || suffix === String(item.index)) unique.set(item.index, item);
+      visit(item, suffix);
     }
     page = next;
     offset += next.items.length;
   } while (offset < page.total);
+  return page;
+}
+
+// Selection, scroll position and newest-first sorting must not change which segments contribute to a trip.
+export async function wholeRoute(
+  route: string, signal: AbortSignal, fetchPage = segmentPage, expected?: Page<DashcamSegment>,
+) {
+  const unique = new Map<number, DashcamSegment>();
+  await eachSegment(route, signal, fetchPage, expected, (item, suffix) => {
+    // Numeric aliases (e.g. --01 and --1) describe one logical segment.
+    if (!unique.has(item.index) || suffix === String(item.index)) unique.set(item.index, item);
+  });
   return [...unique.values()].sort((a, b) => a.index - b.index);
+}
+
+/** The same choice in the device's present list. Undefined when none of it is stored any more. */
+export async function refreshed(
+  selection: SegmentSelection, signal: AbortSignal, fetchPage = segmentPage,
+): Promise<SegmentSelection | undefined> {
+  const { route, all } = selection;
+  const stored = new Set<string>();
+  let page: Page<DashcamSegment>;
+  try {
+    page = await eachSegment(route, signal, fetchPage, undefined, (_, suffix) => { stored.add(suffix); });
+  } catch (reason) {
+    // The whole trip was removed.
+    if (reason instanceof HttpError && reason.status === 404) return;
+    throw reason;
+  }
+  const ids = selection.ids.filter(id => stored.has(id));
+  const count = all ? page.total - ids.length : ids.length;
+  return count > 0 ? { route, revision: page.revision, count, all, ids } : undefined;
 }

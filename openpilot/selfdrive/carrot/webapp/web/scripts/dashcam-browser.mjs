@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { playbackFixture, videos } from './recording-browser.mjs';
-import { checkDownloads, checkExcluded, checkRange, servePreview, serveRange } from './download-browser.mjs';
+import { checkChangedList, checkDownloads, checkExcluded, checkRange, servePreview, serveRange } from './download-browser.mjs';
 import { checkFrontCamera } from './front-camera-browser.mjs';
 import { checkReadOnlyRecordings, checkRecordingLink, checkRecordings, recordingFeatures } from './recordings-browser.mjs';
 import { checkUploads } from './upload-browser.mjs';
@@ -256,6 +256,7 @@ export async function checkDashcam(page, base) {
       path: resolve(process.env.CARROT_SCREENSHOTS, 'dashcam-' + width + '.png'), animations: 'disabled',
     });
     await checkDownloads(page, card, check, trip.route);
+    await checkChangedList(page, card, check, trip.route, segments);
     await checkRange(page, card, trip);
     if (width === 320 || width === 1280) {
       await checkTrip(page, api, card, segments);
