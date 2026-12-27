@@ -74,7 +74,7 @@ fn draw_mode(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
         (4, _) => [Rgba::hex(0xCC3348), INK],
         // 자동 차선 변경이 켜져 있으면 짙은 노랑이다.
         (5, true) => [Rgba::hex(0xB98412), INK],
-        _ => [BLUE.dim(0.86), INK],
+        _ => [BLUE, INK],
     };
     draw_chip(ui, if hud.mode.hidden { "" } else { &hud.mode.text }, x, y, colors, p);
     if let Some(remote) = hud.remote {
@@ -112,7 +112,7 @@ fn draw_link(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
     }
     match hud.apn {
         // 파랑은 순정 내비에 목적지가 있을 때만이다.
-        3 => draw_chip(ui, "APN", x, y, [BLUE.dim(0.86), INK], p),
+        3 => draw_chip(ui, "APN", x, y, [BLUE, INK], p),
         2 => draw_chip(ui, "APN", x, y, [INK.alpha(0.90), DARK], p),
         1 => draw_chip(ui, "APM", x, y, [INK.alpha(0.90), DARK], p),
         _ => {}

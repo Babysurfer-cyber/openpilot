@@ -80,6 +80,10 @@ impl Bends {
 /// 켜고 끄기 전에 이어져야 하는 시간(초).
 const APPEAR: f32 = 0.1;
 const VANISH: f32 = 0.3;
+/// 한 번 켜지면 이만큼은 보여준다(초). 레이더의 확인은 차가 앞차가 되면 바로 끝나 길이 다 자라기 전에 사라졌다.
+const SHORTEST: f32 = 1.0;
+/// 내 길 가운데에서 이만큼은 떨어져 있어야 옆에서 들어오는 차다(m).
+const ASIDE: f32 = 0.5;
 /// 프레임 간격이 조금 짧아도 한 장 더 기다리지 않는다.
 const SLACK: f32 = 0.02;
 
@@ -90,6 +94,8 @@ pub(super) struct Merge {
     on: bool,
     /// 지금과 다른 상태가 이어진 시간(초)
     run: f32,
+    /// 켜진 뒤 지난 시간(초)
+    lit: f32,
 }
 
 impl Merge {
@@ -106,37 +112,56 @@ impl Merge {
             self.last = Some(CutIn { distance: before + (now.distance - before) * 0.06, ..now });
         }
         self.run = if now.is_some() == self.on { 0.0 } else { self.run + seconds };
+        self.lit = if self.on { self.lit + seconds } else { 0.0 };
         let wait = if self.on { VANISH } else { APPEAR };
-        if self.run >= wait - SLACK {
+        if self.run >= wait - SLACK && (!self.on || self.lit >= SHORTEST - SLACK) {
             self.on = !self.on;
             self.run = 0.0;
         }
     }
 }
 
-/// 지금은 앞차가 아닌데 2초 뒤에는 앞차일 차. 앞차보다 확실히 가까이 들어올 차도 알린다.
+/// 내 길로 들어오는 차. 레이더가 확인한 차가 먼저고, 없으면 모델이 곧 앞차가 된다고 본 차다.
 ///
 /// 내가 차선을 옮기면 들어갈 차로의 차가 곧 앞차가 된다. 그 차가 끼어드는 것이 아니라 알리지 않는다.
-/// 옆차가 어디 있는지는 모른다. 앞차가 있으면 모델이 앞차와 옆차의 가운데를 주므로 쪽과 거리만 쓴다.
 pub(super) fn cut_in(frame: &Frame) -> Option<CutIn> {
+    let car = &frame.msg.car;
+    if car.v_ego < 4.0 || frame.msg.model.moving_lanes {
+        return None;
+    }
+    let blinker = car.blinker;
+    let entering = |cut_in: &CutIn| blinker.left != blinker.right && blinker.right == cut_in.from_right;
+    confirmed(frame).or_else(|| foreseen(frame)).filter(|cut_in| !entering(cut_in))
+}
+
+/// `radarState.leadsCutIn`. 이미 앞차로 잡은 차는 다 들어온 차라 알리지 않는다.
+fn confirmed(frame: &Frame) -> Option<CutIn> {
+    let car = road::radar_lead(frame, frame.msg.radar.cut_in.as_ref()?)?;
+    // 레이더의 자리는 왼쪽이 양수다.
+    let aside = -car.lateral - lateral_at(&frame.msg.model.path, car.distance + RADAR_TO_CAMERA)?;
+    let entering = aside.abs() > ASIDE && ahead_of_lead(frame, car.distance);
+    entering.then_some(CutIn { from_right: aside > 0.0, distance: car.distance })
+}
+
+/// 지금은 앞차가 아닌데 2초 뒤에는 앞차일 차. 앞차보다 확실히 가까이 들어올 차도 알린다.
+///
+/// 옆차가 어디 있는지는 모른다. 앞차가 있으면 모델이 앞차와 옆차의 가운데를 주므로 쪽과 거리만 쓴다.
+fn foreseen(frame: &Frame) -> Option<CutIn> {
     let model = &frame.msg.model;
     let [now, soon] = model.leads;
     let (now, soon) = (now?, soon?);
     let distance = soon.x - RADAR_TO_CAMERA;
     let aside = soon.y - lateral_at(&model.path, soon.x)?;
-    let sure = distance < 45.0 && soon.x_std < 16.0 && aside.abs() > 0.5;
-    if !sure || frame.msg.car.v_ego < 4.0 {
-        return None;
-    }
-    let (from_right, blinker) = (aside > 0.0, frame.msg.car.blinker);
-    let entering = blinker.left != blinker.right && blinker.right == from_right;
-    if model.moving_lanes || entering {
-        return None;
-    }
+    let sure = distance < 45.0 && soon.x_std < 16.0 && aside.abs() > ASIDE;
+    let enters = (now.probability < 0.5 && soon.probability > 0.5)
+        || (ahead_of_lead(frame, distance) && soon.probability > 0.8);
+    (sure && enters).then_some(CutIn { from_right: aside > 0.0, distance })
+}
+
+/// 앞차가 없거나 앞차보다 확실히 가깝다.
+fn ahead_of_lead(frame: &Frame, distance: f32) -> bool {
     let lead = road::radar_lead(frame, &frame.msg.radar.lead_one);
-    let cuts_ahead = lead.is_none_or(|lead| lead.distance - distance > 3.5);
-    let enters = (now.probability < 0.5 && soon.probability > 0.5) || (cuts_ahead && soon.probability > 0.8);
-    enters.then_some(CutIn { from_right, distance })
+    lead.is_none_or(|lead| lead.distance - distance > 3.5)
 }
 
 #[cfg(test)]
@@ -197,6 +222,14 @@ mod tests {
         assert_eq!(merge.shown(), None, "한 장짜리는 켜지 않는다");
         merge.follow(car(20.0), 0.05);
         assert!((merge.shown().unwrap().distance - 29.4).abs() < 0.001);
+        // 켜지면 1초는 보이고, 그 뒤로는 0.3초를 기다려 끈다.
+        for _ in 0..19 {
+            merge.follow(None, 0.05);
+            assert!(merge.shown().is_some());
+        }
+        merge.follow(None, 0.05);
+        assert_eq!(merge.shown(), None);
+        (0..30).for_each(|_| merge.follow(car(20.0), 0.05));
         for _ in 0..5 {
             merge.follow(None, 0.05);
             assert!(merge.shown().is_some());

@@ -92,15 +92,17 @@ fn lines_shake_less_and_start_over_after_a_gap() {
         see(&mut bench, &Scene { lane_y, ..Scene::default() });
         let road = &bench.after(frames * super::FRAME_NS).road;
         assert_eq!((road.lane_show, road.lanes[1].len()), ([1.0; 4], 33));
-        road.lanes[1][4].y
+        // 왼쪽 차선이라 칠한 선의 가운데로 9 cm 옮겨 온다.
+        road.lanes[1][4].y + 0.09
     };
-    assert_eq!(lane(1.8, 1), 1.8);
+    let same = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    assert!(same(lane(1.8, 1), 1.8));
     for i in 0..20 {
         let shake = if i % 2 == 0 { 0.05 } else { -0.05 };
         assert!((lane(1.8 + shake, 1) - 1.8).abs() < 0.02, "{i}");
     }
     lane(1.8, 10);
-    assert_eq!(lane(1.9, 1), 1.9, "끊긴 뒤에는 앞의 선과 섞지 않는다");
+    assert!(same(lane(1.9, 1), 1.9), "끊긴 뒤에는 앞의 선과 섞지 않는다");
 }
 
 #[test]
@@ -175,7 +177,7 @@ fn a_merging_car_is_announced() {
     assert_eq!((merge(None, left), merge(None, left)), (None, None));
     let shown = merge(None, left).unwrap();
     assert!(!shown.from_right && (shown.distance - 30.0).abs() < 0.001);
-    assert!((0..5).all(|_| merge(None, None).is_some()));
+    assert!((0..19).all(|_| merge(None, None).is_some()), "켜지면 1초는 보인다");
     assert_eq!(merge(None, None), None);
     // 멀리 있는 차, 내 길 한가운데의 차, 이미 앞에 있는 차
     for (lead, soon) in [(None, [60.0, 2.0]), (None, [30.0, 0.2]), (Some(32.0), [31.5, 2.0])] {
@@ -183,6 +185,52 @@ fn a_merging_car_is_announced() {
     }
     let right = Some([20.0, 2.0]);
     assert!((0..5).any(|_| merge(Some(32.0), right).is_some_and(|car| car.from_right)), "앞차보다 가깝다");
+}
+
+/// 모델이 예고하지 않아도 레이더가 끼어드는 중이라고 확인한 차는 알린다.
+#[test]
+fn a_car_the_radar_confirmed_is_announced() {
+    // 앞차까지의 거리와 끼어드는 차들의 거리, 왼쪽 자리
+    let shown = |lead: Option<f32>, cars: &[(f32, f32)], blinker: [bool; 2]| {
+        let mut bench = Bench::driving();
+        bench.car_state(|mut m| {
+            m.set_v_ego(20.0);
+            m.set_left_blinker(blinker[0]);
+            m.set_right_blinker(blinker[1]);
+        });
+        let mut last = None;
+        for _ in 0..3 {
+            see(&mut bench, &Scene::default());
+            bench.send(Service::RadarState, |e| {
+                let mut m = e.init_radar_state();
+                if let Some(distance) = lead {
+                    let mut lead = m.reborrow().init_lead_one();
+                    lead.set_status(true);
+                    lead.set_radar(true);
+                    lead.set_d_rel(distance);
+                }
+                let mut list = m.init_leads_cut_in(cars.len() as u32);
+                for (i, &(distance, left)) in cars.iter().enumerate() {
+                    let mut car = list.reborrow().get(i as u32);
+                    car.set_status(true);
+                    car.set_radar(true);
+                    car.set_d_rel(distance);
+                    car.set_y_rel(left);
+                }
+            });
+            last = bench.next().road.cut_in;
+        }
+        last
+    };
+    let none = [false; 2];
+    let car = |from_right, distance| Some(CutIn { from_right, distance });
+    assert_eq!(shown(None, &[(30.0, 2.0)], none), car(false, 30.0));
+    assert_eq!(shown(Some(50.0), &[(40.0, 2.0), (20.0, -2.0)], none), car(true, 20.0), "가까운 차");
+    assert_eq!(shown(Some(31.0), &[(30.0, 2.0)], none), None, "이미 앞차로 잡았다");
+    assert_eq!(shown(None, &[(30.0, 0.3)], none), None, "내 길 한가운데다");
+    assert_eq!(shown(None, &[(30.0, 2.0)], [true, false]), None, "내가 그쪽으로 옮긴다");
+    assert_eq!(shown(None, &[(30.0, 2.0)], [false, true]), car(false, 30.0));
+    assert_eq!(shown(None, &[], none), None);
 }
 
 /// 내가 들어갈 차로의 차가 곧 앞차가 되는 것은 끼어들기가 아니다.

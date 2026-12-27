@@ -78,8 +78,8 @@ pub(super) fn draw_lanes(ui: &Ui<'_>, hud: &Hud, rect: Rect, p: &mut Painter<'_>
     let left = rect.x + 16.0 + (room - cell * count - gap * (count - 1.0)) / 2.0;
     for (i, &(turn, kind)) in hud.lanes.iter().enumerate() {
         let (fill, ink) = match kind {
-            2 => (GREEN.dim(0.72).alpha(0.88), INK),
-            1 => (BLUE.dim(0.80).alpha(0.80), INK),
+            2 => (GREEN.alpha(0.88), INK),
+            1 => (BLUE.alpha(0.80), INK),
             _ => (DIM.alpha(0.34), SUB.alpha(0.70)),
         };
         let at = Rect::new(left + i as f32 * (cell + gap), rect.center().y - tall / 2.0, cell, tall);
