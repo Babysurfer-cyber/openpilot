@@ -419,8 +419,8 @@ Negative relative speed means the gap is closing; positive relative speed means 
 
 `CarrotUiRenderer` (Driving Screen Style) selects how the driving screen is drawn. `0` is the current screen and `1` is the modern screen rebuilt in Rust. The default is `0`. A change **applies after a reboot**.
 
-- The modern screen keeps the speed panel, guidance icons, traffic bar, signals and auto-overtake label where the current screen has them. Home, settings and the sidebar menu are unchanged.
-- What differs: the road fills the whole screen without the navy border. While cruise is on, the set speed, the steering wheel picture and the top and bottom edges turn orange. A vehicle beside or behind the car (BSD) is shown in red on that edge of the screen. Alerts appear as a card at the bottom center.
+- The modern screen keeps the speed panel, guidance icons, traffic bar, signals and auto-overtake label nearly where the current screen has them. Only the boxes at the top and bottom left sit a little closer to the edge, and the signal assist icon is not shown. Home, settings and the sidebar menu are unchanged.
+- What differs: the road fills the whole screen without the navy border. While cruise is on, the set speed, the steering wheel picture and the top and bottom edges turn orange. A vehicle beside or behind the car (BSD) is shown in red on that edge of the screen. Alerts appear as a card at the bottom center and keep their size while shown. A very long alert moves slightly to the right so that it does not cover the speed panel.
 - If the modern screen cannot start, the current screen returns: for the rest of that boot after one failure, and until this setting is saved again after failures in three boots in a row.
 - When turning it on for the first time, check the picture, alerts and touch **while parked**.
 

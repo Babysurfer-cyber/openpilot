@@ -73,11 +73,16 @@ impl RoadScene<'_> {
     pub(crate) fn path_ink(&self, ui: &Ui<'_>) -> Rgba {
         let t = path_tokens::get(ui.device);
         match ui.drive {
-            _ if ui.now.car.brake_lights => t.brake,
+            _ if reddens(ui) => t.brake,
             DriveState::Override => t.override_,
             _ => t.off.mix(t.on, self.driving.k),
         }
     }
+}
+
+/// 제동등이 켜져 길과 차선이 빨개지는지. 이 브랜치의 화면은 기존 화면처럼 색을 바꾸지 않는다.
+fn reddens(ui: &Ui<'_>) -> bool {
+    ui.now.car.brake_lights && ui.now.hud.is_none()
 }
 
 /// 도로 그림을 놓는 자리.

@@ -217,7 +217,7 @@ impl LaneLine {
             farthest = scene.reach.max(t.near_distance);
         }
         let lock = match ui.drive {
-            _ if ui.now.car.brake_lights => colors.brake,
+            _ if super::reddens(ui) => colors.brake,
             DriveState::Override => colors.override_,
             _ => colors.on,
         };

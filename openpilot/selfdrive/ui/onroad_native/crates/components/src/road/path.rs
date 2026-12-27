@@ -221,7 +221,7 @@ pub fn draw(ui: &Ui<'_>, scene: &RoadScene<'_>, p: &mut Painter<'_>) {
         return; // lanemode 에서는 차선이 가장자리 선을 대신한다.
     }
     let p = &mut p.faded(own);
-    let rail = if ui.now.car.brake_lights { t.brake } else { fill.color };
+    let rail = if super::reddens(ui) { t.brake } else { fill.color };
     let strength = if ui.drive.is_driving() { 1.0 } else { t.rail_off };
     let height = (surface.bottom - surface.top).max(1.0);
     for side in 0..2 {

@@ -42,6 +42,15 @@
   (README there); its test says so. The limit sign of the modern panel is large,
   without the word LIMIT; a camera adds a red CAM tag and glow to it.
 
+- 2026-12-27: Owner requests for the modern driving screen only (the current
+  screen is unchanged): the panels at the left, top and bottom, sit 30 px closer
+  to the edge than on the current screen (msxy LEFT); no signal assist icon
+  beside the speed panel; the alert card stands in the middle of the screen and
+  gives way to the speed panel only when the text would need one more line; an
+  alert is never folded to the small card, however long or often it is shown
+  (reverse gear); the path and the lane lines do not turn red with the brake
+  lights, as on the current screen.
+
 - 2026-12-27: Owner request: the limit sign shows the posted limit in front of a
   phone app camera or section too. AutoNaviSpeedSafetyFactor (105 %) stays in
   carrot_serv.xSpdLimit for the deceleration; carrotMan.xSpdLimit and

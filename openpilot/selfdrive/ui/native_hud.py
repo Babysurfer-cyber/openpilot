@@ -1,7 +1,7 @@
 """What the current onroad HUD shows, as one JSON text per UI tick for the native (modern) onroad renderer.
 
 The renderer reads the road, the lead, the speed and the alerts itself. Everything this branch decides in its own HUD
-code (navigation box, traffic bar, traffic events, signal assist, auto overtake, set speed, badges, lamps, ...) comes
+code (navigation box, traffic bar, traffic events, auto overtake, set speed, badges, lamps, ...) comes
 from the same objects the current UI uses, so both screens always say the same. Nothing is drawn here.
 
 The keys are read by onroad_native/crates/ingest/src/hud.rs. Lengths are pixels of the 2160 x 1080 screen.
@@ -222,12 +222,6 @@ class NativeHud:
       state, label = overtake
       asks = state == auto_overtake_hud.WAITING or auto_overtake_hud.requests_torque(state) or auto_overtake_hud.is_advice(state)
       out["overtake"] = [label, 0 if asks else 1 if state == auto_overtake_hud.OVERTAKING else 2]
-    dot = hud._signal_assist()
-    if dot is not None:
-      out["assist"] = {"ring": dot.ring, "dimmed": dot.dimmed, "paused": dot.paused, "dot": dot.dot, "label": dot.label,
-                       "text": dot.text, "eligible": dot.eligible}
-      if dot.recognized is not None:
-        out["assist"]["inner"] = dot.recognized
     if boxes := self._signal_boxes(sm, now):
       out["boxes"] = boxes
     return out
