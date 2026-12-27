@@ -1157,6 +1157,9 @@ class CarState(CarStateBase):
     ret.vehicleNaviForkKind = out.fork_kind
     ret.vehicleNaviForkLaneCount = out.fork_lane_count
     ret.vehicleNaviRoundaboutExit = out.ring_exit
+    if out.exits:
+      ret.vehicleNaviExitPoints = [{"source": source, "side": side, "distance": dist, "length": length}
+                                   for source, side, dist, length in out.exits]
     ret.vehicleNaviCurveValid = out.curve_valid
     ret.vehicleNaviCurveDistances = out.curve_distances
     ret.vehicleNaviCurveRadii = out.curve_radii

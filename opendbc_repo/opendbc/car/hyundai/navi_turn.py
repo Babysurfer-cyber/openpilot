@@ -15,8 +15,9 @@ alone. A recalculation of the route shortly before
 a motorway exit/fork keeps that hint for a few seconds. The 0x4BA curvature profile of the selected
 route becomes a short list of curves ahead (distance, radius) for an optional
 route-curve speed limit. The unguided most-probable path (MPP, route state 0)
-and the raw lane fields are published as read-only diagnostics. Nothing here
-is a steering, blinker or lane-change command.
+and the raw lane fields are published as read-only diagnostics. The exits of the motorway ahead and their
+deceleration lanes are listed so that an ATC lane change does not start into an exit before the route's own. Nothing
+here is a steering, blinker or lane-change command.
 
 Offsets are dead-reckoned from the odometer at receipt (a stub is sent once,
 near the ~2 km horizon edge). Recorded EV6 drives (log analysis, not a vehicle
@@ -85,6 +86,19 @@ FORK_KIND_EXIT, FORK_KIND_SPLIT = 1, 2
 FORK_HOLD_M = 500.0
 FORK_HOLD_NS = 6_000_000_000
 FORK_HOLD_MATCH_M = 40.0  # the same junction, re-sent from the new position
+
+# Exits ahead on a motorway/IC/JC link (selected route only), for the ATC lane change (atc_earlier_exit.py; adapted from
+# carrot-wip's vehicleNaviExitPoints). A side is where a road leaves the route's own one, or the route leaves the main
+# road. 209 recorded junctions: no branch within 4 degrees of the route, 171 right exits passed on the main road.
+# Deceleration lane: 0x4BA type 16, VALUE_0 1. PROSHORT_DISTANCE is in 2 m on the EV6 (151 recorded lanes: the branch
+# lies ~22 m before the end; carrot-wip reads 1 m). 28 % of the recorded right exits had none.
+EXIT_BRANCH, EXIT_LANE = 1, 2  # VehicleNaviExitPoint.source
+EXIT_LEFT, EXIT_RIGHT = 1, 2
+FACILITY_PROFILE_TYPE, DECELERATION_LANE = 16, 1
+EXIT_LANE_UNIT_M = 2.0
+EXIT_LANE_INVALID = 1023
+EXIT_AHEAD_M = 1250.0  # the earliest ATC lane change (1000 m) and the tolerance of its guidance point (250 m)
+EXIT_HOLD_NS = FORK_HOLD_NS  # through a route recalculation, like the exit/fork itself
 
 # Curvature profile (0x4BA PROFILE SHORT, type 1) of the selected route. Recorded EV6 drives (steering-angle
 # fit, log analysis only): VALUE_0 0..511 is a right curve and 512..1022 a left one (s = value - 1024), and the
@@ -191,6 +205,7 @@ class NaviTurnOutput:
   fork_distance: float = 0.0
   fork_kind: int = 0  # 0 none, 1 exit (the route leaves the main carriageway), 2 split
   fork_lane_count: int = 0  # lanes of the route branch, 0 unknown
+  exits: list[tuple[int, int, float, float]] = field(default_factory=list)  # (source, side, distance, length) ahead, m
   curve_valid: bool = False  # selected route held, position live, curves not dropped after a missed exit
   curve_distances: list[float] = field(default_factory=list)  # m from the car; a first entry <= 0 is the current curve
   curve_radii: list[float] = field(default_factory=list)  # m, + right / - left; each tighter than every nearer one
@@ -218,6 +233,17 @@ def classify_branch(route, others):
   return side, FORK_KIND_EXIT if leaves_main else FORK_KIND_SPLIT
 
 
+def exit_sides(route, others):
+  """Sides on which a road leaves the route's own one at a junction, and the side the route itself takes."""
+  if route is None or not others:
+    return ()
+  gaps = [other[0] - route[0] for other in others]
+  info, _ = classify_branch(route, others)
+  left = info == FORK_LEFT or min(gaps) <= -BRANCH_MIN_ANGLE_GAP
+  right = info == FORK_RIGHT or max(gaps) >= BRANCH_MIN_ANGLE_GAP
+  return (EXIT_LEFT,) * left + (EXIT_RIGHT,) * right
+
+
 class NaviTurn:
   def __init__(self):
     self.seen = {SEGMENT: 0, STUB: 0, PROFILE_SHORT: 0}
@@ -228,6 +254,8 @@ class NaviTurn:
     self.branches = []  # highway junctions of the selected route, sorted by target
     self.fork = None  # exit/fork published in this update: target, info, kind, lanes, route frame
     self.fork_hold = None  # the same, kept through a route recalculation: + until
+    self.exit_lanes = []  # deceleration lanes of the selected route, sorted by target
+    self.exit_hold = None  # (exits with their targets, until), kept through a route recalculation
     self.curves = []  # curvature profile points of the selected route, sorted by target
     self.curve_blocked = False  # a route exit was missed: no curves until the route changes
     self.last_time = self.last_distance = None
@@ -240,7 +268,7 @@ class NaviTurn:
 
   def _reset(self, now, *, keep_path=False):
     self._clear_junctions()
-    self.fork = self.fork_hold = None
+    self.fork = self.fork_hold = self.exit_hold = None
     self.curves = []
     self.mpp = None
     if not keep_path:
@@ -253,6 +281,7 @@ class NaviTurn:
     self.points = []
     self.rings = []
     self.branches = []
+    self.exit_lanes = []
 
   def update(self, cp, distance, *, hda_fresh, link_class, tbt_present=False, reverse=False):
     now = cp._last_update_nanos
@@ -280,7 +309,7 @@ class NaviTurn:
     live = hda_fresh and on_horizon
     if not live or self.explicit_tbt_seen:
       self._clear_junctions()
-      self.fork = self.fork_hold = None
+      self.fork = self.fork_hold = self.exit_hold = None
     if not live:
       self.curves = []
 
@@ -326,6 +355,7 @@ class NaviTurn:
     self.fork = self._find_fork(now) if link_class in HIGHWAY_LINK_CLASSES else None
     if self.fork is not None:
       self.fork_hold = None  # the new route publishes one itself
+    out.exits = self._exits_ahead(distance, link_class, now)
     fork = self.fork if self.fork is not None else self._held_fork(distance, link_class, now)
     if fork is not None:
       out.fork_info, out.fork_kind, out.fork_lane_count = fork["info"], fork["kind"], fork["lanes"]
@@ -384,6 +414,26 @@ class NaviTurn:
         self.fork_hold = None
     return self.fork_hold
 
+  def _exit_targets(self, now):
+    """(source, side, target, length) of the exits and deceleration lanes of the selected route."""
+    exits = [(EXIT_BRANCH, side, b["target"], 0.0) for b in self.branches
+             if not b["ambiguous"] and now - b["created"] >= PUBLISH_DELAY_NS for side in exit_sides(b["route"], b["others"])]
+    return exits + [(EXIT_LANE, 0, lane["target"], lane["length"]) for lane in self.exit_lanes] if exits else []
+
+  def _exits_ahead(self, distance, link_class, now):
+    self.exit_lanes = [lane for lane in self.exit_lanes if distance - lane["target"] <= lane["length"] + PASSED_HOLD_M]
+    exits = self._exit_targets(now)
+    if self.exit_hold is not None and (exits or link_class not in HIGHWAY_LINK_CLASSES or
+                                       not 0 <= self.exit_hold[1] - now <= EXIT_HOLD_NS):
+      self.exit_hold = None  # the new route lists them itself, or it is over
+    if self.exit_hold is not None:
+      exits = [e for e in self.exit_hold[0] if distance - e[2] <= e[3] + PASSED_HOLD_M]
+    if link_class not in HIGHWAY_LINK_CLASSES:
+      return []
+    ahead = [(source, side, target - distance, length) for source, side, target, length in exits
+             if target - distance <= EXIT_AHEAD_M]
+    return sorted(ahead, key=lambda e: e[2])[:MAX_POINTS]
+
   @staticmethod
   def _same_route_frame(a, b):
     return a is not None and abs(a[0] - b[0]) <= BRANCH_SAME_ANGLE and a[2] == b[2]
@@ -435,11 +485,16 @@ class NaviTurn:
         self._profile(timestamp, payload, distance, live)
 
   def _profile(self, timestamp, payload, distance, live):
-    if not live or timestamp <= self.reset_time or self.path is None or self.curve_blocked:
+    if not live or timestamp <= self.reset_time or self.path is None or int(payload["PROSHORT_PATH_INDEX"]) != self.path:
       return
-    if int(payload["PROSHORT_PROFILE_TYPE"]) != CURVATURE_PROFILE_TYPE or int(payload["PROSHORT_PATH_INDEX"]) != self.path:
-      return
+    kind = int(payload["PROSHORT_PROFILE_TYPE"])
     offset = float(payload["PROSHORT_OFFSET"])
+    if kind == FACILITY_PROFILE_TYPE and int(payload["PROSHORT_VALUE_0"]) == DECELERATION_LANE:
+      if 0 <= offset <= MAX_OFFSET_M:
+        self._exit_lane(distance + offset, int(payload["PROSHORT_DISTANCE"]))
+      return
+    if kind != CURVATURE_PROFILE_TYPE or self.curve_blocked:
+      return
     radius = curve_radius(int(payload["PROSHORT_VALUE_0"]))
     if radius is None or not 0 <= offset <= MAX_OFFSET_M:
       return
@@ -452,6 +507,18 @@ class NaviTurn:
     self.curves.append({"target": target, "radius": radius, "span": span})
     self.curves.sort(key=lambda c: c["target"])
     del self.curves[MAX_CURVE_POINTS:]
+
+  def _exit_lane(self, target, distance_field):
+    if self.explicit_tbt_seen:
+      return
+    length = distance_field * EXIT_LANE_UNIT_M if 0 <= distance_field < EXIT_LANE_INVALID else 0.0
+    near = next((lane for lane in self.exit_lanes if abs(lane["target"] - target) < SAME_POINT_M), None)
+    if near is not None:
+      near["length"] = length  # the same lane sent again
+      return
+    self.exit_lanes.append({"target": target, "length": length})
+    self.exit_lanes.sort(key=lambda lane: lane["target"])
+    del self.exit_lanes[MAX_POINTS:]
 
   def _check_missed_exit(self, distance, link_class):
     """Past a route exit the profile follows the exit road: a car still on the motorway did not take it."""
@@ -512,8 +579,11 @@ class NaviTurn:
       if route == ROUTE_RESET:
         if self.fork is not None and self.path is not None and 0 < self.fork["target"] - distance <= FORK_HOLD_M:
           self.fork_hold = {**self.fork, "until": timestamp + FORK_HOLD_NS}
+        exits = self._exit_targets(timestamp) if self.path is not None else []
+        if exits:
+          self.exit_hold = exits, timestamp + EXIT_HOLD_NS
       elif route != ROUTE_SELECTED or self.path is not None:
-        self.fork_hold = None
+        self.fork_hold = self.exit_hold = None
       self.fork = None
       self._clear_junctions()
       self.curves, self.curve_blocked = [], False
@@ -549,7 +619,7 @@ class NaviTurn:
     if not on_route:
       # The stream left the selected route: stop using it until a new SEGMENT.
       self._clear_junctions()
-      self.path = self.fork_hold = None
+      self.path = self.fork_hold = self.exit_hold = None
       self.curves, self.curve_blocked = [], False
       self.reset_time = timestamp
       return

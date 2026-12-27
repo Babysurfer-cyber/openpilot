@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.bus_lane_schedule import BusLan
 from openpilot.selfdrive.controls.lib.desire_lib.lane_number import AtcForkLaneRecord, AtcGateDropoutHold, LaneContext, gate_text
 from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, CanceledAtcRequest, atc_guidance_block,
                                                                     atc_item, same_item)
+from openpilot.selfdrive.controls.lib.desire_lib.atc_earlier_exit import earlier_exit_hold
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
   AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear)
@@ -231,6 +232,8 @@ class DesireHelper:
     self.atc_lamp_confirm = AtcLampConfirm()
     self.atc_lamp_armed = False
     self.atc_lamp_gate = False
+    # 내 진출로보다 먼저 나오는 같은 쪽 진출로 구간: 토크 없는 시작과 토크 안내를 보류합니다(atc_earlier_exit.py).
+    self.atc_earlier_exit = False
     self.bsd_stalk_cancelled = False
     self.bsd_abort_allowed = False
     self.bsd_abort_direction = LaneChangeDirection.none
@@ -1081,6 +1084,10 @@ class DesireHelper:
     # The LANECHANGE command is a 0.2 s pulse: it keeps its existing immediate start (not lamp-gated).
     atc_lamp_gate = self.atc_lamp_gate = atc_owns_request and self.carrot_lane_change_count == 0
     self.atc_lamp_confirm.update(carstate, blinker_state if atc_lamp_gate else BLINKER_NONE)
+    earlier_exit = atc_lamp_gate and earlier_exit_hold(self.atc_type, carrotMan, carstate, self.lane_context.lanes)
+    if earlier_exit != self.atc_earlier_exit and atc_lamp_gate and not self.atc_owner_event:
+      self.atc_owner_event = "ATC: earlier exit on this side, " + ("start held" if earlier_exit else "passed")
+    self.atc_earlier_exit = earlier_exit
     if not atc_owns_request or blinker_state != self.atc_bsd_wait_direction:
       self.atc_bsd_wait_direction = BLINKER_NONE
     # Do not treat a blocked->available retry as permission to cross solid/unknown lines.
@@ -1349,6 +1356,17 @@ class DesireHelper:
                   and not torque_applied and not pre_lane_right_start):
                 self.lane_change_state = LaneChangeState.preLaneChange
                 self.desireLog = "ATC pre-lane: confirming the right dashed-line admission"
+
+              # 앞쪽 다른 진출로 구간에서는 토크 없이 시작하지 않고, 핸들을 돌리라고 안내하지도 않습니다. 운전자가 직접 준
+              # 토크는 그대로 시작합니다. 그 진출로를 지난 뒤에는 확인된 점선이 계속 이어진 경우에만 이 요청으로 시작하고,
+              # 그 밖에는 내 진출 차로가 열릴 때의 새 신호를 기다립니다.
+              if earlier_exit and not torque_applied:
+                if self.lane_change_state == LaneChangeState.laneChangeStarting or self.atc_lamp_armed:
+                  self.atc_right_admission.armed = self.atc_right_admission.armed or atc_right_auto
+                  self.lane_change_state = LaneChangeState.preLaneChange
+                  self.desireLog = f"ATC: {side.name} change held for an earlier exit"
+                self.atc_lamp_armed = False
+                self.torque_start_ready = False
 
               # 회전 안내 중 ATC가 소유한 차선변경은 차로수 판단이 보류·차단이면 시작하지 않습니다(대기만 유지).
               if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_turn_lane_change_held

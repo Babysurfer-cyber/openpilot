@@ -128,6 +128,8 @@ ATC has no extra one-second wait after detecting a solid line. When a new lane o
 
 While ATC waits for a right exit or fork and the vehicle has not decided the type of the right marking yet (undecided for at least 0.3 seconds), you can start the change by steering to the right with any value. Such a marking can turn out to be solid, so look at it before you steer. Nothing starts without steering input, and solid and yellow markings, blind spots, surrounding traffic and the turn-signal check still apply.
 
+While the stock navigation guides a route on a motorway, ATC does not start a lane change by itself at an exit on the same side that comes before your own. It waits from shortly before the deceleration lane of that exit opens (about 120 m) until 30 m past its branch, and does not ask you to steer. The turn signal and the slowdown stay as they are, and steering toward the exit yourself starts the change as before. Behind the earlier exit it starts under the usual conditions. Two branches within 100 m count as one exit. Without a destination in the stock navigation this function is not active.
+
 Right ATC applies the same setting to a new lane that opens after a lane change. It must confirm the previous crossing and completion, detect the rightmost lane again, and recheck traffic and blind spots as the new lane opens. An opening that remains visible from the previous maneuver does not count as a new one.
 
 The camera or vehicle can misclassify markings, and value `2` does not make crossing a solid line safe or legal. The driver must verify road markings and applicable traffic rules.
