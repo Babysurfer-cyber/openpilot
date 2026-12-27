@@ -39,7 +39,13 @@
   spot is red, one colour for every source ("bsd는 구분하지 말고 빨간색으로").
   Left out on purpose: driver monitoring, clock and date, lane mode text, impact
   notice, Jetlink. prebuilt/aarch64 has to be rebuilt after a source change
-  (README there); its test says so.
+  (README there); its test says so. The limit sign of the modern panel is large,
+  without the word LIMIT; a camera adds a red CAM tag and glow to it.
+
+- 2026-12-27: Owner request: the limit sign shows the posted limit in front of a
+  phone app camera or section too. AutoNaviSpeedSafetyFactor (105 %) stays in
+  carrot_serv.xSpdLimit for the deceleration; carrotMan.xSpdLimit and
+  nRoadLimitSpeed carry xSpdPosted, without the factor.
 
 - 2026-12-27: Owner request: carrot-wip's Rust Carrot Web (selfdrive/carrot/
   webapp, vision) replaces the Python one on port 7000, with no setting to

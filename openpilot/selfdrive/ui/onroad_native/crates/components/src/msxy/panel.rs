@@ -25,7 +25,7 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
 
     let row = y + 246.0;
     draw_mode(ui, hud, x + 76.0, row, p);
-    draw_limit(ui, hud, x + 200.0, row, p);
+    draw_limit(ui, hud, Point::new(x + 200.0, y + 233.0), p);
     draw_link(ui, hud, x + 318.0, row, p);
     for i in 0..4 {
         let cell = Rect::new(x + 388.0, row + 11.0 - f32::from(i) * 19.0, 70.0, 14.0);
@@ -47,7 +47,9 @@ fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
     }
     if let Some((name, speed)) = &hud.source {
         ui.text(p, name, x + 328.0, y + 72.0, Look::text(34.0, AMBER).within(130.0).centered().plain());
-        ui.number(p, speed, x + 328.0, y + 142.0, Look::value(66.0, AMBER).centered().plain());
+        // 세 자리는 설정속도와 신호등 사이에 들어가게 줄인다.
+        let size = 66.0 * (114.0 / ui.number_width(speed, 66.0, weight::VALUE).max(1.0)).min(1.0);
+        ui.number(p, speed, x + 328.0, y + 142.0, Look::value(size, AMBER).centered().plain());
     }
 }
 
@@ -120,22 +122,33 @@ fn draw_link(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
     }
 }
 
-fn draw_limit(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
-    let (name, ink) = if hud.limit.camera { ("CAM", RED) } else { ("LIMIT", INK) };
-    ui.text(p, name, x, y - 47.0, Look::value(27.0, ink).centered().plain());
-    let (t, at, r) = (speed_limit::C3, Point::new(x, y), 38.0);
-    p.fill_circle(at, r, t.face);
-    p.fill_circle(at, r * t.ring_outer, t.ring);
-    p.fill_circle(at, r * t.ring_inner, t.face);
-    if hud.limit.value <= 0 {
-        ui.text(p, "-", x, y + r * 0.25, Look::value(r * 0.8, t.ink).centered().plain());
-        return;
+/// 제한속도 표지판. 아래 줄의 높이를 다 쓰고, 단속 중이면 붉은 빛과 `CAM` 딱지를 더한다.
+fn draw_limit(ui: &Ui<'_>, hud: &Hud, at: Point, p: &mut Painter<'_>) {
+    const R: f32 = 58.0;
+    /// 반지름 대비 흰 바탕과 숫자의 폭. 멀리서도 읽히게 숫자를 테두리 가까이까지 키운다
+    const FACE: f32 = 0.765;
+    const WIDE: [f32; 2] = [1.16, 1.36];
+    let t = speed_limit::C3;
+    if hud.limit.camera {
+        p.glow(at, R * 1.7, R * 1.7, RED, 0.55);
     }
-    let digits = hud.limit.value.to_string();
-    let ink: InkBounds = ui.number_ink(&digits);
-    let wide = if digits.len() > 2 { t.digit_width3 } else { t.digit_width };
-    let fit = FittedNumber { max_width: r * wide, max_size: r * t.digit_width, color: t.ink, ink };
-    ui.fitted_number(p, &digits, at, fit);
+    p.fill_circle(at, R, t.face);
+    p.fill_circle(at, R * t.ring_outer, t.ring);
+    p.fill_circle(at, R * FACE, t.face);
+    if hud.limit.value > 0 {
+        let digits = hud.limit.value.to_string();
+        let ink: InkBounds = ui.number_ink(&digits);
+        let wide = WIDE[usize::from(digits.len() > 2)];
+        let fit = FittedNumber { max_width: R * wide, max_size: R * WIDE[0], color: t.ink, ink };
+        ui.fitted_number(p, &digits, at, fit);
+    } else {
+        ui.text(p, "-", at.x, at.y + R * 0.25, Look::value(R * 0.8, t.ink).centered().plain());
+    }
+    if hud.limit.camera {
+        let tag = Rect::new(at.x - 45.0, at.y - R - 15.0, 90.0, 36.0);
+        p.fill_rounded(tag, 13.0, RED);
+        ui.text(p, "CAM", at.x, tag.y + 28.0, Look::value(27.0, INK).centered().plain());
+    }
 }
 
 /// 신호 보조. 바깥 고리는 판단에 쓴 신호, 안쪽 고리는 지금 본 신호, 가운데 점은 하려는 일이다.

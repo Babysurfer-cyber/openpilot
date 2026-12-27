@@ -131,3 +131,20 @@ fn the_set_speed_stays_in_its_place() {
     };
     assert!((widest(10.0) - widest(0.0)).abs() < 40.0);
 }
+
+/// 제한속도 표지판에는 숫자만 있고, 단속 중에만 `CAM`이 붙는다.
+#[test]
+fn the_limit_sign_names_only_a_camera() {
+    let letters = |value, camera| {
+        let now = change(|hud| {
+            *hud = Hud { live: true, ..Hud::waiting() };
+            (hud.limit.value, hud.limit.camera) = (value, camera);
+        });
+        // 옆의 모드와 통신 글자 사이
+        let is_sign = |x: f32, y: f32| (190.0..306.0).contains(&x) && y > 900.0;
+        compose(&now, only(Layer::Hud)).glyphs.iter().filter(|glyph| is_sign(glyph.x, glyph.y)).count()
+    };
+    assert_eq!(letters(100, false), 3);
+    assert_eq!(letters(50, false), 2);
+    assert_eq!(letters(50, true), 2 + "CAM".len());
+}
