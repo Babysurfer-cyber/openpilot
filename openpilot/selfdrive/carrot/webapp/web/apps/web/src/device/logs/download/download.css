@@ -1,0 +1,85 @@
+@layer cw.patterns {
+  .log-download__scope {
+    display: grid;
+    gap: var(--cw-logs-send-targets-gap);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .log-download__scope legend {
+    padding: 0;
+    margin-bottom: var(--cw-space-1);
+    color: var(--cw-logs-send-legend-fg);
+    font-size: var(--cw-text-size-2xs);
+    font-weight: var(--cw-text-weight-semibold);
+    line-height: var(--cw-text-leading-snug);
+  }
+
+  .log-download summary {
+    min-height: var(--cw-size-touch);
+    padding-block: var(--cw-space-3);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    color: var(--cw-accent-fg-default);
+  }
+
+  .log-download .cw-supporting-text {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .log-download__moment {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    gap: var(--cw-space-2);
+  }
+
+  .log-download__field {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    min-height: var(--cw-size-touch);
+    padding-inline: var(--cw-field-padding-x);
+    background: var(--cw-field-bg-default);
+    color: var(--cw-field-fg-default);
+    border: var(--cw-field-border-width) solid var(--cw-field-border-default);
+    border-radius: var(--cw-field-radius);
+    font-family: var(--cw-field-font-family);
+    font-size: var(--cw-field-font-size);
+    line-height: var(--cw-field-font-leading);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .log-download__field:focus {
+    border-color: var(--cw-field-border-focus);
+  }
+
+  .log-download__result {
+    display: grid;
+    gap: var(--cw-space-2);
+    min-width: 0;
+  }
+
+  .log-download__source,
+  .log-download__result p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .log-download__spans {
+    margin: var(--cw-space-1) 0 0;
+    padding: 0;
+    list-style: none;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .log-download__single .cw-btn {
+    margin: var(--cw-space-1);
+    min-height: var(--cw-size-touch);
+    white-space: normal;
+  }
+}

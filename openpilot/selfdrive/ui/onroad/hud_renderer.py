@@ -105,6 +105,21 @@ CRUISE_PUMP_FRAMES = 5
 VEHICLE_ROUTE_HOLD_S = 10.0
 
 
+APN_OFF, APN_APP, APN_ON, APN_ROUTE = 0, 1, 2, 3  # none / "APM" / white "APN" / blue "APN"
+LANE_CLOSED, LANE_AVAILABLE, LANE_RECOMMENDED = 0, 1, 2
+
+
+def lane_cell(turn_info: list[int], available: list[int], etc_info: list[int], idx: int) -> tuple[int | None, int]:
+  """Arrow bits and class (closed or unknown / available / recommended) of one lane of the lane information HUD."""
+  avail_val = available[idx] if idx < len(available) else 0
+  turn_code = turn_info[idx] if idx < len(turn_info) else None
+  etc_val = etc_info[idx] if idx < len(etc_info) else 0
+  # Availability carries direction bits; recommendation is a separate flag.
+  if turn_code is None or not 0 < turn_code <= 0x3f or not 0 < avail_val <= 0x3f or avail_val & ~turn_code:
+    return turn_code, LANE_CLOSED
+  return turn_code, LANE_RECOMMENDED if 0 <= etc_val <= 0xff and etc_val & 0x80 else LANE_AVAILABLE
+
+
 @dataclass
 class PanelSnapshot:
   long_active: bool = False
@@ -131,6 +146,19 @@ class PanelSnapshot:
   wifi: bool = False
   door_open: bool = False
   vehicle_route: bool = False
+
+
+@dataclass
+class SignalAssistDot:
+  """Colours are palette numbers: 0 grey, 1 red, 2 green, 3 amber."""
+  ring: int = 0
+  dimmed: bool = False
+  paused: bool = False
+  recognized: int | None = None  # inner ring, modes 3 and 4
+  dot: int = 0
+  label: str = ""
+  text: str = ""
+  eligible: bool = False
 
 
 class HudRenderer(Widget):
@@ -662,18 +690,21 @@ class HudRenderer(Widget):
   def _draw_carrot_main_background(self, bx: int, by: int):
     self._rbox(bx - 120, by - 85, 475, 295, COLORS.BLACK_90, 30, 5, MSXY.GREY)
 
-  def _draw_current_speed_center(self, rect: rl.Rectangle, snap: PanelSnapshot) -> None:
+  def _speed_tone(self, snap: PanelSnapshot) -> int:
+    """The current speed against an enforced limit: 0 within it or no camera, 1 above it, 2 from 110 % of it."""
     current_speed_int = int(self.speed + 0.5)
-    speed_color = rl.WHITE
     active_cam_limit = snap.x_spd_limit if snap.x_spd_limit > 0 else snap.display_limit
     if self._cam_detected(snap) and active_cam_limit > 0:
       limit_converted = active_cam_limit * (1.0 if ui_state.is_metric else KM_TO_MILE)
-      limit_int = int(limit_converted + 0.5)
-      limit_110_int = int(limit_converted * 1.1 + 0.5)
-      if current_speed_int >= limit_110_int:
-        speed_color = MSXY.RED
-      elif current_speed_int > limit_int:
-        speed_color = MSXY.ORANGE
+      if current_speed_int >= int(limit_converted * 1.1 + 0.5):
+        return 2
+      if current_speed_int > int(limit_converted + 0.5):
+        return 1
+    return 0
+
+  def _draw_current_speed_center(self, rect: rl.Rectangle, snap: PanelSnapshot) -> None:
+    current_speed_int = int(self.speed + 0.5)
+    speed_color = (rl.WHITE, MSXY.ORANGE, MSXY.RED)[self._speed_tone(snap)]
     center_x = rect.x + rect.width / 2
     top_y = rect.y + 200
     self._text(str(current_speed_int), center_x, top_y, 160, speed_color, border=0.0)
@@ -734,18 +765,22 @@ class HudRenderer(Widget):
     # APN: blue only while the stock navigation has a destination (driver's choice; ms-xy: any limit, camera or turn)
     dx = bx + 200
     dy = by + 175
-    has_navi_decel = snap.n_road_limit > 0 or snap.x_spd_limit > 0 or snap.cs_limit > 0 or snap.x_turn_info > 0
-    if snap.vehicle_route:
-      self._rbox(dx - 55, dy - 38, 110, 48, _alpha(MSXY.BLUE, 210), 15, 2)
-      self._text("APN", dx, dy, 35, rl.WHITE)
-    elif has_navi_decel or snap.active_carrot >= 2:
-      self._rbox(dx - 55, dy - 38, 110, 48, rl.Color(255, 255, 255, 190), 15, 2)
-      self._text("APN", dx, dy, 35, rl.WHITE)
-    elif snap.active_carrot >= 1:
-      self._rbox(dx - 55, dy - 38, 110, 48, rl.Color(255, 255, 255, 190), 15, 2)
-      self._text("APM", dx, dy, 35, rl.WHITE)
+    apn = self._apn_state(snap)
+    if apn != APN_OFF:
+      self._rbox(dx - 55, dy - 38, 110, 48, _alpha(MSXY.BLUE, 210) if apn == APN_ROUTE else rl.Color(255, 255, 255, 190),
+                 15, 2)
+      self._text("APM" if apn == APN_APP else "APN", dx, dy, 35, rl.WHITE)
     if snap.wifi:
       self._text("Wi-Fi", dx, dy - 45, 30, rl.WHITE)
+
+  @staticmethod
+  def _apn_state(snap: PanelSnapshot) -> int:
+    has_navi_decel = snap.n_road_limit > 0 or snap.x_spd_limit > 0 or snap.cs_limit > 0 or snap.x_turn_info > 0
+    if snap.vehicle_route:
+      return APN_ROUTE
+    if has_navi_decel or snap.active_carrot >= 2:
+      return APN_ON
+    return APN_APP if snap.active_carrot >= 1 else APN_OFF
 
   def _draw_remote_battery(self, cx: float, bottom: float) -> None:
     """Bluetooth remote where ms-xy shows "GPS": the symbol and its battery, only while a remote is connected."""
@@ -762,15 +797,10 @@ class HudRenderer(Widget):
       self._text(text, left + REMOTE_ICON_W + gap + text_width / 2, bottom, 30, color)
 
   def _draw_carrot_traffic_light(self, bx: int, by: int, snap: PanelSnapshot):
-    red_light = snap.traffic_state == 1
-    green_light = snap.traffic_state == 2
-    size_red = size_green = 270
-    if snap.traffic_state_carrot == 1:
-      red_light = True
-      size_red = int(size_red * 1.4)
-    elif snap.traffic_state_carrot == 2:
-      green_light = True
-      size_green = int(size_green * 1.4)
+    red_light = 1 in (snap.traffic_state, snap.traffic_state_carrot)
+    green_light = 2 in (snap.traffic_state, snap.traffic_state_carrot)
+    size_red = int(270 * 1.4) if snap.traffic_state_carrot == 1 else 270
+    size_green = int(270 * 1.4) if snap.traffic_state_carrot == 2 else 270
     x_red, y_red = bx + 335, by + 67
     x_green, y_green = bx + 261, by + 146
     self._draw_texture_rect(self._traffic_red_icon, x_red - size_red // 2, y_red - size_red // 2, size_red, size_red,
@@ -780,11 +810,11 @@ class HudRenderer(Widget):
     # Independent observer evidence/action next to the model lights.
     self._draw_signal_assist(bx + 390, by + 146, self._panel_max_x)
 
-  def _draw_signal_assist(self, cx: float, cy: float, max_x: float) -> None:
-    """ms-xy ui_draw_signal_assist: outer ring observation, inner ring NAV-priority recognition, action dot."""
+  def _signal_assist(self) -> SignalAssistDot | None:
+    """What the ms-xy signal-assist dot shows: outer ring observation, inner ring NAV-priority recognition, action."""
     assist_mode = self._signal_assist_mode
     if not 1 <= assist_mode <= 4:
-      return
+      return None
     sm = ui_state.sm
     now = time.monotonic()
     display = self._signal_display_reader.read(1 <= assist_mode <= 3, now)
@@ -798,51 +828,69 @@ class HudRenderer(Widget):
     paused = plan_valid and bool(plan.signalDetectionSuspended)
     # Mode 4 has no auxiliary camera control. Model correction has no action dot.
     action = int(plan.signalAssistAction) if assist_mode != 4 and plan_valid and not paused else 0
+    use_plan_color = assist_mode in (3, 4) and plan_valid
+    observed = int(plan.signalObservationColor) if use_plan_color else int(display.color(now))
+    dot = SignalAssistDot(ring=0 if paused or not 0 <= observed <= 3 else observed, paused=paused,
+                          dimmed=not use_plan_color and display.held(now) and not paused,
+                          label="내비/콤마" if assist_mode == 4 else "신호보조")
+    if not paused and 1 <= action <= 3:
+      dot.dot = 1 if action == 1 else 3 if action == 2 else 2
+    if assist_mode in (3, 4):
+      eligible = plan_valid and bool(plan.signalFusionApplied)
+      if not paused:
+        recognized = (int(plan.signalFusionPreferredColor) if eligible else int(plan.trafficState)) if plan_valid else 0
+        dot.recognized = recognized if recognized in (1, 2) else 0
+      distance = int(plan.signalFusionDistanceM) if eligible else -1
+      dot.text = (f"7:3 / {distance}m" if distance >= 0 else "7:3 / 거리미상") if eligible else "내비판단 대기"
+      dot.eligible = eligible
+    return dot
+
+  def _draw_signal_assist(self, cx: float, cy: float, max_x: float) -> None:
+    dot = self._signal_assist()
+    if dot is None:
+      return
     palette = (rl.Color(160, 165, 170, 255), rl.Color(255, 75, 75, 255),
                rl.Color(60, 255, 120, 255), rl.Color(255, 185, 40, 255))
     cx = min(cx, max_x - 36)
     rl.draw_circle(int(cx), int(cy), 26, rl.Color(20, 25, 30, 200))
-    use_plan_color = assist_mode in (3, 4) and plan_valid
-    observed = int(plan.signalObservationColor) if use_plan_color else int(display.color(now))
-    ring = palette[0 if paused or not 0 <= observed <= 3 else observed]
-    if not use_plan_color and display.held(now) and not paused:
+    ring = palette[dot.ring]
+    if dot.dimmed:
       ring = rl.Color(int(ring.r * .55), int(ring.g * .55), int(ring.b * .55), 255)
     rl.draw_ring(rl.Vector2(cx, cy), 24.5, 27.5, 0, 360, 48, ring)
-    if paused:
+    if dot.paused:
       for side in (-1, 1):
         rl.draw_line_ex(rl.Vector2(cx + side * 7, cy - 12), rl.Vector2(cx + side * 7, cy + 12), 5, palette[0])
-    elif assist_mode in (3, 4):
-      nav_priority = plan_valid and bool(plan.signalFusionApplied)
-      recognized = (int(plan.signalFusionPreferredColor) if nav_priority else int(plan.trafficState)) if plan_valid else 0
-      recognized_index = recognized if not paused and recognized in (1, 2) else 0
-      rl.draw_ring(rl.Vector2(cx, cy), 11, 15, 0, 360, 36, palette[recognized_index])
-      if assist_mode == 3 and 1 <= action <= 3:
-        rl.draw_circle(int(cx), int(cy), 6, palette[1 if action == 1 else 3 if action == 2 else 2])
-    elif 1 <= action <= 3:
-      rl.draw_circle(int(cx), int(cy), 7, palette[1 if action == 1 else 3 if action == 2 else 2])
-    self._text("내비/콤마" if assist_mode == 4 else "신호보조", cx, cy + 27, 19, rl.Color(255, 255, 255, 200),
-               border=1.0, align="center_top")
-    if assist_mode in (3, 4):
-      eligible = plan_valid and bool(plan.signalFusionApplied)
-      distance = int(plan.signalFusionDistanceM) if eligible else -1
-      text = (f"7:3 / {distance}m" if distance >= 0 else "7:3 / 거리미상") if eligible else "내비판단 대기"
-      self._text(text, cx, cy + 48, 13, rl.Color(255, 255, 255, 230) if eligible else _alpha(MSXY.GREY, 170),
+    elif dot.recognized is not None:
+      rl.draw_ring(rl.Vector2(cx, cy), 11, 15, 0, 360, 36, palette[dot.recognized])
+      if dot.dot:
+        rl.draw_circle(int(cx), int(cy), 6, palette[dot.dot])
+    elif dot.dot:
+      rl.draw_circle(int(cx), int(cy), 7, palette[dot.dot])
+    self._text(dot.label, cx, cy + 27, 19, rl.Color(255, 255, 255, 200), border=1.0, align="center_top")
+    if dot.text:
+      self._text(dot.text, cx, cy + 48, 13, rl.Color(255, 255, 255, 230) if dot.eligible else _alpha(MSXY.GREY, 170),
                  border=1.0, align="center_top")
+
+  def _speed_limit(self, snap: PanelSnapshot) -> tuple[bool, int]:
+    """Whether the shown limit is a camera's, and the limit in the display unit (0: none)."""
+    camera = self._cam_detected(snap)
+    if camera:
+      target_speed = snap.x_spd_limit if snap.x_spd_limit > 0 else snap.display_limit
+    else:
+      # Display-only vehicle navigation limit (4A3, else the last 4BE zone) first, else the app's road limit.
+      target_speed = snap.display_limit if snap.display_limit > 0 else snap.n_road_limit
+    return camera, int(target_speed * (1.0 if ui_state.is_metric else KM_TO_MILE) + 0.5)
 
   def _draw_carrot_speed_limit_box(self, bx: int, by: int, snap: PanelSnapshot):
     dx = bx + 75
     dy = by + 175
-    conv = 1.0 if ui_state.is_metric else KM_TO_MILE
-    if self._cam_detected(snap):
-      target_speed = snap.x_spd_limit if snap.x_spd_limit > 0 else snap.display_limit
+    camera, disp_speed = self._speed_limit(snap)
+    if camera:
       limit_color = _alpha(MSXY.RED, 190)
       self._text("CAM", dx, dy - 45, 30, MSXY.RED)
     else:
-      # Display-only vehicle navigation limit (4A3, else the last 4BE zone) first, else the app's road limit.
-      target_speed = snap.display_limit if snap.display_limit > 0 else snap.n_road_limit
       limit_color = rl.Color(255, 255, 255, 190)
       self._text("LIMIT", dx, dy - 45, 30, rl.WHITE)
-    disp_speed = int(target_speed * conv + 0.5)
     self._rbox(dx - 55, dy - 38, 110, 48, limit_color, 15, 2)
     self._text(str(disp_speed) if disp_speed > 0 else "-", dx, dy, 40, rl.WHITE)
 
@@ -869,26 +917,40 @@ class HudRenderer(Widget):
       size = 128
       self._draw_texture_rect(self._ic_lfa_engaged, rect.x + rect.width - 120 - size // 2, rect.y + 45, size, size)
 
-  def _draw_naver_signal_hud(self, rect: rl.Rectangle, hud_left: int, hud_top: int) -> bool:
-    """Four read-only traffic-indication positions (red / amber / left / straight) above the panel."""
+  def _naver_lights(self) -> navi_signal_hud.FourLights | None:
+    """The four traffic-indication positions of the navigation app, None while there is nothing to show."""
     sm = ui_state.sm
     try:
       if not sm.alive["carrotNavi"] or not sm.valid["carrotNavi"]:
-        return False
+        return None
       nav = sm["carrotNavi"]
       hud = nav.signalHud
       meta = hud.meta
       candidates = hud.candidates
       if len(candidates) > 4:
-        return False
+        return None
       lamps = [navi_signal_hud.Lamp(str(c.direction), str(c.state), bool(c.remainingValid), int(c.remainingSec),
                                     int(c.groupIndex), int(c.signalIndex)) for c in candidates]
       connected = bool(nav.connected) or bool(meta.present)
       lights = navi_signal_hud.four_lights(connected, bool(meta.present), int(time.monotonic() * 1e9),
                                            int(meta.receivedMonoTimeNanos), lamps)
     except Exception:
-      return False
-    if not lights.valid:
+      return None
+    return lights if lights.valid else None
+
+  @staticmethod
+  def _naver_lamps_lit(lights) -> tuple[bool, bool, bool, bool]:
+    """Red / amber / left / straight as drawn now, with the 0.5 s blink phase."""
+    phase_off = (int(time.monotonic() * 1e9) // 500_000_000) % 2 == 0
+    return (lights.red and not (lights.red_blink and phase_off),
+            lights.amber and not (lights.amber_blink and phase_off),
+            lights.left and not (lights.left_blink and phase_off),
+            lights.straight and not (lights.straight_blink and phase_off))
+
+  def _draw_naver_signal_hud(self, rect: rl.Rectangle, hud_left: int, hud_top: int) -> bool:
+    """Four read-only traffic-indication positions (red / amber / left / straight) above the panel."""
+    lights = self._naver_lights()
+    if lights is None:
       return False
 
     width, height, gap = 475, 68, 10
@@ -897,11 +959,7 @@ class HudRenderer(Widget):
     x = max(8, min(hud_left, int(rect.width) - width - 8))
     y = hud_top - height - gap
     cy = y + height / 2.0
-    phase_off = (int(time.monotonic() * 1e9) // 500_000_000) % 2 == 0
-    enabled = (lights.red and not (lights.red_blink and phase_off),
-               lights.amber and not (lights.amber_blink and phase_off),
-               lights.left and not (lights.left_blink and phase_off),
-               lights.straight and not (lights.straight_blink and phase_off))
+    enabled = self._naver_lamps_lit(lights)
     colors = (MSXY.RED, MSXY.ORANGE, MSXY.GREEN, MSXY.GREEN)
     self._rbox(x, y, width, height, rl.Color(0, 0, 0, 195), height / 2.0, 2, _alpha(MSXY.GREY, 170))
     for i, cx in enumerate((x + 43, x + 111, x + 179, x + 247)):
@@ -923,18 +981,25 @@ class HudRenderer(Widget):
                border=0.0, align="left_center")
     return True
 
-  def _draw_auto_overtake_hud(self, rect: rl.Rectangle, hud_left: int, hud_top: int) -> None:
-    """Auto overtake state in the signal-bar slot while that bar has nothing to show. Display only."""
+  @staticmethod
+  def _auto_overtake() -> tuple[int, str] | None:
+    """State and label of the auto overtake pill, None while it has nothing to say."""
     sm = ui_state.sm
     try:
       if not sm.alive["modelV2"] or not sm.valid["modelV2"]:
-        return
+        return None
       state = int(sm["modelV2"].meta.autoOvertakeState)
     except Exception:
-      return
+      return None
     label = auto_overtake_hud.label(state)
-    if label is None:
+    return None if label is None else (state, label)
+
+  def _draw_auto_overtake_hud(self, rect: rl.Rectangle, hud_left: int, hud_top: int) -> None:
+    """Auto overtake state in the signal-bar slot while that bar has nothing to show. Display only."""
+    overtake = self._auto_overtake()
+    if overtake is None:
       return
+    state, label = overtake
     width, height, gap = 475, 68, 10
     if rect.width < width + 16 or hud_top < height + gap + 8:
       return
@@ -986,10 +1051,13 @@ class HudRenderer(Widget):
       # ms-xy: car icon in the middle of the lower TPMS; a door-open icon blinks red 0.5 s / white 0.5 s,
       # restarting in red each time a door opens.
       car_size = 180
-      show_red_door_icon = door_open and math.fmod(time.monotonic() - self._door_open_start, 1.0) < 0.5
+      show_red_door_icon = door_open and self._door_blink_on()
       self._draw_texture_rect(self._ic_car_door_open if show_red_door_icon else self._ic_car,
                               bx - car_size // 2, by - car_size // 2 - 5, car_size, car_size)
       self._draw_tpms_values(bx, by, dw, fl, fr, rl_v, rr)
+
+  def _door_blink_on(self) -> bool:
+    return math.fmod(time.monotonic() - self._door_open_start, 1.0) < 0.5
 
   def _draw_tpms_values(
     self, bx: float, by: float, dw: float,
@@ -1113,17 +1181,12 @@ class HudRenderer(Widget):
     cell_y = panel_y + (panel_h - cell_h) * 0.5
 
     for idx in range(count):
-      avail_val = available[idx] if idx < len(available) else 0
-      turn_code = turn_info[idx] if idx < len(turn_info) else None
-      etc_val = etc_info[idx] if idx < len(etc_info) else 0
-      # Availability carries direction bits; recommendation is a separate flag.
-      is_available = (turn_code is not None and 0 < turn_code <= 0x3f and
-                      0 < avail_val <= 0x3f and not avail_val & ~turn_code)
-      if is_available and 0 <= etc_val <= 0xff and etc_val & 0x80:
+      turn_code, lane_class = lane_cell(turn_info, available, etc_info, idx)
+      if lane_class == LANE_RECOMMENDED:
         fill = rl.Color(125, 225, 145, 195)  # Recommended lane
         outline = rl.Color(90, 230, 120, 240)
         arrow_color = rl.WHITE
-      elif is_available:
+      elif lane_class == LANE_AVAILABLE:
         fill = rl.Color(95, 185, 255, 185)  # Available lane
         outline = rl.Color(135, 210, 255, 240)
         arrow_color = rl.WHITE

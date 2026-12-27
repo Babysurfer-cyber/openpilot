@@ -6,7 +6,7 @@ from msgq.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.carrot_param_cache import BorderParamSnapshot, TimedSnapshotCache, read_border_params
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import blinker_pulse
-from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps
+from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps, corner_texts
 from openpilot.selfdrive.ui.onroad.exp_button import CARROT_EXPERIMENTAL_X_STATE
 from openpilot.selfdrive.ui.onroad.onroad_touch import RapidTapCounter, TouchRegion, next_device_state, touch_region
 from openpilot.selfdrive.ui.onroad.signal_boxes import draw_signal_boxes, frame_boxes
@@ -506,48 +506,7 @@ class AugmentedRoadView(CameraView):
     font_size = 30.0
     line_margin = 2.0
 
-    top_left = ""
-    top_right = ""
-    bottom_left = ""
-    bottom_right = ""
-
-    top_left = border_params.top_left
-    try:
-      if sm.alive["carParams"] and sm["carParams"].openpilotLongitudinalControl:
-        top_left = border_params.top_left_op_long
-    except Exception:
-      pass
-
-    try:
-      top_right_parts = []
-
-      if sm.alive["liveDelay"]:
-        live_delay = sm["liveDelay"]
-        top_right_parts.append(
-          f"LD[{live_delay.calPerc:.0f}%,{live_delay.lateralDelay:.2f}]"
-        )
-
-      if sm.alive["liveTorqueParameters"]:
-        ltp = sm["liveTorqueParameters"]
-        live_valid = "ON" if ltp.liveValid else "OFF"
-        top_right_parts.append(
-          f"LT[{ltp.calPerc:.0f}%,{live_valid}]({ltp.latAccelFactorFiltered:.2f}/{ltp.frictionCoefficientFiltered:.2f})"
-        )
-
-      if sm.alive["liveParameters"]:
-        lp = sm["liveParameters"]
-        top_right_parts.append(f"SR({lp.steerRatio:.1f},{border_params.custom_sr:.1f})")
-
-      top_right = ", ".join(top_right_parts)
-    except Exception:
-      print("Error accessing live debug data for top right text")
-      top_right = ""
-
-    # No centre texts: ms-xy removed the lateral plan debug line at the bottom, and the cruise log (logCarrot) at the
-    # top is removed at the owner's request.
-
-    bottom_left = border_params.bottom_left
-    bottom_right = border_params.bottom_right
+    top_left, top_right, bottom_left, bottom_right = corner_texts(sm, border_params)
 
     # text positions
     top_text_y = y + line_margin

@@ -589,12 +589,20 @@ def test_cluster_camera_preference_is_in_brightness_and_view(settings, params):
   brightness = next(group for group in display["groups"] if group["id"] == "DISP_BRIGHT")
   assert brightness["params"] == [
     "ShowCustomBrightness",
+    "CarrotUiRenderer",
     "ShowModelView",
     "ShowCameraWithCluster",
   ]
 
   params_keys = PARAMS_KEYS_PATH.read_text(encoding="utf-8")
   assert '{"ShowCameraWithCluster", {PERSISTENT, INT, "0"}}' in params_keys
+
+
+def test_modern_onroad_screen_is_off_until_chosen(params):
+  renderer = next(p for p in params if p["name"] == "CarrotUiRenderer")
+  assert (renderer["min"], renderer["max"], renderer["default"], renderer["unit"]) == (0, 1, 0, 1)
+  assert renderer["options"]["ko"] == ["0 기존", "1 모던"]
+  assert '{"CarrotUiRenderer", {PERSISTENT, INT, "0"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
 
 
 def test_carrot_radar_is_fixed_without_mode_or_sensitivity(settings, params):

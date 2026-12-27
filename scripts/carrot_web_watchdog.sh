@@ -8,6 +8,13 @@ LOCK_FILE="${CARROT_WEB_LOCK_FILE:-/tmp/carrot_web_watchdog.lock}"
 PORT="${CARROT_WEB_PORT:-7000}"
 RESTART_DELAY="${CARROT_WEB_RESTART_DELAY:-2}"
 
+# The device runs the native web. It comes back here with CARROT_WEB_FALLBACK=1
+# when no installed version starts, and only then the Python web below serves.
+if [[ $DIR == /data/openpilot && $PORT == 7000 && -f /AGNOS && -f /TICI &&
+      ${CARROT_WEB_FALLBACK:-0} != 1 && -f $DIR/scripts/carrot_web_native.sh ]]; then
+  source "$DIR/scripts/carrot_web_native.sh" "$DIR" external
+fi
+
 if [ -z "$PY_BIN" ]; then
   echo "[carrot_web] python not found"
   exit 1

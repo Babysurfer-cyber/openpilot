@@ -5,7 +5,11 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.sidebar import Sidebar, SIDEBAR_WIDTH
 from openpilot.selfdrive.ui.layouts.home import HomeLayout
 from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, PanelType
-from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
+from openpilot.selfdrive.ui.renderer_select import native_active
+if native_active():
+  from openpilot.selfdrive.ui.native_road_view import NativeRoadView as AugmentedRoadView
+else:
+  from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.onroad.driver_camera_preview import DriverCameraPreview, preview_allowed
 from openpilot.selfdrive.ui.carrot_param_cache import TimedSnapshotCache, read_screen_record
 from openpilot.selfdrive.ui.ui_state import device, ui_state
@@ -116,6 +120,16 @@ class MainLayout(Widget):
     if self._current_mode in (MainState.HOME, MainState.ONROAD):
       draw_b1_badge(self._content_rect if self._sidebar.is_visible else self._rect)
     self._handle_carrot_record_cmd(ui_state.sm)
+
+  def update_without_render(self):
+    # Runs instead of _render while the native renderer draws the road.
+    self._handle_onroad_transition()
+    self._expire_onroad_sidebar(time.monotonic())
+    self._handle_carrot_record_cmd(ui_state.sm)
+
+  def open_settings_from_road(self, page: int):
+    # The native renderer's sidebar buttons: 0 device, 1 toggles, 2 network.
+    self.open_settings((PanelType.DEVICE, PanelType.TOGGLES, PanelType.NETWORK)[page])
 
   def _setup_callbacks(self):
     self._sidebar.set_callbacks(on_settings=self._on_settings_clicked,
