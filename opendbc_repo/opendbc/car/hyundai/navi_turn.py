@@ -9,8 +9,9 @@ does not take (sub-path flags set, type 0x49) give a highway exit/fork hint
 (Carrot xTurnInfo 3 fork left / 4 fork right); a junction where the route keeps
 the main carriageway gives none. A roundabout is not a right turn: before it the
 point is a roundabout (Carrot xTurnInfo 5: slowdown only, no blinker, no steering),
-and the right turn follows at its exit. Every roundabout, also one without those hints,
-marks its last metres before the exit for the right turn signal alone. A recalculation of the route shortly before
+and the right turn follows at its exit. A flat roundabout (no turn angle at any node) is announced the same way, but
+gives no right turn at its exit. Every roundabout marks its last metres before the exit for the right turn signal
+alone. A recalculation of the route shortly before
 a motorway exit/fork keeps that hint for a few seconds. The 0x4BA curvature profile of the selected
 route becomes a short list of curves ahead (distance, radius) for an optional
 route-curve speed limit. The unguided most-probable path (MPP, route state 0)
@@ -318,9 +319,9 @@ class NaviTurn:
       return None
     self._update_rings(distance, link_class)
     out.ring_exit = link_class in (*CITY_LINK_CLASSES, ROUNDABOUT_LINK_CLASS) and self._at_ring_exit(distance, now)
-    # A ring entry is only slowed down for: once passed, it gives way to the exit.
+    # A ring entry is only slowed down for: once passed, it gives way to the exit. A flat one ends in the ring.
     self.points = [p for p in self._remaining(self.points, distance, now)
-                   if p["ring"] is None or p["ring_exit"] or p["passed"] is None]
+                   if p["ring"] is None or p["ring_exit"] or (p["passed"] is None and not (p["flat"] and p["ring"]["entered"]))]
     self.branches = self._remaining(self.branches, distance, now)
     self.fork = self._find_fork(now) if link_class in HIGHWAY_LINK_CLASSES else None
     if self.fork is not None:
@@ -559,9 +560,22 @@ class NaviTurn:
     target = distance + offset
     ring, ring_exit = self._ring_node(timestamp, target, lane_fow & 0xF)
     # A roundabout entered with a turn is also left with one: its right exit counts at any angle.
-    if abs(angle) < MIN_TURN_ANGLE and not (ring_exit and angle > 0 and self._ring_point(ring, False)):
+    turn = abs(angle) >= MIN_TURN_ANGLE or (ring_exit and angle > 0 and self._ring_point(ring, False))
+    # Without a turn angle the entry alone announces the roundabout, until one of its nodes has one (owner decision
+    # 2026-12-27; recorded: entry 38, exit 44 degrees). Never a turn.
+    flat = not turn and ring is not None and not ring_exit
+    created = timestamp
+    if flat:
+      if ring["entered"] or any(p["ring"] is ring for p in self.points):
+        return
+    elif not turn:
       return
-    side = turn_side(angle)
+    elif ring is not None:
+      announced = [p for p in self.points if p["flat"] and p["ring"] is ring]
+      if announced:
+        created = announced[0]["created"]  # one roundabout: no gap when the node with the turn takes over
+        self.points.remove(announced[0])
+    side = ROUNDABOUT if flat else turn_side(angle)
     if ring is not None and self._ring_point(ring, ring_exit):
       return  # one point for the entry and one for the exit; each ring node repeats like any other
     # A repeated horizon frame never moves a turn with the car; a nearby
@@ -571,11 +585,13 @@ class NaviTurn:
       if near["side"] != side:
         near["side"] = 0
       return
-    point = {"target": target, "side": side, "angle": angle, "created": timestamp, "passed": None,
-             "ring": ring, "ring_exit": ring_exit}
+    point = {"target": target, "side": side, "angle": angle, "created": created, "passed": None,
+             "ring": ring, "ring_exit": ring_exit, "flat": flat}
     for other in self.points:
       # Two sharp nearby turns may be a U-turn or compound junction: not two city turns. A roundabout's own
-      # entry and exit are neither.
+      # entry and exit are neither, nor is a flat roundabout beside a turn.
+      if flat or other["flat"]:
+        continue
       if (abs(other["target"] - target) < COMPOUND_M and abs(other["angle"] + angle) > COMPOUND_ANGLE and
           (ring is None or other["ring"] is not ring)):
         other["side"] = point["side"] = 0
@@ -584,7 +600,7 @@ class NaviTurn:
     del self.points[MAX_POINTS:]
 
   def _ring_point(self, ring, ring_exit):
-    return any(p["ring"] is ring and p["ring_exit"] == ring_exit for p in self.points)
+    return any(p["ring"] is ring and p["ring_exit"] == ring_exit and not p["flat"] for p in self.points)
 
   def _publish_diagnostics(self, out, cp, now, distance, live, position):
     out.route_state = self.route_state

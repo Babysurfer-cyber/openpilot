@@ -127,6 +127,10 @@
   carrotMan.atcRoundaboutExit -> DesireHelper): lamp only, no turn item, slowdown
   or desire may come from it. (4) A slow object first seen within 10 s of the
   previous alert sounds when the 10 s are over if it is still there.
+- 2026-12-27: Owner decision: a flat stock-route roundabout (no node of 45 degrees
+  or more) is announced like the others before its entry (xTurnInfo 5: icon and
+  slowdown, target the entry node), and its exit stays lamp only, never a right
+  turn. A node with a turn angle takes over as before (navi_turn point "flat").
 
 - 2026-12-22: The stock navigation's own traffic ahead (0x4BA type 16 kind 3,
   opendbc hyundai/navi_traffic.py, carState.vehicleNaviTraffic*) is drawn as a

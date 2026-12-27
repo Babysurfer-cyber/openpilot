@@ -1,4 +1,4 @@
-"""NaviTurn: an exit/fork through a route recalculation, and roundabouts (owner decisions 2026-12-26)."""
+"""NaviTurn: an exit/fork through a route recalculation, and roundabouts (owner decisions 2026-12-26 and 2026-12-27)."""
 import pytest
 
 from opendbc.car.hyundai.navi_turn import (
@@ -213,9 +213,77 @@ def test_exit_right_after_a_sharp_entry_counts_at_any_right_angle():
   assert rig.step(move=2.0, link=CITY) == (2, pytest.approx(12.0))
 
 
-def test_flat_roundabout_gives_nothing_as_before():
+@pytest.mark.parametrize("nodes", [
+  ((0, 37.96875), (12, -22.5), (25, -12.65625), (38, 43.59375)),  # recorded: no icon and no slowdown before 2026-12-27
+  ((0, 36.5625), (18, -9.84375), (27, 26.71875)),
+  ((0, 15.46875), (24, 19.6875)),
+  ((0, 0.0), (15, -11.25), (30, 2.8125)),
+  ((0, -26.71875), (12, -21.09375), (30, -14.0625)),
+])
+def test_flat_roundabout_is_announced_before_its_entry_only(nodes):
+  rig = ring(Rig().route(), *nodes)
+  assert rig.result == (ROUNDABOUT, pytest.approx(300.0))
+  approach = drive(rig, 298, CITY)
+  assert {r[0] for r in approach} == {ROUNDABOUT} and approach[-1][1] == pytest.approx(2.0)
+  assert set(drive(rig, 30, ROUNDABOUT_LINK_CLASS)) == {None}
+  assert set(drive(rig, 80, CITY)) == {None}  # its exit is no right turn
+
+
+def test_flat_roundabout_without_its_link_ends_at_the_entry():
   rig = ring(Rig().route(), (0, 36.5625), (18, -9.84375), (27, 26.71875))
-  assert rig.result is None and rig.turn.points == []
+  drive(rig, 304, CITY)
+  assert rig.result is None
+  rig.step([stub(23, 26.71875, lane_fow=ROAD)])  # its exit, sent again
+  assert rig.wait(1.0) is None
+  assert set(drive(rig, 80, CITY)) == {None}
+
+
+def test_the_turn_after_a_flat_roundabout_follows_it():
+  """Recorded: this turn was shown all the way to the roundabout."""
+  rig = Rig().route()
+  ring(rig, (0, 37.96875), (12, -22.5), (38, 43.59375))
+  rig.step([stub(740, -90.0, lane_fow=ROAD)])
+  assert rig.wait(1.0) == (ROUNDABOUT, pytest.approx(300.0))
+  drive(rig, 298, CITY)
+  drive(rig, 34, ROUNDABOUT_LINK_CLASS)
+  assert rig.step(move=2.0, link=CITY) == (1, pytest.approx(406.0))
+
+
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("angle", [-120.9375, 120.9375])
+def test_a_flat_roundabout_never_spoils_a_turn_beside_it(before, angle):
+  """Not a compound junction: the turn stays a turn, in whatever order the frames come."""
+  nodes = ((0, 36.5625 if angle > 0 else -36.5625), (18, -9.84375), (27, 26.71875))
+  rig = Rig().route()
+  if before:
+    rig.step([stub(260, angle, lane_fow=ROAD)])
+  ring(rig, *nodes)
+  if not before:
+    rig.step([stub(350, angle, lane_fow=ROAD)])
+  side = 1 if angle < 0 else 2
+  assert rig.wait(1.0) == ((side, pytest.approx(260.0)) if before else (ROUNDABOUT, pytest.approx(300.0)))
+  assert [p["side"] for p in rig.turn.points] == ([side, ROUNDABOUT] if before else [ROUNDABOUT, side])
+
+
+def test_a_sharp_node_takes_over_from_the_flat_entry_without_a_gap():
+  rig = Rig().route()
+  rig.step([stub(300, 15.46875, lane_fow=RING)])
+  assert rig.wait(1.0) == (ROUNDABOUT, pytest.approx(300.0))
+  assert rig.step([stub(323, -9.84375, lane_fow=RING)]) == (ROUNDABOUT, pytest.approx(300.0))
+  assert rig.step([stub(324, 75.9375, lane_fow=ROAD)]) == (ROUNDABOUT, pytest.approx(324.0))
+  assert rig.step([stub(300, 15.46875, lane_fow=RING)]) == (ROUNDABOUT, pytest.approx(324.0))  # sent again
+  assert [(p["flat"], p["ring_exit"]) for p in rig.turn.points] == [(False, True)]
+
+
+def test_a_recalculation_inside_a_roundabout_does_not_announce_the_rest_of_it():
+  rig = ring(Rig().route(), (0, 36.5625), (18, -9.84375), (40, 26.71875))
+  drive(rig, 310, CITY)
+  rig.step([RESET], link=ROUNDABOUT_LINK_CLASS)
+  rig.step([segment()], link=ROUNDABOUT_LINK_CLASS)
+  rig.step([stub(20, -9.84375, lane_fow=RING)], link=ROUNDABOUT_LINK_CLASS)
+  rig.step([stub(22, 26.71875, lane_fow=ROAD)], link=ROUNDABOUT_LINK_CLASS)
+  assert rig.wait(1.2, link=ROUNDABOUT_LINK_CLASS) is None
+  assert set(drive(rig, 60, CITY)) == {None}
 
 
 def test_entry_and_exit_are_no_compound_junction():
@@ -312,9 +380,10 @@ def test_right_signal_from_25_m_before_the_exit_to_10_m_after_it(nodes):
   assert on == list(range(40 - int(RING_EXIT_SIGNAL_M), 40 + int(RING_EXIT_SIGNAL_END_M) + 1))
 
 
-def test_the_signal_gives_a_flat_roundabout_no_guidance():
+def test_the_signal_gives_a_flat_roundabout_no_turn():
   _, trace = through(FLAT)
-  assert {turn for _, _, turn in trace} == {None}
+  assert {turn for m, _, turn in trace if m < -1} == {ROUNDABOUT}
+  assert {turn for m, _, turn in trace if m >= 0} == {None}
 
 
 def test_the_guidance_of_a_sharp_roundabout_is_unchanged_by_the_signal():
