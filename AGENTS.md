@@ -40,7 +40,9 @@
   Left out on purpose: driver monitoring, clock and date, lane mode text, impact
   notice, Jetlink. prebuilt/aarch64 has to be rebuilt after a source change
   (README there); its test says so. A change to openpilot/cereal/*.capnp counts
-  too: with an older library the device falls back to the current screen. The limit sign of the modern panel is large,
+  too: with an older library the device falls back to the current screen.
+  The web build then also asks for the new hash in
+  webapp/schemas/cereal.lock.json, after a look at what the web reads. The limit sign of the modern panel is large,
   without the word LIMIT; a camera adds a red CAM tag and glow to it.
 
 - 2026-12-27: Owner requests for the modern driving screen only (the current
