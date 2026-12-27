@@ -4,11 +4,11 @@ use model::Hud;
 use model::hud::{Distance, Route, RouteBar, TrafficEvent, Turn, TurnIcon};
 use scene::{Painter, Point, Rect, Rgba};
 
-use super::{AMBER, DIM, EDGE, GREEN, INK, RED, SUB, marks, plate};
+use super::{AMBER, DIM, EDGE, GREEN, INK, LEFT, RED, SUB, marks, plate};
 use crate::tokens::font::weight;
 use crate::{Look, Ui};
 
-const X: f32 = EDGE + 20.0;
+const X: f32 = LEFT;
 const WIDTH: f32 = 640.0;
 /// 막대는 판의 양옆을 이만큼 비운다
 const BAR_PAD: f32 = 37.0;
@@ -123,7 +123,9 @@ fn draw_turn(ui: &Ui<'_>, turn: &Turn, p: &mut Painter<'_>) {
 }
 
 fn draw_event(ui: &Ui<'_>, event: &TrafficEvent, p: &mut Painter<'_>) {
-    let TrafficEvent { x, y, w, h, .. } = *event;
+    let TrafficEvent { y, w, h, .. } = *event;
+    // 파이썬은 기존 화면의 자리를 준다. 왼쪽 판들과 같이 옮긴다.
+    let x = event.x + LEFT - (EDGE + 20.0);
     plate(p, Rect::new(x, y, w, h), 30.0);
     let [r, g, b] = event.color.map(u32::from);
     let color = Rgba::hex(r << 16 | g << 8 | b);

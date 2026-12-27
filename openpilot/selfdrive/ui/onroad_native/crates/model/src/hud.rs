@@ -27,7 +27,6 @@ pub struct Hud {
     pub apn: u8,
     pub wifi: bool,
     pub limit: Limit,
-    pub assist: Option<Assist>,
     /// 신호등 신호와 남은 시간
     pub naver: Option<Naver>,
     /// 자동 추월 문구와 색. 0 노랑 · 1 초록 · 2 파랑
@@ -111,18 +110,6 @@ pub struct Limit {
     pub camera: bool,
     /// 0 이면 모름
     pub value: i32,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Assist {
-    pub ring: LightColor,
-    pub dimmed: bool,
-    pub paused: bool,
-    pub inner: Option<LightColor>,
-    pub dot: LightColor,
-    pub label: String,
-    pub text: String,
-    pub eligible: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

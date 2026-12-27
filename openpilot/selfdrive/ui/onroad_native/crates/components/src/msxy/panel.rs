@@ -1,19 +1,19 @@
 //! 왼쪽 아래 속도 판과 그 위의 신호 줄. `onroad/hud_renderer.py` `_draw_carrot_speed_panel`
 
 use model::Hud;
-use model::hud::{Assist, Naver, Remote};
+use model::hud::{Naver, Remote};
 use scene::{Cap, InkBounds, Painter, Point, Rect, Rgba};
 
-use super::{AMBER, BLUE, DARK, DIM, EDGE, GREEN, INK, RED, SUB, lamp, light_color, plate};
+use super::{AMBER, BLUE, DARK, DIM, EDGE, GREEN, INK, LEFT, PANEL_WIDTH, RED, lamp, light_color, plate};
 use crate::tokens::font::weight;
 use crate::tokens::{color, speed_limit};
 use crate::{FittedNumber, Look, Ui};
 
 pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
-    let rect = Rect::new(EDGE + 18.0, ui.height() - EDGE - 318.0, 480.0, 300.0);
+    let rect = Rect::new(LEFT, ui.height() - EDGE - 318.0, PANEL_WIDTH, 300.0);
     plate(p, rect, 34.0);
     let (x, y) = (rect.x, rect.y);
-    let bar = Rect::new(x, y - 80.0, 480.0, 68.0);
+    let bar = Rect::new(x, y - 80.0, rect.w, 68.0);
     if let Some(naver) = &hud.naver {
         draw_naver(ui, naver, bar, p);
     } else if let Some((text, tone)) = &hud.overtake {
@@ -30,9 +30,6 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     for i in 0..4 {
         let cell = Rect::new(x + 388.0, row + 11.0 - f32::from(i) * 19.0, 70.0, 14.0);
         p.fill_rounded(cell, 6.0, if i < hud.gap { ui.drive.color() } else { DIM.alpha(0.40) });
-    }
-    if let Some(assist) = &hud.assist {
-        draw_assist(ui, assist, Point::new(rect.right() + 52.0, y + 214.0), p);
     }
 }
 
@@ -77,7 +74,7 @@ fn draw_mode(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
         (4, _) => [Rgba::hex(0xCC3348), INK],
         // 자동 차선 변경이 켜져 있으면 짙은 노랑이다.
         (5, true) => [Rgba::hex(0xB98412), INK],
-        _ => [BLUE.dim(0.86), INK],
+        _ => [BLUE, INK],
     };
     draw_chip(ui, if hud.mode.hidden { "" } else { &hud.mode.text }, x, y, colors, p);
     if let Some(remote) = hud.remote {
@@ -115,7 +112,7 @@ fn draw_link(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
     }
     match hud.apn {
         // 파랑은 순정 내비에 목적지가 있을 때만이다.
-        3 => draw_chip(ui, "APN", x, y, [BLUE.dim(0.86), INK], p),
+        3 => draw_chip(ui, "APN", x, y, [BLUE, INK], p),
         2 => draw_chip(ui, "APN", x, y, [INK.alpha(0.90), DARK], p),
         1 => draw_chip(ui, "APM", x, y, [INK.alpha(0.90), DARK], p),
         _ => {}
@@ -149,28 +146,6 @@ fn draw_limit(ui: &Ui<'_>, hud: &Hud, at: Point, p: &mut Painter<'_>) {
         p.fill_rounded(tag, 13.0, RED);
         ui.text(p, "CAM", at.x, tag.y + 28.0, Look::value(27.0, INK).centered().plain());
     }
-}
-
-/// 신호 보조. 바깥 고리는 판단에 쓴 신호, 안쪽 고리는 지금 본 신호, 가운데 점은 하려는 일이다.
-fn draw_assist(ui: &Ui<'_>, assist: &Assist, at: Point, p: &mut Painter<'_>) {
-    p.fill_circle(at, 30.0, color::SURFACE.alpha(0.72));
-    let ring = light_color(assist.ring);
-    p.stroke_circle(at, 28.0, 4.0, if assist.dimmed { ring.dim(0.55) } else { ring });
-    if assist.paused {
-        for side in [-1.0, 1.0] {
-            p.fill_rounded(Rect::new(at.x + side * 7.0 - 2.5, at.y - 12.0, 5.0, 24.0), 2.5, DIM);
-        }
-    } else {
-        if let Some(inner) = assist.inner {
-            p.stroke_circle(at, 15.0, 4.0, light_color(inner));
-        }
-        if assist.dot > 0 {
-            p.fill_circle(at, 6.5, light_color(assist.dot));
-        }
-    }
-    ui.text(p, &assist.label, at.x, at.y + 56.0, Look::text(23.0, INK).centered());
-    let ink = if assist.eligible { SUB } else { DIM };
-    ui.text(p, &assist.text, at.x, at.y + 80.0, Look::text(19.0, ink).centered());
 }
 
 /// 자동 추월 문구.

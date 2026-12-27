@@ -1,5 +1,5 @@
 use model::hud::{Distance, Mode, RouteBar, SlowObject, Turn, TurnIcon};
-use model::{Alert, AlertSize, Device, Hud, Point3, UiSnapshot};
+use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
 use scene::Scene;
 
 use crate::ui::testing::fonts;
@@ -110,6 +110,41 @@ fn a_card_takes_the_place_of_the_lanes() {
     assert!(alerted.glyphs.len() > quiet.glyphs.len() - 3);
 }
 
+/// 감속해도 길과 차선의 색이 그대로다.
+#[test]
+fn braking_leaves_the_road_as_it_is() {
+    let mut now = driving();
+    (now.drive.engaged, now.drive.state) = (true, ControlState::Engaged);
+    now.road.lanes = [0, 1, 2, 3].map(|_| now.road.path.clone());
+    (now.road.lane_probs, now.road.lane_show) = ([0.9; 4], [1.0; 4]);
+    let road = |now: &UiSnapshot| {
+        let scene = compose(now, Layers::only([Layer::Path, Layer::LaneLine]));
+        format!("{:?}{:?}", scene.vertices, scene.items)
+    };
+    let calm = road(&now);
+    now.car.brake_lights = true;
+    assert!(road(&now) == calm);
+    // 곧 줄일 속도도 색으로 미리 알리지 않는다.
+    now.plan.slowdown_kph = Some(16.0);
+    assert!(road(&now) == calm);
+    now.hud = None;
+    let braking = road(&now);
+    now.car.brake_lights = false;
+    let slowing = road(&now);
+    now.plan.slowdown_kph = None;
+    let plain = road(&now);
+    assert!(braking != slowing && slowing != plain && plain != braking);
+}
+
+/// 끼어드는 차의 길은 이 화면에도 그린다.
+#[test]
+fn a_merging_car_draws_its_way_in() {
+    let mut now = driving();
+    let plain = drawn(&now, only(Layer::CutIn));
+    now.road.cut_in = Some(model::CutIn { from_right: true, distance: 30.0 });
+    assert!(drawn(&now, only(Layer::CutIn)) > plain);
+}
+
 #[test]
 fn the_slow_object_is_boxed_on_the_road() {
     let slow = SlowObject { distance: 20.0, left: 0.0, speed: "17".into(), braking: true };
@@ -141,7 +176,7 @@ fn the_limit_sign_names_only_a_camera() {
             (hud.limit.value, hud.limit.camera) = (value, camera);
         });
         // 옆의 모드와 통신 글자 사이
-        let is_sign = |x: f32, y: f32| (190.0..306.0).contains(&x) && y > 900.0;
+        let is_sign = |x: f32, y: f32| (162.0..278.0).contains(&x) && y > 900.0;
         compose(&now, only(Layer::Hud)).glyphs.iter().filter(|glyph| is_sign(glyph.x, glyph.y)).count()
     };
     assert_eq!(letters(100, false), 3);

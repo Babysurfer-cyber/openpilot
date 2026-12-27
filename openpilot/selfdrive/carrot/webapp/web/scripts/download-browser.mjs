@@ -18,10 +18,10 @@ export function servePreview(route, segments, params) {
   return route.fulfill({ json: { selected: selected.length, stamp, options } });
 }
 
-async function verifyLink(link, route, ids, kinds, all = false) {
+async function verifyLink(link, route, ids, kinds, all = false, current = revision) {
   const url = new URL(await link.getAttribute('href'), 'http://localhost');
   assert.equal(url.pathname, '/api/v1/logs/routes/' + route + '/download');
-  assert.deepEqual(Object.fromEntries(url.searchParams), { revision, all: String(all), ids, kinds, stamp });
+  assert.deepEqual(Object.fromEntries(url.searchParams), { revision: current, all: String(all), ids, kinds, stamp });
   assert.equal(await link.getAttribute('download'), '');
 }
 
@@ -76,6 +76,51 @@ export async function checkDownloads(page, card, check, route) {
   assert.ok(!await check(0).isChecked());
   assert.ok(await button.isDisabled());
   await check(0).press('Space');
+}
+
+/** The device refuses a list it no longer has. Asking again reads the present one. */
+export async function checkChangedList(page, card, check, route, segments) {
+  const dialog = page.locator('dialog.log-download');
+  const action = dialog.locator('.cw-dialog__foot a[download]');
+  const retry = dialog.locator('.device-logs__status button');
+  const present = 'c0ffee0123456789';
+  let stored = segments.filter(item => item.index !== 2);
+  const listed = '**/api/v1/logs/routes/' + route + '/segments?**';
+  const previewed = '**/api/v1/logs/routes/' + route + '/download/preview?**';
+  const list = answer => {
+    const params = new URL(answer.request().url()).searchParams;
+    const [offset, limit] = ['offset', 'limit'].map(name => Number(params.get(name)));
+    if (!stored.length) return answer.fulfill({ status: 404 });
+    return answer.fulfill({ json: { revision: present, total: stored.length, items: stored.slice(offset, offset + limit) } });
+  };
+  const preview = answer => {
+    const params = new URL(answer.request().url()).searchParams;
+    return params.get('revision') === present ? servePreview(answer, stored, params) : answer.fulfill({ status: 404 });
+  };
+  await page.route(listed, list);
+  await page.route(previewed, preview);
+  try {
+    await check(2).press('Space');
+    await card.locator('button.logs-selection__download').click();
+    await dialog.getByRole('alert').waitFor();
+    assert.equal(await action.count(), 0);
+    await retry.click();
+    await action.waitFor();
+    await verifyLink(action, route, '0', 'video,rlog', false, present);
+    await dialog.getByText(/구간 1개는 뺐습니다|Left out 1 segment|已排除期间被删除的 1 个/).waitFor();
+    await close(page, dialog);
+    stored = [];
+    await card.locator('button.logs-selection__download').click();
+    await dialog.getByRole('alert').waitFor();
+    await retry.click();
+    await dialog.getByText(/더 이상 없습니다|no longer on the device|已不在设备上/).waitFor();
+    assert.equal(await action.count(), 0);
+    await close(page, dialog);
+    await check(2).press('Space');
+  } finally {
+    await page.unroute(listed, list);
+    await page.unroute(previewed, preview);
+  }
 }
 
 const rangeKinds = ['front', 'wide', 'video', 'rlog'];

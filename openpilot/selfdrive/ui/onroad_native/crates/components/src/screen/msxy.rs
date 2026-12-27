@@ -17,8 +17,7 @@ pub(super) struct Parts {
 }
 
 /// 도로 위 그림 가운데 쓰지 않는 것.
-const UNUSED: [Layer; 5] =
-    [Layer::CurveWall, Layer::CutIn, Layer::FollowLine, Layer::LaneMode, Layer::DriverMonitor];
+const UNUSED: [Layer; 4] = [Layer::CurveWall, Layer::FollowLine, Layer::LaneMode, Layer::DriverMonitor];
 
 /// 설정 `ShowLaneInfo`. 1 은 차선, 2 는 도로 경계까지다. 경계 색은 기존 화면처럼 확실한 정도를 따른다.
 fn road_layers(ui: &Ui<'_>, layers: Layers) -> Layers {

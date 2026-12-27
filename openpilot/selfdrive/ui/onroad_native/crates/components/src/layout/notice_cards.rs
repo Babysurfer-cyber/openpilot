@@ -45,10 +45,25 @@ struct Spec {
     /// 카드가 넓어지는 한계
     width: f32,
     center_x: f32,
+    /// 넘지 않을 양끝. 넓은 카드는 가운데에서 이 안으로 비킨다
+    span: (f32, f32),
     figure: Option<CardFigure>,
     color: Rgba,
     sub_color: Rgba,
     is_danger: bool,
+}
+
+impl Spec {
+    /// 양끝을 넘지 않으면서 가운데에 놓이는 가장 넓은 폭.
+    fn even_width(&self) -> f32 {
+        let (left, right) = self.span;
+        self.width.min(2.0 * (self.center_x - left).min(right - self.center_x))
+    }
+
+    /// 폭이 `width`인 카드의 왼쪽 끝.
+    fn left(&self, width: f32) -> f32 {
+        (self.center_x - width / 2.0).min(self.span.1 - width).max(self.span.0)
+    }
 }
 
 /// 카드에 담을 것.
@@ -113,27 +128,39 @@ impl Card {
         let picture = if spec.figure.is_some() { size * share } else { 0.0 };
         let side = if spec.figure.is_some() { picture + size * t.icon_gap } else { 0.0 };
         let pad = size * t.pad_x;
-        let room = spec.width - pad * 2.0 - side;
         let rows = [
             (title, Look::value(size, spec.color), size * t.shrink),
             (sub, Look::text(spec.sub_size, spec.sub_color), spec.sub_size.min(t.min_sub_size)),
         ];
-        let mut lines = ArrayVec::<CardLine, 4>::new();
-        for (text, look, least) in rows.into_iter().filter(|(text, ..)| !text.is_empty()) {
-            let (size, fitted) = ui.fit_lines(text, &look.within(room), least);
-            lines.extend(fitted.iter().map(|line| CardLine {
-                text: line.to_owned(),
-                width: ui.steady_width(line, size, look.weight),
-                size,
-                weight: look.weight,
-                color: look.color,
-            }));
+        let fit = |width: f32| {
+            let room = width - pad * 2.0 - side;
+            let mut lines = ArrayVec::<CardLine, 4>::new();
+            for (text, look, least) in rows.into_iter().filter(|(text, ..)| !text.is_empty()) {
+                let (size, fitted) = ui.fit_lines(text, &look.within(room), least);
+                lines.extend(fitted.iter().map(|line| CardLine {
+                    text: line.to_owned(),
+                    width: ui.steady_width(line, size, look.weight),
+                    size,
+                    weight: look.weight,
+                    color: look.color,
+                }));
+            }
+            lines
+        };
+        // 가운데에 놓이게 글자를 먼저 줄인다. 줄이 늘 만큼 길면 넓게 쓰고 옆으로 비킨다.
+        let even = spec.even_width();
+        let mut lines = fit(even);
+        if even < spec.width {
+            let wide = fit(spec.width);
+            if wide.len() < lines.len() {
+                lines = wide;
+            }
         }
         let inner = lines.iter().map(|line| line.width).fold(0.0, f32::max) + side;
         let width = inner + pad * 2.0;
         let tall = lines.iter().map(|line| line.size * t.line).sum::<f32>();
         let height = tall.max(picture) + size * t.pad_y * 2.0;
-        let rect = Rect::new(spec.center_x - width / 2.0, anchor.top(height), width, height);
+        let rect = Rect::new(spec.left(width), anchor.top(height), width, height);
         Self { title: title.to_owned(), sub: sub.to_owned(), spec, lines, tall, picture, side, inner, rect }
     }
 
@@ -275,7 +302,7 @@ impl Slide {
         if same && old.spec == topic.spec {
             // 숫자만 바뀌면 판은 넓어지기만 한다.
             card.rect.w = card.rect.w.max(old.rect.w);
-            card.rect.x = topic.spec.center_x - card.rect.w / 2.0;
+            card.rect.x = topic.spec.left(card.rect.w);
         }
         self.card = Some(card);
         if let Some(pose) = before {
@@ -457,7 +484,9 @@ impl NoticeCards {
             !first.is_empty() || !second.is_empty()
         });
         let spoken = memory.held.follow(ui, spoken);
-        let lasts = |alert: &&Alert| alert.status == AlertStatus::Normal && alert.system.is_none();
+        // 이 브랜치의 화면은 기존 화면처럼 안내를 접지 않는다. 뜰 때마다 같은 크기다.
+        let lasts =
+            |alert: &&Alert| !is_ours(ui) && alert.status == AlertStatus::Normal && alert.system.is_none();
         let folded = memory.fold.follow(ui, spoken.filter(lasts).map(|alert| alert.text1.as_str()));
         let is_above = spoken.is_some() && !folded;
         // 이 브랜치의 화면은 깜빡이를 양옆 상자와 가운데 그림으로 알린다.
@@ -470,7 +499,7 @@ impl NoticeCards {
         let wide = ui.is_c3();
         let first = spoken.filter(|_| wide || is_above || signal.is_none()).map(|alert| {
             if is_ours(ui) {
-                return (alert_topic(ui, alert, folded), Anchor::Bottom(msxy::card_place(ui).2));
+                return (alert_topic(ui, alert, folded), Anchor::Bottom(msxy::card_bottom(ui)));
             }
             let y = match (folded, alert.size) {
                 (true, _) => slot,
@@ -529,18 +558,19 @@ fn is_ours(ui: &Ui<'_>) -> bool {
     ui.is_c3() && ui.now.hud.is_some()
 }
 
-/// 카드가 넓어지는 한계와 가운데. C3 에서는 사이드바가 열리거나 화면이 작으면 그만큼 좁아진다.
-fn place(ui: &Ui<'_>, width: f32, center_x: f32, is_small: bool) -> (f32, f32) {
+/// 카드가 넓어지는 한계와 가운데, 양끝. C3 에서는 사이드바가 열리거나 화면이 작으면 그만큼 좁아진다.
+fn place(ui: &Ui<'_>, width: f32, center_x: f32, is_small: bool) -> (f32, f32, (f32, f32)) {
+    const FREE: (f32, f32) = (f32::NEG_INFINITY, f32::INFINITY);
     if !ui.is_c3() {
-        return (width, center_x);
+        return (width, center_x, FREE);
     }
     if is_ours(ui) {
-        let (center_x, room, _) = msxy::card_place(ui);
-        return (width.min(room), center_x);
+        let (left, right) = msxy::card_span(ui);
+        return (width.min(right - left), ui.width() / 2.0, (left, right));
     }
     let side = if is_small && ui.is_low() { CORNER } else { layout::c3::PAD_X };
     let narrowed = ui.room.width - ui.width();
-    ((width - narrowed).min(ui.width() - side * 2.0), ui.across(center_x) - narrowed / 2.0)
+    ((width - narrowed).min(ui.width() - side * 2.0), ui.across(center_x) - narrowed / 2.0, FREE)
 }
 
 /// 화면이 작으면 카드가 속도까지 내려오지 않게 글자를 줄인다. 기기에서는 그대로다.
@@ -571,13 +601,14 @@ fn alert_topic<'t>(ui: &Ui<'_>, shown: &'t Alert, folded: bool) -> Topic<'t> {
         (false, true) => (t.full_width, t.center_x),
         (false, false) => (t.width, t.center_x),
     };
-    let (width, center_x) = place(ui, width, center_x, folded);
+    let (width, center_x, span) = place(ui, width, center_x, folded);
     let spec = Spec {
         kind: Kind::Alert { size: shown.size, status: shown.status, folded },
         size: fitted(ui, size),
         sub_size: fitted(ui, if is_full { a.full_sub_size } else { a.sub_size }),
         width,
         center_x,
+        span,
         figure: Some(safety::alert::figure(shown)),
         color: if shown.status == AlertStatus::UserPrompt { a.caution } else { a.info },
         sub_color: a.sub,
@@ -588,13 +619,14 @@ fn alert_topic<'t>(ui: &Ui<'_>, shown: &'t Alert, folded: bool) -> Topic<'t> {
 
 fn signal_topic<'t>(ui: &Ui<'_>, notice: &safety::auto_signal::Notice<'t>) -> Topic<'t> {
     let (t, a) = (notice_card::get(ui.device), auto_signal::get(ui.device));
-    let (width, center_x) = place(ui, t.slot_width, t.slot_x, true);
+    let (width, center_x, span) = place(ui, t.slot_width, t.slot_x, true);
     let spec = Spec {
         kind: Kind::Signal,
         size: fitted(ui, a.size),
         sub_size: fitted(ui, a.sub_size),
         width,
         center_x,
+        span,
         figure: notice.figure,
         color: notice.color,
         sub_color: a.color,
@@ -609,7 +641,7 @@ mod tests {
     use crate::Room;
     use crate::shell::Language;
     use crate::ui::testing::{fonts, ui};
-    use model::{Device, Indicator, SystemAlert, UiSnapshot};
+    use model::{Device, Hud, Indicator, SystemAlert, UiSnapshot};
     use scene::Fonts;
 
     fn alert(text1: &str, text2: &str, size: AlertSize, status: AlertStatus) -> Alert {
@@ -949,5 +981,48 @@ mod tests {
         assert!(same("보정 중 9%", "보정 중 100%"));
         assert!(!same("보정 중 9%", "보정 끝"));
         assert!(!same("a1b", "ab"));
+    }
+
+    /// 이 브랜치의 화면에 뜬 경고.
+    fn ours(alert: Alert) -> UiSnapshot {
+        UiSnapshot { hud: Some(Hud { live: true, ..Hud::waiting() }), ..saying(alert) }
+    }
+
+    /// 안내는 화면 가운데에 놓인다. 줄이 늘 만큼 긴 말만 옆으로 비키고 양옆의 판은 덮지 않는다.
+    #[test]
+    fn our_cards_stand_in_the_middle_of_the_screen() {
+        let middle = |text1: &str, text2: &str, size| {
+            let mut bench = Bench::new(Device::C3);
+            let now = ours(alert(text1, text2, size, AlertStatus::Normal));
+            let rect = bench.next(&now).rects[0];
+            let ui = ui(&now, Device::C3, 0.0, &bench.fonts);
+            let (left, right) = msxy::card_span(&ui);
+            assert!(rect.x >= left && rect.right() <= right, "{text1} {rect:?}");
+            assert!((rect.bottom() - msxy::card_bottom(&ui)).abs() < 0.01, "{text1} {rect:?}");
+            rect.center().x - ui.width() / 2.0
+        };
+        for (text1, text2, size) in [
+            ("기어 [R] 상태", "", AlertSize::Full),
+            ("좌회전 합니다", "", AlertSize::Small),
+            ("전방 물체 주의", "전방을 확인하고 감속을 준비하세요", AlertSize::Mid),
+            ("사각지대에 차량이 감지되니 대기하세요", "", AlertSize::Small),
+        ] {
+            assert!(middle(text1, text2, size).abs() < 0.01, "{text1}");
+        }
+        let long = middle("핸들을 즉시 잡아주세요", "크루즈 오류 : 차량을 재가동 하세요", AlertSize::Full);
+        assert!((1.0..130.0).contains(&long), "{long}");
+    }
+
+    /// 후진 안내처럼 오래 가는 안내도 접지 않는다. 다시 떠도 처음과 같은 크기다.
+    #[test]
+    fn our_notice_keeps_its_size_when_it_comes_back() {
+        let mut bench = Bench::new(Device::C3);
+        let now = ours(alert("기어 [R] 상태", "", AlertSize::Full, AlertStatus::Normal));
+        let first = bench.after(&now, 1.0);
+        assert!(first.is_above);
+        assert_eq!(bench.after(&now, 20.0).rects, first.rects);
+        let gone = UiSnapshot { hud: now.hud.clone(), ..UiSnapshot::default() };
+        assert!(bench.after(&gone, 2.0).rects.is_empty());
+        assert_eq!(bench.after(&now, 1.0), first);
     }
 }

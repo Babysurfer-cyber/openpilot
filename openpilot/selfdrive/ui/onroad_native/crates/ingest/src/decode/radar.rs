@@ -50,6 +50,8 @@ const fn lead_source(radar: bool, track_id: i32) -> LeadSource {
 pub(crate) struct Radar {
     pub lead_one: LeadCar,
     pub lead_two: LeadCar,
+    /// 끼어드는 중이라고 확인한 차 가운데 가장 가까운 차. `carrot/radar_motion` `confirmed_cutin`
+    pub cut_in: Option<LeadCar>,
     /// 왼쪽 · 오른쪽 · 가운데 차례로 모은 둘레의 차
     pub around: ArrayVec<LeadCar, 48>,
 }
@@ -59,6 +61,10 @@ impl Radar {
         let lead = |m| LeadCar::read(m).unwrap_or_default();
         self.lead_one = lead(m.get_lead_one()?);
         self.lead_two = lead(m.get_lead_two()?);
+        let entering = m.get_leads_cut_in()?.iter().filter_map(LeadCar::read);
+        self.cut_in = entering
+            .filter(|car| car.present && car.distance > 0.2)
+            .min_by(|a, b| a.distance.total_cmp(&b.distance));
         self.around.clear();
         for group in [m.get_leads_left()?, m.get_leads_right()?, m.get_leads_center()?] {
             self.push_group(group);

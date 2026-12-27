@@ -39,8 +39,41 @@
   spot is red, one colour for every source ("bsd는 구분하지 말고 빨간색으로").
   Left out on purpose: driver monitoring, clock and date, lane mode text, impact
   notice, Jetlink. prebuilt/aarch64 has to be rebuilt after a source change
-  (README there); its test says so. The limit sign of the modern panel is large,
+  (README there); its test says so. A change to openpilot/cereal/*.capnp counts
+  too: with an older library the device falls back to the current screen.
+  The web build then also asks for the new hash in
+  webapp/schemas/cereal.lock.json, after a look at what the web reads. The limit sign of the modern panel is large,
   without the word LIMIT; a camera adds a red CAM tag and glow to it.
+
+- 2026-12-27: Owner requests for the modern driving screen only (the current
+  screen is unchanged): the panels at the left, top and bottom, sit 30 px closer
+  to the edge than on the current screen (msxy LEFT); no signal assist icon
+  beside the speed panel; the alert card stands in the middle of the screen and
+  gives way to the speed panel only when the text would need one more line; an
+  alert is never folded to the small card, however long or often it is shown
+  (reverse gear); the path and the lane lines do not turn red with the brake
+  lights, as on the current screen.
+
+- 2026-12-27: Owner request: the modern driving screen shows carrot-wip's cut-in
+  animation (road/cut_in.rs, drawing unchanged). Its only trigger there, the
+  model's lead 2 s ahead, came 5 times in 62 logged minutes with the SC model, for
+  0.2 to 0.6 s. ingest steady/ahead.rs therefore also takes the nearest car of
+  radarState.leadsCutIn (17 times, 13 of them became the lead within 6 s) and
+  keeps the animation on for at least 1 s. Display only: radard, the planner and
+  the messages are unchanged. Not below 4 m/s, during our own lane change, or on
+  the side of our blinker.
+- 2026-12-27: Taken over from carrot-wip (568de5b..6e09f80, owner's choice) for the
+  modern driving screen: the path lies on the same floor as the lane lines
+  (ingest steady/floor.rs), a sharp bend keeps the path whole and evenly wide
+  (steady/bend.rs), touching the wheel for less than 0.2 s keeps the path colour
+  and the colour fills in from the car after a release (path_tint.rs). Left out:
+  its red tint before a slowdown (path_tint.rs asks for it only without our HUD),
+  because the path must not turn red while the car slows down. For the web: a
+  saved setting outside its range no longer blocks the settings page, bell
+  notifications, terminal reconnect/copy/paste, log list order, upload retry.
+  Left out: support for helpers over the internet, the recovery page on port
+  6999 and the "fit" video mode. The driving screen's old renderer and
+  CarrotUiRenderer stay (owner decision the same day).
 
 - 2026-12-27: Owner request: the limit sign shows the posted limit in front of a
   phone app camera or section too. AutoNaviSpeedSafetyFactor (105 %) stays in
@@ -53,7 +86,9 @@
   the new one cannot start (scripts/carrot_web_native.sh). Added here and to be
   kept when carrot-wip is merged: fcamera playback in the log player, the time
   range download (front, wide, standard video and rlog in one TAR), the ZIP of
-  picked segments with qcamera and rlog checked first, this branch's model list
+  picked segments with qcamera and rlog checked first (picked from a drive that
+  is still being recorded, it holds exactly the picked segments; retry reads the
+  list again), this branch's model list
   (sunnypilot/models/selection.py), the Wi-Fi record in the diagnostics capture
   and the remote battery state for the driving screen. Left out: CarrotWebMode,
   the one-time switch to Modern, eGPU/Jetson/JetLink pages, steering research

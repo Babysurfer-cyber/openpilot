@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { wholeRoute } from '../apps/web/src/device/logs/snapshot.ts';
+import { HttpError } from '../packages/protocol/src/index.ts';
+import { refreshed, wholeRoute } from '../apps/web/src/device/logs/snapshot.ts';
 
 const route = '0000000a--123456789a';
 const segment = index => ({ segment: route + '--' + index, index, start: 0, end: 0, video: false });
@@ -40,4 +41,25 @@ test('L01 playback refuses a new revision or length before the first playlist pa
   const changed = { revision: 'two', total: 2, items: [segment(0), segment(1)] };
   await assert.rejects(wholeRoute(route, signal, async () => changed, opened));
   await assert.rejects(wholeRoute(route, signal, async () => ({ ...opened, total: 1 }), opened));
+});
+
+test('L04 a refreshed choice keeps what is still stored under the present revision', async () => {
+  const signal = new AbortController().signal;
+  const stored = [2, 3, 4, 5].map(segment);
+  const fetchPage = async (_, __, offset, limit) =>
+    ({ revision: 'two', total: stored.length, items: stored.slice(offset, offset + limit) });
+  const choose = (all, ids, count) => refreshed({ route, revision: 'one', all, ids, count }, signal, fetchPage);
+  assert.deepEqual(await choose(false, ['1', '2', '4'], 3), { route, revision: 'two', all: false, ids: ['2', '4'], count: 2 });
+  assert.deepEqual(await choose(true, [], 4), { route, revision: 'two', all: true, ids: [], count: 4 });
+  assert.deepEqual(await choose(true, ['1', '3'], 2), { route, revision: 'two', all: true, ids: ['3'], count: 3 });
+  assert.equal(await choose(false, ['0', '1'], 2), undefined);
+  assert.equal(await choose(true, ['2', '3', '4', '5'], 1), undefined);
+});
+
+test('L04 a removed trip leaves no choice and every other failure stays an error', async () => {
+  const signal = new AbortController().signal;
+  const fail = status => refreshed({ route, revision: 'one', all: true, ids: [], count: 1 }, signal,
+    async () => { throw new HttpError('http', status); });
+  assert.equal(await fail(404), undefined);
+  await assert.rejects(fail(503));
 });

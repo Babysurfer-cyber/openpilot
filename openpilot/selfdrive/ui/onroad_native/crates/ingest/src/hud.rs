@@ -3,8 +3,8 @@
 use core::fmt;
 
 use model::hud::{
-    Assist, CenterIcon, Cruise, Limit, Mode, Naver, Paint, Remote, Route, RouteBar, Shape, SignalBox,
-    SignalBoxes, SlowObject, Tires, TrafficEvent, TrafficLight, Turn, TurnIcon, Wheel,
+    CenterIcon, Cruise, Limit, Mode, Naver, Paint, Remote, Route, RouteBar, Shape, SignalBox, SignalBoxes,
+    SlowObject, Tires, TrafficEvent, TrafficLight, Turn, TurnIcon, Wheel,
 };
 use model::{Hud, UiSnapshot};
 use serde_json::Value;
@@ -54,7 +54,7 @@ pub fn read(text: &[u8]) -> Result<HudReading, HudError> {
         )*};
     }
     items! {
-        metric, korean, speed_tone, cruise, source, mode, remote, gap, light, apn, wifi, limit, assist, naver,
+        metric, korean, speed_tone, cruise, source, mode, remote, gap, light, apn, wifi, limit, naver,
         overtake, wheel, device, tires, route, bar, turn, event, lanes, icons, boxes, carrot_cruise, vision_lead,
         second_lead_decides, slow, lane_info, lamps, decel, steer, corners, debug, reverse, online,
     }
@@ -88,7 +88,6 @@ objects! {
     Remote { battery }
     TrafficLight { red, green, app }
     Limit { camera, value }
-    Assist { ring, dimmed, paused, inner, dot, label, text, eligible }
     Naver { lamps, time, shade }
     Wheel { on, angle, ready, experimental }
     Tires { place, values, low, door }

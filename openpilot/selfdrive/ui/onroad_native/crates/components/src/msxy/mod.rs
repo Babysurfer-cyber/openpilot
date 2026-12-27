@@ -26,17 +26,25 @@ const BLUE: Rgba = Rgba::hex(0x4F9DF7);
 
 /// 기존 화면의 테두리 폭
 const EDGE: f32 = 30.0;
+/// 왼쪽 위와 아래 판의 왼쪽 끝. 기존 자리보다 화면 가장자리에 가깝다
+const LEFT: f32 = 20.0;
+/// 왼쪽 아래 속도 판의 폭
+const PANEL_WIDTH: f32 = 480.0;
 /// 현재속도의 단위까지 끝나는 높이. 앞차 박스는 이보다 올라가지 않는다
 pub(crate) const SPEED_END: f32 = 290.0;
 
-/// 알림 카드가 놓이는 자리. 왼쪽 아래 속도 판과 오른쪽 타이어 그림 사이의 가운데와 폭, 그리고 바닥이다.
-pub(crate) fn card_place(ui: &Ui<'_>) -> (f32, f32, f32) {
-    let (left, right) = (650.0, ui.width() - 296.0);
-    (((left + right) / 2.0), right - left, ui.height() - 44.0)
+/// 알림 카드가 놓일 수 있는 양끝. 왼쪽 아래 속도 판과 오른쪽 타이어 그림 사이다.
+pub(crate) fn card_span(ui: &Ui<'_>) -> (f32, f32) {
+    (LEFT + PANEL_WIDTH + 24.0, ui.width() - 296.0)
+}
+
+/// 알림 카드의 바닥.
+pub(crate) fn card_bottom(ui: &Ui<'_>) -> f32 {
+    ui.height() - 44.0
 }
 
 /// 디버그 그래프의 자리. 안내 판과 신호 줄 사이다.
-pub(crate) const PLOT: Rect = Rect::new(50.0, 334.0, 636.0, 298.0);
+pub(crate) const PLOT: Rect = Rect::new(EDGE + 20.0, 334.0, 636.0, 298.0);
 
 /// 도로를 그린 다음, 알림 카드 앞에 그린다.
 pub(crate) fn draw(ui: &Ui<'_>, cards: &NoticeCards, p: &mut Painter<'_>) {

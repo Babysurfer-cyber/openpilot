@@ -150,6 +150,14 @@ pub(super) fn segment_revision(names: &[Name]) -> String {
     format!("{:016x}", hash.finish())
 }
 
+/// The names a revision was made from, as long as the trip only grew since.
+pub(super) fn listed<'a>(names: &'a [Name], revision: &str) -> Option<&'a [Name]> {
+    (1..=names.len())
+        .rev()
+        .map(|count| &names[..count])
+        .find(|names| segment_revision(names) == revision)
+}
+
 pub(super) const EMPTY_REVISION: &str = "empty";
 
 pub(super) struct View<'a> {

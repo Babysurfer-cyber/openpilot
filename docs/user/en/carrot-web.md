@@ -38,9 +38,15 @@ These functions work as in the previous interface:
 
 - **Full-resolution playback**: select `fcamera` in the log player to play the original front video. Select it again to return to qcamera. The choice is kept for the next playback. If the browser cannot play HEVC, or a segment has no original, qcamera plays instead.
 - **Download a time range**: on the Logs page, choose the start and end (Korea Standard Time) and the file types to get the original segments of that time as one TAR file. The front, wide and standard video and the full log are all selected at first.
-- **Download selected**: gets only the selected segments as one ZIP file. qcamera and rlog are selected at first. One file type of a single segment downloads as the original file.
+- **Download selected**: gets only the selected segments as one ZIP file. qcamera and rlog are selected at first. One file type of a single segment downloads as the original file. While the car is still recording, only the segments you picked are included. If a picked segment was removed meanwhile, **Retry** reads the list again and keeps the ones that are left.
 - **Driving models**: choose from the models of this branch, such as Scarab, SC and Chronos 1.1. The choice is saved and applies after a restart.
 - **Bluetooth remote**: shows the button names, the battery and connection state, and signals that are not supported yet. It follows the same rules as [Bluetooth](#bluetooth-connections-and-the-obd2-dongle) below.
+
+The new interface also has these functions:
+
+- **Bell notifications**: the bell at the top tells you that a reboot is required, an update is available or complete, how a log transfer ended, and which settings were added or removed. Open an entry to see what changed and to go to the related page. Added and removed settings are compared with the list this browser saw last.
+- **Terminal**: a lost connection comes back by itself, and the last screen is still there after a visit to another page. After you select **Detach** or end the session, it stays disconnected. Copy, paste, the arrow keys and Enter are always in view, and an arrow key repeats while it is held. **Paste** can only insert the text (**Insert only**) or run it at once (**Run**).
+- **Segment list**: an opened drive shows the newest segments first and up to ten of them at once if the screen is tall enough. The order can be changed in the log menu.
 
 The AR overlay on the video and the terminal link for an outside helper exist only in the previous interface. The terminal of the new web is for the same network only.
 
