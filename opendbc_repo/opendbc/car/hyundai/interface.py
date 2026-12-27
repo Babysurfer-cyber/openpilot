@@ -261,7 +261,13 @@ class CarInterface(CarInterfaceBase):
   @staticmethod
   def init(CP, can_recv, can_send):
 
-    Params().put_int('LongitudinalPersonalityMax', 4)
+    params = Params()
+    params.put_int('LongitudinalPersonalityMax', 4)
+    # Restore the full EV6 button cycle once, then honor later choices, including 3.
+    if CP.carFingerprint == CAR.KIA_EV6 and CP.openpilotLongitudinalControl and not params.get_bool("Ev6GapCycleMigrated"):
+      if params.get_int("CruiseGapLevels") == 3:
+        params.put_int("CruiseGapLevels", 4)
+      params.put_bool("Ev6GapCycleMigrated", True)
 
     if CP.openpilotLongitudinalControl and not (CP.flags & HyundaiFlags.CANFD_CAMERA_SCC):
       addr, bus = 0x7d0, 0
@@ -269,7 +275,6 @@ class CarInterface(CarInterfaceBase):
         addr, bus = 0x730, CanBus(CP).ECAN
       disable_ecu(can_recv, can_send, bus=bus, addr=addr, com_cont_req=b'\x28\x83\x01')
 
-    params = Params()
     if params.get_int("EnableRadarTracks") > 0 and not CP.flags & HyundaiFlags.CANFD:
       result = enable_radar_tracks(CP, can_recv, can_send)
       params.put_bool("EnableRadarTracksResult", result)
