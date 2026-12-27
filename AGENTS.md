@@ -54,6 +54,14 @@
   (reverse gear); the path and the lane lines do not turn red with the brake
   lights, as on the current screen.
 
+- 2026-12-27: Owner requests for the modern driving screen only: the information
+  at the right (wheel, device state, tyres, lane guidance) ends 20 px from the edge,
+  as the panels at the left do (msxy RIGHT). The lead box is a 4:3 rectangle, lower than carrot-wip's,
+  and shines when the car is far (chosen from three drawings): from 25 m on the
+  frame gets thicker and brighter and light spreads outward, full from 55 m
+  (lead_box.rs lit, tokens lead-box.c3.far*). Within 25 m the frame looks as
+  before; source colours, digits and danger colours keep their meaning.
+
 - 2026-12-27: Owner request: the modern driving screen shows carrot-wip's cut-in
   animation (road/cut_in.rs, drawing unchanged). Its only trigger there, the
   model's lead 2 s ahead, came 5 times in 62 logged minutes with the SC model, for

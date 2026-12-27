@@ -1547,15 +1547,15 @@ pub mod lead_box {
         inner_top: 0.3,
         lift: 1.22,
         max_half: 400.0,
-        min_box_height: 110.0,
+        min_box_height: 84.0,
         min_distance: 1.2,
         min_half: 60.0,
-        min_height: 96.0,
+        min_height: 84.0,
         min_top: 90.0,
         min_x: 350.0,
         min_y: 200.0,
         radius: 20.0,
-        ratio: 1.6,
+        ratio: 1.34,
         scc: Rgba::hex(0xF4576D),
         scc_top: Rgba::hex(0xF58A86),
         shadow_alpha: 0.52,
@@ -1619,7 +1619,7 @@ pub mod lead_box {
         min_x: 48.0,
         min_y: 50.0,
         radius: 8.0,
-        ratio: 1.6,
+        ratio: 1.34,
         scc: Rgba::hex(0xF4576D),
         scc_top: Rgba::hex(0xF58A86),
         shadow_alpha: 0.52,
@@ -1671,6 +1671,18 @@ pub mod lead_box {
         pub const DROP_IN: f32 = 60.0;
         /// 선 안에 있던 숫자는 여유가 이보다 작아질 때만 내린다
         pub const DROP_OUT: f32 = 34.0;
+        /// 먼 앞차의 아래 변 굵기
+        pub const FAR_FOOT: f32 = 12.0;
+        /// 이보다 멀면 테두리가 빛나기 시작한다 m
+        pub const FAR_FROM: f32 = 25.0;
+        /// 먼 앞차의 테두리에서 바깥으로 빛이 번지는 폭
+        pub const FAR_GLOW: f32 = 40.0;
+        /// 그 빛의 진하기
+        pub const FAR_GLOW_ALPHA: f32 = 0.9;
+        /// 먼 앞차의 테두리 굵기
+        pub const FAR_STROKE: f32 = 9.0;
+        /// 이보다 멀면 다 빛난다 m
+        pub const FAR_TO: f32 = 55.0;
         pub const MAX_X: f32 = 1750.0;
         pub const MAX_Y: f32 = 975.0;
         /// 아래 변이 이보다 내려오면 가운데를 비워 주행 방식 글자가 앉는다

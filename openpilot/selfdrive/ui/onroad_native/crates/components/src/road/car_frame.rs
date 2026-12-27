@@ -6,6 +6,7 @@ use arrayvec::ArrayVec;
 use scene::{Painter, Point, Rect, Rgba, Ribbon, StrokeStyle};
 
 use super::band;
+use super::curve_wall::smooth;
 use crate::lerp;
 
 /// 가까운 쪽(아래)에서 먼 쪽(위)으로 옅어지는 진하기.
@@ -56,6 +57,17 @@ pub(super) struct Halo {
     pub blur: f32,
 }
 
+/// 먼 앞차의 테두리에서 나는 빛. 바깥으로만 번져 차를 가리지 않는다. 길이는 도로 px 다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Shine {
+    pub reach: f32,
+    /// 테두리에 붙은 자리의 진하기
+    pub alpha: f32,
+    /// 이어진 아래 변 위에 겹친 밝은 선
+    pub foot: Rgba,
+    pub foot_width: f32,
+}
+
 /// 아래 변의 모양.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Bottom {
@@ -81,6 +93,7 @@ pub(super) struct CarFrame {
     pub inside: Inside,
     pub ink: Fade,
     pub halo: Option<Halo>,
+    pub shine: Option<Shine>,
     pub shadow: Shadow,
     pub bottom: Bottom,
 }
@@ -93,6 +106,7 @@ const SHADOW_REACH: f32 = 2.6;
 const TAIL: usize = 4;
 const SHADOW_COLUMNS: [f32; 11] = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
 const HALO_COLUMNS: [f32; 7] = [0.0, 0.18, 0.34, 0.5, 0.66, 0.82, 1.0];
+const SHINE_COLUMNS: [f32; 9] = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0];
 
 /// 모서리가 휘는 정도. 원본 canvas 의 `arcTo`와 `quadraticCurveTo`다.
 #[derive(Clone, Copy)]
@@ -183,12 +197,16 @@ impl CarFrame {
     }
 
     /// 아래 변을 비웠어도 빛은 끊기지 않고 한 바퀴 돈다.
-    fn draw_halo(&self, halo: &Halo, p: &mut Painter<'_>) {
+    fn ring(&self) -> Outline {
         let bottom = match self.bottom {
             Bottom::Slot { under, grow, .. } => Bottom::Slot { width: 0.0, under, grow },
             other => other,
         };
-        let (outline, _) = Self { bottom, ..*self }.outline();
+        Self { bottom, ..*self }.outline().0
+    }
+
+    fn draw_halo(&self, halo: &Halo, p: &mut Painter<'_>) {
+        let outline = self.ring();
         let sigma = halo.blur / 2.0 / p.transform().scale;
         let reach = (halo.width / 2.0 + sigma * SHADOW_REACH).min(self.radius);
         let rows: ArrayVec<[Point; 2], MAX_SPINES> = outline
@@ -203,6 +221,14 @@ impl CarFrame {
         p.ribbon(ribbon, |at| glow[at.column]);
         let points: ArrayVec<Point, MAX_SPINES> = outline.iter().map(|spine| spine.at).collect();
         p.stroke(&points, StrokeStyle::round(halo.width).closed(), |_| self.color.alpha(halo.line));
+    }
+
+    fn draw_shine(&self, shine: &Shine, p: &mut Painter<'_>) {
+        let rows: ArrayVec<[Point; 2], MAX_SPINES> =
+            self.ring().iter().map(|Spine { at, inward }| [*at, *at - *inward * shine.reach]).collect();
+        let light = SHINE_COLUMNS.map(|u| self.color.alpha(shine.alpha * smooth(1.0 - u)));
+        let ribbon = Ribbon::new(&rows).columns(&SHINE_COLUMNS).sides(false, false).closed();
+        p.ribbon(ribbon, |at| light[at.column]);
     }
 
     /// 테두리 선만의 그림자. 안쪽을 채우지 않아 차가 어두워지지 않는다.
@@ -260,6 +286,9 @@ impl CarFrame {
         if let Some(halo) = &self.halo {
             self.draw_halo(halo, p);
         }
+        if let Some(shine) = &self.shine {
+            self.draw_shine(shine, p);
+        }
         let (outline, closed) = self.outline();
         self.draw_shadow(&outline, closed, p);
         let points: ArrayVec<Point, MAX_SPINES> = outline.iter().map(|spine| spine.at).collect();
@@ -273,6 +302,12 @@ impl CarFrame {
         p.stroke(&points, style(self.stroke), |at| self.color_at(at.y));
         if let Bottom::Bar(thick) = self.bottom {
             self.draw_bar(thick, p);
+        }
+        if let Some(shine) = self.shine.filter(|_| closed) {
+            let Rect { x, w, .. } = self.rect;
+            let inset = self.radius.min(w / 2.0);
+            let ends = [x + inset, x + w - inset].map(|x| Point::new(x, self.rect.bottom()));
+            p.stroke(&ends, StrokeStyle::round(shine.foot_width), |_| shine.foot);
         }
     }
 
@@ -306,6 +341,7 @@ mod tests {
             inside: Inside { color: Rgba::hex(0), stops: [(0.0, 0.2), (0.4, 0.1), (0.6, 0.1), (1.0, 0.2)] },
             ink: fade,
             halo: None,
+            shine: None,
             shadow: Shadow { color: Rgba::hex(0), blur: 8.0, shift: 2.0 },
             bottom,
         }
@@ -341,6 +377,21 @@ mod tests {
                 assert!(inner.x > x && inner.x < frame.rect.right());
                 assert!(inner.y > y && inner.y < frame.rect.bottom());
             }
+        }
+    }
+
+    #[test]
+    fn the_shine_spreads_only_outward() {
+        let shine = Shine { reach: 30.0, alpha: 0.9, foot: Rgba::hex(0xffffff), foot_width: 12.0 };
+        let mut scene = scene::Scene::default();
+        let frame = frame(slot(120.0));
+        frame.draw_shine(&shine, &mut Painter::new(&mut scene));
+        // 모서리는 둥글어 네모 안쪽으로 조금 들어온다.
+        let inner = frame.rect.grown(-frame.radius);
+        assert!(!scene.vertices.is_empty());
+        for vertex in &scene.vertices {
+            let (across, down) = (inner.x..inner.right(), inner.y..inner.bottom());
+            assert!(!(across.contains(&vertex.x) && down.contains(&vertex.y)));
         }
     }
 

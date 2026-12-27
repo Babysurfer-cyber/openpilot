@@ -1,4 +1,4 @@
-use model::hud::{Distance, Mode, RouteBar, SlowObject, Turn, TurnIcon};
+use model::hud::{Distance, Mode, RouteBar, SlowObject, Tires, Turn, TurnIcon};
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
 use scene::Scene;
 
@@ -108,6 +108,20 @@ fn a_card_takes_the_place_of_the_lanes() {
     let alerted = compose(&now, only(Layer::Hud));
     assert!(alerted.icon_parts.len() < quiet.icon_parts.len());
     assert!(alerted.glyphs.len() > quiet.glyphs.len() - 3);
+}
+
+/// 오른쪽 정보는 왼쪽 판만큼 화면 끝에 붙고 넘치지 않는다.
+#[test]
+fn the_right_side_keeps_its_margin() {
+    let now = change(|hud| {
+        (hud.lanes, hud.turn, hud.bar) = (Vec::new(), None, None);
+        let values = core::array::from_fn(|_| "36".into());
+        hud.tires = Some(Tires { place: 3, values, ..Tires::default() });
+    });
+    let scene = compose(&now, only(Layer::Hud));
+    let farthest = scene.glyphs.iter().map(|glyph| glyph.x).fold(0.0, f32::max);
+    // 마지막 숫자의 왼쪽 끝이다. 42 px 숫자 한 자의 폭은 27 px 쯤이다.
+    assert!((2105.0..=2120.0).contains(&farthest), "{farthest}");
 }
 
 /// 감속해도 길과 차선의 색이 그대로다.

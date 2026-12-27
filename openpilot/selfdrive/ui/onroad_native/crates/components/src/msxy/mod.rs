@@ -28,6 +28,8 @@ const BLUE: Rgba = Rgba::hex(0x4F9DF7);
 const EDGE: f32 = 30.0;
 /// 왼쪽 위와 아래 판의 왼쪽 끝. 기존 자리보다 화면 가장자리에 가깝다
 const LEFT: f32 = 20.0;
+/// 오른쪽 정보와 화면 오른쪽 끝 사이. 왼쪽과 같다
+const RIGHT: f32 = 20.0;
 /// 왼쪽 아래 속도 판의 폭
 const PANEL_WIDTH: f32 = 480.0;
 /// 현재속도의 단위까지 끝나는 높이. 앞차 박스는 이보다 올라가지 않는다
@@ -35,7 +37,7 @@ pub(crate) const SPEED_END: f32 = 290.0;
 
 /// 알림 카드가 놓일 수 있는 양끝. 왼쪽 아래 속도 판과 오른쪽 타이어 그림 사이다.
 pub(crate) fn card_span(ui: &Ui<'_>) -> (f32, f32) {
-    (LEFT + PANEL_WIDTH + 24.0, ui.width() - 296.0)
+    (LEFT + PANEL_WIDTH + 24.0, ui.width() - RIGHT - 246.0)
 }
 
 /// 알림 카드의 바닥.

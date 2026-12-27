@@ -4,7 +4,7 @@ use model::Hud;
 use model::hud::CenterIcon;
 use scene::{Cap, Painter, Point, Rect};
 
-use super::{AMBER, BLUE, DIM, EDGE, GREEN, INK, RED, SUB, marks, plate};
+use super::{AMBER, BLUE, DIM, EDGE, GREEN, INK, RED, RIGHT, SUB, marks, plate};
 use crate::guide::lane_arrow;
 use crate::tokens::color;
 use crate::{Look, Ui, round};
@@ -65,7 +65,7 @@ fn draw_chevrons(p: &mut Painter<'_>, at: Point, side: f32, dx: i32, waits: bool
 /// 차로 안내가 놓이는 자리. 없으면 `None`이다.
 pub(super) fn lanes_place(ui: &Ui<'_>, hud: &Hud) -> Option<Rect> {
     let width = (ui.width() - EDGE * 2.0 - 515.0).min(790.0);
-    let (x, y) = (ui.width() - EDGE - width - 10.0, ui.height() - EDGE - 346.0);
+    let (x, y) = (ui.width() - RIGHT - width, ui.height() - EDGE - 346.0);
     (!hud.lanes.is_empty() && ui.width() >= 1260.0).then_some(Rect::new(x, y, width, 104.0))
 }
 
