@@ -124,7 +124,7 @@ The BSD classifier preserves the annotated area's aspect ratio by padding it to 
 | `1` | Judge using broken/solid marking types |
 | `2` | Judge using marking types, but allow driver steering torque to override a solid-line block |
 
-ATC has no extra one-second wait after detecting a solid line. When a new lane opens on the right, `0` blocks yellow markings but can allow an automatic lane change at a white solid line or a marking of unknown color if other conditions are met. Both `1` and `2` block automatic starts at solid lines. When the marking becomes dashed, ATC still checks the marking and surrounding traffic for about 0.2 seconds.
+ATC has no extra one-second wait after detecting a solid line. When a new lane opens on the right, ATC does not start by itself at a solid line with any value, and `0` also blocks yellow broken lines. You can start the change by steering to the right at a white solid line with `0` or `2`, and at a yellow solid line only with `2`. If the marking type is unknown, ATC can start by itself when the other conditions are met, but after detecting a solid line it waits until a broken line is confirmed. When the marking becomes dashed, ATC still checks the marking and surrounding traffic for about 0.3 seconds.
 
 While ATC waits for a right exit or fork and the vehicle has not decided the type of the right marking yet (undecided for at least 0.3 seconds), you can start the change by steering to the right with any value. Such a marking can turn out to be solid, so look at it before you steer. Nothing starts without steering input, and solid and yellow markings, blind spots, surrounding traffic and the turn-signal check still apply.
 
