@@ -58,8 +58,6 @@ pub struct Hud {
     pub lamps: [u8; 2],
     /// 감속 막대의 폭(px)
     pub decel: f32,
-    /// 조향 표시의 왼쪽 끝과 폭(px)
-    pub steer: (f32, f32),
     /// 왼쪽 위 · 오른쪽 위 · 왼쪽 아래 · 오른쪽 아래
     pub corners: [String; 4],
     pub debug: String,

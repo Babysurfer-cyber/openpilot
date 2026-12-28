@@ -4,13 +4,13 @@ use model::Hud;
 use model::hud::Tires;
 use scene::{Painter, Point, Rect};
 
-use super::{EDGE, INK, RED, SUB, marks};
+use super::{EDGE, INK, RED, RIGHT, SUB, marks};
 use crate::state::DriveState;
 use crate::{Look, Ui};
 
 /// `lanes`는 차로 안내의 자리다. 그 아래에 깔릴 상태 줄은 뺀다.
 pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, lanes: Option<Rect>, p: &mut Painter<'_>) {
-    let x = ui.width() - EDGE - 120.0;
+    let x = ui.width() - RIGHT - 100.0;
     draw_wheel(ui, hud, Point::new(x, EDGE + 109.0), p);
     for (i, (name, value, bad)) in hud.device.iter().enumerate() {
         let y = EDGE + 340.0 + i as f32 * 130.0;

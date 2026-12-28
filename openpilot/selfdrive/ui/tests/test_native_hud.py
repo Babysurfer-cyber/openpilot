@@ -132,6 +132,8 @@ def test_lamps_mirror_the_vehicle(hud, monkeypatch):
   state = NS(leftBlinker=True, rightBlinker=True, lamp=True, aEgo=0.0, steeringAngleDeg=0.0)
   out = hud.make()._border(Messages(carState=state), 0.0)
   assert out['lamps'] == [2, 1] and out['decel'] == 0 and out['corners'] == ['a', 'b', 'branch', 'model']
+  # The steering angle marker belongs to the current screen only.
+  assert set(out) == {'lamps', 'decel', 'corners'}
   assert hud.make()._border(Messages(dead=('carState',), carState=state), 0.0) == {}
 
 

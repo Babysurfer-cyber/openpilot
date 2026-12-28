@@ -61,6 +61,7 @@ fn frame(place: &LeadPlace, decides: bool) -> CarFrame {
         inside: Inside { color: inside, stops },
         ink: Fade { near: T.stroke_bottom, mid: T.stroke_mid, mid_at: 0.55, far: T.stroke_top },
         halo: None,
+        shine: None,
         shadow: shadow(common),
         bottom: Bottom::Plain,
     }

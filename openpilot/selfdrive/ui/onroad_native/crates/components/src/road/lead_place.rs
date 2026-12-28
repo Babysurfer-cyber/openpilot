@@ -264,8 +264,8 @@ mod tests {
     fn the_box_stays_between_text_and_floor() {
         let t = &lead_box::C3;
         let tall = LeadPlace { y: 1000.0, half: 400.0, ..PLACE };
-        let placed = fit_between(tall, 330.0, t.floor, t);
-        assert_eq!((placed.y, placed.top), (t.floor, 330.0));
+        let placed = fit_between(tall, 430.0, t.floor, t);
+        assert_eq!((placed.y, placed.top), (t.floor, 430.0));
         let squeezed = fit_between(LeadPlace { y: 300.0, ..PLACE }, 280.0, t.floor, t);
         assert_eq!(squeezed.top, 300.0 - t.min_height);
     }

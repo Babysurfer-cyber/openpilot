@@ -1,8 +1,8 @@
-use model::hud::{Distance, Mode, RouteBar, SlowObject, Turn, TurnIcon};
+use model::hud::{Distance, Mode, RouteBar, SlowObject, Tires, TrafficLight, Turn, TurnIcon};
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
 use scene::Scene;
 
-use crate::ui::testing::fonts;
+use crate::ui::testing::{fonts, ui};
 use crate::{Frame, Layer, Layers, Screen};
 
 fn distance(number: &str) -> Distance {
@@ -110,6 +110,20 @@ fn a_card_takes_the_place_of_the_lanes() {
     assert!(alerted.glyphs.len() > quiet.glyphs.len() - 3);
 }
 
+/// 오른쪽 정보는 왼쪽 판만큼 화면 끝에 붙고 넘치지 않는다.
+#[test]
+fn the_right_side_keeps_its_margin() {
+    let now = change(|hud| {
+        (hud.lanes, hud.turn, hud.bar) = (Vec::new(), None, None);
+        let values = core::array::from_fn(|_| "36".into());
+        hud.tires = Some(Tires { place: 3, values, ..Tires::default() });
+    });
+    let scene = compose(&now, only(Layer::Hud));
+    let farthest = scene.glyphs.iter().map(|glyph| glyph.x).fold(0.0, f32::max);
+    // 마지막 숫자의 왼쪽 끝이다. 42 px 숫자 한 자의 폭은 27 px 쯤이다.
+    assert!((2105.0..=2120.0).contains(&farthest), "{farthest}");
+}
+
 /// 감속해도 길과 차선의 색이 그대로다.
 #[test]
 fn braking_leaves_the_road_as_it_is() {
@@ -182,4 +196,35 @@ fn the_limit_sign_names_only_a_camera() {
     assert_eq!(letters(100, false), 3);
     assert_eq!(letters(50, false), 2);
     assert_eq!(letters(50, true), 2 + "CAM".len());
+}
+
+/// 초당 20번 이어지는 신호 판단과 그때마다 등에 보이는 것. 0 없음 · 1 빨강 · 2 초록
+fn lit(seen: &str) -> String {
+    let (now, fonts, mut signal) = (UiSnapshot::default(), fonts(), super::Signal::default());
+    let see = |code| TrafficLight { red: code == '1', green: code == '2', ..TrafficLight::default() };
+    let mut shown = |(step, code): (usize, char)| {
+        let ui = ui(&now, Device::C3, 1.0 + step as f64 * 0.05, &fonts);
+        let light = signal.follow(&ui, see(code)).value;
+        if light.red { '1' } else { ['0', '2'][usize::from(light.green)] }
+    };
+    seen.chars().enumerate().map(&mut shown).collect()
+}
+
+/// 신호 판단이 끊기거나 뒤바뀌어도 등은 깜박이지 않는다.
+#[test]
+fn the_signal_does_not_flicker() {
+    // 빨강 사이로 끼는 초록과 빈 칸은 지나친다.
+    assert_eq!(lit("11101100222221100011"), "1".repeat(20));
+    // 초록은 0.4초 이어지면 켜진다.
+    assert_eq!(lit("111122222222222"), "111111111111222");
+    // 놓친 색은 2초 뒤에 꺼진다.
+    let lost = lit(&format!("1{}", "0".repeat(60)));
+    assert_eq!(lost.trim_end_matches('0').len(), 1 + 40);
+}
+
+/// 빨강은 한 번만 보여도 차가 멈추기 시작하므로 등이 늦지 않는다.
+#[test]
+fn a_red_signal_is_never_late() {
+    assert_eq!(lit("0001000"), "0001111");
+    assert_eq!(lit("2221222"), "2221111");
 }
