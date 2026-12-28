@@ -137,7 +137,7 @@ for levels in (3, 4):
             assert!(data.catalog.contains_key("LongTuningKpV"));
             assert_eq!(
                 data.catalog["CruiseGapLevels"],
-                json!({"default": levels, "max": levels, "min": 2, "unit": 1})
+                json!({"default": 3, "max": levels, "min": 2, "unit": 1})
             );
         }
     }

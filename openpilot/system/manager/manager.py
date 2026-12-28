@@ -18,6 +18,7 @@ from openpilot.common.lateral_geometry_params import migrate_lateral_geometry_pa
 from openpilot.common.stopping_params import get_stopping_speed
 from openpilot.common.repo_update import release_boot_lock
 from openpilot.common.text_window import TextWindow
+from openpilot.selfdrive.carrot.cruise_gap import set_start_gap
 from openpilot.system.hardware import HARDWARE
 from openpilot.system.manager.camera_config import configure_wide_camera
 from openpilot.system.manager.helpers import unblock_stdout, write_onroad_params, save_bootlog
@@ -95,6 +96,7 @@ def manager_init() -> UpdateStatus:
 
   get_stopping_speed(params, blocking=True)
   configure_wide_camera(params)
+  set_start_gap(params)
 
   # Create folders needed for msgq
   try:

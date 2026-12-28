@@ -880,7 +880,7 @@ class VCruiseCarrot:
         if not self.CP.openpilotLongitudinalControl:
           gap_levels = longitudinalPersonalityMax
         if self.CP.openpilotLongitudinalControl or CS.pcmCruiseGap == 0 or gap_levels < longitudinalPersonalityMax:
-          personality = next_gap_personality(self.params.get_int('LongitudinalPersonality'), gap_levels)
+          personality = next_gap_personality(self.params.get_int('LongitudinalPersonality'), gap_levels, longitudinalPersonalityMax)
         else:
           personality = int(np.clip(CS.pcmCruiseGap - 1, 0, longitudinalPersonalityMax - 1))
         self.params.put_int_nonblocking('LongitudinalPersonality', personality)

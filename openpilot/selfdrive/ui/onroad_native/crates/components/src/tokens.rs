@@ -2182,8 +2182,12 @@ pub mod radar_target {
     pub struct Tokens {
         pub bar: f32,
         pub bar_alpha: f32,
+        /// 차 밑 막대의 가장 긴 반길이
+        pub bar_max: f32,
         pub bar_mid: f32,
         pub bar_min: f32,
+        /// 차 밑 막대를 맞추는 차 반폭 m
+        pub car_half: f32,
         /// 숫자를 놓는 높이 m
         pub car_height: f32,
         /// 내 차보다 느린 차
@@ -2191,6 +2195,14 @@ pub mod radar_target {
         /// 내 차보다 이만큼 느리면 주의 m/s
         pub closing: f32,
         pub color: Rgba,
+        /// 둘 다 본 차의 막대에서 전방 색만 있는 폭
+        pub core: f32,
+        /// 코너 레이더가 본 차의 막대
+        pub corner: Rgba,
+        /// 둘 다 본 차의 막대에서 코너 색만 남는 자리
+        pub edge: f32,
+        /// 전방 레이더가 본 차의 막대
+        pub front: Rgba,
         pub gap: f32,
         pub halo_alpha: f32,
         pub row_height: f32,
@@ -2204,12 +2216,18 @@ pub mod radar_target {
     pub const C3: Tokens = Tokens {
         bar: 4.0,
         bar_alpha: 0.78,
+        bar_max: 280.0,
         bar_mid: 0.55,
         bar_min: 28.0,
+        car_half: 0.95,
         car_height: 1.75,
         caution: Rgba::hex(0xF5C84C),
         closing: 2.5,
         color: Rgba::hex(0xF7F5F2),
+        core: 0.1,
+        corner: Rgba::hex(0xC7A3FF),
+        edge: 0.6,
+        front: Rgba::hex(0xFFAE42),
         gap: 10.0,
         halo_alpha: 0.36,
         row_height: 62.0,
@@ -2221,12 +2239,18 @@ pub mod radar_target {
     pub const C4: Tokens = Tokens {
         bar: 2.0,
         bar_alpha: 0.78,
+        bar_max: 280.0,
         bar_mid: 0.55,
         bar_min: 10.0,
+        car_half: 0.95,
         car_height: 1.75,
         caution: Rgba::hex(0xF5C84C),
         closing: 2.5,
         color: Rgba::hex(0xF7F5F2),
+        core: 0.1,
+        corner: Rgba::hex(0xC7A3FF),
+        edge: 0.6,
+        front: Rgba::hex(0xFFAE42),
         gap: 4.0,
         halo_alpha: 0.36,
         row_height: 22.0,

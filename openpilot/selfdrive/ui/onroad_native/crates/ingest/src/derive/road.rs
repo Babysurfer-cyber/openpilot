@@ -88,12 +88,12 @@ pub(super) fn radar_lead(frame: &Frame, car: &LeadCar) -> Option<Lead> {
     })
 }
 
-/// `onroad/model_renderer.py` `_draw_radar_info`. 표시 단계가 0 이면 셈하지 않는다.
+/// `onroad/model_renderer.py` `_draw_radar_info`. 0 단계도 차 밑 막대로 보여준다.
 pub(crate) fn radar_targets(out: &mut ArrayVec<RadarTarget, 48>, frame: &Frame) {
     let level = frame.inputs.files.settings.show_radar_info;
     out.clear();
     let usable = |service| frame.link.valid(service) && frame.this_drive(service);
-    if level <= 0 || !usable(S::RadarState) || !usable(S::ModelV2) {
+    if !usable(S::RadarState) || !usable(S::ModelV2) {
         return;
     }
     if level >= DISPLAY_POINTS_LEVEL && frame.msg.tracks.has_display_points {
@@ -107,6 +107,7 @@ pub(crate) fn radar_targets(out: &mut ArrayVec<RadarTarget, 48>, frame: &Frame) 
             speed: car.speed?,
             lateral_speed: car.lateral_speed?,
             corner: car.corner,
+            both: car.corner && car.front_seen,
         })
     }));
 }
@@ -136,6 +137,7 @@ fn display_points(out: &mut ArrayVec<RadarTarget, 48>, frame: &Frame) {
             speed: point.speed,
             lateral_speed: point.lateral_speed,
             corner: false,
+            both: false,
         });
     }
 }

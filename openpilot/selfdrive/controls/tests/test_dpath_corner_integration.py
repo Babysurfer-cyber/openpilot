@@ -8,6 +8,7 @@ from openpilot.cereal import car, log
 from opendbc.car.hyundai.values import HyundaiExtFlags, HyundaiFlags
 from openpilot.selfdrive.carrot.radar import radard_dpath as runtime
 from openpilot.selfdrive.carrot.radar_motion.controller import DPathRadarOutput
+from openpilot.selfdrive.carrot.radar_motion.front_seen import FrontRadarSeen
 from openpilot.selfdrive.carrot.tests.test_radar_motion_predictor import model_with_lead
 
 
@@ -138,6 +139,47 @@ def test_original_cut_in_reaches_low_speed_auxiliary_lead_and_source_message(par
   assert saw_risk
   with log.RadarState.from_bytes(result.to_bytes()) as decoded:
     assert str(decoded.leadTwo.radarSource) == source
+
+
+@pytest.mark.parametrize("source", ("corner180", "corner235"))
+def test_a_corner_car_the_front_radar_sees_too_is_marked_for_the_screen(params, source):
+  radar = runtime.DPathRadarD(car_params(source))
+
+  def seen(index, front, corner=True):
+    sm = FakeSm(model_with_lead(60.0, 0.0, 12.0), time_s=10.0 + index * 0.05)
+    points = [radar_point(1005, 25.0, 3.5, source=source)] if corner else []
+    points += [radar_point(49, 25.2, 3.4)] if front else []
+    radar.update(sm, car.RadarData.new_message(points=points))
+    with log.RadarState.from_bytes(radar.radar_state.to_bytes()) as state:
+      return [(str(c.radarSource), c.frontRadarSeen) for cars in (state.leadsLeft, state.leadsCenter, state.leadsRight) for c in cars]
+
+  assert seen(0, front=False) == [(source, False)]
+  assert seen(1, front=True) == [(source, True)]
+  # A short miss does not change the colour on the screen; a lasting one does.
+  assert seen(2, front=False) == [(source, True)]
+  assert [seen(i, front=False) for i in range(3, 13)][-1] == [(source, False)]
+
+
+def test_a_front_radar_car_is_never_marked(params):
+  params["EnableCornerRadar"] = 0
+  radar = runtime.DPathRadarD(car_params())
+  sm = FakeSm(model_with_lead(60.0, 0.0, 12.0))
+  radar.update(sm, car.RadarData.new_message(points=[radar_point(49, 25.0, 3.5)]))
+  cars = [*radar.radar_state.leadsLeft, *radar.radar_state.leadsCenter, *radar.radar_state.leadsRight]
+  assert [(str(c.radarSource), c.frontRadarSeen) for c in cars] == [("frontRadar", False)]
+
+
+def test_front_radar_seen_forgets_old_and_out_of_order_times():
+  memory = FrontRadarSeen()
+  track = ("corner235", 1005)
+  memory.update(10.0, [track])
+  memory.update(10.4, [])
+  assert track in memory
+  memory.update(10.6, [])
+  assert track not in memory
+  memory.update(20.0, [track])
+  memory.update(5.0, [])  # the clock went back (log replay)
+  assert track not in memory
 
 
 def test_native_front_state_supports_stationary_position_evidence_in_production(params):

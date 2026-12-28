@@ -82,6 +82,36 @@
   1 s after its last press (InputGuard in carrot/bluetooth/model.py). The fastest
   five wheel-button presses of 179 logged minutes took 1.5 s.
 
+- 2026-12-28: Owner request: the gap button uses three gaps, 4, 3 and 2; gap 1 is
+  not used (CruiseGapLevels 3 on the EV6, set once by the Ev6ThreeGapsMigrated
+  marker; 4 brings gap 1 back). The device starts with gap 3 (set_start_gap in
+  manager_init); an ignition cycle keeps the last gap. An automatic gap 4 at
+  motorway entry was withdrawn the same day; do not add it.
+
+- 2026-12-28: Owner decision: a right ATC change without steering torque needs a time
+  gap of 0.6 s at our own speed (17 m at 100 km/h) to the car ahead in the target
+  lane, now or within 4 s, so a closer car that pulls away fast enough does not hold
+  it (atc_admission.right_time_gap_clear, |dPath| up to 5.4 m). A car at our speed 6 to
+  16 m ahead passed every other check. It also covers the start with an unknown line
+  type. Torque, left ATC, one-touch and the overtake are unchanged. carrot-wip's own
+  minimum gap (0.3 s, 6 to 12 m) covered 3 % of those cases; do not replace this by it.
+
+- 2026-12-28: Owner request: a device value that turns red is shown for its first 10 s
+  also while the driver hid the device column (ShowDeviceState 0), only the value at
+  fault, on both driving screens (ui/onroad/device_info.py, HudRenderer.device_rows).
+  Red: CPU over 80 C, DISK and MEM over 85 % used, VOLT below 11.8 V for 5 s without a
+  break. It counts as a new problem only after more than 60 s of normal values, so one
+  moving around its limit does not come up again and again.
+
+- 2026-12-28: Owner request: ShowRadarInfo 0 is not "hide" any more. It puts only the bar of
+  level 1 on the road under each driving car, on both driving screens: orange front radar,
+  violet corner radar, orange blending into violet ends when both radars see the car. Same
+  bar graphic (thickness, fade, glow) as under the speed numbers, but as wide as the car on
+  the screen (1.9 m, so longer when closer; at least 56 px, at most 560 px). RadarD lists a car both radars
+  see as a corner car, so radarState LeadData.frontRadarSeen tells the difference; it comes
+  from RadarD's own front/corner pairs, held 0.5 s, and is for the screen only
+  (radar_motion/front_seen.py, ui/onroad/radar_bar.py, onroad_native road/radar_target.rs).
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is

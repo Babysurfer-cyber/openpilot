@@ -796,6 +796,7 @@ struct RadarState @0x9a185389d6fdd05f {
     cutOutConfidence @19 :Float32; # confirmed/ramped future headway relief, 0..1
     # ms-xy fields, appended after carrot-wip ordinals.
     radarSource @20 :Car.RadarData.RadarPoint.RadarSource;
+    frontRadarSeen @21 :Bool;      # screen only: the front radar sees this corner radar car too
   }
 
   deprecated :group {

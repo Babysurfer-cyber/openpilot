@@ -5,6 +5,7 @@ import numpy as np
 
 from openpilot.selfdrive.ui.onroad.desire_draw import DesireIcons
 from openpilot.selfdrive.ui.onroad.path_geometry import project_path, sample_path
+from openpilot.selfdrive.ui.onroad.radar_bar import draw_radar_bars
 from openpilot.selfdrive.ui.onroad.slow_object_mark import draw_slow_object
 from openpilot.selfdrive.ui.render_diagnostics import RenderDiagnostics
 import pyray as rl
@@ -1094,6 +1095,7 @@ class ModelRenderer(Widget):
 
   def _draw_radar_info_carrot(self, sm):
     if self._carrot_show_radar_info <= 0:
+      draw_radar_bars(self, sm, corner_radar_source)
       return
     if not sm.valid['radarState'] or not sm.valid['modelV2']:
       return

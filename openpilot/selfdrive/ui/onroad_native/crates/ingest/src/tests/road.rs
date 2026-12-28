@@ -151,8 +151,30 @@ fn display_points_replace_the_grouped_cars() {
     assert!(bench.after(150_000_000).road.radar.is_empty(), "오래된 점은 지운다");
     tracks(&mut bench, &[1, 1]);
     assert!(bench.next().road.radar.is_empty(), "번호가 겹치면 전부 버린다");
+}
+
+#[test]
+fn level_zero_still_tells_which_radar_sees_a_car() {
+    let mut bench = Bench::driving();
+    model(&mut bench, |_| {});
     bench.builder.inputs_mut().files.settings.show_radar_info = 0;
-    assert!(bench.next().road.radar.is_empty());
+    bench.send(Service::RadarState, |e| {
+        let mut cars = e.init_radar_state().init_leads_left(4);
+        let kinds = [
+            RadarSource::FrontRadar,
+            RadarSource::Corner235,
+            RadarSource::Corner180,
+            RadarSource::FrontRadar,
+        ];
+        for (i, source) in kinds.into_iter().enumerate() {
+            let mut car = cars.reborrow().get(i as u32);
+            car.set_d_rel(20.0 + i as f32);
+            car.set_radar_source(source);
+            car.set_front_radar_seen(i >= 2);
+        }
+    });
+    let seen: Vec<_> = bench.next().road.radar.iter().map(|car| (car.corner, car.both)).collect();
+    assert_eq!(seen, [(false, false), (true, false), (true, true), (false, false)]);
 }
 
 #[test]

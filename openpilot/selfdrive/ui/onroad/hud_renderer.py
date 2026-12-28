@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, navi_signal_hud
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import atc_mode_background_yellow
 from openpilot.selfdrive.ui.carrot_hud.remote_battery import CRITICAL, LOW, RemoteBattery
 from openpilot.selfdrive.ui.carrot_hud.signal_display import SignalDisplayReader
+from openpilot.selfdrive.ui.onroad import device_info
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
 from openpilot.selfdrive.ui.onroad.traffic_event_draw import TrafficEventHud
 from openpilot.selfdrive.ui.onroad.turn_info_hud import TurnInfoHud, korean_ui
@@ -232,6 +233,8 @@ class HudRenderer(Widget):
     self._voltage = 0.0
     self._device_info_loaded = False
     self._device_info_recv_frames = (-1, -1)
+    self._device_notice = device_info.DeviceNotice()
+    self._low_voltage = device_info.LowVoltage()
     self._cpu_temp_text = "0°C"
     self._memory_usage_text = "0%"
     self._disk_usage_text = "100%"
@@ -577,6 +580,16 @@ class HudRenderer(Widget):
     self._voltage_text = f"{self._voltage:.1f}V"
     self._device_info_loaded = loaded
 
+  def device_rows(self, now: float) -> list[tuple[str, str, bool]]:
+    """Name, value and at fault (red) of the device column; hidden, only a new problem (device_info.py)."""
+    # Before the first deviceState the free space reads 0 %.
+    disk_full = self._device_info_recv_frames[0] > 0 and self._free_space < device_info.DISK_FREE_LIMIT
+    rows = [("CPU", self._cpu_temp_text, self._cpu_temp > device_info.CPU_LIMIT_C), ("DISK", self._disk_usage_text, disk_full),
+            ("MEM", self._memory_usage_text, self._memory_usage > device_info.MEMORY_LIMIT),
+            ("VOLT", self._voltage_text, self._low_voltage.update(self._voltage, now))]
+    new = [row for row in rows if self._device_notice.update(row[0], row[2], now)]
+    return rows if self._show_device_state > 0 else new
+
   def _update_carrot_debug_text(self, sm) -> None:
     """ms-xy carrot_man_debug: model desire log and carrotMan speed/turn/camera values (ShowDebugUI >= 2)."""
     if getattr(self, "_show_debug_ui", 0) <= 1:
@@ -895,21 +908,13 @@ class HudRenderer(Widget):
     self._text(str(disp_speed) if disp_speed > 0 else "-", dx, dy, 40, rl.WHITE)
 
   def _draw_carrot_device_state(self, rect: rl.Rectangle):
-    if self._show_device_state <= 0:
-      return
     dx = rect.x + rect.width - 120
     dy = rect.y + 340
     label_y_gap = 65
     step_y = 130
-    rows = (
-      ("CPU", self._cpu_temp_text, MSXY.RED if self._cpu_temp > 80 else rl.WHITE),
-      ("DISK", self._disk_usage_text, rl.WHITE),
-      ("MEM", self._memory_usage_text, MSXY.RED if self._memory_usage > 85 else rl.WHITE),
-      ("VOLT", self._voltage_text, rl.WHITE),
-    )
-    for label, value, color in rows:
+    for label, value, bad in self.device_rows(time.monotonic()):
       self._text(label, dx, dy - label_y_gap, 40, rl.WHITE, border=0.0)
-      self._text(value, dx, dy, 60, color, border=0.0)
+      self._text(value, dx, dy, 60, MSXY.RED if bad else rl.WHITE, border=0.0)
       dy += step_y
 
   def _draw_lfa_icon(self, rect: rl.Rectangle, snap: PanelSnapshot) -> None:

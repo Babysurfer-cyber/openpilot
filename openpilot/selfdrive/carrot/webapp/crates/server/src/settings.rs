@@ -114,7 +114,6 @@ impl Definition {
         let mut spec = self.spec.clone();
         if self.name == "CruiseGapLevels" {
             spec.max = Some(levels.into());
-            spec.default = SettingValue::Number(levels.into());
             if let Some(options) = &mut spec.options {
                 for list in [&mut options.ko, &mut options.en, &mut options.zh] {
                     list.truncate(usize::from(levels - 1));

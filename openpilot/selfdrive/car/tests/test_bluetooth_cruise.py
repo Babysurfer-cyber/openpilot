@@ -220,6 +220,14 @@ def test_gap_and_lfa_buttons_match_the_wheel_buttons(monkeypatch):
   assert drive.helper._atc_toggle_enabled is not toggled
 
 
+def test_three_gaps_are_4_3_and_2(monkeypatch):
+  for source in ("wheel", "remote"):
+    drive = Drive(monkeypatch, CruiseGapLevels=3, LongitudinalPersonality=2)
+    for expected in (1, 3, 2, 1):
+      drive.wheel(ButtonType.gapAdjustCruise) if source == "wheel" else drive.press("gapAdjustCruise")
+      assert MemoryParams.values["LongitudinalPersonality"] == expected
+
+
 def test_carrot_cruise_button_toggles_and_restores_the_set_speed(monkeypatch):
   drive = Drive(monkeypatch, speed=60, set_speed=90)
   drive.press("carrotCruise")
