@@ -55,6 +55,11 @@ from openpilot.selfdrive.carrot.radar_motion.primary import (
   vision_lead_from_model,
   vision_only_lead_allowed,
 )
+from openpilot.selfdrive.carrot.radar_motion.slower_lead import (
+  SlowerSecondLeadTracker,
+  is_slower_second_lead,
+  second_lead_released,
+)
 from openpilot.selfdrive.carrot.radar_motion.trajectory_cutin import (
   TrajectoryCutInDetector,
 )
@@ -561,6 +566,7 @@ class DPathRadarController:
     self.front_radar_seen = FrontRadarSeen()
     self.lead_two_tracker = DPathLeadTwoTracker()
     self.stationary_shadow_tracker = DPathStationaryShadowTracker()
+    self.slower_lead_tracker = SlowerSecondLeadTracker()
     self.stopping_lane_corner_tracker = StoppingLaneCornerTracker()
     self.in_lane_corner_tracker = InLaneCornerTracker()
     self.stationary_primary_handoff_tracker = (
@@ -906,6 +912,7 @@ class DPathRadarController:
       self._reset_motion_pipeline()
       self.lead_two_tracker.reset()
       self.stationary_shadow_tracker.reset()
+      self.slower_lead_tracker.reset()
       self.stopping_lane_corner_tracker.reset()
       self.in_lane_corner_tracker.reset()
       self.stationary_primary_handoff_tracker.reset()
@@ -1024,6 +1031,7 @@ class DPathRadarController:
       self.scc_primary_fallback_matcher.reset()
       self.lead_two_tracker.reset()
       self.stationary_shadow_tracker.reset()
+      self.slower_lead_tracker.reset()
       self.stationary_primary_handoff_tracker.reset()
       self.scc_lead_two_tracker.reset()
       self.primary_cut_out_predictor = RadarMotionPredictor(cut_out_only=True)
@@ -1378,8 +1386,32 @@ class DPathRadarController:
       )
     ):
       candidates.append(stationary_primary_handoff)
+    if self.lead_two_tracker.active_shadow and any(
+      point.source == "frontRadar"
+      and (point.source, point.track_id, 0) == active_identity
+      and second_lead_released(
+        point,
+        project_to_model_path(path, point.d_rel, point.y_rel).d_path,
+        lead_one,
+      )
+      for point in points
+    ):
+      self.lead_two_tracker.reset()
+      active_identity = None
     stationary_shadow_inputs = []
+    slower_lead_inputs = []
     for point, _, projection in front_scoped_motion_points:
+      if is_slower_second_lead(point, projection.d_path, lead_one):
+        slower_lead_inputs.append(DPathLeadCandidate(
+          lead=self._lead_from_radar_point(
+            point, projection.d_path, 0.03, primary_cut_out_probability,
+          ),
+          source=point.source,
+          track_id=point.track_id,
+          continuity_id=0,
+          retainable=True,
+          confirmed_cutin=False,
+        ))
       identity = (point.source, point.track_id, 0)
       retained_stationary_shadow = active_identity == identity
       corner_supported = stationary_shadow_corner_supported(
@@ -1424,6 +1456,16 @@ class DPathRadarController:
       )
     ):
       candidates.append(stationary_shadow)
+    slower_lead = self.slower_lead_tracker.update(time_s, slower_lead_inputs)
+    if (
+      slower_lead is not None
+      and slower_lead.track_id != primary_track_id
+      and not any(
+        candidate.identity == slower_lead.identity
+        for candidate in candidates
+      )
+    ):
+      candidates.append(slower_lead)
     if (
       active_identity is not None
       and not any(candidate.identity == active_identity for candidate in candidates)

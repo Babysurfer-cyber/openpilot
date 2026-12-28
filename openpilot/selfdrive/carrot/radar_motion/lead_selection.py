@@ -504,6 +504,11 @@ class DPathLeadTwoTracker:
     self._last_lead = None
     self._last_time_s = None
 
+  @property
+  def active_shadow(self) -> bool:
+    """leadTwo is an object beyond the lead, not a cut-in."""
+    return self.active_identity is not None and self._active_stationary_shadow
+
   def _position_continuous(
     self,
     time_s: float,

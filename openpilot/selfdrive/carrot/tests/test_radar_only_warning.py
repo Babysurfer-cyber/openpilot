@@ -91,6 +91,29 @@ def test_rejects_uncorroborated_or_unsupported_alerts(change):
                         enabled=change != 'disabled', selected_lead=change == 'selected')
 
 
+def ev6_alerts(range_gap=0., lateral_gap=0., extra=()):
+  """The EV6 front radar (0x210) sends no object state, and its corner radar reads another range."""
+  d = RadarOnlyWarning()
+  fired = []
+  for i in range(20):
+    t = i*.05
+    model, (f, c) = scene(t)
+    f, c = replace(f, radar_track_state=0), replace(c, d_rel=c.d_rel-range_gap, y_rel=c.y_rel+lateral_gap)
+    if d.update(t, 15., model, (f, c, *(change(f, c) for change in extra)), enabled=True):
+      fired.append(t)
+  return fired
+
+
+@pytest.mark.parametrize('range_gap,lateral_gap,expected', ((0., 0., 1), (6., 0., 1), (6., 1., 1), (13., 0., 0), (0., 1.3, 0)))
+def test_ev6_radars_without_an_object_state_can_warn(range_gap, lateral_gap, expected):
+  assert len(ev6_alerts(range_gap, lateral_gap)) == expected
+
+
+def test_ev6_second_return_of_the_same_object_does_not_stop_the_warning():
+  assert ev6_alerts(extra=(lambda f, c: replace(c, track_id=77, d_rel=c.d_rel+4.),
+                           lambda f, c: replace(f, track_id=78, d_rel=f.d_rel+5.))) == [.5]
+
+
 def test_id_changes_and_short_dropouts_do_not_repeat_alarm():
   d = RadarOnlyWarning()
   fired = []

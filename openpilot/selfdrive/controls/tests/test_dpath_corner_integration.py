@@ -215,6 +215,52 @@ def test_a_stopped_return_needs_both_radars_and_a_leaving_lead(params, change):
   assert set(drive_up_to_a_stopped_car(runtime.DPathRadarD(car_params("corner180")), **change)) == {None}
 
 
+def drive_behind_a_lead_with_a_slower_car_ahead(radar, *, speed=10.0, gap=24.0, lateral=0.1, state=0, frames=20, slow_down=0.0):
+  """The lead (30 m, 20 m/s) keeps its lane; the car ahead of it drives at `speed`. No corner radar return."""
+  v_ego, ahead, lead_speed, published = 20.0, 30.0 + gap, 20.0, []
+  for index in range(frames):
+    lead_speed = max(20.0 - slow_down * 0.05 * index, 0.0)
+    ahead += (speed - v_ego) * 0.05
+    offset = lateral(index) if callable(lateral) else lateral
+    sm = FakeSm(model_with_lead(30.0, 0.0, lead_speed), time_s=10.0 + index * 0.05, v_ego=v_ego)
+    radar.update(sm, car.RadarData.new_message(points=[
+      radar_point(10, 30.0, 0.0, speed=lead_speed - v_ego, state=0, v_ego=v_ego),
+      radar_point(40, ahead, offset, speed=speed - v_ego, state=state, v_ego=v_ego)]))
+    assert radar.radar_state_valid and radar.radar_state.leadOne.radarTrackId == 10
+    published.append(radar.radar_state.leadTwo.radarTrackId if radar.radar_state.leadTwo.status else None)
+  return published
+
+
+def test_a_much_slower_car_ahead_of_the_lead_is_lead_two(params):
+  radar = runtime.DPathRadarD(car_params("corner180"))
+  published = drive_behind_a_lead_with_a_slower_car_ahead(radar)
+  first = published.index(40)
+  assert first in range(5, 9)  # 0.25 s of the same track
+  assert set(published[:first]) == {None} and set(published[first:]) == {40}
+  lead_two = radar.radar_state.leadTwo
+  assert lead_two.vLead == pytest.approx(10.0, abs=0.1) and not radar.radar_state.leadsCutIn
+
+
+@pytest.mark.parametrize("change", (
+  {"speed": 20.0 - 14.0 / 3.6},  # less than 15 km/h slower
+  {"speed": 14.0, "gap": 49.0},  # slower, but the lead itself still asks for more slowing
+  {"lateral": 1.0},              # beside the lane centre
+  {"state": 1},                  # tentative
+  {"speed": 2.5},                # 3 m/s or less: only the stopped-car rule with its corner radar check
+  {"speed": -10.0},              # oncoming
+))
+def test_other_cars_ahead_of_the_lead_stay_out_of_lead_two(params, change):
+  assert set(drive_behind_a_lead_with_a_slower_car_ahead(runtime.DPathRadarD(car_params("corner180")), **change)) == {None}
+
+
+def test_the_slower_car_is_let_go_when_it_leaves_the_lane_or_the_lead_is_as_slow(params):
+  leaves = drive_behind_a_lead_with_a_slower_car_ahead(
+    runtime.DPathRadarD(car_params("corner180")), lateral=lambda index: 0.1 + max(0, index - 10) * 0.15, frames=30)
+  assert 40 in leaves and leaves[-5:] == [None] * 5
+  brakes = drive_behind_a_lead_with_a_slower_car_ahead(runtime.DPathRadarD(car_params("corner180")), slow_down=9.0, frames=30)
+  assert 40 in brakes and brakes[-3:] == [None] * 3
+
+
 def test_native_front_state_supports_stationary_position_evidence_in_production(params):
   params["EnableRadarTracks"] = 2
   radar = runtime.DPathRadarD(car_params())
