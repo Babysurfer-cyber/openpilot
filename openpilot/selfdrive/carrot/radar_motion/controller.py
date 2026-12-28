@@ -56,6 +56,7 @@ from openpilot.selfdrive.carrot.radar_motion.primary import (
   vision_only_lead_allowed,
 )
 from openpilot.selfdrive.carrot.radar_motion.slower_lead import (
+  SECOND_LEAD_MIN_V_EGO_MPS,
   SlowerSecondLeadTracker,
   is_slower_second_lead,
   second_lead_released,
@@ -1446,8 +1447,10 @@ class DPathRadarController:
       primary_cut_out_probability,
       stationary_shadow_inputs,
     )
+    second_lead_allowed = v_ego >= SECOND_LEAD_MIN_V_EGO_MPS
     if (
       stationary_shadow is not None
+      and second_lead_allowed
       and stationary_shadow.confirmed_stationary_shadow
       and stationary_shadow.track_id != primary_track_id
       and not any(
@@ -1459,6 +1462,7 @@ class DPathRadarController:
     slower_lead = self.slower_lead_tracker.update(time_s, slower_lead_inputs)
     if (
       slower_lead is not None
+      and second_lead_allowed
       and slower_lead.track_id != primary_track_id
       and not any(
         candidate.identity == slower_lead.identity

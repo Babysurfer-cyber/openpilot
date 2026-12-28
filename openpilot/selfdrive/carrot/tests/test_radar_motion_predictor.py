@@ -2521,21 +2521,21 @@ def test_controller_confirms_stationary_shadow_behind_cutting_out_lead(monkeypat
   for index in range(12):
     corner = (
       Point(
-        1053, 66.0 - index * 0.8, 0.4,
-        v_rel=-15.0, v_lead=1.0, source="corner235",
+        1053, 66.0 - index * 0.85, 0.4,
+        v_rel=-16.0, v_lead=1.0, source="corner235",
       ),
     ) if index <= 6 else ()
     output = controller.update(
       time_s=index * 0.05,
-      v_ego=16.0,
+      v_ego=17.0,
       radar_points=(
         Point(
-          44, 50.0, -1.0, v_rel=-6.0, v_lead=10.0,
+          44, 50.0, -1.0, v_rel=-7.0, v_lead=10.0,
           trackState=2,
         ),
         Point(
-          53, 60.0 - index * 0.8, 0.0,
-          v_rel=-16.0, v_lead=0.0, trackState=2,
+          53, 60.0 - index * 0.85, 0.0,
+          v_rel=-17.0, v_lead=0.0, trackState=2,
         ),
       ) + corner,
       model=model_with_lead(50.0, -1.0, 10.0, probability=0.99),
@@ -2570,15 +2570,15 @@ def test_controller_rejects_front_only_stationary_shadow(monkeypatch: pytest.Mon
   for index in range(8):
     output = controller.update(
       time_s=index * 0.05,
-      v_ego=16.0,
+      v_ego=17.0,
       radar_points=(
         Point(
-          44, 50.0, -1.0, v_rel=-6.0, v_lead=10.0,
+          44, 50.0, -1.0, v_rel=-7.0, v_lead=10.0,
           trackState=2,
         ),
         Point(
-          53, 60.0 - index * 0.8, 0.0,
-          v_rel=-16.0, v_lead=0.0, trackState=2,
+          53, 60.0 - index * 0.85, 0.0,
+          v_rel=-17.0, v_lead=0.0, trackState=2,
         ),
       ),
       model=model_with_lead(50.0, -1.0, 10.0, probability=0.99),
@@ -2772,15 +2772,15 @@ def test_controller_rejects_unconfirmed_stationary_shadow(
   for index in range(8):
     output = controller.update(
       time_s=index * 0.05,
-      v_ego=16.0,
+      v_ego=17.0,
       radar_points=(
         Point(
-          44, 50.0, -1.0, v_rel=-6.0, v_lead=10.0,
+          44, 50.0, -1.0, v_rel=-7.0, v_lead=10.0,
           trackState=2,
         ),
         Point(
-          53, 60.0 - index * 0.8, 0.0,
-          v_rel=-16.0, v_lead=0.0, trackState=track_state,
+          53, 60.0 - index * 0.85, 0.0,
+          v_rel=-17.0, v_lead=0.0, trackState=track_state,
         ),
       ),
       model=model_with_lead(50.0, -1.0, 10.0, probability=0.99),

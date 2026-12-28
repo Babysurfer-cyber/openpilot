@@ -182,12 +182,12 @@ def test_front_radar_seen_forgets_old_and_out_of_order_times():
   assert track not in memory
 
 
-def drive_up_to_a_stopped_car(radar, *, state=0, corner=True, leaves=True, frames=20):
-  """The lead (30 m ahead, 14 m/s) pulls out to the left; a stopped car stands in the lane 62 m ahead."""
-  v_ego, published = 15.0, []
+def drive_up_to_a_stopped_car(radar, *, state=0, corner=True, leaves=True, v_ego=18.0, frames=20):
+  """The lead (30 m ahead, 1 m/s slower than us) pulls out to the left; a stopped car stands in the lane 62 m ahead."""
+  published = []
   for index in range(frames):
     lateral, ahead = (0.06 * index if leaves else 0.0), 62.0 - v_ego * 0.05 * index
-    sm = FakeSm(model_with_lead(30.0, lateral, 14.0), time_s=10.0 + index * 0.05, v_ego=v_ego)
+    sm = FakeSm(model_with_lead(30.0, lateral, v_ego - 1.0), time_s=10.0 + index * 0.05, v_ego=v_ego)
     points = [radar_point(10, 30.0, lateral, speed=-1.0, lateral_speed=1.2 if leaves else 0.0, state=0, v_ego=v_ego),
               radar_point(40, ahead, 0.1, speed=-v_ego, state=state, v_ego=v_ego)]
     if corner:
@@ -209,16 +209,18 @@ def test_a_stopped_car_behind_a_leaving_lead_is_lead_two_on_the_ev6_radar(params
   assert not radar.radar_state.leadsCutIn
 
 
-@pytest.mark.parametrize("change", ({"state": 1}, {"corner": False}, {"leaves": False}))
-def test_a_stopped_return_needs_both_radars_and_a_leaving_lead(params, change):
-  # Tentative in the front radar, seen by the front radar alone, or the lead keeps its lane.
+@pytest.mark.parametrize("change", ({"state": 1}, {"corner": False}, {"leaves": False}, {"v_ego": 59.0 / 3.6}))
+def test_a_stopped_return_needs_both_radars_a_leaving_lead_and_our_speed(params, change):
+  # Tentative in the front radar, seen by the front radar alone, the lead keeps its lane, or we drive below 60 km/h.
   assert set(drive_up_to_a_stopped_car(runtime.DPathRadarD(car_params("corner180")), **change)) == {None}
 
 
-def drive_behind_a_lead_with_a_slower_car_ahead(radar, *, speed=10.0, gap=24.0, lateral=0.1, state=0, frames=20, slow_down=0.0):
+def drive_behind_a_lead_with_a_slower_car_ahead(radar, *, speed=10.0, gap=24.0, lateral=0.1, state=0, frames=20, slow_down=0.0,
+                                                    ego=lambda index: 20.0):
   """The lead (30 m, 20 m/s) keeps its lane; the car ahead of it drives at `speed`. No corner radar return."""
-  v_ego, ahead, lead_speed, published = 20.0, 30.0 + gap, 20.0, []
+  ahead, lead_speed, published = 30.0 + gap, 20.0, []
   for index in range(frames):
+    v_ego = ego(index)
     lead_speed = max(20.0 - slow_down * 0.05 * index, 0.0)
     ahead += (speed - v_ego) * 0.05
     offset = lateral(index) if callable(lateral) else lateral
@@ -249,9 +251,34 @@ def test_a_much_slower_car_ahead_of_the_lead_is_lead_two(params, slower_kph):
   {"state": 1},                  # tentative
   {"speed": 2.5},                # 3 m/s or less: only the stopped-car rule with its corner radar check
   {"speed": -10.0},              # oncoming
+  {"ego": lambda index: 59.0 / 3.6},  # we drive below 60 km/h
 ))
 def test_other_cars_ahead_of_the_lead_stay_out_of_lead_two(params, change):
   assert set(drive_behind_a_lead_with_a_slower_car_ahead(runtime.DPathRadarD(car_params("corner180")), **change)) == {None}
+
+
+def test_a_car_beyond_the_lead_is_new_only_from_60_kph_and_stays_when_we_slow_for_it(params):
+  taken = drive_behind_a_lead_with_a_slower_car_ahead(
+    runtime.DPathRadarD(car_params("corner180")), ego=lambda index: (62.0 - max(0, index - 6) * 0.5) / 3.6, frames=30)
+  assert taken[7:] == [40] * 23  # 50.5 km/h at the end
+  faster = drive_behind_a_lead_with_a_slower_car_ahead(
+    runtime.DPathRadarD(car_params("corner180")), ego=lambda index: (55.2 + index * 0.5) / 3.6, frames=20)
+  assert faster == [None] * 10 + [40] * 10
+
+
+def test_a_held_stopped_car_stays_when_we_slow_below_60_kph(params):
+  radar, ahead, published = runtime.DPathRadarD(car_params("corner180")), 62.0, []
+  for index in range(24):
+    v_ego = (64.0 - max(0, index - 10) * 0.7) / 3.6
+    ahead -= v_ego * 0.05
+    lateral = min(1.2, 0.06 * index)
+    radar.update(FakeSm(model_with_lead(30.0, lateral, 16.0), time_s=10.0 + index * 0.05, v_ego=v_ego), car.RadarData.new_message(points=[
+      radar_point(10, 30.0, lateral, speed=16.0 - v_ego, lateral_speed=1.2 if index < 20 else 0.0, state=0, v_ego=v_ego),
+      radar_point(40, ahead, 0.1, speed=-v_ego, state=0, v_ego=v_ego),
+      radar_point(1005, ahead + 1.0, 0.3, source="corner180", speed=-v_ego, state=0, v_ego=v_ego)]))
+    published.append(radar.radar_state.leadTwo.radarTrackId if radar.radar_state.leadTwo.status else None)
+  assert v_ego < 60.0 / 3.6
+  assert 40 in published and set(published[published.index(40):]) == {40}
 
 
 def test_the_slower_car_is_let_go_when_it_leaves_the_lane_or_the_lead_is_as_slow(params):

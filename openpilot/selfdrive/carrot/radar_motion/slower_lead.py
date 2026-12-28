@@ -21,6 +21,9 @@ from openpilot.selfdrive.carrot.radar_motion.lead_selection import (
 )
 from openpilot.selfdrive.carrot.radar_motion.primary import RadarPointSnapshot
 
+# Owner's number, for every car beyond the lead, stopped or slower. Only a new one needs it: a car we already slow
+# for stays when that slowing takes us below this speed.
+SECOND_LEAD_MIN_V_EGO_MPS = 60.0 / 3.6
 SLOWER_LEAD_MIN_SPEED_DELTA_MPS = 20.0 / 3.6  # owner's number
 SLOWER_LEAD_MIN_VLEAD_MPS = 3.0  # the corner radar limit of the stationary shadow
 SLOWER_LEAD_RELEASE_DPATH_M = 1.25
