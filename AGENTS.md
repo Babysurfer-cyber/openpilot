@@ -64,6 +64,15 @@
   the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-28: Owner request for the modern driving screen only: the traffic light
+  of the speed panel does not flicker (msxy panel.rs Signal, tokens
+  traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is
+  accepted at once, not after carrot-wip's 0.15 s: one red frame of the plan
+  already starts a stop, and with 0.15 s the lamp came late or stayed green in 15
+  of 74 stops of 96 logged minutes. Colour changes there fell from 9.3 to 3.5 a
+  minute. Display only: longitudinalPlan.trafficState and the current screen are
+  unchanged.
+
 - 2026-12-27: Owner request: the modern driving screen shows carrot-wip's cut-in
   animation (road/cut_in.rs, drawing unchanged). Its only trigger there, the
   model's lead 2 s ahead, came 5 times in 62 logged minutes with the SC model, for

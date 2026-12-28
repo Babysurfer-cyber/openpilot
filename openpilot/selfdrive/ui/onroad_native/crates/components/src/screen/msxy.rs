@@ -14,6 +14,7 @@ pub(super) struct Parts {
     state_glow: drive::state_glow::StateGlow,
     side_light: safety::side_light::SideLight,
     plot: status::plot::Plot,
+    signal: msxy::Signal,
 }
 
 /// 도로 위 그림 가운데 쓰지 않는 것.
@@ -65,7 +66,7 @@ impl Parts {
             self.plot.draw(ui, &layout, p);
         }
         if has(Layer::Hud) {
-            msxy::draw(ui, &layout.cards, p);
+            msxy::draw(ui, &layout.cards, &mut self.signal, p);
         }
         if has(Layer::Alert) {
             safety::alert::draw(ui, &memory.cards, p);

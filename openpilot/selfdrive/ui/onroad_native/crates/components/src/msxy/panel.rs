@@ -1,15 +1,37 @@
 //! 왼쪽 아래 속도 판과 그 위의 신호 줄. `onroad/hud_renderer.py` `_draw_carrot_speed_panel`
 
 use model::Hud;
-use model::hud::{Naver, Remote};
+use model::hud::{Naver, Remote, TrafficLight};
 use scene::{Cap, InkBounds, Painter, Point, Rect, Rgba};
 
 use super::{AMBER, BLUE, DARK, DIM, EDGE, GREEN, INK, LEFT, PANEL_WIDTH, RED, lamp, light_color, plate};
 use crate::tokens::font::weight;
-use crate::tokens::{color, speed_limit};
-use crate::{FittedNumber, Look, Ui};
+use crate::tokens::{color, speed_limit, traffic_light};
+use crate::{FittedNumber, Look, Settle, Settled, Ui, lerp};
 
-pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
+/// 등이 켜지고 꺼지는 시간(초). 빨강이 늦지 않게 짧다
+const FADE: f32 = 0.15;
+
+/// 속도 판 신호등의 기억. 한 프레임씩 끊기거나 뒤바뀌는 판단에 등이 깜박이지 않게 한다.
+#[derive(Debug, Default)]
+pub(crate) struct Signal {
+    seen: Settle<TrafficLight>,
+}
+
+impl Signal {
+    /// 빨강은 한 번만 보여도 차가 멈추기 시작하므로 기다리지 않는다. 초록은 이어질 때만 켜고, 놓친 색은 잠시 남긴다.
+    pub(super) fn follow(&mut self, ui: &Ui<'_>, now: TrafficLight) -> Settled<TrafficLight> {
+        let t = traffic_light::C3;
+        let wait = |light: TrafficLight| match light {
+            TrafficLight { red: true, .. } => 0.0,
+            TrafficLight { green: true, .. } => t.wait_color,
+            _ => t.wait_lost,
+        };
+        self.seen.follow(ui, now, wait, FADE)
+    }
+}
+
+pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<'_>) {
     let rect = Rect::new(LEFT, ui.height() - EDGE - 318.0, PANEL_WIDTH, 300.0);
     plate(p, rect, 34.0);
     let (x, y) = (rect.x, rect.y);
@@ -20,7 +42,7 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
         draw_pill(ui, text, [AMBER, GREEN, BLUE][usize::from(*tone).min(2)], bar, p);
     }
     draw_set_speed(ui, hud, x, y, p);
-    draw_light(hud, Rect::new(x + 396.0, y + 20.0, 62.0, 128.0), p);
+    draw_light(signal.follow(ui, hud.light), Rect::new(x + 396.0, y + 20.0, 62.0, 128.0), p);
     p.fill_rounded(Rect::new(x + 24.0, y + 166.0, rect.w - 48.0, 2.0), 1.0, INK.alpha(0.15));
 
     let row = y + 246.0;
@@ -51,12 +73,14 @@ fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
 }
 
 /// 빨강과 초록 두 등. 꺼진 등도 흐리게 남긴다.
-fn draw_light(hud: &Hud, body: Rect, p: &mut Painter<'_>) {
+fn draw_light(light: Settled<TrafficLight>, body: Rect, p: &mut Painter<'_>) {
+    let Settled { value: now, from, k } = light;
+    let lit = |was: bool, is: bool| lerp(f32::from(u8::from(was)), f32::from(u8::from(is)), k);
     p.fill_rounded(body, 33.0, color::lens::BODY.alpha(0.82));
     p.stroke_rounded(body, 33.0, 2.0, INK.alpha(0.18));
-    let r = if hud.light.app { 25.0 } else { 22.0 };
-    lamp(p, Point::new(body.center().x, body.y + 34.0), r, RED, hud.light.red);
-    lamp(p, Point::new(body.center().x, body.y + 94.0), r, GREEN, hud.light.green);
+    let r = if now.app { 25.0 } else { 22.0 };
+    lamp(p, Point::new(body.center().x, body.y + 34.0), r, RED, lit(from.red, now.red));
+    lamp(p, Point::new(body.center().x, body.y + 94.0), r, GREEN, lit(from.green, now.green));
 }
 
 fn draw_chip(ui: &Ui<'_>, text: &str, x: f32, y: f32, [back, ink]: [Rgba; 2], p: &mut Painter<'_>) {
@@ -153,7 +177,7 @@ fn draw_pill(ui: &Ui<'_>, text: &str, ink: Rgba, rect: Rect, p: &mut Painter<'_>
     plate(p, rect, 34.0);
     let size = 40.0 * (380.0 / ui.text_width(text, 40.0, weight::VALUE).max(1.0)).min(1.0);
     let left = rect.center().x - (ui.text_width(text, size, weight::VALUE) + 34.0) / 2.0;
-    lamp(p, Point::new(left + 8.0, rect.center().y), 8.0, ink, true);
+    lamp(p, Point::new(left + 8.0, rect.center().y), 8.0, ink, 1.0);
     ui.text(p, text, left + 34.0, rect.center().y + size * 0.36, Look::value(size, ink).plain());
 }
 
@@ -164,7 +188,7 @@ fn draw_naver(ui: &Ui<'_>, naver: &Naver, rect: Rect, p: &mut Painter<'_>) {
     for (i, ink) in [RED, AMBER, GREEN, GREEN].into_iter().enumerate() {
         let (at, on) = (Point::new(rect.x + 44.0 + i as f32 * 68.0, y), naver.lamps[i]);
         if i != 2 {
-            lamp(p, at, 20.0, ink, on);
+            lamp(p, at, 20.0, ink, f32::from(u8::from(on)));
             continue;
         }
         p.fill_circle(at, 21.0, color::lens::BODY.alpha(0.82));

@@ -11,9 +11,11 @@ mod view;
 
 use scene::{Painter, Point, Rect, Rgba};
 
-use crate::Ui;
+pub(crate) use panel::Signal;
+
 use crate::layout::NoticeCards;
 use crate::tokens::color;
+use crate::{Ui, lerp};
 
 const INK: Rgba = Rgba::hex(0xF7F5F2);
 const SUB: Rgba = Rgba::hex(0xC9C4BA);
@@ -49,7 +51,7 @@ pub(crate) fn card_bottom(ui: &Ui<'_>) -> f32 {
 pub(crate) const PLOT: Rect = Rect::new(EDGE + 20.0, 334.0, 636.0, 298.0);
 
 /// 도로를 그린 다음, 알림 카드 앞에 그린다.
-pub(crate) fn draw(ui: &Ui<'_>, cards: &NoticeCards, p: &mut Painter<'_>) {
+pub(crate) fn draw(ui: &Ui<'_>, cards: &NoticeCards, signal: &mut Signal, p: &mut Painter<'_>) {
     view::draw_speed(ui, p);
     let Some(hud) = ui.now.hud.as_ref().filter(|hud| hud.live) else { return };
     view::draw_border(ui, hud, p);
@@ -62,7 +64,7 @@ pub(crate) fn draw(ui: &Ui<'_>, cards: &NoticeCards, p: &mut Painter<'_>) {
     if let Some(lanes) = lanes {
         view::draw_lanes(ui, hud, lanes, p);
     }
-    panel::draw(ui, hud, p);
+    panel::draw(ui, hud, signal, p);
     view::draw_debug(ui, hud, p);
     if hud.reverse {
         // 후진 중에는 알림만 남기고 모두 어둡게 한다.
@@ -87,14 +89,14 @@ fn light_color(code: u8) -> Rgba {
     }
 }
 
-/// 켜지면 둘레로 빛이 번지는 등.
-fn lamp(p: &mut Painter<'_>, at: Point, r: f32, ink: Rgba, on: bool) {
-    if on {
-        p.glow(at, r * 2.6, r * 2.6, ink, 0.50);
-        p.fill_circle(at, r * 1.08, ink);
-        p.fill_circle(Point::new(at.x - r * 0.26, at.y - r * 0.26), r * 0.28, INK.alpha(0.42));
-    } else {
-        p.fill_circle(at, r, ink.alpha(0.20));
+/// 켜지면 둘레로 빛이 번지는 등. `lit`는 켜진 정도 0 ~ 1 이다.
+fn lamp(p: &mut Painter<'_>, at: Point, r: f32, ink: Rgba, lit: f32) {
+    if lit > 0.0 {
+        p.glow(at, r * 2.6, r * 2.6, ink, 0.50 * lit);
+    }
+    p.fill_circle(at, r * lerp(1.0, 1.08, lit), ink.alpha(lerp(0.20, 1.0, lit)));
+    if lit > 0.0 {
+        p.fill_circle(Point::new(at.x - r * 0.26, at.y - r * 0.26), r * 0.28, INK.alpha(0.42 * lit));
     }
 }
 
