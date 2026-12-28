@@ -136,10 +136,12 @@
   (stationary_shadow_front_confirmed); every other condition is carrot-wip's: corner radar
   sees the same slow object, lane centre, 80 m, lead leaving, 0.25 s. Keep this when syncing.
   Same day, owner request: a moving car beyond the lead also becomes leadTwo when it is
-  15 km/h or more slower than the lead (radar_motion/slower_lead.py): lane centre, 80 m, more
+  20 km/h or more slower than the lead (radar_motion/slower_lead.py): lane centre, 80 m, more
   slowing needed than for the lead, 0.25 s of one front radar track. Above 3 m/s it is no
   sign or guardrail, so it needs no corner radar and no leaving lead. It is let go when it leaves
   the lane or the lead is as slow. Other moving cars ahead of the lead stay out of leadTwo.
+  A cut-in always goes first, and it keeps its place for 0.75 s when both radars miss it: the car
+  beyond the lead is only published meanwhile (DPathLeadTwoTracker). Keep this when syncing.
 - 2026-12-28: Owner request: the "Object Ahead" alert (radarStationaryLead,
   controls/lib/radar_only_warning.py) also works on the EV6, for the same reason: it asked for
   trackState 2. Only state 1 is refused now, and for a radar without a state the front/corner

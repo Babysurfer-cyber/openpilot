@@ -21,7 +21,7 @@ from openpilot.selfdrive.carrot.radar_motion.lead_selection import (
 )
 from openpilot.selfdrive.carrot.radar_motion.primary import RadarPointSnapshot
 
-SLOWER_LEAD_MIN_SPEED_DELTA_MPS = 15.0 / 3.6
+SLOWER_LEAD_MIN_SPEED_DELTA_MPS = 20.0 / 3.6  # owner's number
 SLOWER_LEAD_MIN_VLEAD_MPS = 3.0  # the corner radar limit of the stationary shadow
 SLOWER_LEAD_RELEASE_DPATH_M = 1.25
 

@@ -630,6 +630,21 @@ class DPathLeadTwoTracker:
       cutins=confirmed_selection.cutins,
       lead_two=selection.lead_two,
     )
+    if (
+      selected is not None
+      and selected.confirmed_stationary_shadow
+      and self.active_identity is not None
+      and not self._active_stationary_shadow
+      and self._last_time_s is not None
+      and 0.0 <= time_s - self._last_time_s <= LEAD_TWO_POSITION_HOLD_S
+      and not any(
+        (candidate.source, candidate.track_id) == self.active_identity[:2]
+        for candidate in candidate_values
+      )
+    ):
+      # ms-xy1.0: a cut-in that both radars miss for a moment keeps its place. The object beyond
+      # the lead is published meanwhile, but the cut-in resumes as soon as it is measured again.
+      return selection
     if selected is not None:
       self._active_stationary_shadow = (
         selected.confirmed_stationary_shadow
