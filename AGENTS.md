@@ -129,6 +129,32 @@
   from RadarD's own front/corner pairs, held 0.5 s, and is for the screen only
   (radar_motion/front_seen.py, ui/onroad/radar_bar.py, onroad_native road/radar_target.rs).
 
+- 2026-12-28: Owner request: carrot-wip's rule that puts a stopped car beyond a leaving
+  lead into leadTwo (radar_motion/controller.py, stationary shadow) also works on the EV6. Its front
+  radar (0x210) sends no object state, so trackState is always 0 and "state 2 or
+  more" could never be met. Only state 1 (tentative) is refused now
+  (stationary_shadow_front_confirmed); every other condition is carrot-wip's: corner radar
+  sees the same slow object, lane centre, 80 m, lead leaving, 0.25 s. Keep this when syncing.
+  Same day, owner request: a moving car beyond the lead also becomes leadTwo when it is
+  20 km/h or more slower than the lead (radar_motion/slower_lead.py): lane centre, 80 m, more
+  slowing needed than for the lead, 0.25 s of one front radar track. Above 3 m/s it is no
+  sign or guardrail, so it needs no corner radar and no leaving lead. It is let go when it leaves
+  the lane or the lead is as slow. Other moving cars ahead of the lead stay out of leadTwo.
+  A cut-in always goes first, and it keeps its place for 0.75 s when both radars miss it: the car
+  beyond the lead is only published meanwhile (DPathLeadTwoTracker). Keep this when syncing.
+  Both kinds of car beyond the lead, stopped or slower, are taken only from 60 km/h on the
+  instrument cluster (vEgoCluster, about 56 in vEgo; owner's number); one already taken
+  stays while we slow below that.
+- 2026-12-28: Owner request: the "Object Ahead" alert (radarStationaryLead,
+  controls/lib/radar_only_warning.py) also works on the EV6, for the same reason: it asked for
+  trackState 2. Only state 1 is refused now, and for a radar without a state the front/corner
+  match is the stationary shadow's (7 to 12 m, 1.25 m), because the EV6's two radars read the
+  same stopped car a median of 3 m apart. All other conditions are carrot-wip's; alert only.
+- 2026-12-28: Owner request: the frame of the car ahead of the lead is red only while the
+  car really slows for it: openpilot drives the speed, the plan source is lead1
+  (leadTwo) and aTarget is -0.3 m/s2 or less (ui/onroad/second_lead.py, one rule for both
+  driving screens). Before, it was red whenever the lead itself (lead0) set the speed.
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is

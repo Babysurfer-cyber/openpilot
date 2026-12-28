@@ -214,6 +214,7 @@ class DPathRadarD:
       model=sm["modelV2"],
       yaw_rate_rad_s=yaw_rate,
       radar_to_model_time_s=model_time_s - radar_time_s,
+      v_ego_cluster=float(sm["carState"].vEgoCluster),
     )
     sources = {int(point.trackId): str(point.radarSource) for point in rr.points}
 

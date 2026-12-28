@@ -9,6 +9,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from openpilot.cereal import log
+from openpilot.selfdrive.ui.onroad.second_lead import second_lead_slows
+
 UI_DIR = Path(__file__).resolve().parents[1]
 READER = UI_DIR / 'onroad_native/crates/ingest/src/hud.rs'
 MODULE = 'openpilot.selfdrive.ui.native_hud'
@@ -120,10 +123,20 @@ def leads(prob, x):
 def test_vision_lead_is_measured_from_the_bumper(hud, monkeypatch, lead, expected):
   monkeypatch.setattr(hud.module.desire_draw, 'frame_icons', lambda sm, now: [NS(name='turnLeft', dx=-3)])
   sm = Messages(dead=('radarState',), carState=NS(carrotCruise=1), modelV2=NS(leadsV3=leads(*lead)),
-                longitudinalPlan=NS(longitudinalPlanSource=NS(raw=1)))
+                longitudinalPlan=NS(longitudinalPlanSource=NS(raw=2), aTarget=-1.0), carControl=NS(longActive=True))
   out = hud.make()._road(sm, 0.0)
   assert out.get('vision_lead') == expected
   assert out['icons'] == [['turnLeft', -3]] and out['carrot_cruise'] and out['second_lead_decides'] and 'slow' not in out
+
+
+def test_red_second_lead_means_it_slows_the_car():
+  def slows(source='lead1', accel=-1.0, active=True, dead=()):
+    plan = log.LongitudinalPlan.new_message(longitudinalPlanSource=source, aTarget=accel)
+    return second_lead_slows(Messages(dead=dead, longitudinalPlan=plan, carControl=NS(longActive=active)))
+  assert slows() and slows(accel=-0.31)
+  # lead0 is the lead itself; keeping the speed, driving by hand and a dead planner are no reason either.
+  assert not any((slows('lead0'), slows('cruise'), slows('e2e'), slows(accel=-0.2), slows(accel=0.5), slows(active=False),
+                  slows(dead=('longitudinalPlan',))))
 
 
 def test_lamps_mirror_the_vehicle(hud, monkeypatch):
