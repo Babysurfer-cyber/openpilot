@@ -433,7 +433,8 @@ def main(demo=False):
                 radar_state_fresh=_receipt_fresh(sm, now, "radarState", 10 * DT_MDL),
                 # carrotMan is on-demand: SubMaster keeps the last guidance after carrot_serv stops publishing.
                 carrot_man_fresh=_receipt_fresh(sm, now, "carrotMan", 10 * DT_MDL),
-                gps_location=sm[gps_service], gps_fresh=_receipt_fresh(sm, now, gps_service, GPS_MAX_AGE_S))
+                gps_location=sm[gps_service], gps_fresh=_receipt_fresh(sm, now, gps_service, GPS_MAX_AGE_S),
+                engaged=sm['carControl'].enabled)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       modelv2_send.modelV2.meta.laneChangeBlocked = DH.lane_change_blocked

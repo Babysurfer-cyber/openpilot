@@ -713,7 +713,8 @@ class DesireHelper:
   # ─────────────────────────────────────────────
   def update(self, carstate, modeldata, lateral_active, lane_change_prob, carrotMan, radarState, *,
              overtake_inputs_valid=False, bsd_car_state_fresh=True, radar_state_fresh=True, carrot_man_fresh=True,
-             gps_location=None, gps_fresh=False, now_unix_s=None):
+             gps_location=None, gps_fresh=False, now_unix_s=None, engaged=False):
+    # engaged: 크루즈 주행 중(carControl.enabled). 블루투스 리모컨 버튼은 이때만 받습니다.
     self.lane_change_blocked = 0
     self.torque_start_ready = False
     self.lane_change_torque_required = False
@@ -749,7 +750,7 @@ class DesireHelper:
     # ▼▼▼ [수정] 깜빡이 레버 물리 상태(Debounce) 추적 로직 ▼▼▼
     lever_changed = (carstate.leftBlinkerStalkCount + self.remote_left_taps != self.prev_left_stalk_count
                      or carstate.rightBlinkerStalkCount + self.remote_right_taps != self.prev_right_stalk_count)
-    self.remote_signal.update(carstate, lateral_active=lateral_active,
+    self.remote_signal.update(carstate, engaged=engaged, lateral_active=lateral_active,
                               lane_change_allowed=lateral_active and carstate.vEgo >= LANE_CHANGE_SPEED_MIN,
                               lever_used=lever_changed or carstate.blinkerLever != 0)
     if self.remote_signal.one_touch:
@@ -1559,12 +1560,14 @@ class DesireHelper:
       self._consume_lane_change_request(carrotMan, "Lane change request ended")
       self.prev_desire_enabled = False
 
-    # 리모컨 차선변경 버튼의 요청이 끝나면(완료, BSD·반대 토크 취소, 시작하지 못함) 램프도 놓습니다. 남은 램프나
+    # 리모컨 차선변경 버튼의 요청이 끝나면(완료, BSD·반대 토크 취소, 시작하지 못함, 시작 전 크루즈 해제) 램프도 놓습니다. 남은 램프나
     # 이후의 ATC 램프가 같은 원터치로 다시 쓰이지 않도록 요청을 소비한 것으로 둡니다.
     remote_requested = (self.lane_change_state != LaneChangeState.off or
                         (self.one_touch_triggered and driver_enabled and self.turn_direction != TurnDirection.none))
     if self.remote_signal.finish(requested=remote_requested and not self.one_touch_completed,
-                                 canceled=self.one_touch_completed or steering_pressed_cancel):
+                                 canceled=(self.one_touch_completed or steering_pressed_cancel or
+                                           (not engaged and self.lane_change_state in (LaneChangeState.off,
+                                                                                       LaneChangeState.preLaneChange)))):
       self.one_touch_triggered = False
       self.one_touch_completed = True
       self.stalk_max_level = 0

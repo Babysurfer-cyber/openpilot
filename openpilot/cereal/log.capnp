@@ -175,6 +175,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     overtakeAdviceLeft @138;
     overtakeAdviceRight @139;
     audioLaneTorque @140;
+    bluetoothRemoteLocked @141;
 
     soundsUnavailableDEPRECATED @47;
   }

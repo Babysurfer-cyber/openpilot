@@ -34,7 +34,6 @@ CRUISE_LONG_PRESS = 50
 AUTO_CRUISE_MAX_STEERING_ANGLE = 70.0
 # Bluetooth remote (carrot-wip): a held remote button repeats twice a second, the wheel button steps once a second.
 BLUETOOTH_LONG_STEP_FRAMES = 95
-BLUETOOTH_SPEED_BUTTONS = ('accelCruise', 'decelCruise', 'accelCruiseLong', 'decelCruiseLong')
 CRUISE_NEAREST_FUNC = {
   ButtonType.accelCruise: math.ceil,
   ButtonType.decelCruise: math.floor,
@@ -203,7 +202,7 @@ class VCruiseCarrot:
     self.button_prev = ButtonType.unknown
     self.button_long_time = 50
 
-    # Bluetooth remote buttons mapped to cruise actions (Carrot Web > Tools > Bluetooth).
+    # Bluetooth remote buttons mapped to cruise actions (Carrot Web > Tools > Bluetooth), read only while engaged.
     self.bluetooth_commands = CommandReader('cruise')
     self._bluetooth_command = None
     self._bluetooth_long_frame = -BLUETOOTH_LONG_STEP_FRAMES
@@ -538,7 +537,6 @@ class VCruiseCarrot:
     manual_enable = any(b.type in (ButtonType.accelCruise, ButtonType.decelCruise,
                                    ButtonType.resumeCruise, ButtonType.lfaButton)
                         for b in CS.buttonEvents)
-    manual_enable = manual_enable or self._bluetooth_command in (*BLUETOOTH_SPEED_BUTTONS, 'lfaButton', 'lfaButtonLong')
     allowed = (self.can_error_cruise_resume and self.CP.brand == 'hyundai'
                and self.CP.flags & HyundaiFlags.CANFD and self.CP.openpilotLongitudinalControl
                and not self.CP.pcmCruise and not self.CP.passive
@@ -591,14 +589,14 @@ class VCruiseCarrot:
     self.v_cruise_cluster_kph = self.v_cruise_kph
 
   def _read_bluetooth_command(self, CS, CC):
-    """One remote button press as a cruise action, or None. The wheel buttons have priority."""
-    remote = self.bluetooth_commands.read(allowed=(CS.canValid and CS.cruiseState.available
+    """One remote button press as a cruise action, or None. The wheel buttons have priority.
+
+    A remote is heard only while openpilot drives the cruise: a pressed, stuck or faulty button never engages it."""
+    remote = self.bluetooth_commands.read(allowed=(CC.enabled and CS.canValid and CS.cruiseState.available
                                                    and CS.gearShifter == GearShifter.drive
                                                    and not CS.buttonEvents and self.button_cnt == 0))
     if remote is None or remote == 'none':
       return None
-    if self.bluetooth_commands.is_repeat and not CC.enabled:
-      return None  # Holding a remote button must never re-engage after a disengagement.
     if remote in ('accelCruiseLong', 'decelCruiseLong'):
       if self.bluetooth_commands.is_repeat and self.frame - self._bluetooth_long_frame < BLUETOOTH_LONG_STEP_FRAMES:
         return None
@@ -748,9 +746,6 @@ class VCruiseCarrot:
       self.current_driving_mode = self.params.get_int("MyDrivingMode")
     remote = self._bluetooth_command = self._read_bluetooth_command(CS, CC)
     button_kph, button_type, long_pressed = self._prepare_buttons(CS, v_cruise_kph, remote)
-    # SET during soft hold keeps its own meaning (soft hold off).
-    remote_enable = (remote in BLUETOOTH_SPEED_BUTTONS and not CC.enabled
-                     and not (remote == 'decelCruise' and self._soft_hold_active > 0))
 
     # Preserve the physical input before remote commands and restore actions
     # translate buttons. Only a real +/- action may teach the auto offset.
@@ -1067,10 +1062,6 @@ class VCruiseCarrot:
     v_cruise_kph = self._update_cruise_state(CS, CC, v_cruise_kph)
     if remote in ('cancel', 'cancelLong'):
       self._cruise_control(BLUETOOTH_CANCEL, -1, "Cruise off (Bluetooth cancel)", manual=True)
-    elif remote_enable and not CS.brakePressed and not CS.gasPressed and self._activate_cruise >= 0:
-      self._cruise_control(1, -1, "Cruise on (Bluetooth button)", manual=True)
-      if self._activate_cruise > 0:
-        self._lat_enabled = True
     if self.current_driving_mode == 5:
       pedal_speed_change = CS.gasPressed and v_cruise_kph != before_state_speed
       # A Carrot return via '+', LFA, remote GO or gas restores a backup.
@@ -1670,8 +1661,8 @@ class VCruiseCarrot:
     return v_cruise_kph
 
   def _cruise_control(self, enable, cancel_timer, reason, manual=False):
-    # manual: a Bluetooth remote button. It passes the automatic-engagement settings and the cancel state like a
-    # wheel button; the interlocks below and selfdrived's no-entry checks still apply.
+    # manual: the cancel button of a Bluetooth remote. It passes the automatic-engagement settings and the cancel state
+    # like the wheel button. A remote never engages.
     if enable > 0 and self._steering_interlock_active:
       self._activate_cruise = 0
       self._add_log(reason + " > Steering angle interlock active")

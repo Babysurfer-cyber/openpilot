@@ -71,6 +71,17 @@
   drawn on the C3X), not carrot-wip's carrot. One file for the current screen, the
   modern screen and the web's driving view; keep it when syncing with carrot-wip.
 
+- 2026-12-28: Owner decision: the buttons of a Bluetooth remote work only during
+  cruise driving (carControl.enabled), so a pressed, stuck or faulty button never
+  engages, signals or changes lanes in manual driving. Checked in the input daemon
+  and again in cruise.py and remote_signal.py. carrot-wip lets +/- engage; do not
+  bring that back. A lane change that has not started ends with the cruise; one
+  under way keeps its signal. The wheel buttons and the lever are unchanged.
+  Same day: five presses within 1 s lock the remote until 5 s are quiet (alert
+  bluetoothRemoteLocked, cancel still works), and a lane button counts again only
+  1 s after its last press (InputGuard in carrot/bluetooth/model.py). The fastest
+  five wheel-button presses of 179 logged minutes took 1.5 s.
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is

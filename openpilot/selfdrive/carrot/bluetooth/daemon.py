@@ -10,7 +10,8 @@ import uuid
 
 from openpilot.cereal import messaging
 from openpilot.system.memory_trace import FullGCTrace
-from openpilot.selfdrive.carrot.bluetooth.model import RUNTIME, CommandWriter, Decoder, address, atomic_json, config, read_json
+from openpilot.selfdrive.carrot.bluetooth.model import (REMOTE_LOCKED_FILE, RUNTIME, CommandWriter, Decoder, InputGuard, address, atomic_json,
+                                                         config, read_json)
 
 EVENT = struct.Struct('@llHHi')
 EVIOCGRAB = 0x40044590
@@ -62,6 +63,13 @@ def initial_buttons(fd):
   return {key for key in range(768) if bitmap[key // 8] & (1 << (key % 8))}
 
 
+def announce_lock():
+  try:
+    Path(REMOTE_LOCKED_FILE).touch()
+  except OSError:
+    pass
+
+
 def main():
   with FullGCTrace('carrot_bluetooth') as trace:
     run_reader(trace)
@@ -82,15 +90,19 @@ def run_reader(trace):
   errors = {}
   last_fire = {}
   learning = {}
-  previously_enabled = False
+  guard = InputGuard()
   writer = CommandWriter()
   for channel in writer.events:
     writer.publish(channel)
 
   def emit(path, mac, decoder, tokens, now, input_time=None):
+    # Buttons act only while openpilot is engaged; cruise.py and remote_signal.py check it again.
     nonlocal last_event
     device = settings['devices'][mac]
     testing = learning.get('address') == mac
+    if decoder.pressed and not testing:
+      guard.press(mac, input_time or now)
+    decoder.pressed = False
     held = decoder.active_longs
     if hold_blocked and not testing:
       decoder.cancel_holds()
@@ -98,7 +110,13 @@ def run_reader(trace):
       action = device['mapping'].get(token, 'none')
       reason = 'test' if testing else 'inactive'
       emitted = False
-      if not testing and device['enabled'] and started and car_ok and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
+      active = device['enabled'] and started and car_ok and enabled and not testing
+      refused = guard.refuse(mac, action, input_time or now) if active else ''
+      if refused:
+        reason = refused
+        if refused == 'locked' and guard.announce(mac):
+          announce_lock()
+      elif active and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
         if token not in decoder.repeated:
           writer.attention(mac, action, now)
         if action != 'none':
@@ -119,9 +137,9 @@ def run_reader(trace):
       car_ok = sm.alive['carState'] and sm.valid['carState'] and sm['carState'].canValid
       enabled = sm.alive['selfdriveState'] and sm['selfdriveState'].enabled
       cs = sm['carState']
-      hold_blocked = (not started or not car_ok or not sm.alive['selfdriveState'] or cs.brakePressed or cs.gasPressed or
-                      cs.gearShifter != 'drive' or bool(cs.buttonEvents) or (previously_enabled and not enabled))
-      previously_enabled = enabled
+      # A button already held when the cruise comes on does nothing until it is pressed again.
+      hold_blocked = (not started or not car_ok or not enabled or cs.brakePressed or cs.gasPressed or
+                      cs.gearShifter != 'drive' or bool(cs.buttonEvents))
       stationary = (sm.alive['deviceState'] and not sm['deviceState'].started) or (
         car_ok and abs(sm['carState'].vEgo) < 0.1 and sm.alive['selfdriveState'] and not sm['selfdriveState'].enabled)
       if now - last_reload >= 0.25:
@@ -188,7 +206,7 @@ def run_reader(trace):
         emit(path, mac, decoder, decoder.flush(now), now)
       now = time.monotonic()
       writer.prune({mac for _, mac, _ in opened.values()
-                    if settings['devices'][mac]['enabled'] and learning.get('address') != mac} if started and car_ok else set(), now,
+                    if settings['devices'][mac]['enabled'] and learning.get('address') != mac} if started and car_ok and enabled else set(), now,
                    {f'{path}:{token}' for path, (_, _, decoder) in opened.items() for token in decoder.active_longs})
       if now - last_status >= 0.2:
         last_status = now

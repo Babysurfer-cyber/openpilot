@@ -15,6 +15,7 @@ import pytest
 
 from openpilot.cereal import car, log
 from openpilot.selfdrive.carrot import carrot_functions, signal_mode
+from openpilot.selfdrive.carrot.bluetooth.model import REMOTE_LOCKED_FILE
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare
 from openpilot.selfdrive.carrot.tests.test_signal_stop_prepare import observation
 
@@ -157,6 +158,25 @@ def test_mode_zero_preserves_complete_pre_port_planner(monkeypatch, baseline_mod
   # Normal mode must retain the user's explicit traffic-control disable.
   if driving_mode == 3:
     assert new.trafficLightDetectMode == 0
+
+
+def test_a_locked_bluetooth_remote_raises_its_alert_once(monkeypatch):
+  files = set()
+  monkeypatch.setattr(carrot_functions, 'os', types.SimpleNamespace(
+    path=types.SimpleNamespace(isfile=files.__contains__), remove=files.remove))
+  monkeypatch.setattr(carrot_functions, 'Params', lambda: Params(3, 0))
+  clock = Clock()
+  monkeypatch.setattr(carrot_functions, 'time', clock)
+  planner, sm = carrot_functions.CarrotPlanner(), Inputs()
+  counts = []
+  for index in range(4):
+    if index == 1:
+      files.add(REMOTE_LOCKED_FILE)
+    clock.now = 100. + index * .05
+    sm.step(index, clock.now)
+    planner.update(sm, 80., 'acc')
+    counts.append(planner.events.names.count(log.OnroadEvent.EventName.bluetoothRemoteLocked))
+  assert counts == [0, 1, 0, 0] and not files
 
 
 def test_new_signal_plan_fields_round_trip_real_cereal():

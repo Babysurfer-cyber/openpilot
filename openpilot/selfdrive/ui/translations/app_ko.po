@@ -823,6 +823,14 @@ msgid "Right Lane Clear to Return"
 msgstr "오른쪽 차로로 복귀 가능"
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Bluetooth Remote Locked"
+msgstr "블루투스 리모컨 잠금"
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Too Many Presses, Unlocks After 5 Quiet Seconds"
+msgstr "버튼 신호 반복, 5초 동안 신호가 없으면 해제"
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Slow Object Ahead"
 msgstr "전방 저속 물체 주의"
 

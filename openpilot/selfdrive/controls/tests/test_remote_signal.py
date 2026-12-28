@@ -94,7 +94,7 @@ class Rig:
     self.carrot = custom.CarrotMan.new_message()
     self.radar = log.RadarState.new_message()
     self.probability = .5
-    self.active = True
+    self.active = self.engaged = True
     self.clock_ns = 1_000_000_000
     self.log = []
     self.step(100)
@@ -110,7 +110,8 @@ class Rig:
     for _ in range(n):
       self.clock_ns += 50_000_000
       self.model.timestampEof = self.clock_ns
-      self.helper.update(self.state, self.model, self.active, self.probability, self.carrot, self.radar)
+      self.helper.update(self.state, self.model, self.active, self.probability, self.carrot, self.radar,
+                         engaged=self.engaged)
       self.log.append(self.helper.desireLog)
       self.car.step(self.state, self.helper)
     return self.helper.lane_change_state
@@ -175,10 +176,12 @@ def test_no_lane_change_without_a_lit_signal(side, monkeypatch):
   assert any("did not light" in line for line in rig.log)
 
 
-@pytest.mark.parametrize("change", ["steering_off", "slow", "can", "gear"])
+@pytest.mark.parametrize("change", ["cruise_off", "steering_off", "slow", "can", "gear"])
 def test_lane_button_needs_the_same_state_as_a_lane_change(change, side, monkeypatch):
   rig = Rig(monkeypatch)
-  if change == "steering_off":
+  if change == "cruise_off":
+    rig.engaged = False
+  elif change == "steering_off":
     rig.active = False
   elif change == "slow":
     rig.state.vEgo = 5 * CV.KPH_TO_MS
@@ -188,7 +191,7 @@ def test_lane_button_needs_the_same_state_as_a_lane_change(change, side, monkeyp
     rig.state.gearShifter = 'reverse'
   rig.tap_lane(side)
   assert rig.helper.remote_blinker == 0
-  rig.active, rig.state.vEgo, rig.state.canValid, rig.state.gearShifter = True, 25., True, 'drive'
+  rig.active, rig.engaged, rig.state.vEgo, rig.state.canValid, rig.state.gearShifter = True, True, 25., True, 'drive'
   assert all(rig.step() == LCS.off for _ in range(frames(2.)))  # a refused press is not kept
 
 
@@ -290,6 +293,51 @@ def test_signal_button_works_without_openpilot_steering(side, monkeypatch):
   assert rig.helper.remote_blinker == SIDE[side]
 
 
+def test_signal_button_needs_the_cruise_but_finishes_its_flashes(side, monkeypatch):
+  rig = Rig(monkeypatch)
+  rig.engaged = False
+  rig.tap_blinker(side)
+  rig.step(frames(1.))
+  assert rig.helper.remote_blinker == 0
+  rig.engaged = True
+  rig.step(frames(1.))
+  assert rig.helper.remote_blinker == 0  # a refused press is not kept
+  rig.tap_blinker(side)
+  rig.run_until(lambda: getattr(rig.state, side + 'Blinker'), 1.)
+  rig.engaged = False
+  rig.step(5)
+  assert rig.helper.remote_blinker == SIDE[side]
+  rig.run_until(lambda: rig.helper.remote_blinker == 0, 4.)
+
+
+@pytest.mark.parametrize("phase", ["before_the_lamp", "waiting"])
+def test_a_lane_change_that_has_not_started_ends_with_the_cruise(phase, side, monkeypatch):
+  """Steering may stay on without the cruise; a brake press still ends the waiting request and its signal."""
+  rig = Rig(monkeypatch, LaneChangeNeedTorque=1)
+  rig.tap_lane(side)
+  if phase == "waiting":
+    rig.run_until(lambda: rig.helper.lane_change_state == LCS.preLaneChange, 1.)
+  rig.engaged = False
+  rig.step(2)
+  assert rig.helper.remote_blinker == 0
+  rig.engaged = True
+  rig.torque(side)
+  assert all(rig.step() != LCS.laneChangeStarting for _ in range(frames(3.)))
+
+
+def test_a_running_lane_change_keeps_its_signal_without_the_cruise(side, monkeypatch):
+  rig = Rig(monkeypatch)
+  rig.tap_lane(side)
+  rig.run_until(lambda: rig.helper.lane_change_state == LCS.laneChangeStarting, 1.)
+  rig.engaged = False
+  rig.step(frames(2.))
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting
+  assert rig.helper.remote_blinker == SIDE[side]
+  rig.finish_change()
+  rig.step(frames(.1))
+  assert rig.helper.remote_blinker == 0
+
+
 @pytest.mark.parametrize("button", ["lane", "blinker"])
 def test_the_lever_and_hazard_end_a_remote_request(button, side, monkeypatch):
   for stop in ("lever", "stalk", "hazard"):
@@ -358,8 +406,8 @@ def test_command_journal_reaches_the_lane_change(tmp_path, monkeypatch):
   for action, lane, side in (('laneRight', True, RIGHT), ('blinkerLeft', False, LEFT)):
     time.sleep(.03)
     writer.send('AA:BB:CC:DD:EE:FF', action, time.monotonic())
-    signal.update(state, lateral_active=True, lane_change_allowed=True, lever_used=False)
+    signal.update(state, engaged=True, lateral_active=True, lane_change_allowed=True, lever_used=False)
     assert (signal.side, signal.lane, signal.tapped) == (side, lane, True)
     time.sleep(.03)
-    signal.update(state, lateral_active=True, lane_change_allowed=True, lever_used=False)
+    signal.update(state, engaged=True, lateral_active=True, lane_change_allowed=True, lever_used=False)
     assert not signal.tapped  # read once

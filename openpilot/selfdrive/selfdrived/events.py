@@ -1187,6 +1187,12 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       AlertStatus.normal, AlertSize.mid,
       Priority.HIGH, VisualAlert.none, AudibleAlert.prompt, 2.),
   },
+  EventName.bluetoothRemoteLocked: {
+    ET.WARNING: Alert(
+      "Bluetooth Remote Locked", "Too Many Presses, Unlocks After 5 Quiet Seconds",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 3.),
+  },
   EventName.audioRefuse: {
      ET.WARNING: EngagementAlert(AudibleAlert.refuse),
   },

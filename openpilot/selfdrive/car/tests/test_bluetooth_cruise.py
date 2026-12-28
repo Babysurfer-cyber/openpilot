@@ -1,4 +1,5 @@
-"""Bluetooth remote cruise buttons through the full VCruiseCarrot update: they act like the wheel buttons."""
+"""Bluetooth remote cruise buttons through the full VCruiseCarrot update: they act like the wheel buttons
+while the cruise is on, and do nothing without it."""
 import time
 from types import SimpleNamespace
 
@@ -7,7 +8,7 @@ import pytest
 from openpilot.cereal import car, log
 from openpilot.selfdrive.car import cruise
 from openpilot.selfdrive.car.car_specific import CarSpecificEvents
-from openpilot.selfdrive.carrot.bluetooth.model import BLUETOOTH_CANCEL, CommandReader, CommandWriter
+from openpilot.selfdrive.carrot.bluetooth.model import ACTIONS, BLUETOOTH_CANCEL, CommandReader, CommandWriter
 
 ButtonType = car.CarState.ButtonEvent.Type
 EventName = log.OnroadEvent.EventName
@@ -133,54 +134,43 @@ def test_long_speed_steps_once_a_second_while_held(button, expected, monkeypatch
   assert drive.helper.button_cnt == 0 and not drive.helper.long_pressed
 
 
-@pytest.mark.parametrize("button", ["accelCruise", "decelCruise", "accelCruiseLong", "decelCruiseLong"])
+REMOTE_ACTIONS = [action for action in ACTIONS if not action.startswith(('none', 'lane', 'blinker'))]
+
+
+def settings_and_state(drive):
+  helper = drive.helper
+  return (float(helper.v_cruise_kph), helper._lat_enabled, helper._cruise_cancel_state, helper._cruise_ready,
+          helper._paddle_decel_active, helper.carrot_cruise_active, helper._atc_toggle_enabled, dict(MemoryParams.values))
+
+
+@pytest.mark.parametrize("button", REMOTE_ACTIONS)
 @pytest.mark.parametrize("auto_cruise", [0, 1])
-def test_speed_buttons_engage_like_the_wheel_buttons(button, auto_cruise, monkeypatch):
-  drive = Drive(monkeypatch, engaged=False, AutoCruiseControl=auto_cruise)
-  drive.helper._cruise_cancel_state = True
-  drive.helper._lat_enabled = False
-  assert drive.press(button) == 1
-  assert drive.helper._lat_enabled and not drive.helper._cruise_cancel_state
-
-
-@pytest.mark.parametrize("blocked", ["brake", "gas", "repeat", "avh", "parking_brake", "steering", "park", "can",
-                                     "cruise_off"])
-def test_a_remote_never_engages_past_the_interlocks(blocked, monkeypatch):
-  drive = Drive(monkeypatch, engaged=False)
-  state = drive.state
-  if blocked == "brake":
-    state.brakePressed = True
-  elif blocked == "gas":
-    state.gasPressed = True
-  elif blocked == "avh":
-    state.brakeHoldActive = True
-  elif blocked == "parking_brake":
-    state.parkingBrake = True
-  elif blocked == "steering":
-    state.steeringAngleDeg = 90.
-  elif blocked == "park":
-    state.gearShifter = 'park'
-  elif blocked == "can":
-    state.canValid = False
-  elif blocked == "cruise_off":
-    state.cruiseState.available = False
-  assert drive.press("accelCruise", repeat=blocked == "repeat") != 1
-
-
-@pytest.mark.parametrize("button", ["accelCruise", "decelCruise"])
-@pytest.mark.parametrize("at_brake", [0, 90])
-@pytest.mark.parametrize("speed", [30, 60, 100])
-def test_engaging_sets_the_same_speed_as_the_wheel_button(speed, at_brake, button, monkeypatch):
-  """RES returns to the speed set before the brake, SET takes the current speed: whatever the wheel button does."""
+@pytest.mark.parametrize("canceled", [False, True])
+def test_no_button_does_anything_without_the_cruise(button, auto_cruise, canceled, monkeypatch):
+  """Same end state as an untouched remote: no engagement, no set speed, no setting, no steering change."""
   results = []
-  for source in ("wheel", "remote"):
-    drive = Drive(monkeypatch, engaged=False, speed=speed, set_speed=70)
-    drive.helper._v_cruise_kph_at_brake = at_brake
-    drive.wheel(getattr(ButtonType, button)) if source == "wheel" else drive.press(button)
-    drive.control.enabled = True  # selfdrived engages: buttonEnable of the wheel button, activateCruise of the remote
-    drive.step(3)
-    results.append((float(drive.helper.v_cruise_kph), float(drive.helper.v_cruise_cluster_kph)))
+  for action in (None, button):
+    drive = Drive(monkeypatch, engaged=False, AutoCruiseControl=auto_cruise)
+    drive.helper._cruise_cancel_state = canceled
+    drive.helper._lat_enabled = not canceled
+    for _ in range(3):
+      assert drive.press(action) <= 0
+      assert drive.step(30) <= 0
+    results.append(settings_and_state(drive))
   assert results[0] == results[1]
+
+
+@pytest.mark.parametrize("button", ["accelCruise", "decelCruise", "accelCruiseLong", "lfaButton", "carrotCruise"])
+def test_a_faulty_button_never_engages_after_the_brake(button, monkeypatch):
+  drive = Drive(monkeypatch, speed=80, set_speed=80)
+  drive.press(button)
+  drive.state.brakePressed = True
+  drive.control.enabled = False
+  drive.step(100)
+  drive.state.brakePressed = False
+  for _ in range(25):  # five presses a second
+    assert drive.press(button) <= 0
+    assert drive.step(19) <= 0
 
 
 @pytest.mark.parametrize("button", ["cancel", "cancelLong"])

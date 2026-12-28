@@ -13,7 +13,8 @@ from openpilot.selfdrive.carrot.bluetooth.model import CommandReader, CommandWri
 @pytest.mark.parametrize('double', [False, True])
 @pytest.mark.parametrize('fast', [False, True])
 @pytest.mark.parametrize('physical', [False, True])
-def test_daemon_multiplexes_two_remotes_and_only_suppresses_device_under_test(tmp_path, monkeypatch, learning, double, fast, physical):
+@pytest.mark.parametrize('engaged', [True, False])
+def test_daemon_multiplexes_two_remotes_and_only_suppresses_device_under_test(tmp_path, monkeypatch, learning, double, fast, physical, engaged):
   first, second = '00:11:22:33:44:55', '66:77:88:99:AA:BB'
   first_action, second_action = ('blinkerLeft', 'blinkerRight') if physical else ('accelCruise', 'carrotCruise')
   settings = {'devices': {
@@ -45,7 +46,7 @@ def test_daemon_multiplexes_two_remotes_and_only_suppresses_device_under_test(tm
 
   state = State(carState=SimpleNamespace(canValid=True, vEgo=0, brakePressed=False, gasPressed=False,
                                        gearShifter='drive', buttonEvents=[]), deviceState=SimpleNamespace(started=True),
-                selfdriveState=SimpleNamespace(enabled=False))
+                selfdriveState=SimpleNamespace(enabled=engaged))
   monkeypatch.setattr(daemon.messaging, 'SubMaster', lambda _: state)
   pipes = [os.pipe(), os.pipe()]
   opened = {f'input-{i}': (mac, pipes[i][0]) for i, mac in enumerate((first, second))}
@@ -75,13 +76,13 @@ def test_daemon_multiplexes_two_remotes_and_only_suppresses_device_under_test(tm
   reader = CommandReader('blinker' if physical else 'cruise', tmp_path)
   reader.started = 9
   stamp = 10.4 if double and not fast else 10.1
-  if physical and (fast or not double):
+  if physical and (fast or not double) and engaged:
     assert all(e['time'] == 10.001 for e in real_read_json(reader.path)['events'])
   actions = [reader.read(now=stamp), reader.read(now=stamp + .03), reader.read(now=stamp + .06)]
-  assert actions == ([second_action, None, None] if learning else [first_action, second_action, None])
+  assert actions == ([None] * 3 if not engaged else [second_action, None, None] if learning else [first_action, second_action, None])
 
 
-@pytest.mark.parametrize('stop', ['release', 'disconnect', 'brake', 'gas', 'gear', 'physical', 'disable', 'can', 'offroad', 'stale'])
+@pytest.mark.parametrize('stop', ['release', 'disconnect', 'brake', 'gas', 'gear', 'physical', 'disable', 'can', 'offroad', 'stale', 'engage_later'])
 def test_held_speed_repeats_and_interruptions_remove_pending_ticks(tmp_path, monkeypatch, stop):
   mac = '00:11:22:33:44:55'
   settings = {'devices': {mac: {'profile': 'generic', 'enabled': True,
@@ -126,7 +127,7 @@ def test_held_speed_repeats_and_interruptions_remove_pending_ticks(tmp_path, mon
 
   state = State(carState=SimpleNamespace(canValid=True, vEgo=0, brakePressed=False, gasPressed=False,
                                        gearShifter='drive', buttonEvents=[]), deviceState=SimpleNamespace(started=True),
-                selfdriveState=SimpleNamespace(enabled=True))
+                selfdriveState=SimpleNamespace(enabled=stop != 'engage_later'))
   monkeypatch.setattr(daemon.messaging, 'SubMaster', lambda _: state)
   fd, output = os.pipe()
   monkeypatch.setattr(daemon, 'devices', lambda: {} if stop == 'disconnect' and step[0] >= 3 else {'input-0': (mac, 'remote')})
@@ -152,8 +153,11 @@ def test_held_speed_repeats_and_interruptions_remove_pending_ticks(tmp_path, mon
       daemon.main()
   finally:
     os.close(output)
-  assert sent == [('accelCruiseLong', False), ('accelCruiseLong', True)]
-  assert len(attention_events) == 1
+  if stop == 'engage_later':  # a button already held, or stuck, when the cruise comes on never acts
+    assert sent == [] and attention_events == []
+  else:
+    assert sent == [('accelCruiseLong', False), ('accelCruiseLong', True)]
+    assert len(attention_events) == 1
   assert writer.events['cruise'] == []
 
 
@@ -180,7 +184,7 @@ def test_mouse_remote_registers_and_only_a_test_reports_unusable_signals(tmp_pat
       clock[0] += .01
 
   state = State(carState=SimpleNamespace(canValid=True, vEgo=0, brakePressed=False, gasPressed=False, gearShifter='drive', buttonEvents=[]),
-                deviceState=SimpleNamespace(started=True), selfdriveState=SimpleNamespace(enabled=False))
+                deviceState=SimpleNamespace(started=True), selfdriveState=SimpleNamespace(enabled=True))
   monkeypatch.setattr(daemon.messaging, 'SubMaster', lambda _: state)
   fd, output = os.pipe()
   monkeypatch.setattr(daemon, 'devices', lambda: {'input-0': (mac, 'remote')})
