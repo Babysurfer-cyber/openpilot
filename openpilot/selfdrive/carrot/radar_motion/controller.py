@@ -56,10 +56,10 @@ from openpilot.selfdrive.carrot.radar_motion.primary import (
   vision_only_lead_allowed,
 )
 from openpilot.selfdrive.carrot.radar_motion.slower_lead import (
-  SECOND_LEAD_MIN_V_EGO_MPS,
   SlowerSecondLeadTracker,
   is_slower_second_lead,
   second_lead_released,
+  second_lead_speed_reached,
 )
 from openpilot.selfdrive.carrot.radar_motion.trajectory_cutin import (
   TrajectoryCutInDetector,
@@ -1021,6 +1021,7 @@ class DPathRadarController:
     model: Any,
     yaw_rate_rad_s: float = 0.0,
     radar_to_model_time_s: float = 0.0,
+    v_ego_cluster: float = 0.0,
   ) -> DPathRadarOutput:
     path = _model_path(model)
     if len(path) < 2:
@@ -1447,7 +1448,7 @@ class DPathRadarController:
       primary_cut_out_probability,
       stationary_shadow_inputs,
     )
-    second_lead_allowed = v_ego >= SECOND_LEAD_MIN_V_EGO_MPS
+    second_lead_allowed = second_lead_speed_reached(v_ego, v_ego_cluster)
     if (
       stationary_shadow is not None
       and second_lead_allowed

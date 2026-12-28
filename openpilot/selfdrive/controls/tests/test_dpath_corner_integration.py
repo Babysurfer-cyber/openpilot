@@ -13,13 +13,13 @@ from openpilot.selfdrive.carrot.tests.test_radar_motion_predictor import model_w
 
 
 class FakeSm(dict):
-  def __init__(self, model, *, time_s=10.0, v_ego=10.0, device_yaw=0.0):
+  def __init__(self, model, *, time_s=10.0, v_ego=10.0, v_ego_cluster=0.0, device_yaw=0.0):
     model.timestampEof = int(time_s * 1e9)
     model.velocity = NS(x=(v_ego,))
     pose = log.LivePose.new_message(inputsOK=True, sensorsOK=True)
     pose.angularVelocityDevice.valid = True
     pose.angularVelocityDevice.z = device_yaw
-    super().__init__(modelV2=model, carState=car.CarState.new_message(vEgo=v_ego), livePose=pose)
+    super().__init__(modelV2=model, carState=car.CarState.new_message(vEgo=v_ego, vEgoCluster=v_ego_cluster), livePose=pose)
     self.logMonoTime = {name: int(time_s * 1e9) for name in ("modelV2", "carState", "liveTracks", "livePose")}
     self.checks = True
 
@@ -182,12 +182,12 @@ def test_front_radar_seen_forgets_old_and_out_of_order_times():
   assert track not in memory
 
 
-def drive_up_to_a_stopped_car(radar, *, state=0, corner=True, leaves=True, v_ego=18.0, frames=20):
+def drive_up_to_a_stopped_car(radar, *, state=0, corner=True, leaves=True, v_ego=18.0, cluster_kph=0, frames=20):
   """The lead (30 m ahead, 1 m/s slower than us) pulls out to the left; a stopped car stands in the lane 62 m ahead."""
   published = []
   for index in range(frames):
     lateral, ahead = (0.06 * index if leaves else 0.0), 62.0 - v_ego * 0.05 * index
-    sm = FakeSm(model_with_lead(30.0, lateral, v_ego - 1.0), time_s=10.0 + index * 0.05, v_ego=v_ego)
+    sm = FakeSm(model_with_lead(30.0, lateral, v_ego - 1.0), time_s=10.0 + index * 0.05, v_ego=v_ego, v_ego_cluster=cluster_kph / 3.6)
     points = [radar_point(10, 30.0, lateral, speed=-1.0, lateral_speed=1.2 if leaves else 0.0, state=0, v_ego=v_ego),
               radar_point(40, ahead, 0.1, speed=-v_ego, state=state, v_ego=v_ego)]
     if corner:
@@ -216,7 +216,7 @@ def test_a_stopped_return_needs_both_radars_a_leaving_lead_and_our_speed(params,
 
 
 def drive_behind_a_lead_with_a_slower_car_ahead(radar, *, speed=10.0, gap=24.0, lateral=0.1, state=0, frames=20, slow_down=0.0,
-                                                    ego=lambda index: 20.0):
+                                                    ego=lambda index: 20.0, cluster_kph=0):
   """The lead (30 m, 20 m/s) keeps its lane; the car ahead of it drives at `speed`. No corner radar return."""
   ahead, lead_speed, published = 30.0 + gap, 20.0, []
   for index in range(frames):
@@ -224,7 +224,7 @@ def drive_behind_a_lead_with_a_slower_car_ahead(radar, *, speed=10.0, gap=24.0, 
     lead_speed = max(20.0 - slow_down * 0.05 * index, 0.0)
     ahead += (speed - v_ego) * 0.05
     offset = lateral(index) if callable(lateral) else lateral
-    sm = FakeSm(model_with_lead(30.0, 0.0, lead_speed), time_s=10.0 + index * 0.05, v_ego=v_ego)
+    sm = FakeSm(model_with_lead(30.0, 0.0, lead_speed), time_s=10.0 + index * 0.05, v_ego=v_ego, v_ego_cluster=cluster_kph / 3.6)
     radar.update(sm, car.RadarData.new_message(points=[
       radar_point(10, 30.0, 0.0, speed=lead_speed - v_ego, state=0, v_ego=v_ego),
       radar_point(40, ahead, offset, speed=speed - v_ego, state=state, v_ego=v_ego)]))
@@ -264,6 +264,15 @@ def test_a_car_beyond_the_lead_is_new_only_from_60_kph_and_stays_when_we_slow_fo
   faster = drive_behind_a_lead_with_a_slower_car_ahead(
     runtime.DPathRadarD(car_params("corner180")), ego=lambda index: (55.2 + index * 0.5) / 3.6, frames=20)
   assert faster == [None] * 10 + [40] * 10
+
+
+@pytest.mark.parametrize("cluster_kph,expected", ((59, set()), (60, {40})))
+def test_the_instrument_cluster_decides_the_60_kph(params, cluster_kph, expected):
+  # vEgo is about 4 km/h lower than the cluster on the EV6.
+  slower = drive_behind_a_lead_with_a_slower_car_ahead(
+    runtime.DPathRadarD(car_params("corner180")), ego=lambda index: 56.0 / 3.6, cluster_kph=cluster_kph)
+  stopped = drive_up_to_a_stopped_car(runtime.DPathRadarD(car_params("corner180")), v_ego=56.0 / 3.6, cluster_kph=cluster_kph)
+  assert set(slower) - {None} == set(stopped) - {None} == expected
 
 
 def test_a_held_stopped_car_stays_when_we_slow_below_60_kph(params):

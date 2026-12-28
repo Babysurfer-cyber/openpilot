@@ -23,10 +23,16 @@ from openpilot.selfdrive.carrot.radar_motion.primary import RadarPointSnapshot
 
 # Owner's number, for every car beyond the lead, stopped or slower. Only a new one needs it: a car we already slow
 # for stays when that slowing takes us below this speed.
-SECOND_LEAD_MIN_V_EGO_MPS = 60.0 / 3.6
+SECOND_LEAD_MIN_CLUSTER_KPH = 60.0
 SLOWER_LEAD_MIN_SPEED_DELTA_MPS = 20.0 / 3.6  # owner's number
 SLOWER_LEAD_MIN_VLEAD_MPS = 3.0  # the corner radar limit of the stationary shadow
 SLOWER_LEAD_RELEASE_DPATH_M = 1.25
+
+
+def second_lead_speed_reached(v_ego: float, v_ego_cluster: float) -> bool:
+  """The speed the driver reads on the instrument cluster, about 4 km/h above vEgo here; vEgo while there is none."""
+  speed = v_ego_cluster if v_ego_cluster > 0.0 else v_ego
+  return speed * 3.6 >= SECOND_LEAD_MIN_CLUSTER_KPH - 0.01  # whole km/h that went through a float32
 
 
 def _stopping_point(d_rel: float, speed: float) -> float:

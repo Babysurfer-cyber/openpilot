@@ -142,8 +142,9 @@
   the lane or the lead is as slow. Other moving cars ahead of the lead stay out of leadTwo.
   A cut-in always goes first, and it keeps its place for 0.75 s when both radars miss it: the car
   beyond the lead is only published meanwhile (DPathLeadTwoTracker). Keep this when syncing.
-  Both kinds of car beyond the lead, stopped or slower, are taken only from 60 km/h own speed
-  (vEgo; owner's number); one already taken stays while we slow below that.
+  Both kinds of car beyond the lead, stopped or slower, are taken only from 60 km/h on the
+  instrument cluster (vEgoCluster, about 56 in vEgo; owner's number); one already taken
+  stays while we slow below that.
 - 2026-12-28: Owner request: the "Object Ahead" alert (radarStationaryLead,
   controls/lib/radar_only_warning.py) also works on the EV6, for the same reason: it asked for
   trackState 2. Only state 1 is refused now, and for a radar without a state the front/corner
