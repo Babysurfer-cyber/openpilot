@@ -1095,7 +1095,7 @@ class ModelRenderer(Widget):
 
   def _draw_radar_info_carrot(self, sm):
     if self._carrot_show_radar_info <= 0:
-      draw_radar_bars(self, sm, corner_radar_source)
+      draw_radar_bars(self, sm)
       return
     if not sm.valid['radarState'] or not sm.valid['modelV2']:
       return

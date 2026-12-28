@@ -170,11 +170,10 @@ fn level_zero_still_tells_which_radar_sees_a_car() {
             let mut car = cars.reborrow().get(i as u32);
             car.set_d_rel(20.0 + i as f32);
             car.set_radar_source(source);
-            car.set_front_radar_seen(i >= 2);
         }
     });
-    let seen: Vec<_> = bench.next().road.radar.iter().map(|car| (car.corner, car.both)).collect();
-    assert_eq!(seen, [(false, false), (true, false), (true, true), (false, false)]);
+    let seen: Vec<_> = bench.next().road.radar.iter().map(|car| car.corner).collect();
+    assert_eq!(seen, [false, true, true, false]);
 }
 
 #[test]

@@ -107,7 +107,6 @@ pub(crate) fn radar_targets(out: &mut ArrayVec<RadarTarget, 48>, frame: &Frame) 
             speed: car.speed?,
             lateral_speed: car.lateral_speed?,
             corner: car.corner,
-            both: car.corner && car.front_seen,
         })
     }));
 }
@@ -137,7 +136,6 @@ fn display_points(out: &mut ArrayVec<RadarTarget, 48>, frame: &Frame) {
             speed: point.speed,
             lateral_speed: point.lateral_speed,
             corner: false,
-            both: false,
         });
     }
 }

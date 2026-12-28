@@ -1,8 +1,7 @@
-"""Corner radar cars that the front radar sees too. For the screen only, never for control.
+"""Corner radar cars that the front radar sees too. For the log only, never for control.
 
-RadarD keeps such a car as one corner track. The driving screen marks it as seen by both radars
-(ShowRadarInfo 0), so the pairing RadarD already makes is kept for a moment when it breaks:
-without that the colour of the mark would flicker.
+RadarD keeps such a car as one corner track, so the log tells here that both radars saw it. The
+pairing RadarD already makes is kept for a moment when it breaks.
 """
 from __future__ import annotations
 

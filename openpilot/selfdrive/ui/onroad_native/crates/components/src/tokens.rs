@@ -1671,26 +1671,22 @@ pub mod lead_box {
         pub const DROP_IN: f32 = 60.0;
         /// 선 안에 있던 숫자는 여유가 이보다 작아질 때만 내린다
         pub const DROP_OUT: f32 = 34.0;
-        /// 가장 작은 박스의 아래 변 굵기
-        pub const FAR_FOOT: f32 = 12.0;
         /// 가장 작은 박스의 테두리에서 바깥으로 빛이 번지는 폭
-        pub const FAR_GLOW: f32 = 40.0;
+        pub const FAR_GLOW: f32 = 36.0;
         /// 가장 작은 박스의 테두리 굵기
         pub const FAR_STROKE: f32 = 9.0;
+        /// 아랫변이 다른 세 변보다 더 굵은 만큼
+        pub const FOOT_EXTRA: f32 = 2.0;
         /// 테두리에 붙은 빛의 진하기
-        pub const GLOW_ALPHA: f32 = 0.9;
+        pub const GLOW_ALPHA: f32 = 0.6;
         pub const MAX_X: f32 = 1750.0;
         pub const MAX_Y: f32 = 975.0;
-        /// 가까운 앞차의 아래 변 굵기
-        pub const NEAR_FOOT: f32 = 14.0;
         /// 가까운 앞차의 빛이 번지는 폭
-        pub const NEAR_GLOW: f32 = 60.0;
+        pub const NEAR_GLOW: f32 = 52.0;
         /// 박스의 반폭이 이만큼 커지면 near 값을 다 쓴다
         pub const NEAR_HALF: f32 = 260.0;
         /// 가까운 앞차의 모서리
         pub const NEAR_RADIUS: f32 = 32.0;
-        /// 가까운 앞차의 테두리 굵기
-        pub const NEAR_STROKE: f32 = 10.0;
         /// 아래 변이 이보다 내려오면 가운데를 비워 주행 방식 글자가 앉는다
         pub const OPEN_AT: f32 = 938.0;
         pub const OPEN_OUT: f32 = 925.0;
@@ -2195,14 +2191,6 @@ pub mod radar_target {
         /// 내 차보다 이만큼 느리면 주의 m/s
         pub closing: f32,
         pub color: Rgba,
-        /// 둘 다 본 차의 막대에서 전방 색만 있는 폭
-        pub core: f32,
-        /// 코너 레이더가 본 차의 막대
-        pub corner: Rgba,
-        /// 둘 다 본 차의 막대에서 코너 색만 남는 자리
-        pub edge: f32,
-        /// 전방 레이더가 본 차의 막대
-        pub front: Rgba,
         pub gap: f32,
         pub halo_alpha: f32,
         pub row_height: f32,
@@ -2224,10 +2212,6 @@ pub mod radar_target {
         caution: Rgba::hex(0xF5C84C),
         closing: 2.5,
         color: Rgba::hex(0xF7F5F2),
-        core: 0.1,
-        corner: Rgba::hex(0xC7A3FF),
-        edge: 0.6,
-        front: Rgba::hex(0xFFAE42),
         gap: 10.0,
         halo_alpha: 0.36,
         row_height: 62.0,
@@ -2247,10 +2231,6 @@ pub mod radar_target {
         caution: Rgba::hex(0xF5C84C),
         closing: 2.5,
         color: Rgba::hex(0xF7F5F2),
-        core: 0.1,
-        corner: Rgba::hex(0xC7A3FF),
-        edge: 0.6,
-        front: Rgba::hex(0xFFAE42),
         gap: 4.0,
         halo_alpha: 0.36,
         row_height: 22.0,
