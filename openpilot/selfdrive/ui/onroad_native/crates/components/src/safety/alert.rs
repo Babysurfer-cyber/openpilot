@@ -139,7 +139,7 @@ mod tests {
             let ui = ui(&now, Device::C3, 0.0, &fonts).speaking(Language::from_code(code));
             ui.alert_text(&alert).0.to_owned()
         };
-        assert_eq!(text("main_ko"), "핸들을 즉시 잡아주세요");
+        assert_eq!(text("main_ko"), "핸들을 잡아주세요");
         assert_eq!(text("main_ja"), "すぐに手動介入してください");
         assert_eq!(text("en"), "TAKE CONTROL IMMEDIATELY");
     }

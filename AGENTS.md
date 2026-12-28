@@ -112,6 +112,9 @@
   the free room: 28 px on the modern screen (msxy BOTTOM), 12 px on the raylib screen
   (hud_renderer.py LOWER_HUD_DROP).
 
+- 2026-12-28: Owner request: the Korean text of "TAKE CONTROL IMMEDIATELY" is
+  "핸들을 잡아주세요", without "즉시", so that the card title fits on one line.
+
 - 2026-12-28: Owner request: ShowRadarInfo 0 is not "hide" any more. It puts only the bar of
   level 1 on the road under each driving car, on both driving screens: orange front radar,
   violet corner radar, orange blending into violet ends when both radars see the car. Same

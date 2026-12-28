@@ -1147,7 +1147,7 @@ msgstr "핸들을 잡아주세요"
 #: openpilot/selfdrive/selfdrived/events.py
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "TAKE CONTROL IMMEDIATELY"
-msgstr "핸들을 즉시 잡아주세요"
+msgstr "핸들을 잡아주세요"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "TEMP"
