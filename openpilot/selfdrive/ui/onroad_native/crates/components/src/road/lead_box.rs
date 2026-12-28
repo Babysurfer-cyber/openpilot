@@ -10,7 +10,6 @@ use scene::{Painter, Point, Rect, Rgba};
 
 use super::RoadScene;
 use super::car_frame::{Bottom, CarFrame, Fade, Halo, Inside, Shadow, Shine};
-use super::curve_wall::smooth;
 pub use super::lead_place::LeadPlace;
 use super::lead_place::{LeadFollower, RESTART, TextEnds};
 use super::lead_tight::DigitSpot;
@@ -203,8 +202,8 @@ impl LeadBox {
         scene.taken.add(digits.area());
         let (from, to) = (source_colors(source.from, t), source_colors(source.value, t));
         let colors = [from[0].mix(to[0], source.k), from[1].mix(to[1], source.k)];
-        let far = if ui.is_c3() { far(lead.distance) } else { 0.0 };
-        let frame = lit(self.frame(ui, &place, level, colors, digits.slot), far);
+        let frame = self.frame(ui, &place, level, colors, digits.slot);
+        let frame = if ui.is_c3() { lit(frame) } else { frame };
         let mut thinned = p.thinned(road_layer::get(ui.device).lead, false);
         frame.draw(&mut thinned.faded(self.shown.presence()));
         let LeadText { x, y, size } = digits.place;
@@ -316,36 +315,27 @@ impl LeadBox {
     }
 }
 
-/// 먼 앞차로 보는 정도 0 ~ 1.
-fn far(distance: f32) -> f32 {
-    smooth(share(distance, c3::FAR_FROM, c3::FAR_TO))
-}
-
 /// 밝은 색에 섞는 흰색의 몫
 const BRIGHTER: f32 = 0.25;
 
-/// 멀면 박스가 작아 얇은 선이 눈에 띄지 않는다. 멀어질수록 굵고 밝아지며 바깥으로 빛이 번지고,
-/// 안쪽은 어둡게 누르는 대신 아래에서 빛이 차오른다. 가까운 박스는 그대로다.
-fn lit(frame: CarFrame, far: f32) -> CarFrame {
-    if far <= 0.0 {
-        return frame;
-    }
+/// 테두리는 굵고 밝고 바깥으로 빛이 번진다. 가까워 박스가 커지면 굵기와 빛도 함께 커져
+/// 어느 거리에서나 같은 그림으로 보인다. 안쪽의 어두운 음영은 그대로다.
+fn lit(frame: CarFrame) -> CarFrame {
+    let size = share(frame.rect.w / 2.0, lead_box::C3.min_half, c3::NEAR_HALF);
+    let grown = |small: f32, large: f32| lerp(small, large, size);
     let bright = frame.light.mix(Rgba::hex(0xFFFFFF), BRIGHTER);
-    let Fade { near, mid, mid_at, far: top } = frame.ink;
-    let mut inside = Inside { color: frame.inside.color.mix(frame.color, far), ..frame.inside };
-    for (stop, light) in inside.stops.iter_mut().zip([0.42, 0.16, 0.04, 0.0]) {
-        stop.1 = lerp(stop.1, light, far);
-    }
+    // 위험할 때 더 굵던 만큼은 빛나는 테두리에서도 더 굵다.
+    let danger = frame.stroke - lead_box::C3.stroke;
     CarFrame {
-        light: frame.light.mix(bright, far),
-        stroke: lerp(frame.stroke, c3::FAR_STROKE, far),
-        inside,
-        ink: Fade { near: lerp(near, 1.0, far), mid: lerp(mid, 1.0, far), mid_at, far: lerp(top, 1.0, far) },
+        light: bright,
+        stroke: grown(c3::FAR_STROKE, c3::NEAR_STROKE) + danger,
+        radius: grown(frame.radius, c3::NEAR_RADIUS),
+        ink: Fade { near: 1.0, mid: 1.0, far: 1.0, ..frame.ink },
         shine: Some(Shine {
-            reach: c3::FAR_GLOW,
-            alpha: c3::FAR_GLOW_ALPHA * far,
-            foot: bright.alpha(far),
-            foot_width: lerp(frame.stroke, c3::FAR_FOOT, far),
+            reach: grown(c3::FAR_GLOW, c3::NEAR_GLOW),
+            alpha: c3::GLOW_ALPHA,
+            foot: bright,
+            foot_width: grown(c3::FAR_FOOT, c3::NEAR_FOOT) + danger,
         }),
         ..frame
     }
@@ -446,27 +436,30 @@ mod tests {
     }
 
     #[test]
-    fn only_a_far_box_shines() {
-        assert_eq!([10.0, c3::FAR_FROM, c3::FAR_TO, 140.0].map(far), [0.0, 0.0, 1.0, 1.0]);
+    fn the_box_shines_at_any_size_and_grows_with_it() {
         let (now, fonts) = (UiSnapshot::default(), fonts());
         let ui = ui(&now, Device::C3, 0.0, &fonts);
         let t = &lead_box::C3;
-        let place = LeadPlace { x: 1000.0, y: 600.0, half: t.min_half, top: 600.0 - t.min_height };
-        let frame = LeadBox::default().frame(&ui, &place, LeadLevel::Normal, [t.track, t.track_top], 0.0);
-        assert_eq!(lit(frame, 0.0), frame);
-        // 멀어질수록 굵고 밝아지기만 한다. 도중에 옅어지는 거리가 없다.
-        let strength = |distance| {
-            let frame = lit(frame, far(distance));
-            (frame.stroke, frame.ink.far, frame.shine.map_or(0.0, |shine| shine.alpha))
+        let of = |half: f32, level| {
+            let place = LeadPlace { x: 1000.0, y: 900.0, half, top: 900.0 - half * 1.5 };
+            LeadBox::default().frame(&ui, &place, level, [t.track, t.track_top], 0.0)
         };
-        let steps: Vec<_> = (0..=12u8).map(|i| strength(f32::from(i) * 5.0)).collect();
+        let shine = |frame: CarFrame| frame.shine.map_or((0.0, 0.0), |shine| (shine.reach, shine.foot_width));
+        let steps: Vec<_> =
+            (0..=17u8).map(|i| lit(of(t.min_half + f32::from(i) * 20.0, LeadLevel::Normal))).collect();
         assert!(steps.windows(2).all(|pair| {
-            let ((stroke, ink, light), next) = (pair[0], pair[1]);
-            stroke <= next.0 && ink <= next.1 && light <= next.2
+            let (small, large) = (pair[0], pair[1]);
+            let (a, b) = (shine(small), shine(large));
+            small.stroke <= large.stroke && small.radius <= large.radius && a.0 <= b.0 && a.1 <= b.1
         }));
-        assert_eq!(steps[12], (c3::FAR_STROKE, 1.0, c3::FAR_GLOW_ALPHA));
-        // 어떻게 잡은 차인지 알리는 색은 멀어도 그대로다.
-        assert_eq!(lit(frame, 1.0).color, t.track);
+        assert_eq!((steps[0].stroke, shine(steps[0])), (c3::FAR_STROKE, (c3::FAR_GLOW, c3::FAR_FOOT)));
+        assert_eq!((steps[17].stroke, shine(steps[17])), (c3::NEAR_STROKE, (c3::NEAR_GLOW, c3::NEAR_FOOT)));
+        // 안쪽 음영과 어떻게 잡은 차인지 알리는 색은 그대로고, 위험하면 어디서나 더 굵다.
+        for half in [t.min_half, 200.0, t.max_half] {
+            let (frame, danger) = (of(half, LeadLevel::Normal), of(half, LeadLevel::Danger));
+            assert_eq!((lit(frame).inside, lit(frame).color), (frame.inside, t.track));
+            assert!(lit(danger).stroke > lit(frame).stroke);
+        }
     }
 
     #[test]

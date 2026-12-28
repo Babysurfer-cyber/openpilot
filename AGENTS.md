@@ -57,11 +57,13 @@
 - 2026-12-27: Owner requests for the modern driving screen only: the information
   at the right (wheel, device state, tyres, lane guidance) ends 20 px from the edge,
   as the panels at the left do (msxy RIGHT). The lead box is a 4:3 rectangle, lower than carrot-wip's,
-  and shines when the car is far (chosen from three drawings): from 25 m on the
-  frame gets thicker and brighter and light spreads outward, full from 55 m
-  (lead_box.rs lit, tokens lead-box.c3.far*). Within 25 m the frame looks as
-  before; source colours, digits and danger colours keep their meaning. The bar at
-  the top that moved with the steering angle is gone there; the light at the top
+  and shines (chosen from three drawings): a thicker, brighter frame with light that
+  spreads outward. 2026-12-28: it does so at every distance, for camera and radar
+  leads alike; frame, light, corners and the bright line at the bottom grow with the
+  box, so a close car gets a thicker frame (lead_box.rs lit, tokens lead-box.c3.far*
+  for the smallest box, near* for a large one). The dark shading inside the box stays
+  at every distance (no colour fill). Source colours, digits and danger colours keep
+  their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
 - 2026-12-28: Owner choice: the sidebar button that opens the Carrot Web QR code
