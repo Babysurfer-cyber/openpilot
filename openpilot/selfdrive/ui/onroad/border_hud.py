@@ -24,19 +24,12 @@ def border_lamps(car_state, live: bool, pulse: bool) -> tuple[bool, bool]:
   return bool(car_state.leftBlinker) and pulse, bool(car_state.rightBlinker) and pulse
 
 
-def corner_texts(sm, params) -> tuple[str, str, str, str]:
-  """Top left, top right, bottom left and bottom right texts; params is a BorderParamSnapshot.
+def corner_texts(sm, params) -> tuple[str, str]:
+  """Top left (branch and driving model) and top right texts; params is a BorderParamSnapshot.
 
-  No centre texts: ms-xy removed the lateral plan debug line at the bottom, and the cruise log (logCarrot) at the top
-  is removed at the owner's request.
+  Nothing else: ms-xy removed the lateral plan debug line at the bottom, and the cruise log (logCarrot) at the top, the
+  car name with its SCC text and the IP address are removed at the owner's request. The QR screen shows the address.
   """
-  top_left = params.top_left
-  try:
-    if sm.alive["carParams"] and sm["carParams"].openpilotLongitudinalControl:
-      top_left = params.top_left_op_long
-  except Exception:
-    pass
-
   parts = []
   try:
     if sm.alive["liveDelay"]:
@@ -50,7 +43,7 @@ def corner_texts(sm, params) -> tuple[str, str, str, str]:
       parts.append(f"SR({sm['liveParameters'].steerRatio:.1f},{params.custom_sr:.1f})")
   except Exception:
     parts = []
-  return top_left, ", ".join(parts), params.bottom_left, params.bottom_right
+  return params.branch_model, ", ".join(parts)
 
 
 @dataclass(frozen=True)

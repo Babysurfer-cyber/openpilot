@@ -29,7 +29,7 @@ def hud(monkeypatch):
   renderer = NS(lane_blink=NS(direction=1, visible=True), _show_plot_mode=300, ticks=[],
                 _refresh_hud_params=lambda now: renderer.ticks.append('params'), _update_state=lambda: renderer.ticks.append('state'),
                 _korean=True)
-  snapshot = NS(custom_sr=0.0, top_left='', top_left_op_long='', bottom_left='branch', bottom_right='model')
+  snapshot = NS(custom_sr=0.0, branch_model='branch (model)')
   for name, module in {
     'openpilot.selfdrive.ui.onroad.hud_renderer': NS(HudRenderer=lambda: renderer, KM_TO_MILE=0.621371,
                                                      lane_cell=lambda turn, available, etc, i: (turn[i], available[i])),
@@ -128,10 +128,10 @@ def test_vision_lead_is_measured_from_the_bumper(hud, monkeypatch, lead, expecte
 
 def test_lamps_mirror_the_vehicle(hud, monkeypatch):
   monkeypatch.setattr(hud.module, 'border_lamps', lambda state, valid, pulse: (state.lamp and valid, False))
-  monkeypatch.setattr(hud.module, 'corner_texts', lambda sm, params: ('a', 'b', params.bottom_left, params.bottom_right))
+  monkeypatch.setattr(hud.module, 'corner_texts', lambda sm, params: (params.branch_model, 'delay'))
   state = NS(leftBlinker=True, rightBlinker=True, lamp=True, aEgo=0.0, steeringAngleDeg=0.0)
   out = hud.make()._border(Messages(carState=state), 0.0)
-  assert out['lamps'] == [2, 1] and out['decel'] == 0 and out['corners'] == ['a', 'b', 'branch', 'model']
+  assert out['lamps'] == [2, 1] and out['decel'] == 0 and out['corners'] == ['branch (model)', 'delay', '', '']
   # The steering angle marker belongs to the current screen only.
   assert set(out) == {'lamps', 'decel', 'corners'}
   assert hud.make()._border(Messages(dead=('carState',), carState=state), 0.0) == {}

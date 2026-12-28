@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps
+from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps, corner_texts
 
 W = 2160.0
 
@@ -38,6 +38,21 @@ def test_border_lamps_need_a_valid_car_state():
 
 def test_border_lamps_tolerate_messages_without_lamp_monitor_fields():
   assert border_lamps(SimpleNamespace(leftBlinker=True, rightBlinker=False), True, True) == (True, False)
+
+
+class Services(dict):
+  def __init__(self, **messages):
+    super().__init__(messages)
+    self.alive = {name: name in messages for name in ("carParams", "liveDelay", "liveTorqueParameters", "liveParameters")}
+
+
+def test_corner_texts_are_the_branch_and_the_learned_values():
+  params = SimpleNamespace(branch_model="ms-xy1.0 (SC)", custom_sr=14.0)
+  car_params = SimpleNamespace(openpilotLongitudinalControl=True)
+  assert corner_texts(Services(carParams=car_params), params) == ("ms-xy1.0 (SC)", "")
+  delay = SimpleNamespace(calPerc=100.0, lateralDelay=0.36)
+  assert corner_texts(Services(liveDelay=delay, liveParameters=SimpleNamespace(steerRatio=15.24)), params) == \
+    ("ms-xy1.0 (SC)", "LD[100%,0.36], SR(15.2,14.0)")
 
 
 def test_decel_bar_grows_only_while_decelerating():

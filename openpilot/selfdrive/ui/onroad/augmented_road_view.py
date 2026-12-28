@@ -74,7 +74,7 @@ class AugmentedRoadView(CameraView):
     self._rapid_taps = RapidTapCounter()
     self._border_params = TimedSnapshotCache(
       BorderParamSnapshot(),
-      lambda: read_border_params(ui_state.params, ui_state.params_memory),
+      lambda: read_border_params(ui_state.params),
     )
 
   def _refresh_plot_mode(self, now: float) -> None:
@@ -506,19 +506,13 @@ class AugmentedRoadView(CameraView):
     font_size = 30.0
     line_margin = 2.0
 
-    top_left, top_right, bottom_left, bottom_right = corner_texts(sm, border_params)
+    top_left, top_right = corner_texts(sm, border_params)
 
     # text positions
     top_text_y = y + line_margin
-    bottom_text_y = bottom_y + bottom_h - font_size - 2
     draw_text_ui_style(top_left, x + text_margin, top_text_y, font_size, rl.WHITE,
                        align="left_top", y_offset=0.0)
     draw_text_ui_style(top_right, x + w - text_margin, top_text_y, font_size, rl.WHITE,
-                       align="right_top", y_offset=0.0)
-
-    draw_text_ui_style(bottom_left, x + text_margin, bottom_text_y, font_size, rl.WHITE,
-                       align="left_top", y_offset=0.0)
-    draw_text_ui_style(bottom_right, x + w - text_margin, bottom_text_y, font_size, rl.WHITE,
                        align="right_top", y_offset=0.0)
 
 if __name__ == "__main__":

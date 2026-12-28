@@ -69,11 +69,8 @@ class TimedSnapshotCache(Generic[T]):
 
 @dataclass(frozen=True)
 class BorderParamSnapshot:
-  top_left: str = ""
-  top_left_op_long: str = ""
+  branch_model: str = ""
   custom_sr: float = 0.0
-  bottom_left: str = ""
-  bottom_right: str = ""
 
 
 @dataclass(frozen=True)
@@ -89,27 +86,14 @@ def running_model_name() -> str:
   return catalog.display_name(catalog.internal_id())
 
 
-def read_border_params(params, params_memory, model_name: Callable[[], str] = running_model_name) -> BorderParamSnapshot:
-  car_name = params.get("CarName") or ""
-  hyundai_camera_scc = params.get_int("HyundaiCameraSCC") > 0
-  nnff_model_name = params.get("NNFFModelName") or ""
+def read_border_params(params, model_name: Callable[[], str] = running_model_name) -> BorderParamSnapshot:
   custom_sr = params.get_float("CustomSR") / 10.0
   git_branch = params.get("GitBranch") or ""
-  network_address = params_memory.get("NetworkAddress") or ""
   model = model_name()
 
-  top_left = car_name + ("(CAMERA SCC)" if hyundai_camera_scc else "")
-  top_left_op_long = top_left if hyundai_camera_scc else car_name + " - OP Long"
-  if nnff_model_name:
-    top_left += ",NNFF"
-    top_left_op_long += ",NNFF"
-
   return BorderParamSnapshot(
-    top_left=top_left,
-    top_left_op_long=top_left_op_long,
+    branch_model=f"{git_branch} ({model})" if model else git_branch,  # ms-xy: branch (driving model)
     custom_sr=custom_sr,
-    bottom_left=f"{git_branch} ({model})" if model else git_branch,  # ms-xy: branch (driving model)
-    bottom_right=network_address,
   )
 
 
