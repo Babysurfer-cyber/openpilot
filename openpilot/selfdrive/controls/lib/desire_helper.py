@@ -25,7 +25,7 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, Ca
 from openpilot.selfdrive.controls.lib.desire_lib.atc_earlier_exit import earlier_exit_hold
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
-  AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear)
+  AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear, right_time_gap_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
@@ -1382,6 +1382,15 @@ class DesireHelper:
                   and (is_solid(side.lane_line_info_raw) or (after_right_solid and not atc_right_admission_ready))):
                 self.lane_change_state = LaneChangeState.preLaneChange
                 self.desireLog = f"ATC: {side.name} solid or unconfirmed line"
+
+              # 우측 ATC는 옆 차로 앞차와 0.6초 간격이 없으면(4초 안에 벌어질 차는 제외) 토크 없이 시작하지 않습니다.
+              # 점선 연속 확인에 이미 포함되며, 차선 종류를 모르는 시작 경로에도 적용합니다. 요청은 기억해 간격이 생기면 시작합니다.
+              if (self.lane_change_state == LaneChangeState.laneChangeStarting and atc_lamp_gate
+                  and blinker_state == BLINKER_RIGHT and not torque_applied
+                  and not (radar_state_fresh and right_time_gap_clear(radarState, v_ego))):
+                self.lane_change_state = LaneChangeState.preLaneChange
+                self.atc_lamp_armed = True
+                self.desireLog = "ATC right: car ahead in the target lane too close"
 
               # 운전자가 이미 직접 차선을 넘는 중이면 원터치를 시작하지 않습니다. 이때 시작하면 모델이 새 차로에서
               # 한 차로를 더 변경합니다. 넘은 것이 확인되면 위에서 1회 완료로 끝냅니다(manual_lane_move.py).

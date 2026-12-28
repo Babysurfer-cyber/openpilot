@@ -11,6 +11,10 @@ Re-evaluated from carrot-wip's atc_dashed_ready (desire_helper) and atc_gap.righ
   its last "dashed" value in the CAN parser.
 - The target lane ahead must be clear in the whole right-side radar list, including targets at 5 m or closer,
   which radard leaves out of leadRight. A radar error or a stale radarState is not "clear".
+- A car ahead in the target lane must be FRONT_TIME_GAP_S away, now or within FRONT_PREDICT_S (owner decision
+  2026-12-28). A car at about our own speed 6 to 16 m ahead is outside the BSD zone and never comes closer, so no other
+  check saw it. A car that is close but pulls away fast enough does not hold the change. This applies to every
+  torque-free right ATC start, also where the line type is unknown.
 - BSD (raw and its 1 s hold, whatever LaneChangeBsd says), the EV6 BSD data validity and the side-object check stay
   part of it. A BSD release alone never starts the change.
 
@@ -29,6 +33,7 @@ Unchanged:
 import math
 
 from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.lib.desire_lib.auto_overtake import ADJ_LANE_MAX_LAT_M
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SIDE_OBJECT_RELEASE_S, side_bsd_data_valid
 
 # white dashed, white DLM inner dashed, blue dashed, blue DLM inner dashed (carState.*LaneLine = color * 10 + type)
@@ -43,6 +48,8 @@ MAX_FRAME_GAP_NS = int(2.5 * DT_MDL * 1e9)
 FRONT_GAP_MIN_M = 5.0
 # The same prediction horizon as SideState.update_obstacles' side-object check.
 FRONT_PREDICT_S = 4.0
+# Time gap at ego's speed to the car ahead in the target lane for a start without torque: 17 m at 100 km/h.
+FRONT_TIME_GAP_S = 0.6
 
 
 def is_solid(lane_line_raw) -> bool:
@@ -93,6 +100,30 @@ def target_front_clear(radar, *, left: bool = False) -> bool:
     return False
 
 
+def right_time_gap_clear(radar, v_ego: float) -> bool:
+  """Every car ahead in the lane to the right is, or will be within FRONT_PREDICT_S, FRONT_TIME_GAP_S ahead.
+
+  Cars beyond the next lane are left out. A non-finite value or a missing list is not "clear".
+  """
+  try:
+    if not math.isfinite(v_ego):
+      return False
+    needed = FRONT_TIME_GAP_S * v_ego
+    for lead in (*radar.leadsRight, radar.leadRight):
+      if not lead.status:
+        continue
+      distance, relative_speed, lateral = lead.dRel, lead.vRel, lead.dPath
+      if not all(math.isfinite(value) for value in (distance, relative_speed, lateral)):
+        return False
+      if distance < 0 or abs(lateral) > ADJ_LANE_MAX_LAT_M:
+        continue
+      if max(distance, distance + relative_speed * FRONT_PREDICT_S) < needed:
+        return False
+    return True
+  except (AttributeError, TypeError, ValueError):
+    return False
+
+
 def right_front_clear(radar) -> bool:
   return target_front_clear(radar, left=False)
 
@@ -111,7 +142,7 @@ def right_admission_clear(carstate, side, radar, *, car_state_fresh: bool, radar
     and not carstate.steeringPressed
     and not carstate.steerFaultTemporary and not carstate.steerFaultPermanent
     and str(carstate.gearShifter) == "drive"
-    and radar_state_fresh and right_front_clear(radar)
+    and radar_state_fresh and right_front_clear(radar) and right_time_gap_clear(radar, carstate.vEgo)
   )
 
 

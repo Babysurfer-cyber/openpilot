@@ -88,6 +88,14 @@
   manager_init); an ignition cycle keeps the last gap. An automatic gap 4 at
   motorway entry was withdrawn the same day; do not add it.
 
+- 2026-12-28: Owner decision: a right ATC change without steering torque needs a time
+  gap of 0.6 s at our own speed (17 m at 100 km/h) to the car ahead in the target
+  lane, now or within 4 s, so a closer car that pulls away fast enough does not hold
+  it (atc_admission.right_time_gap_clear, |dPath| up to 5.4 m). A car at our speed 6 to
+  16 m ahead passed every other check. It also covers the start with an unknown line
+  type. Torque, left ATC, one-touch and the overtake are unchanged. carrot-wip's own
+  minimum gap (0.3 s, 6 to 12 m) covered 3 % of those cases; do not replace this by it.
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is

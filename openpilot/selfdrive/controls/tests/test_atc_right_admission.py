@@ -8,8 +8,8 @@ import math
 import pytest
 
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
-  ADMISSION_CONFIRM_FRAMES, ADMITTED_DASHED_LINES, FRONT_GAP_MIN_M, FRONT_PREDICT_S, AtcRightAdmission,
-  admission_applies, right_front_clear)
+  ADMISSION_CONFIRM_FRAMES, ADMITTED_DASHED_LINES, FRONT_GAP_MIN_M, FRONT_PREDICT_S, FRONT_TIME_GAP_S, AtcRightAdmission,
+  admission_applies, right_front_clear, right_time_gap_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.side_state import SideState
 from openpilot.selfdrive.controls.tests import test_lane_change_timeout as base
 from openpilot.selfdrive.controls.tests.test_lane_change_timeout import LCS, frames
@@ -41,11 +41,12 @@ class Rig(base.Rig):
     self.carrot.atcType = 'atc ' + self.side
     assert self.step(10) == LCS.preLaneChange
 
-  def front(self, d, v_rel=0., index=None):
+  def front(self, d, v_rel=0., index=None, d_path=-3.4):
     """A radar target in the right-side list (index None: in leadsRight only)."""
     self.radar.init('leadsRight', 1)
     lead = self.radar.leadsRight[0]
     lead.status, lead.dRel, lead.vRel, lead.vLead = True, d, v_rel, self.state.vEgo + v_rel
+    lead.dPath = d_path
 
   def clear_front(self):
     self.radar.init('leadsRight', 0)
@@ -147,6 +148,71 @@ def test_front_car_closing_on_the_exit_lane(rig):
   # 20 m ahead but closing so fast that it is inside 5 m within the prediction horizon.
   blocked_for(rig, 3., lambda: rig.front(20., v_rel=-(20. - FRONT_GAP_MIN_M) / FRONT_PREDICT_S - 1.), rig.clear_front)
   assert rig.frames_to_start() >= ADMISSION_CONFIRM_FRAMES
+
+
+def test_front_car_at_our_speed_needs_the_time_gap(rig):
+  gap = FRONT_TIME_GAP_S * rig.state.vEgo
+  assert gap - 1. > FRONT_GAP_MIN_M
+  blocked_for(rig, 3., lambda: rig.front(gap - .5), lambda: rig.front(gap + .5))
+  assert rig.frames_to_start() == ADMISSION_CONFIRM_FRAMES
+
+
+@pytest.mark.parametrize('ahead,blocks', ((-1., True), (1., False)))
+def test_faster_front_car_starts_once_the_gap_opens_within_the_horizon(rig, ahead, blocks):
+  # 6 m ahead and pulling away: 1 m short of, or 1 m beyond the time gap after FRONT_PREDICT_S.
+  rig.front(6., v_rel=(FRONT_TIME_GAP_S * rig.state.vEgo + ahead - 6.) / FRONT_PREDICT_S)
+  rig.atc()
+  dashed(rig)
+  assert (rig.frames_to_start(2.) is None) == blocks
+
+
+def test_front_car_two_lanes_over_does_not_block(rig):
+  rig.front(6., d_path=-7.)
+  rig.atc()
+  dashed(rig)
+  assert rig.frames_to_start() == ADMISSION_CONFIRM_FRAMES
+
+
+def test_torque_starts_behind_a_front_car_at_our_speed(rig):
+  rig.front(6.)
+  rig.atc()
+  dashed(rig)
+  assert rig.frames_to_start(1.) is None
+  assert rig.frames_to_start(.1, torque=1) == 1
+
+
+def test_start_without_a_known_line_type_needs_the_time_gap_too(monkeypatch):
+  # A lane opens while the camera gives no line type: the existing trigger starts without the dashed-line admission.
+  rig = Rig(monkeypatch, initial_line=0)
+  rig.outer_lane_open = False
+  rig.shift(0.)
+  rig.step(30)
+  rig.atc()
+  rig.front(6.)
+  rig.outer_lane_open = True
+  rig.shift(0.)
+  assert rig.frames_to_start(3.) is None
+  rig.clear_front()
+  assert rig.frames_to_start(.1) == 1
+
+
+def test_start_without_a_known_line_type_and_no_front_car_is_unchanged(monkeypatch):
+  rig = Rig(monkeypatch, initial_line=0)
+  rig.outer_lane_open = False
+  rig.shift(0.)
+  rig.step(30)
+  rig.atc()
+  rig.outer_lane_open = True
+  rig.shift(0.)
+  assert rig.frames_to_start() is not None
+
+
+def test_one_touch_ignores_the_time_gap(rig):
+  dashed(rig)
+  rig.step(5)
+  rig.front(6.)
+  rig.tap()
+  assert rig.helper.lane_change_state == LCS.laneChangeStarting or rig.frames_to_start(.2) is not None
 
 
 def test_front_car_with_a_safe_gap_does_not_block(rig):
@@ -278,8 +344,8 @@ def test_next_lane_appearing_waits_for_the_confirmation(rig):
 # ───────────────────── units ─────────────────────
 
 class Lead:
-  def __init__(self, d, v_rel=0., status=True):
-    self.status, self.dRel, self.vRel = status, d, v_rel
+  def __init__(self, d, v_rel=0., status=True, d_path=-3.4):
+    self.status, self.dRel, self.vRel, self.dPath = status, d, v_rel, d_path
 
 
 class Errors:
@@ -306,6 +372,33 @@ class Radar:
 ])
 def test_right_front_clear(leads, clear):
   assert right_front_clear(Radar(leads)) == clear
+
+
+# 100 km/h: 0.6 s = 16.7 m.
+@pytest.mark.parametrize('leads,clear', [
+  ((), True),
+  ((Lead(16.),), False),
+  ((Lead(17.),), True),
+  ((Lead(10., 5 / 3.6),), False),   # 5 km/h faster: 15.6 m after 4 s
+  ((Lead(10., 10 / 3.6),), True),   # 10 km/h faster: 21.1 m after 4 s
+  ((Lead(20., -3.),), True),        # closing: right_front_clear and the side-object check decide
+  ((Lead(-3.0),), True),
+  ((Lead(10., d_path=5.5),), True),
+  ((Lead(10., d_path=-5.3),), False),
+  ((Lead(60.), Lead(10.)), False),
+  ((Lead(10., status=False),), True),
+  ((Lead(math.nan),), False),
+  ((Lead(30., math.inf),), False),
+  ((Lead(30., d_path=math.nan),), False),
+])
+def test_right_time_gap_clear(leads, clear):
+  assert right_time_gap_clear(Radar(leads), 100 / 3.6) == clear
+
+
+def test_time_gap_uses_the_selected_lead_and_rejects_broken_input():
+  assert not right_time_gap_clear(Radar(lead=Lead(10.)), 100 / 3.6)
+  assert not right_time_gap_clear(object(), 100 / 3.6)
+  assert not right_time_gap_clear(Radar(), math.nan)
 
 
 def test_radar_errors_and_broken_messages_are_not_clear():
