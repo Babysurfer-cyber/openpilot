@@ -57,13 +57,13 @@ pub(super) struct Halo {
     pub blur: f32,
 }
 
-/// 먼 앞차의 테두리에서 나는 빛. 바깥으로만 번져 차를 가리지 않는다. 길이는 도로 px 다.
+/// 앞차의 테두리에서 나는 빛. 바깥으로만 번져 차를 가리지 않는다. 길이는 도로 px 다.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Shine {
     pub reach: f32,
     /// 테두리에 붙은 자리의 진하기
     pub alpha: f32,
-    /// 이어진 아래 변 위에 겹친 밝은 선
+    /// 아래 변 위에 겹친 밝은 선. 비운 자리의 양옆에서 끊긴다
     pub foot: Rgba,
     pub foot_width: f32,
 }
@@ -104,6 +104,8 @@ const CORNER_STEPS: usize = 8;
 const SHADOW_REACH: f32 = 2.6;
 /// 끊긴 끝 밖으로 그림자를 나누는 수
 const TAIL: usize = 4;
+/// 아래 밝은 선이 제 굵기가 되는 길이
+const FOOT_FULL: f32 = 24.0;
 const SHADOW_COLUMNS: [f32; 11] = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
 const HALO_COLUMNS: [f32; 7] = [0.0, 0.18, 0.34, 0.5, 0.66, 0.82, 1.0];
 const SHINE_COLUMNS: [f32; 9] = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0];
@@ -303,11 +305,31 @@ impl CarFrame {
         if let Bottom::Bar(thick) = self.bottom {
             self.draw_bar(thick, p);
         }
-        if let Some(shine) = self.shine.filter(|_| closed) {
-            let Rect { x, w, .. } = self.rect;
-            let inset = self.radius.min(w / 2.0);
-            let ends = [x + inset, x + w - inset].map(|x| Point::new(x, self.rect.bottom()));
-            p.stroke(&ends, StrokeStyle::round(shine.foot_width), |_| shine.foot);
+        if let Some(shine) = &self.shine {
+            self.draw_foot(shine, p);
+        }
+    }
+
+    fn draw_foot(&self, shine: &Shine, p: &mut Painter<'_>) {
+        let Rect { x, w, .. } = self.rect;
+        let (y, middle) = (self.rect.bottom(), x + w / 2.0);
+        let slot = match self.bottom {
+            Bottom::Slot { width, .. } if width >= 2.0 => width / 2.0,
+            _ => 0.0,
+        };
+        let long = w / 2.0 - slot - self.radius.min(w / 2.0);
+        // 남은 변이 짧으면 가늘어지다 사라진다.
+        let style = StrokeStyle::round(shine.foot_width * (long / FOOT_FULL).clamp(0.0, 1.0));
+        if long <= 0.0 {
+            return;
+        }
+        if slot == 0.0 {
+            p.stroke(&[-long, long].map(|x| Point::new(middle + x, y)), style, |_| shine.foot);
+            return;
+        }
+        for side in [-1.0, 1.0] {
+            let ends = [slot, slot + long].map(|x| Point::new(middle + side * x, y));
+            p.stroke(&ends, style, |_| shine.foot);
         }
     }
 

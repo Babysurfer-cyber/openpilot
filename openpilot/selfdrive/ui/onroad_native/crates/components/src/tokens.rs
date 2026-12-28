@@ -1671,20 +1671,26 @@ pub mod lead_box {
         pub const DROP_IN: f32 = 60.0;
         /// 선 안에 있던 숫자는 여유가 이보다 작아질 때만 내린다
         pub const DROP_OUT: f32 = 34.0;
-        /// 먼 앞차의 아래 변 굵기
+        /// 가장 작은 박스의 아래 변 굵기
         pub const FAR_FOOT: f32 = 12.0;
-        /// 이보다 멀면 테두리가 빛나기 시작한다 m
-        pub const FAR_FROM: f32 = 25.0;
-        /// 먼 앞차의 테두리에서 바깥으로 빛이 번지는 폭
+        /// 가장 작은 박스의 테두리에서 바깥으로 빛이 번지는 폭
         pub const FAR_GLOW: f32 = 40.0;
-        /// 그 빛의 진하기
-        pub const FAR_GLOW_ALPHA: f32 = 0.9;
-        /// 먼 앞차의 테두리 굵기
+        /// 가장 작은 박스의 테두리 굵기
         pub const FAR_STROKE: f32 = 9.0;
-        /// 이보다 멀면 다 빛난다 m
-        pub const FAR_TO: f32 = 55.0;
+        /// 테두리에 붙은 빛의 진하기
+        pub const GLOW_ALPHA: f32 = 0.9;
         pub const MAX_X: f32 = 1750.0;
         pub const MAX_Y: f32 = 975.0;
+        /// 가까운 앞차의 아래 변 굵기
+        pub const NEAR_FOOT: f32 = 20.0;
+        /// 가까운 앞차의 빛이 번지는 폭
+        pub const NEAR_GLOW: f32 = 60.0;
+        /// 박스의 반폭이 이만큼 커지면 near 값을 다 쓴다
+        pub const NEAR_HALF: f32 = 260.0;
+        /// 가까운 앞차의 모서리
+        pub const NEAR_RADIUS: f32 = 32.0;
+        /// 가까운 앞차의 테두리 굵기
+        pub const NEAR_STROKE: f32 = 14.0;
         /// 아래 변이 이보다 내려오면 가운데를 비워 주행 방식 글자가 앉는다
         pub const OPEN_AT: f32 = 938.0;
         pub const OPEN_OUT: f32 = 925.0;
