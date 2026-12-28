@@ -14,6 +14,7 @@ pub use super::lead_place::LeadPlace;
 use super::lead_place::{LeadFollower, RESTART, TextEnds};
 use super::lead_tight::DigitSpot;
 use crate::layout::PlotBlock;
+use crate::tokens::blindspot;
 use crate::tokens::font::weight;
 use crate::tokens::lead_box::{self, Tokens, c3, c4};
 use crate::tokens::{color, metric, road_layer, turn_guide};
@@ -318,24 +319,24 @@ impl LeadBox {
 /// 밝은 색에 섞는 흰색의 몫
 const BRIGHTER: f32 = 0.25;
 
-/// 테두리는 굵고 밝고 바깥으로 빛이 번진다. 가까워 박스가 커지면 굵기와 빛도 함께 커져
-/// 어느 거리에서나 같은 그림으로 보인다. 안쪽의 어두운 음영은 그대로다.
+/// 테두리는 밝고 바깥으로 빛이 번진다. 가까워 박스가 커지면 굵기와 빛도 함께 커져
+/// 어느 거리에서나 같은 그림으로 보인다. 네 변의 굵기가 같고, 가장 굵어도 BSD 바닥 선과 같다.
+/// 안쪽의 어두운 음영은 그대로다.
 fn lit(frame: CarFrame) -> CarFrame {
     let size = share(frame.rect.w / 2.0, lead_box::C3.min_half, c3::NEAR_HALF);
     let grown = |small: f32, large: f32| lerp(small, large, size);
     let bright = frame.light.mix(Rgba::hex(0xFFFFFF), BRIGHTER);
-    // 위험할 때 더 굵던 만큼은 빛나는 테두리에서도 더 굵다.
-    let danger = frame.stroke - lead_box::C3.stroke;
+    let stroke = grown(c3::FAR_STROKE, blindspot::C3.line);
     CarFrame {
         light: bright,
-        stroke: grown(c3::FAR_STROKE, c3::NEAR_STROKE) + danger,
+        stroke,
         radius: grown(frame.radius, c3::NEAR_RADIUS),
         ink: Fade { near: 1.0, mid: 1.0, far: 1.0, ..frame.ink },
         shine: Some(Shine {
             reach: grown(c3::FAR_GLOW, c3::NEAR_GLOW),
             alpha: c3::GLOW_ALPHA,
             foot: bright,
-            foot_width: grown(c3::FAR_FOOT, c3::NEAR_FOOT) + danger,
+            foot_width: stroke,
         }),
         ..frame
     }
@@ -452,13 +453,16 @@ mod tests {
             let (a, b) = (shine(small), shine(large));
             small.stroke <= large.stroke && small.radius <= large.radius && a.0 <= b.0 && a.1 <= b.1
         }));
-        assert_eq!((steps[0].stroke, shine(steps[0])), (c3::FAR_STROKE, (c3::FAR_GLOW, c3::FAR_FOOT)));
-        assert_eq!((steps[17].stroke, shine(steps[17])), (c3::NEAR_STROKE, (c3::NEAR_GLOW, c3::NEAR_FOOT)));
-        // 안쪽 음영과 어떻게 잡은 차인지 알리는 색은 그대로고, 위험하면 어디서나 더 굵다.
+        assert_eq!((steps[0].stroke, shine(steps[0])), (c3::FAR_STROKE, (c3::FAR_GLOW, c3::FAR_STROKE)));
+        assert_eq!(
+            (steps[17].stroke, shine(steps[17])),
+            (blindspot::C3.line, (c3::NEAR_GLOW, blindspot::C3.line))
+        );
+        // 안쪽 음영과 어떻게 잡은 차인지 알리는 색은 그대로고, 위험해도 굵어지지 않는다.
         for half in [t.min_half, 200.0, t.max_half] {
             let (frame, danger) = (of(half, LeadLevel::Normal), of(half, LeadLevel::Danger));
             assert_eq!((lit(frame).inside, lit(frame).color), (frame.inside, t.track));
-            assert!(lit(danger).stroke > lit(frame).stroke);
+            assert_eq!((lit(danger).stroke, shine(lit(danger))), (lit(frame).stroke, shine(lit(frame))));
         }
     }
 

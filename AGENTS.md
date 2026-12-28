@@ -62,8 +62,9 @@
   leads alike; frame, light, corners and the bright line at the bottom grow with the
   box, so a close car gets a thicker frame (lead_box.rs lit, tokens lead-box.c3.far*
   for the smallest box, near* for a large one). Also 2026-12-28:
-  close up it looked too thick to the owner, so near* is only a little above far* (frame 10 px, bottom
-  line 14 px, before 14 and 20); a far car keeps 9 and 12. The dark shading inside the box stays
+  close up it looked too thick to the owner, twice. Now no side is thicker than the BSD line on the
+  road (10 px, blindspot.c3.line; a far car 9 px), not the bottom line and not at a danger distance
+  either, and the light at the frame is weaker (0.6) so that it does not read as a thicker line. The dark shading inside the box stays
   at every distance (no colour fill). Source colours, digits and danger colours keep
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
@@ -121,13 +122,12 @@
   "핸들을 잡아주세요", without "즉시", so that the card title fits on one line.
 
 - 2026-12-28: Owner request: ShowRadarInfo 0 is not "hide" any more. It puts only the bar of
-  level 1 on the road under each driving car, on both driving screens: orange front radar,
-  violet corner radar, orange blending into violet ends when both radars see the car. Same
-  bar graphic (thickness, fade, glow) as under the speed numbers, but as wide as the car on
-  the screen (1.9 m, so longer when closer; at least 56 px, at most 560 px). RadarD lists a car both radars
-  see as a corner car, so radarState LeadData.frontRadarSeen tells the difference; it comes
-  from RadarD's own front/corner pairs, held 0.5 s, and is for the screen only
-  (radar_motion/front_seen.py, ui/onroad/radar_bar.py, onroad_native road/radar_target.rs).
+  level 1 on the road under each driving car, on both driving screens. Same bar graphic
+  (thickness, fade, glow) as under the speed numbers, but as wide as the car on the screen
+  (1.9 m, so longer when closer; at least 56 px, at most 560 px). The bars were orange and
+  violet by radar for a day; the owner then asked for all of them white, so don't bring the
+  colours back (ui/onroad/radar_bar.py, onroad_native road/radar_target.rs). radarState
+  LeadData.frontRadarSeen still tells in the log that both radars saw a corner radar car.
 
 - 2026-12-28: Owner request: carrot-wip's rule that puts a stopped car beyond a leaving
   lead into leadTwo (radar_motion/controller.py, stationary shadow) also works on the EV6. Its front

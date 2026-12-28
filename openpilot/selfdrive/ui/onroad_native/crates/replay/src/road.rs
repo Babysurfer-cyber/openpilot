@@ -112,7 +112,6 @@ fn read_radar(raw: &Value) -> arrayvec::ArrayVec<RadarTarget, 48> {
             speed: read_lead_speed(target).unwrap_or(0.0),
             lateral_speed: single_or(&target["vLat"], 0.0),
             corner: flag(&target["corner"]),
-            both: flag(&target["corner"]) && flag(&target["frontRadarSeen"]),
         })
         .take(48)
         .collect()

@@ -323,25 +323,17 @@ const CENTI: f32 = 100.0;
 
 impl Wire for RadarTarget {
     fn put(&self, out: &mut Vec<u8>) {
-        let Self { distance, lateral, speed, lateral_speed, corner, both } = self;
+        let Self { distance, lateral, speed, lateral_speed, corner } = self;
         for value in [distance, lateral, speed, lateral_speed] {
             put_signed(out, (value * CENTI).round() as i32);
         }
         corner.put(out);
-        both.put(out);
     }
 
     fn take(from: &mut Reader<'_>) -> Result<Self, Broken> {
         let mut next = || from.signed().map(|value| value as f32 / CENTI);
         let (distance, lateral, speed, lateral_speed) = (next()?, next()?, next()?, next()?);
-        Ok(Self {
-            distance,
-            lateral,
-            speed,
-            lateral_speed,
-            corner: bool::take(from)?,
-            both: bool::take(from)?,
-        })
+        Ok(Self { distance, lateral, speed, lateral_speed, corner: bool::take(from)? })
     }
 }
 

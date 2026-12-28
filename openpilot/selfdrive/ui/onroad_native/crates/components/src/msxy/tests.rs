@@ -1,6 +1,6 @@
 use model::hud::{Distance, Mode, RouteBar, SlowObject, Tires, TrafficLight, Turn, TurnIcon};
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
-use scene::Scene;
+use scene::{Item, Scene};
 
 use crate::ui::testing::{fonts, ui};
 use crate::{Frame, Layer, Layers, Screen};
@@ -166,19 +166,33 @@ fn the_slow_object_is_boxed_on_the_road() {
     assert!(with > drawn(&driving(), only(Layer::Hud)));
 }
 
-/// 설정속도가 바뀐 순간 커져도 옆의 숫자를 덮지 않는다.
+/// 설정속도가 바뀐 순간 두 자리도 세 자리도 같은 비율로 커지고, 옆의 숫자를 덮지 않는다.
 #[test]
-fn the_set_speed_stays_in_its_place() {
-    let widest = |pump| {
+fn the_set_speed_grows_in_its_place() {
+    // 왼쪽 아래 상자의 큰 숫자 둘. (글자 크기, 첫 자리, 끝 자리의 왼쪽)
+    let numbers = |text: &str, pump| {
         let now = change(|hud| {
             *hud = Hud { live: true, ..Hud::waiting() };
-            hud.cruise.text = "100".into();
-            hud.cruise.pump = pump;
+            (hud.cruise.text, hud.cruise.pump) = (text.into(), pump);
+            hud.source = Some(("atc".into(), "100".into()));
         });
         let scene = compose(&now, only(Layer::Hud));
-        scene.glyphs.iter().map(|glyph| glyph.x).fold(0.0, f32::max)
+        let number = |item: &Item| {
+            let Item::Text(text) = item else { return None };
+            let glyphs = &scene.glyphs[text.glyphs.start as usize..text.glyphs.end as usize];
+            let (first, last) = (glyphs.first()?, glyphs.last()?);
+            (text.size > 50.0 && first.x < 480.0 && first.y > 750.0).then_some((text.size, first.x, last.x))
+        };
+        let [set, source] = scene.items.iter().filter_map(number).collect::<Vec<_>>()[..] else { panic!() };
+        [set, source]
     };
-    assert!((widest(10.0) - widest(0.0)).abs() < 40.0);
+    for text in ["90", "100"] {
+        let ([rest, _], [popped, source]) = (numbers(text, 0.0), numbers(text, 5.0));
+        assert!((popped.0 / rest.0 - 1.17).abs() < 0.01, "{text}: {rest:?} -> {popped:?}");
+        // 숫자는 모두 같은 폭이라 마지막 숫자의 끝은 한 자리 폭 뒤다.
+        let digit = (popped.2 - popped.1) / (text.len() - 1) as f32;
+        assert!(popped.1 > 20.0 && popped.2 + digit < source.1 + 6.0, "{text}: {popped:?} {source:?}");
+    }
 }
 
 /// 제한속도 표지판에는 숫자만 있고, 단속 중에만 `CAM`이 붙는다.

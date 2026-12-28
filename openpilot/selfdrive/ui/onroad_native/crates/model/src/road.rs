@@ -127,8 +127,6 @@ pub struct RadarTarget {
     pub lateral_speed: f32,
     /// 코너 레이더가 본 차
     pub corner: bool,
-    /// 코너 레이더가 본 차를 전방 레이더도 봤다.
-    pub both: bool,
 }
 
 /// 카메라가 차에 달린 자세(라디안).

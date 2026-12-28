@@ -57,14 +57,18 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<
     }
 }
 
+/// 설정속도가 바뀐 순간 가장 크게 커지는 배율
+const POP: f32 = 1.17;
+
 fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
     if !hud.cruise.hidden {
-        // 바뀐 순간 커지되 옆의 속도 제한 까닭을 덮지 않는다.
-        let size =
-            if hud.cruise.text.len() > 2 { 126.0 } else { 152.0 } * (1.0 + hud.cruise.pump * 7.0 / 110.0);
+        let size: f32 = if hud.cruise.text.len() > 2 { 126.0 } else { 152.0 };
         let size = size * (250.0 / ui.number_width(&hud.cruise.text, size, weight::VALUE).max(1.0)).min(1.0);
-        let look = Look::value(size, ui.drive.color()).tracking(-3.0).centered().plain();
-        ui.number(p, &hud.cruise.text, x + 142.0, y + 142.0, look);
+        // 바뀐 순간 두 자리도 세 자리도 같은 비율로 커진다. 옆의 속도 제한 까닭을 덮지 않게 왼쪽으로 더 커진다.
+        let pop = (1.0 + hud.cruise.pump * 7.0 / 110.0).min(POP);
+        let x = x + 142.0 - (pop - 1.0) * 35.0;
+        let look = Look::value(size * pop, ui.drive.color()).tracking(-3.0).centered().plain();
+        ui.number(p, &hud.cruise.text, x, y + 142.0, look);
     }
     if let Some((name, speed)) = &hud.source {
         ui.text(p, name, x + 328.0, y + 72.0, Look::text(34.0, AMBER).within(130.0).centered().plain());
