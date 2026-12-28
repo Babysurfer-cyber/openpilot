@@ -64,6 +64,11 @@
   the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-28: Owner choice: the sidebar button that opens the Carrot Web QR code
+  shows a QR symbol on a white button (assets/icons/carrot_web.png, 180x180 as
+  drawn on the C3X), not carrot-wip's carrot. One file for the current screen, the
+  modern screen and the web's driving view; keep it when syncing with carrot-wip.
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is
