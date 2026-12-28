@@ -9,6 +9,8 @@ Carrot Web > Tools > Bluetooth maps remote buttons to these actions (carrot/blue
 
 The lamp request goes to the car as modelV2.meta.remoteBlinker (CanfdBlinkerKick), apart from ATC's own request.
 A lamp that does not come on within LAMP_TIMEOUT_S ends the request: no lane change without a visible signal.
+Buttons are heard only while openpilot is engaged. A lane change that has not started ends with the engagement; one
+that is under way keeps its turn signal, and a signal button finishes its flashes.
 The lever, the hazard lamps, lost CAN data or leaving D end a remote request at once.
 """
 from openpilot.common.realtime import DT_MDL
@@ -52,16 +54,16 @@ class RemoteSignal:
     self.log_event = f"Bluetooth {name} {'lane change' if self.lane else 'signal'}: {reason}"
     self._clear()
 
-  def update(self, carstate, *, lateral_active: bool, lane_change_allowed: bool, lever_used: bool):
+  def update(self, carstate, *, engaged: bool, lateral_active: bool, lane_change_allowed: bool, lever_used: bool):
     """Reads the remote and advances the request. Runs once per model frame, before the lane-change FSM."""
     self.tapped = self.one_touch = False
     self.log_event = ""
     drive = bool(carstate.canValid) and str(carstate.gearShifter) == "drive"
-    lane = LANE_ACTIONS.get(self.lane_commands.read(allowed=drive and lane_change_allowed), BLINKER_NONE)
-    blinker = BLINKER_ACTIONS.get(self.blinker_commands.read(allowed=drive), BLINKER_NONE)
+    lane = LANE_ACTIONS.get(self.lane_commands.read(allowed=engaged and drive and lane_change_allowed), BLINKER_NONE)
+    blinker = BLINKER_ACTIONS.get(self.blinker_commands.read(allowed=engaged and drive), BLINKER_NONE)
     left_on, right_on = bool(carstate.leftBlinker), bool(carstate.rightBlinker)
     stop = ("lever" if lever_used else "hazard" if left_on and right_on else "no CAN or not in D" if not drive else
-            "steering off" if self.lane and not lateral_active else "")
+            "steering off" if self.lane and not lateral_active else "cruise off" if self.pending and not (self.started or engaged) else "")
     if stop:
       if self.side != BLINKER_NONE:
         self._end(f"ended ({stop})")

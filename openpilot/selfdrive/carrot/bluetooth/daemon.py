@@ -82,12 +82,12 @@ def run_reader(trace):
   errors = {}
   last_fire = {}
   learning = {}
-  previously_enabled = False
   writer = CommandWriter()
   for channel in writer.events:
     writer.publish(channel)
 
   def emit(path, mac, decoder, tokens, now, input_time=None):
+    # Buttons act only while openpilot is engaged; cruise.py and remote_signal.py check it again.
     nonlocal last_event
     device = settings['devices'][mac]
     testing = learning.get('address') == mac
@@ -98,7 +98,8 @@ def run_reader(trace):
       action = device['mapping'].get(token, 'none')
       reason = 'test' if testing else 'inactive'
       emitted = False
-      if not testing and device['enabled'] and started and car_ok and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
+      active = device['enabled'] and started and car_ok and enabled and not testing
+      if active and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
         if token not in decoder.repeated:
           writer.attention(mac, action, now)
         if action != 'none':
@@ -119,9 +120,9 @@ def run_reader(trace):
       car_ok = sm.alive['carState'] and sm.valid['carState'] and sm['carState'].canValid
       enabled = sm.alive['selfdriveState'] and sm['selfdriveState'].enabled
       cs = sm['carState']
-      hold_blocked = (not started or not car_ok or not sm.alive['selfdriveState'] or cs.brakePressed or cs.gasPressed or
-                      cs.gearShifter != 'drive' or bool(cs.buttonEvents) or (previously_enabled and not enabled))
-      previously_enabled = enabled
+      # A button already held when the cruise comes on does nothing until it is pressed again.
+      hold_blocked = (not started or not car_ok or not enabled or cs.brakePressed or cs.gasPressed or
+                      cs.gearShifter != 'drive' or bool(cs.buttonEvents))
       stationary = (sm.alive['deviceState'] and not sm['deviceState'].started) or (
         car_ok and abs(sm['carState'].vEgo) < 0.1 and sm.alive['selfdriveState'] and not sm['selfdriveState'].enabled)
       if now - last_reload >= 0.25:
@@ -188,7 +189,7 @@ def run_reader(trace):
         emit(path, mac, decoder, decoder.flush(now), now)
       now = time.monotonic()
       writer.prune({mac for _, mac, _ in opened.values()
-                    if settings['devices'][mac]['enabled'] and learning.get('address') != mac} if started and car_ok else set(), now,
+                    if settings['devices'][mac]['enabled'] and learning.get('address') != mac} if started and car_ok and enabled else set(), now,
                    {f'{path}:{token}' for path, (_, _, decoder) in opened.items() for token in decoder.active_longs})
       if now - last_status >= 0.2:
         last_status = now
