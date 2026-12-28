@@ -112,7 +112,10 @@
   carrot-wip sync (ui/onroad/border_hud.py corner_texts, native_hud.py).
   The speed panel at the lower left and the lower car with the tire pressures moved down into
   the free room: 28 px on the modern screen (msxy BOTTOM), 12 px on the raylib screen
-  (hud_renderer.py LOWER_HUD_DROP).
+  (hud_renderer.py LOWER_TPMS_DROP). That was too low for the speed panel, so later the same day
+  it went back up by 7 px on the modern screen (msxy PANEL_BOTTOM, the owner's number) and 6 px
+  on the raylib one (hud_renderer.py SPEED_PANEL_DROP); the signal bar and the auto overtake
+  text above it keep their distance to it.
 
 - 2026-12-28: Owner request: the Korean text of "TAKE CONTROL IMMEDIATELY" is
   "핸들을 잡아주세요", without "즉시", so that the card title fits on one line.
