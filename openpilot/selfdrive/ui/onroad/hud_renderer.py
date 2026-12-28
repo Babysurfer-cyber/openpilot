@@ -27,9 +27,11 @@ HUD_PARAM_REFRESH_INTERVAL = 1.0
 REMOTE_ICON_W, REMOTE_ICON_H = 26, 36  # bluetooth.png is twice this size
 
 
-# The speed panel at the lower left and the lower car with the tire pressures sit this much below their ms-xy place
-# (owner request): the border has no text at the bottom any more.
-LOWER_HUD_DROP = 12
+# The lower car with the tire pressures and the speed panel at the lower left sit this much below their ms-xy place
+# (owner request): the border has no text at the bottom any more. The signal bar and the auto overtake text above the
+# panel are placed from the panel, so they move with it.
+LOWER_TPMS_DROP = 12
+SPEED_PANEL_DROP = 6
 
 
 @dataclass(frozen=True)
@@ -1057,7 +1059,7 @@ class HudRenderer(Widget):
     if self._show_tpms in (1, 3):
       self._draw_tpms_values(bx, rect.y + 130, dw, fl, fr, rl_v, rr)
     if self._show_tpms in (2, 3):
-      by = rect.y + rect.height - 280 / 2 + 15 + LOWER_HUD_DROP
+      by = rect.y + rect.height - 280 / 2 + 15 + LOWER_TPMS_DROP
       # ms-xy: car icon in the middle of the lower TPMS; a door-open icon blinks red 0.5 s / white 0.5 s,
       # restarting in red each time a door opens.
       car_size = 180
@@ -1239,7 +1241,7 @@ class HudRenderer(Widget):
   def _draw_set_speed_carrot(self, rect: rl.Rectangle) -> None:
     # ms-xy drawHud anchor
     bx = int(rect.x + 140)
-    by = int(rect.y + rect.height - 230) + LOWER_HUD_DROP
+    by = int(rect.y + rect.height - 230) + SPEED_PANEL_DROP
     self._panel_max_x = rect.x + rect.width
 
     snap = self._read_panel_snapshot()

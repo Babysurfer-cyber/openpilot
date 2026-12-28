@@ -4,7 +4,9 @@ use model::Hud;
 use model::hud::{Naver, Remote, TrafficLight};
 use scene::{Cap, InkBounds, Painter, Point, Rect, Rgba};
 
-use super::{AMBER, BLUE, BOTTOM, DARK, DIM, GREEN, INK, LEFT, PANEL_WIDTH, RED, lamp, light_color, plate};
+use super::{
+    AMBER, BLUE, DARK, DIM, GREEN, INK, LEFT, PANEL_BOTTOM, PANEL_WIDTH, RED, lamp, light_color, plate,
+};
 use crate::tokens::font::weight;
 use crate::tokens::{color, speed_limit, traffic_light};
 use crate::{FittedNumber, Look, Settle, Settled, Ui, lerp};
@@ -32,7 +34,7 @@ impl Signal {
 }
 
 pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<'_>) {
-    let rect = Rect::new(LEFT, ui.height() - BOTTOM - 300.0, PANEL_WIDTH, 300.0);
+    let rect = Rect::new(LEFT, ui.height() - PANEL_BOTTOM - 300.0, PANEL_WIDTH, 300.0);
     plate(p, rect, 34.0);
     let (x, y) = (rect.x, rect.y);
     let bar = Rect::new(x, y - 80.0, rect.w, 68.0);
