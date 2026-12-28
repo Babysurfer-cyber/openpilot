@@ -1675,6 +1675,8 @@ pub mod lead_box {
         pub const FAR_GLOW: f32 = 36.0;
         /// 가장 작은 박스의 테두리 굵기
         pub const FAR_STROKE: f32 = 9.0;
+        /// 아랫변이 다른 세 변보다 더 굵은 만큼
+        pub const FOOT_EXTRA: f32 = 2.0;
         /// 테두리에 붙은 빛의 진하기
         pub const GLOW_ALPHA: f32 = 0.6;
         pub const MAX_X: f32 = 1750.0;

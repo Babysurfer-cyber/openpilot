@@ -320,7 +320,7 @@ impl LeadBox {
 const BRIGHTER: f32 = 0.25;
 
 /// 테두리는 밝고 바깥으로 빛이 번진다. 가까워 박스가 커지면 굵기와 빛도 함께 커져
-/// 어느 거리에서나 같은 그림으로 보인다. 네 변의 굵기가 같고, 가장 굵어도 BSD 바닥 선과 같다.
+/// 어느 거리에서나 같은 그림으로 보인다. 세 변은 가장 굵어도 BSD 바닥 선과 같고 아랫변만 조금 더 굵다.
 /// 안쪽의 어두운 음영은 그대로다.
 fn lit(frame: CarFrame) -> CarFrame {
     let size = share(frame.rect.w / 2.0, lead_box::C3.min_half, c3::NEAR_HALF);
@@ -336,7 +336,7 @@ fn lit(frame: CarFrame) -> CarFrame {
             reach: grown(c3::FAR_GLOW, c3::NEAR_GLOW),
             alpha: c3::GLOW_ALPHA,
             foot: bright,
-            foot_width: stroke,
+            foot_width: stroke + c3::FOOT_EXTRA,
         }),
         ..frame
     }
@@ -453,10 +453,14 @@ mod tests {
             let (a, b) = (shine(small), shine(large));
             small.stroke <= large.stroke && small.radius <= large.radius && a.0 <= b.0 && a.1 <= b.1
         }));
-        assert_eq!((steps[0].stroke, shine(steps[0])), (c3::FAR_STROKE, (c3::FAR_GLOW, c3::FAR_STROKE)));
+        let foot = |stroke: f32| stroke + c3::FOOT_EXTRA;
+        assert_eq!(
+            (steps[0].stroke, shine(steps[0])),
+            (c3::FAR_STROKE, (c3::FAR_GLOW, foot(c3::FAR_STROKE)))
+        );
         assert_eq!(
             (steps[17].stroke, shine(steps[17])),
-            (blindspot::C3.line, (c3::NEAR_GLOW, blindspot::C3.line))
+            (blindspot::C3.line, (c3::NEAR_GLOW, foot(blindspot::C3.line)))
         );
         // 안쪽 음영과 어떻게 잡은 차인지 알리는 색은 그대로고, 위험해도 굵어지지 않는다.
         for half in [t.min_half, 200.0, t.max_half] {

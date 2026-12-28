@@ -62,9 +62,10 @@
   leads alike; frame, light, corners and the bright line at the bottom grow with the
   box, so a close car gets a thicker frame (lead_box.rs lit, tokens lead-box.c3.far*
   for the smallest box, near* for a large one). Also 2026-12-28:
-  close up it looked too thick to the owner, twice. Now no side is thicker than the BSD line on the
-  road (10 px, blindspot.c3.line; a far car 9 px), not the bottom line and not at a danger distance
-  either, and the light at the frame is weaker (0.6) so that it does not read as a thicker line. The dark shading inside the box stays
+  close up it looked too thick to the owner, twice. Now the top and the sides are no thicker than the
+  BSD line on the road (10 px, blindspot.c3.line; a far car 9 px), the bottom line only 2 px more
+  (lead-box.c3.footExtra, the owner found 10 px a little thin), nothing grows at a danger distance, and
+  the light at the frame is weaker (0.6) so that it does not read as a thicker line. The dark shading inside the box stays
   at every distance (no colour fill). Source colours, digits and danger colours keep
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
