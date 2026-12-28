@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.selfdrive.ui.onroad.device_info import DeviceNotice
+from openpilot.selfdrive.ui.onroad.device_info import DeviceNotice, LowVoltage
 
 HUD_RENDERER_PATH = Path(__file__).parents[1] / "onroad" / "hud_renderer.py"
 
@@ -1204,7 +1204,9 @@ def test_lfa_icon(panel, lat_active, lat_enabled, long_active, drawn):
 def test_device_state_column_and_thresholds(panel):
   module = panel.module
   r = panel.renderer
-  r._device_notice = DeviceNotice()
+  r._device_notice, r._low_voltage = DeviceNotice(), LowVoltage()
+  r._device_info_recv_frames = (10, 20)
+  r._free_space, r._voltage = 60.0, 12.6
   r._cpu_temp, r._cpu_temp_text = 80.0, "80°C"
   r._memory_usage, r._memory_usage_text = 86, "86%"
   r._disk_usage_text, r._voltage_text = "40%", "12.6V"
@@ -1563,13 +1565,15 @@ def test_carrot_debug_line_is_built_only_when_shown_and_carrot_man_alive(hud_mod
 
 def device_renderer(module, monkeypatch, *, shown, cpu=70.0, memory=60):
   renderer = object.__new__(module.HudRenderer)
-  renderer._device_notice = DeviceNotice()
+  renderer._device_notice, renderer._low_voltage = DeviceNotice(), LowVoltage()
   renderer._show_device_state = int(shown)
-  renderer._disk_usage_text, renderer._voltage_text = "70%", "13.8V"
+  renderer._device_info_recv_frames = (10, 20)
 
-  def values(cpu, memory):
+  def values(cpu, memory, free=30.0, voltage=13.8):
     renderer._cpu_temp, renderer._cpu_temp_text = cpu, f"{cpu:.0f}°C"
     renderer._memory_usage, renderer._memory_usage_text = memory, f"{memory}%"
+    renderer._free_space, renderer._disk_usage_text = free, f"{100 - free:.0f}%"
+    renderer._voltage, renderer._voltage_text = voltage, f"{voltage:.1f}V"
 
   renderer.values = values
   values(cpu, memory)
@@ -1642,3 +1646,49 @@ def test_hiding_the_column_after_the_first_ten_seconds_hides_everything(hud_modu
   assert len(draw(20.0)) == 8
   renderer._show_device_state = 0
   assert draw(21.0) == []
+
+
+def test_full_disk_is_red_and_shows_while_hidden(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False)
+  renderer.values(70.0, 60, free=15.0)
+  assert draw(0.0) == []
+  renderer.values(70.0, 60, free=14.9)
+  assert draw(1.0) == draw(10.9) == [("DISK", 275, module.rl.WHITE), ("85%", 340, module.MSXY.RED)]
+  assert draw(11.1) == []
+  renderer._show_device_state = 1
+  assert [color for text, _, color in draw(12.0) if text == "85%"] == [module.MSXY.RED]
+
+
+def test_no_full_disk_before_the_first_device_state(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False)
+  renderer.values(0.0, 0, free=0.0, voltage=0.0)
+  renderer._device_info_recv_frames = (0, 0)
+  assert draw(0.0) == draw(30.0) == []
+
+
+def test_low_voltage_is_red_only_when_it_lasts(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False)
+  renderer.values(70.0, 60, voltage=11.7)
+  assert draw(0.0) == draw(4.9) == []
+  renderer.values(70.0, 60, voltage=11.8)  # a break starts the five seconds again
+  assert draw(5.5) == []
+  renderer.values(70.0, 60, voltage=11.7)
+  assert draw(6.0) == draw(10.9) == []
+  volt = [("VOLT", 275, module.rl.WHITE), ("11.7V", 340, module.MSXY.RED)]
+  assert draw(11.0) == draw(20.9) == volt
+  assert draw(21.1) == []
+  renderer._show_device_state = 1
+  assert draw(22.0)[-1] == ("11.7V", 730, module.MSXY.RED)
+  renderer.values(70.0, 60, voltage=11.8)
+  assert draw(23.0)[-1] == ("11.8V", 730, module.rl.WHITE)
+
+
+def test_all_four_values_at_fault_keep_their_order(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False)
+  renderer.values(81.0, 86, free=10.0, voltage=11.5)
+  draw(0.0)
+  assert [text for text, _, _ in draw(5.0)] == ["CPU", "81°C", "DISK", "90%", "MEM", "86%", "VOLT", "11.5V"]

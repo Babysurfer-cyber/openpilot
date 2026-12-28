@@ -7,7 +7,7 @@ from openpilot.selfdrive.ui.carrot_hud import auto_overtake_hud, navi_signal_hud
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import atc_mode_background_yellow
 from openpilot.selfdrive.ui.carrot_hud.remote_battery import CRITICAL, LOW, RemoteBattery
 from openpilot.selfdrive.ui.carrot_hud.signal_display import SignalDisplayReader
-from openpilot.selfdrive.ui.onroad.device_info import DeviceNotice
+from openpilot.selfdrive.ui.onroad import device_info
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
 from openpilot.selfdrive.ui.onroad.traffic_event_draw import TrafficEventHud
 from openpilot.selfdrive.ui.onroad.turn_info_hud import TurnInfoHud, korean_ui
@@ -233,7 +233,8 @@ class HudRenderer(Widget):
     self._voltage = 0.0
     self._device_info_loaded = False
     self._device_info_recv_frames = (-1, -1)
-    self._device_notice = DeviceNotice()
+    self._device_notice = device_info.DeviceNotice()
+    self._low_voltage = device_info.LowVoltage()
     self._cpu_temp_text = "0°C"
     self._memory_usage_text = "0%"
     self._disk_usage_text = "100%"
@@ -581,8 +582,11 @@ class HudRenderer(Widget):
 
   def device_rows(self, now: float) -> list[tuple[str, str, bool]]:
     """Name, value and at fault (red) of the device column; hidden, only a new problem (device_info.py)."""
-    rows = [("CPU", self._cpu_temp_text, self._cpu_temp > 80), ("DISK", self._disk_usage_text, False),
-            ("MEM", self._memory_usage_text, self._memory_usage > 85), ("VOLT", self._voltage_text, False)]
+    # Before the first deviceState the free space reads 0 %.
+    disk_full = self._device_info_recv_frames[0] > 0 and self._free_space < device_info.DISK_FREE_LIMIT
+    rows = [("CPU", self._cpu_temp_text, self._cpu_temp > device_info.CPU_LIMIT_C), ("DISK", self._disk_usage_text, disk_full),
+            ("MEM", self._memory_usage_text, self._memory_usage > device_info.MEMORY_LIMIT),
+            ("VOLT", self._voltage_text, self._low_voltage.update(self._voltage, now))]
     new = [row for row in rows if self._device_notice.update(row[0], row[2], now)]
     return rows if self._show_device_state > 0 else new
 

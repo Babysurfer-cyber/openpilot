@@ -96,12 +96,12 @@
   type. Torque, left ATC, one-touch and the overtake are unchanged. carrot-wip's own
   minimum gap (0.3 s, 6 to 12 m) covered 3 % of those cases; do not replace this by it.
 
-- 2026-12-28: Owner request: a CPU (over 80 C) or MEM (over 85 %) value that turns red
-  is shown for its first 10 s also while the driver hid the device column
-  (ShowDeviceState 0), only the value at fault, on both driving screens
-  (ui/onroad/device_info.py, HudRenderer.device_rows). It counts as a new problem
-  only after more than 60 s of normal values, so one moving around its limit does not
-  come up again and again. DISK and VOLT have no red state.
+- 2026-12-28: Owner request: a device value that turns red is shown for its first 10 s
+  also while the driver hid the device column (ShowDeviceState 0), only the value at
+  fault, on both driving screens (ui/onroad/device_info.py, HudRenderer.device_rows).
+  Red: CPU over 80 C, DISK and MEM over 85 % used, VOLT below 11.8 V for 5 s without a
+  break. It counts as a new problem only after more than 60 s of normal values, so one
+  moving around its limit does not come up again and again.
 
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens

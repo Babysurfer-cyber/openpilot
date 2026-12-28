@@ -417,7 +417,7 @@ Negative relative speed means the gap is closing; positive relative speed means 
 
 `ShowCameraWithCluster=0` keeps the existing default: while the external HUD is connected, the on-device camera is hidden. Set it to `1` to show the on-device camera video.
 
-`ShowDeviceState` (Show Device Info) turns the CPU, DISK, MEM and VOLT column on the right of the driving screen on and off; a tap on that place does the same. While it is off, a CPU temperature above 80°C or a memory use above 85% (shown in red) still brings up that one value for its first 10 seconds. It comes up again only after the value has been normal for more than a minute.
+`ShowDeviceState` (Show Device Info) turns the CPU, DISK, MEM and VOLT column on the right of the driving screen on and off; a tap on that place does the same. A value turns red when the CPU temperature is above 80°C, the storage or memory use is above 85%, or the voltage stays below 11.8 V for 5 seconds. While the column is off, a value that turns red still comes up alone for its first 10 seconds. It comes up again only after the value has been normal for more than a minute.
 
 `CarrotUiRenderer` (Driving Screen Style) selects how the driving screen is drawn. `0` is the current screen and `1` is the modern screen rebuilt in Rust. The default is `0`. A change **applies after a reboot**.
 
