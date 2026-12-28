@@ -129,6 +129,18 @@
   from RadarD's own front/corner pairs, held 0.5 s, and is for the screen only
   (radar_motion/front_seen.py, ui/onroad/radar_bar.py, onroad_native road/radar_target.rs).
 
+- 2026-12-28: Owner request: carrot-wip's rule that puts a stopped car beyond a leaving
+  lead into leadTwo (radar_motion/controller.py, stationary shadow) also works on the EV6. Its front
+  radar (0x210) sends no object state, so trackState is always 0 and "state 2 or
+  more" could never be met. Only state 1 (tentative) is refused now
+  (stationary_shadow_front_confirmed); every other condition is carrot-wip's: corner radar
+  sees the same slow object, lane centre, 80 m, lead leaving, 0.25 s. Keep this when syncing.
+  Moving cars ahead of the lead stay out of leadTwo (owner's choice).
+- 2026-12-28: Owner request: the frame of the car ahead of the lead is red only while the
+  car really slows for it: openpilot drives the speed, the plan source is lead1
+  (leadTwo) and aTarget is -0.3 m/s2 or less (ui/onroad/second_lead.py, one rule for both
+  driving screens). Before, it was red whenever the lead itself (lead0) set the speed.
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is

@@ -447,6 +447,34 @@ def test_lead_box_is_drawn_without_a_path_left():
   assert calls == ["update", "lead box"]
 
 
+@pytest.mark.parametrize("source, accel, distance, expected", [
+  (2, -1.0, 62.0, 2),   # leadTwo is why the car slows down: red
+  (2, -0.1, 62.0, 1),   # it only keeps the speed: plain
+  (1, -1.0, 62.0, 1),   # the lead itself is the reason
+  (2, -1.0, 31.0, 0),   # beside the lead: no frame
+])
+def test_second_lead_frame_is_red_only_while_it_slows_the_car(source, accel, distance, expected):
+  renderer = path_renderer()
+  renderer.__dict__.update(dict.fromkeys((
+    "_carrot_path_alpha", "_carrot_path_fx", "_carrot_path_fy", "_carrot_path_fwidth", "_carrot_lead_two_xl",
+    "_carrot_lead_two_xr", "_carrot_lead_two_y", "_carrot_lead_two_status"), 0.0))
+  renderer._display_clock = SimpleNamespace(retention=lambda _alpha: 0.0)
+  renderer._rect = model_renderer.rl.Rectangle(0, 0, 2160, 1080)
+  renderer._map_to_screen = lambda x, y, z: (1080.0 + 1000.0 * y / x, 540.0 + 1000.0 * z / x)
+  lead = {"status": True, "radar": True, "yRel": 0.0, "vLeadK": 10.0, "aLeadK": 0.0, "vRel": 0.0}
+  sm = lead_messages(30.0, radarState=True)
+  sm["modelV2"] = SimpleNamespace(leadsV3=[])
+  sm["radarState"] = SimpleNamespace(leadOne=SimpleNamespace(**lead, dRel=30.0, radarTrackId=1),
+                                     leadTwo=SimpleNamespace(**lead, dRel=distance, radarTrackId=2))
+  sm["carState"] = SimpleNamespace(vEgo=15.0, brakeHoldActive=False, softHoldActive=0, carrotCruise=0)
+  sm["carControl"] = SimpleNamespace(longActive=True)
+  sm["longitudinalPlan"] = SimpleNamespace(longitudinalPlanSource=SimpleNamespace(raw=source), aTarget=accel,
+                                           xState=0, trafficState=0, desiredDistance=0.0, tFollow=1.5)
+  sm.alive = {"longitudinalPlan": True}
+  renderer._update_path_end_carrot(sm)
+  assert renderer._carrot_lead_two_status == expected
+
+
 def test_paint_sets_the_draw_distance_before_drawing(monkeypatch):
   renderer = path_renderer()
   renderer._display_clock = SimpleNamespace(tick=lambda: None)

@@ -182,6 +182,39 @@ def test_front_radar_seen_forgets_old_and_out_of_order_times():
   assert track not in memory
 
 
+def drive_up_to_a_stopped_car(radar, *, state=0, corner=True, leaves=True, frames=20):
+  """The lead (30 m ahead, 14 m/s) pulls out to the left; a stopped car stands in the lane 62 m ahead."""
+  v_ego, published = 15.0, []
+  for index in range(frames):
+    lateral, ahead = (0.06 * index if leaves else 0.0), 62.0 - v_ego * 0.05 * index
+    sm = FakeSm(model_with_lead(30.0, lateral, 14.0), time_s=10.0 + index * 0.05, v_ego=v_ego)
+    points = [radar_point(10, 30.0, lateral, speed=-1.0, lateral_speed=1.2 if leaves else 0.0, state=0, v_ego=v_ego),
+              radar_point(40, ahead, 0.1, speed=-v_ego, state=state, v_ego=v_ego)]
+    if corner:
+      points.append(radar_point(1005, ahead + 1.0, 0.3, source="corner180", speed=-v_ego, state=0, v_ego=v_ego))
+    radar.update(sm, car.RadarData.new_message(points=points))
+    assert radar.radar_state_valid and radar.radar_state.leadOne.radarTrackId == 10
+    published.append(radar.radar_state.leadTwo.radarTrackId if radar.radar_state.leadTwo.status else None)
+  return published
+
+
+def test_a_stopped_car_behind_a_leaving_lead_is_lead_two_on_the_ev6_radar(params):
+  # The EV6 front radar sends no object state (0). carrot-wip asks for state 2, so this never started here.
+  radar = runtime.DPathRadarD(car_params("corner180"))
+  published = drive_up_to_a_stopped_car(radar)
+  first = published.index(40)
+  assert set(published[:first]) == {None} and set(published[first:]) == {40}
+  lead_one, lead_two = radar.radar_state.leadOne, radar.radar_state.leadTwo
+  assert lead_two.dRel > lead_one.dRel + 3.0 and abs(lead_two.vLead) < 0.1
+  assert not radar.radar_state.leadsCutIn
+
+
+@pytest.mark.parametrize("change", ({"state": 1}, {"corner": False}, {"leaves": False}))
+def test_a_stopped_return_needs_both_radars_and_a_leaving_lead(params, change):
+  # Tentative in the front radar, seen by the front radar alone, or the lead keeps its lane.
+  assert set(drive_up_to_a_stopped_car(runtime.DPathRadarD(car_params("corner180")), **change)) == {None}
+
+
 def test_native_front_state_supports_stationary_position_evidence_in_production(params):
   params["EnableRadarTracks"] = 2
   radar = runtime.DPathRadarD(car_params())

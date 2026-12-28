@@ -6,6 +6,7 @@ import numpy as np
 from openpilot.selfdrive.ui.onroad.desire_draw import DesireIcons
 from openpilot.selfdrive.ui.onroad.path_geometry import project_path, sample_path
 from openpilot.selfdrive.ui.onroad.radar_bar import draw_radar_bars
+from openpilot.selfdrive.ui.onroad.second_lead import second_lead_slows
 from openpilot.selfdrive.ui.onroad.slow_object_mark import draw_slow_object
 from openpilot.selfdrive.ui.render_diagnostics import RenderDiagnostics
 import pyray as rl
@@ -874,8 +875,7 @@ class ModelRenderer(Widget):
           self._carrot_lead_two_xr = lead_two_right[0]
           self._carrot_lead_two_y = lead_two_left[1]
 
-        src = int(lp.longitudinalPlanSource.raw)
-        self._carrot_lead_two_status = 2 if src == 1 else 1
+        self._carrot_lead_two_status = 2 if second_lead_slows(sm) else 1
     else:
       self._carrot_lead_two_status = 0
 

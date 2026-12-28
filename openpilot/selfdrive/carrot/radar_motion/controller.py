@@ -193,6 +193,18 @@ def _model_ego_speed(model: Any, fallback: float) -> float:
   return value if math.isfinite(value) else float(fallback)
 
 
+def stationary_shadow_front_confirmed(front: RadarPointSnapshot) -> bool:
+  """The front radar does not call the object tentative (state 1).
+
+  ms-xy1.0: the EV6 front radar (0x210, two objects per message) sends an age
+  count but no object state, so its points carry state 0 and carrot-wip's
+  "state 2 or more" never let this path start on this car. The age count
+  already gates `measured`; the corner radar still has to see the same slow
+  object for the whole confirmation time.
+  """
+  return front.radar_track_state != 1
+
+
 def stationary_shadow_corner_supported(
   front: RadarPointSnapshot,
   points: Iterable[RadarPointSnapshot],
@@ -1374,7 +1386,7 @@ class DPathRadarController:
         point, points, path,
       )
       if (
-        point.radar_track_state < 2
+        not stationary_shadow_front_confirmed(point)
         or not (corner_supported or retained_stationary_shadow)
       ):
         continue

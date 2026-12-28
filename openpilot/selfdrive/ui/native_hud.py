@@ -24,6 +24,7 @@ from openpilot.selfdrive.ui.onroad import desire_draw
 from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps, corner_texts
 from openpilot.selfdrive.ui.onroad.exp_button import experimental_icon_shown
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, KM_TO_MILE, lane_cell
+from openpilot.selfdrive.ui.onroad.second_lead import second_lead_slows
 from openpilot.selfdrive.ui.onroad.signal_boxes import frame_boxes
 from openpilot.selfdrive.ui.onroad.slow_object_mark import mark_visible, speed_text
 from openpilot.selfdrive.ui.onroad.turn_info_hud import RouteBar, format_distance
@@ -246,8 +247,8 @@ class NativeHud:
     out: dict = {"lane_info": self._lane_info,
                  "icons": [[icon.name, icon.dx] for icon in desire_draw.frame_icons(sm, now)],
                  "carrot_cruise": int(sm["carState"].carrotCruise) > 0,
-                 # The lead ahead of the lead sets the speed now (model_renderer: red radar triangle).
-                 "second_lead_decides": int(sm["longitudinalPlan"].longitudinalPlanSource.raw) == 1}
+                 # The car ahead of the lead is why the car slows down now: its frame is red inside.
+                 "second_lead_decides": second_lead_slows(sm)}
     leads = sm["modelV2"].leadsV3
     if len(leads) > 0 and leads[0].prob > 0.5 and leads[0].x[0] > VISION_LEAD_OFFSET:
       out["vision_lead"] = round(float(leads[0].x[0]) - VISION_LEAD_OFFSET, 2)
