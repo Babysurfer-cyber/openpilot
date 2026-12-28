@@ -124,9 +124,11 @@
 - 2026-12-28: Owner request: ShowRadarInfo 0 is not "hide" any more. It puts only the bar of
   level 1 on the road under each driving car, on both driving screens. Same bar graphic
   (thickness, fade, glow) as under the speed numbers, but as wide as the car on the screen
-  (1.9 m, so longer when closer; at least 56 px, at most 560 px). The bars were orange and
-  violet by radar for a day; the owner then asked for all of them white, so don't bring the
-  colours back (ui/onroad/radar_bar.py, onroad_native road/radar_target.rs). radarState
+  (1.9 m, so longer when closer; at least 56 px, at most 560 px). The colour is
+  that of the number at level 1 on the modern screen, on both screens: white, yellow for a car
+  more than 2.5 m/s slower than ours, red for an oncoming one. The bars were orange and violet by
+  radar for a day; the owner doesn't want the radar shown, so don't bring those colours back
+  (ui/onroad/radar_bar.py, onroad_native road/radar_target.rs color_of). radarState
   LeadData.frontRadarSeen still tells in the log that both radars saw a corner radar car.
 
 - 2026-12-28: Owner request: carrot-wip's rule that puts a stopped car beyond a leaving

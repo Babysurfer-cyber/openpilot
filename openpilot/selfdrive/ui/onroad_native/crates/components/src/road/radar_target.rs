@@ -1,6 +1,6 @@
 //! 레이더 표시. 레이더가 잡은 주변 차의 속도를 차 지붕 위에 적는다.
 //! 판을 깔지 않아 그 차가 가려지지 않는다.
-//! 0 단계는 숫자 없이 흰 막대만 차 밑에 놓는다. 어느 레이더가 봤는지는 나누지 않는다.
+//! 0 단계는 숫자 없이 막대만 차 밑에 놓는다. 색은 숫자와 같은 기준이고 어느 레이더가 봤는지는 나누지 않는다.
 
 use core::f32::consts::PI;
 use core::fmt::Write;
@@ -67,16 +67,20 @@ pub fn resolve(ui: &Ui<'_>, target: &RadarTarget) -> Option<Mark> {
     } else {
         write!(text, "{sign}{speed}")
     };
-    let color = if still {
+    Some(Mark { text, color: color_of(target, ui.now.car.v_ego_mps, t) })
+}
+
+/// 내 차와 견준 속도의 색. 마주 오는 차는 빨강, 내 차보다 느린 차는 노랑이다.
+fn color_of(target: &RadarTarget, v_ego: f32, t: &Tokens) -> Rgba {
+    if is_still(target, t) {
         t.color
-    } else if oncoming {
+    } else if target.speed < 0.0 {
         status::DANGER
-    } else if target.speed < ui.now.car.v_ego_mps - t.closing {
+    } else if target.speed < v_ego - t.closing {
         t.caution
     } else {
         t.color
-    };
-    Some(Mark { text, color })
+    }
 }
 
 struct Seen {
@@ -140,13 +144,14 @@ pub fn draw(ui: &Ui<'_>, scene: &mut RoadScene<'_>, p: &mut Painter<'_>) {
     }
 }
 
-/// 차 밑에 막대만 놓을지. 숫자를 끈 0 단계에서 달리는 차에 놓는다.
-fn has_bar(ui: &Ui<'_>, target: &RadarTarget, t: &Tokens) -> bool {
-    ui.is_c3()
+/// 차 밑에 막대만 놓을지, 놓으면 무슨 색인지. 숫자를 끈 0 단계에서 달리는 차에 놓는다.
+fn bar_color(ui: &Ui<'_>, target: &RadarTarget, t: &Tokens) -> Option<Rgba> {
+    let bare = ui.is_c3()
         && ui.now.settings.show_radar_info <= 0
         && in_range(target)
         && !is_still(target, t)
-        && !is_lead(target, state::lead(ui.now))
+        && !is_lead(target, state::lead(ui.now));
+    bare.then(|| color_of(target, ui.now.car.v_ego_mps, t))
 }
 
 /// 차 밑 막대의 반길이. 화면에 보이는 차 폭이라 가까울수록 길다.
@@ -169,11 +174,12 @@ pub fn draw_bars(ui: &Ui<'_>, scene: &RoadScene<'_>, p: &mut Painter<'_>) {
     let lane = &scene.road.lanes[2];
     let (ground, lift) = if lane.len() > 1 { (lane, 0.0) } else { (&scene.road.path, 1.22) };
     let widest = t.bar_max * super::cover(ui, scene.view) as f32;
-    for target in scene.road.radar.iter().filter(|target| has_bar(ui, target, t)) {
+    for target in &scene.road.radar {
+        let Some(color) = bar_color(ui, target, t) else { continue };
         let z = point_at(ground, target.distance).z + lift;
         let Some(at) = scene.projection.visible(target.distance, -target.lateral, z) else { continue };
         let Some(half) = bar_half(&scene.projection, target, z, widest, t) else { continue };
-        draw_bar(Point::new(at.x, at.y + t.bar), half, t.color, t, p);
+        draw_bar(Point::new(at.x, at.y + t.bar), half, color, t, p);
     }
 }
 
@@ -249,7 +255,7 @@ mod tests {
             let mut now = UiSnapshot::default();
             now.settings.show_radar_info = level;
             now.road.lead = Some(Lead { distance: 60.0, ..Lead::default() });
-            has_bar(&ui(&now, device, 0.0, &fonts), &target, radar_target::get(device))
+            bar_color(&ui(&now, device, 0.0, &fonts), &target, radar_target::get(device)).is_some()
         };
         assert!(bar(Device::C3, 0, CAR));
         assert!(bar(Device::C3, 0, RadarTarget { corner: true, ..CAR }));
@@ -299,6 +305,24 @@ mod tests {
         let color = |speed| resolve(&ui, &RadarTarget { speed, ..CAR }).unwrap().color;
         assert_eq!(color(17.6), radar_target::C3.color);
         assert_eq!(color(17.4), radar_target::C3.caution);
+    }
+
+    #[test]
+    fn a_bar_without_a_number_has_the_color_of_the_number() {
+        let fonts = fonts();
+        let t = &radar_target::C3;
+        let expected = [(25.0, t.color), (17.6, t.color), (17.4, t.caution), (-20.0, status::DANGER)];
+        for (speed, color) in expected {
+            for corner in [false, true] {
+                let mut now = UiSnapshot::default();
+                now.car.v_ego_mps = 20.0;
+                let target = RadarTarget { speed, corner, ..CAR };
+                now.settings.show_radar_info = 1;
+                assert_eq!(resolve(&ui(&now, Device::C3, 0.0, &fonts), &target).unwrap().color, color);
+                now.settings.show_radar_info = 0;
+                assert_eq!(bar_color(&ui(&now, Device::C3, 0.0, &fonts), &target, t), Some(color));
+            }
+        }
     }
 
     #[test]

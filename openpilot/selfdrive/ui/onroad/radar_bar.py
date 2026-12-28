@@ -1,7 +1,8 @@
 """Bars under the cars the radar sees, for ShowRadarInfo 0 on the raylib driving screen.
 
-The same white bar as on the modern screen (onroad_native road/radar_target.rs): the thin light that sits under
-the speed number at level 1, without the number, on the road under the car and as wide as the car.
+The same bar as on the modern screen (onroad_native road/radar_target.rs): the thin light that sits under the
+speed number at level 1, without the number, on the road under the car and as wide as the car. Its colour is that
+of the number: yellow for a car slower than us, red for an oncoming one, else white.
 """
 from __future__ import annotations
 
@@ -11,7 +12,10 @@ from itertools import pairwise
 
 import pyray as rl
 
-COLOR = (247, 245, 242)
+WHITE = (247, 245, 242)
+YELLOW = (245, 200, 76)
+RED = (240, 56, 78)
+CLOSING = 2.5  # m/s slower than us
 
 MIN_DISTANCE = 2.5
 MAX_DISTANCE = 110.0
@@ -45,14 +49,19 @@ def has_bar(car, lead) -> bool:
   return not (lead.status and abs(lead.dRel - d_rel) < LEAD_DISTANCE and abs(lead.yRel - y_rel) < LEAD_LATERAL)
 
 
-def _color(alpha: float) -> rl.Color:
-  return rl.Color(*COLOR, round(255 * alpha))
+def bar_color(v_lead: float, v_ego: float) -> tuple[int, int, int]:
+  if v_lead < 0.0:
+    return RED
+  return YELLOW if v_lead < v_ego - CLOSING else WHITE
 
 
-@lru_cache(maxsize=1)
-def bar_pieces() -> tuple[tuple[float, float, float, float, rl.Color, rl.Color], ...]:
+@lru_cache(maxsize=3)
+def bar_pieces(ink: tuple[int, int, int]) -> tuple[tuple[float, float, float, float, rl.Color, rl.Color], ...]:
   """The bar around (0, 0) as (x, y, width, height, left colour, right colour), x and width in half lengths."""
-  pieces = [(k0, -BAR_H / 2, k1 - k0, BAR_H, _color(BAR_ALPHA * bar_light(k0)), _color(BAR_ALPHA * bar_light(k1)))
+  def tint(alpha: float) -> rl.Color:
+    return rl.Color(*ink, round(255 * alpha))
+
+  pieces = [(k0, -BAR_H / 2, k1 - k0, BAR_H, tint(BAR_ALPHA * bar_light(k0)), tint(BAR_ALPHA * bar_light(k1)))
             for k0, k1 in pairwise(STOPS)]
 
   # A flat ellipse around the bar that fades away from its middle line.
@@ -61,20 +70,20 @@ def bar_pieces() -> tuple[tuple[float, float, float, float, rl.Color, rl.Color],
   for row in range(-rows, rows + 1):
     dy = row * HALO_ROW
     reach = 0.95 * math.sqrt(1.0 - (dy / radius_y) ** 2)
-    color = _color(HALO_ALPHA * (1.0 - abs(dy) / HALO_REACH))
+    color = tint(HALO_ALPHA * (1.0 - abs(dy) / HALO_REACH))
     pieces.append((-reach, dy - HALO_ROW / 2, 2 * reach, HALO_ROW, color, color))
   return tuple(pieces)
 
 
-def draw_bar(x: float, y: float, half: float) -> None:
-  for dx, dy, width, height, left, right in bar_pieces():
+def draw_bar(x: float, y: float, half: float, ink: tuple[int, int, int]) -> None:
+  for dx, dy, width, height, left, right in bar_pieces(ink):
     rl.draw_rectangle_gradient_ex((x + dx * half, y + dy, width * half, height), left, left, right, right)
 
 
 def draw_radar_bars(renderer, sm) -> None:
   if not sm.valid['radarState'] or not sm.valid['modelV2']:
     return
-  model, radar_state = sm['modelV2'], sm['radarState']
+  model, radar_state, v_ego = sm['modelV2'], sm['radarState'], float(sm['carState'].vEgo)
   if len(model.laneLines) < 3:
     return
   lane_x, lane_z = list(model.laneLines[2].x), list(model.laneLines[2].z)
@@ -93,4 +102,4 @@ def draw_radar_bars(renderer, sm) -> None:
       side = renderer._map_to_screen(d_rel, y - math.copysign(CAR_HALF, y), float(z))
       if at is not None and side is not None:
         half = min(max(abs(side[0] - at[0]), MIN_HALF), MAX_HALF)
-        draw_bar(at[0], at[1] + BAR_H, half)
+        draw_bar(at[0], at[1] + BAR_H, half, bar_color(float(car.vLeadK), v_ego))
