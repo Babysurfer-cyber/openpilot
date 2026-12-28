@@ -160,9 +160,8 @@ class NativeHud:
     out: dict = {"debug": hud._carrot_debug_text if hud._show_debug_ui > 1 else "",
                  "online": sm["deviceState"].networkType.raw != log.DeviceState.NetworkType.none,
                  "reverse": bool(sm.alive["carState"]) and str(sm["carState"].gearShifter) == "reverse"}
-    if hud._show_device_state > 0:
-      out["device"] = [["CPU", hud._cpu_temp_text, hud._cpu_temp > 80], ["DISK", hud._disk_usage_text, False],
-                       ["MEM", hud._memory_usage_text, hud._memory_usage > 85], ["VOLT", hud._voltage_text, False]]
+    if rows := hud.device_rows(now):
+      out["device"] = rows
     if hud._show_tpms in (1, 2, 3):
       car_state = sm["carState"]
       tires = [float(v) for v in (car_state.tpms.fl, car_state.tpms.fr, car_state.tpms.rl, car_state.tpms.rr)]

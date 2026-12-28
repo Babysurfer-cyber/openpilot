@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openpilot.selfdrive.ui.onroad.device_info import DeviceNotice
 
 HUD_RENDERER_PATH = Path(__file__).parents[1] / "onroad" / "hud_renderer.py"
 
@@ -1203,6 +1204,7 @@ def test_lfa_icon(panel, lat_active, lat_enabled, long_active, drawn):
 def test_device_state_column_and_thresholds(panel):
   module = panel.module
   r = panel.renderer
+  r._device_notice = DeviceNotice()
   r._cpu_temp, r._cpu_temp_text = 80.0, "80°C"
   r._memory_usage, r._memory_usage_text = 86, "86%"
   r._disk_usage_text, r._voltage_text = "40%", "12.6V"
@@ -1217,6 +1219,7 @@ def test_device_state_column_and_thresholds(panel):
   r._draw_carrot_device_state(module.rl.Rectangle(0, 0, 2160, 1080))
   assert panel.text("80°C").color == module.MSXY.RED
   panel.clear()
+  panel.clock[0] += 11.0  # hidden, a value at fault still shows for its first ten seconds (device_info.py)
   r._show_device_state = 0
   r._draw_carrot_device_state(module.rl.Rectangle(0, 0, 2160, 1080))
   assert not panel.texts
@@ -1557,3 +1560,85 @@ def test_carrot_debug_line_is_built_only_when_shown_and_carrot_man_alive(hud_mod
   else:
     assert renderer._carrot_debug_text.startswith("LOG, m_kph= 0, ")
 
+
+def device_renderer(module, monkeypatch, *, shown, cpu=70.0, memory=60):
+  renderer = object.__new__(module.HudRenderer)
+  renderer._device_notice = DeviceNotice()
+  renderer._show_device_state = int(shown)
+  renderer._disk_usage_text, renderer._voltage_text = "70%", "13.8V"
+
+  def values(cpu, memory):
+    renderer._cpu_temp, renderer._cpu_temp_text = cpu, f"{cpu:.0f}°C"
+    renderer._memory_usage, renderer._memory_usage_text = memory, f"{memory}%"
+
+  renderer.values = values
+  values(cpu, memory)
+  drawn = []
+  clock = SimpleNamespace(now=100.0)
+  monkeypatch.setattr(module.time, "monotonic", lambda: clock.now)
+  monkeypatch.setattr(renderer, "_text", lambda text, x, y, size, color, **kw: drawn.append((text, y, color)))
+
+  def draw(at):
+    drawn.clear()
+    clock.now = 100.0 + at
+    renderer._draw_carrot_device_state(module.rl.Rectangle(0, 0, 2160, 1080))
+    return list(drawn)
+
+  return renderer, draw
+
+
+def test_shown_device_column_is_unchanged(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=True, cpu=81.0)
+  white, red = module.rl.WHITE, module.MSXY.RED
+  expected = [("CPU", 275, white), ("81°C", 340, red), ("DISK", 405, white), ("70%", 470, white),
+              ("MEM", 535, white), ("60%", 600, white), ("VOLT", 665, white), ("13.8V", 730, white)]
+  assert draw(0.0) == expected
+  assert draw(60.0) == expected  # shown by the driver: no time limit
+
+
+def test_hidden_device_column_shows_only_the_value_at_fault_for_ten_seconds(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False)
+  assert draw(0.0) == []
+  renderer.values(81.0, 60)
+  cpu = [("CPU", 275, module.rl.WHITE), ("81°C", 340, module.MSXY.RED)]
+  assert draw(5.0) == draw(14.9) == cpu
+  assert draw(15.1) == []
+  renderer.values(81.0, 86)  # the memory is a problem of its own: ten seconds of its own, in the first row
+  memory = [("MEM", 275, module.rl.WHITE), ("86%", 340, module.MSXY.RED)]
+  assert draw(20.0) == draw(29.9) == memory
+  assert draw(30.1) == []
+
+
+def test_two_values_at_fault_are_listed_together(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False, cpu=81.0, memory=86)
+  assert [text for text, _, _ in draw(0.0)] == ["CPU", "81°C", "MEM", "86%"]
+
+
+def test_a_value_around_its_limit_is_one_problem(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=False, cpu=80.5)
+  assert draw(0.0)
+  renderer.values(79.5, 60)
+  assert draw(3.0) == [("CPU", 275, module.rl.WHITE), ("80°C", 340, module.rl.WHITE)]  # stays for its ten seconds
+  shown = []
+  for tick in range(4, 200):
+    renderer.values(80.5 if tick % 20 < 10 else 79.5, 60)
+    if draw(float(tick)):
+      shown.append(tick)
+  assert max(shown) < 10
+  renderer.values(70.0, 60)
+  assert draw(200.0) == []
+  renderer.values(80.5, 60)
+  assert draw(270.0)  # normal for more than a minute: a new problem
+
+
+def test_hiding_the_column_after_the_first_ten_seconds_hides_everything(hud_module, monkeypatch):
+  module, _ = hud_module
+  renderer, draw = device_renderer(module, monkeypatch, shown=True, cpu=81.0)
+  assert len(draw(0.0)) == 8
+  assert len(draw(20.0)) == 8
+  renderer._show_device_state = 0
+  assert draw(21.0) == []

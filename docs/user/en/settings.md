@@ -417,6 +417,8 @@ Negative relative speed means the gap is closing; positive relative speed means 
 
 `ShowCameraWithCluster=0` keeps the existing default: while the external HUD is connected, the on-device camera is hidden. Set it to `1` to show the on-device camera video.
 
+`ShowDeviceState` (Show Device Info) turns the CPU, DISK, MEM and VOLT column on the right of the driving screen on and off; a tap on that place does the same. While it is off, a CPU temperature above 80°C or a memory use above 85% (shown in red) still brings up that one value for its first 10 seconds. It comes up again only after the value has been normal for more than a minute.
+
 `CarrotUiRenderer` (Driving Screen Style) selects how the driving screen is drawn. `0` is the current screen and `1` is the modern screen rebuilt in Rust. The default is `0`. A change **applies after a reboot**.
 
 - The modern screen keeps the speed panel, guidance icons, traffic bar, signals and auto-overtake label nearly where the current screen has them. Only the boxes at the top and bottom left and the information at the right (steering wheel, device status, tire pressure, lane guidance) sit a little closer to the edge, and the signal assist icon and the bar at the top that moves with the steering angle are not shown. The light at the top shows the steering state and the light at the bottom the cruise state: orange while active, ivory while the driver takes over. Home, settings and the sidebar menu are unchanged.

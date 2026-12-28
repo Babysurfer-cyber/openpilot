@@ -145,3 +145,14 @@ def test_every_key_is_known_to_the_reader(hud):
   # The reader names its fields in lists between braces.
   known = {word for block in re.findall(r'\{([\sa-z_,]+)\}', reader) for word in re.findall(r'[a-z_]+', block)}
   assert len(keys) > 40 and keys - known == set()
+
+
+@pytest.mark.parametrize('rows', ([], [('CPU', '81°C', True)]))
+def test_device_rows_come_from_the_current_hud(hud, rows):
+  native, asked = hud.make(), []
+  hud.renderer._show_debug_ui, hud.renderer._show_tpms = 0, 0
+  hud.renderer.device_rows = lambda now: asked.append(now) or rows
+  sm = Messages(deviceState=NS(networkType=NS(raw=None)), carState=NS(gearShifter='drive'))
+  out = native._status(sm, 12.0)
+  assert asked == [12.0]
+  assert out.get('device', []) == rows
