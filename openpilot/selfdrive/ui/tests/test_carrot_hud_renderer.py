@@ -540,8 +540,8 @@ def test_tpms_legacy_display_boundaries(hud_module, value, expected_text, expect
 @pytest.mark.parametrize(("show_tpms", "expected_y"), (
   (0, []),
   (1, [180]),
-  (2, [675]),
-  (3, [180, 675]),
+  (2, [687]),
+  (3, [180, 687]),
 ))
 def test_tpms_position_follows_show_tpms(hud_module, monkeypatch, show_tpms, expected_y):
   module, fake_ui_state = hud_module
@@ -563,7 +563,7 @@ def test_tpms_position_follows_show_tpms(hud_module, monkeypatch, show_tpms, exp
   assert all(call[0] == 885 and call[2] == 80 for call in calls)
   assert all(call[3] == (31.0, 32.0, 33.0, 34.0) for call in calls)
   # ms-xy: the car icon (180 px) sits only in the lower TPMS group
-  assert icons == ([("car", (795, 580, 180, 180))] if show_tpms in (2, 3) else [])
+  assert icons == ([("car", (795, 592, 180, 180))] if show_tpms in (2, 3) else [])
 
 
 @pytest.mark.parametrize("reuse", (False, True))
@@ -1240,7 +1240,7 @@ def test_tpms_door_icon_blinks_from_door_open(panel, elapsed, icon):
   r._draw_tpms_values = lambda *args: monkey_values.append(args)
   r._draw_tpms(module.rl.Rectangle(0, 0, 2160, 1080))
   (car,) = panel.textures
-  assert (car.name, car.x, car.y, car.w) == (icon, 1945, 860, 180)
+  assert (car.name, car.x, car.y, car.w) == (icon, 1945, 872, 180)
   assert len(monkey_values) == 1
 
 

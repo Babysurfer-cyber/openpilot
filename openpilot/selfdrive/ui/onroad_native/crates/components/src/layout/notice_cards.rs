@@ -1003,13 +1003,14 @@ mod tests {
         };
         for (text1, text2, size) in [
             ("기어 [R] 상태", "", AlertSize::Full),
+            ("핸들을 잡아주세요", "크루즈 오류 : 차량을 재가동 하세요", AlertSize::Full),
             ("좌회전 합니다", "", AlertSize::Small),
             ("전방 물체 주의", "전방을 확인하고 감속을 준비하세요", AlertSize::Mid),
             ("사각지대에 차량이 감지되니 대기하세요", "", AlertSize::Small),
         ] {
             assert!(middle(text1, text2, size).abs() < 0.01, "{text1}");
         }
-        let long = middle("핸들을 즉시 잡아주세요", "크루즈 오류 : 차량을 재가동 하세요", AlertSize::Full);
+        let long = middle("오픈파일럿이 해제됩니다", "안전벨트를 착용해주세요", AlertSize::Full);
         assert!((1.0..130.0).contains(&long), "{long}");
     }
 

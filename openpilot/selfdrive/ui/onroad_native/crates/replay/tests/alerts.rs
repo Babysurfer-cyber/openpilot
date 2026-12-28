@@ -66,7 +66,7 @@ const CASES: [Case; 7] = [
     Case {
         name: "danger",
         bright: false,
-        words: ["핸들을 즉시 잡아주세요", "카메라 프레임 레이트가 낮습니다"],
+        words: ["핸들을 잡아주세요", "카메라 프레임 레이트가 낮습니다"],
         size: AlertSize::Full,
         status: AlertStatus::Critical,
         kind: "cameraFrameRate/immediateDisable",

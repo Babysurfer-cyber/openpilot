@@ -84,7 +84,7 @@ class NativeHud:
     self._hud._rect = rl.Rectangle(UI_BORDER_SIZE, UI_BORDER_SIZE, SCREEN_W - 2 * UI_BORDER_SIZE, SCREEN_H - 2 * UI_BORDER_SIZE)
     self._bars = BorderBarFilter()
     self._border_params = TimedSnapshotCache(
-      BorderParamSnapshot(), lambda: read_border_params(ui_state.params, ui_state.params_memory))
+      BorderParamSnapshot(), lambda: read_border_params(ui_state.params))
     self._lane_info = 1
     self._lane_info_next = 0.0
     self._error_log_at = 0.0
@@ -268,4 +268,5 @@ class NativeHud:
     bars = self._bars.update(float(car_state.aEgo), float(car_state.steeringAngleDeg), float(SCREEN_W))
     return {"lamps": [2 if on else 1 if waiting else 0 for on, waiting in zip(lit, held, strict=True)],
             "decel": bars.decel_width if bars.decel_x is not None else 0,
-            "corners": list(corner_texts(sm, self._border_params.refresh(now)))}
+            # The bottom corners stay empty.
+            "corners": [*corner_texts(sm, self._border_params.refresh(now)), "", ""]}

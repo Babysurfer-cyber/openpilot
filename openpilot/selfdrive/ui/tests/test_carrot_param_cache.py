@@ -180,58 +180,29 @@ def test_failed_refresh_keeps_snapshot_and_retries_next_frame():
 
 
 def test_border_snapshot_is_atomic_when_middle_read_fails():
-  values = {
-    "CarName": "MX5",
-    "HyundaiCameraSCC": 1,
-    "NNFFModelName": "nnff",
-    "CustomSR": 180,
-    "GitBranch": "carrot-ms-ui2",
-    "NetworkAddress": "192.168.0.2",
-  }
-  params = FakeParams(values, failures={"CustomSR": 1})
-  params_memory = FakeParams(values)
-  previous = BorderParamSnapshot(top_left="previous", custom_sr=12.3)
-  cache = TimedSnapshotCache(previous, lambda: read_border_params(params, params_memory, lambda: "Scarab"))
+  params = FakeParams({"CustomSR": 180, "GitBranch": "carrot-ms-ui2"}, failures={"GitBranch": 1})
+  previous = BorderParamSnapshot(branch_model="previous", custom_sr=12.3)
+  cache = TimedSnapshotCache(previous, lambda: read_border_params(params, lambda: "Scarab"))
 
   assert cache.refresh(0.0) is previous
-  assert params.calls == ["CarName", "HyundaiCameraSCC", "NNFFModelName", "CustomSR"]
-  assert params_memory.calls == []
-
-  snapshot = cache.refresh(0.1)
-  assert snapshot == BorderParamSnapshot(
-    top_left="MX5(CAMERA SCC),NNFF",
-    top_left_op_long="MX5(CAMERA SCC),NNFF",
-    custom_sr=18.0,
-    bottom_left="carrot-ms-ui2 (Scarab)",
-    bottom_right="192.168.0.2",
-  )
+  assert params.calls == ["CustomSR", "GitBranch"]
+  assert cache.refresh(0.1) == BorderParamSnapshot(branch_model="carrot-ms-ui2 (Scarab)", custom_sr=18.0)
 
 
-def test_border_snapshot_prepares_op_long_text_without_changing_order():
-  values = {
-    "CarName": "MX5",
-    "HyundaiCameraSCC": 0,
-    "NNFFModelName": "nnff",
-    "CustomSR": 180,
-    "GitBranch": "carrot-ms-ui2",
-    "NetworkAddress": "",
-  }
-
-  snapshot = read_border_params(FakeParams(values), FakeParams(values), lambda: "")
-
-  assert snapshot.top_left == "MX5,NNFF"
-  assert snapshot.top_left_op_long == "MX5 - OP Long,NNFF"
-  assert snapshot.bottom_left == "carrot-ms-ui2"
+def test_border_snapshot_without_a_model_name_is_the_branch():
+  params = FakeParams({"CustomSR": 0, "GitBranch": "ms-xy1.0"})
+  assert read_border_params(params, lambda: "").branch_model == "ms-xy1.0"
+  # Neither the car name with its SCC text nor the IP address is on the border any more.
+  assert params.calls == ["CustomSR", "GitBranch"]
 
 
-def test_border_bottom_left_shows_the_running_model(monkeypatch, tmp_path):
+def test_border_top_left_shows_the_running_model(monkeypatch, tmp_path):
   # ms-xy1.0: "branch (driving model)" like ms-xy, from this boot's frozen model choice
   from openpilot.common import big_model_catalog as catalog
   from openpilot.selfdrive.ui.carrot_param_cache import running_model_name
   monkeypatch.setenv("CARROT_BIG_MODEL_DIR", str(tmp_path))
   monkeypatch.setattr(catalog, "boot_id", lambda: "first")
-  values = {"CarName": "EV6", "HyundaiCameraSCC": 0, "NNFFModelName": "", "CustomSR": 0, "GitBranch": "ms-xy1.0", "NetworkAddress": ""}
-  assert read_border_params(FakeParams(values), FakeParams(values)).bottom_left == "ms-xy1.0 (Scarab)"
+  assert read_border_params(FakeParams({"CustomSR": 0, "GitBranch": "ms-xy1.0"})).branch_model == "ms-xy1.0 (Scarab)"
   catalog.select_internal("k-model")
   catalog.freeze_boot()
   assert running_model_name() == "K-model Nav"

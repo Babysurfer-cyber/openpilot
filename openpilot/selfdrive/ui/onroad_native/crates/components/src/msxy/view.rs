@@ -128,8 +128,8 @@ pub(super) fn draw_border(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     ui.text(p, bottom_right, width - EDGE, bottom, look.right());
 }
 
-/// 설정 `ShowDebugUI`의 개발용 한 줄.
+/// 설정 `ShowDebugUI`의 개발용 한 줄. 타이어 그림 아래다.
 pub(super) fn draw_debug(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     let look = Look::text(25.0, INK).within(ui.width() - EDGE * 2.0).right();
-    ui.text(p, &hud.debug, ui.width() - EDGE, ui.height() - EDGE - 12.0, look);
+    ui.text(p, &hud.debug, ui.width() - EDGE, ui.height() - 12.0, look);
 }

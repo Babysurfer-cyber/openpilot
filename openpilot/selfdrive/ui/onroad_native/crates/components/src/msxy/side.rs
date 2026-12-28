@@ -4,7 +4,7 @@ use model::Hud;
 use model::hud::Tires;
 use scene::{Painter, Point, Rect};
 
-use super::{EDGE, INK, RED, RIGHT, SUB, marks};
+use super::{BOTTOM, EDGE, INK, RED, RIGHT, SUB, marks};
 use crate::state::DriveState;
 use crate::{Look, Ui};
 
@@ -25,7 +25,7 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, lanes: Option<Rect>, p: &mut Painter<
         draw_tires(ui, tires, Point::new(x - 5.0, EDGE + 130.0), p);
     }
     if matches!(tires.place, 2 | 3) {
-        let at = Point::new(x - 5.0, ui.height() - EDGE - 125.0);
+        let at = Point::new(x - 5.0, ui.height() - BOTTOM - 107.0);
         marks::car(p, at, 150.0, tires.door);
         draw_tires(ui, tires, at, p);
     }
