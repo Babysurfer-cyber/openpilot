@@ -2182,8 +2182,12 @@ pub mod radar_target {
     pub struct Tokens {
         pub bar: f32,
         pub bar_alpha: f32,
+        /// 차 밑 막대의 가장 긴 반길이
+        pub bar_max: f32,
         pub bar_mid: f32,
         pub bar_min: f32,
+        /// 차 밑 막대를 맞추는 차 반폭 m
+        pub car_half: f32,
         /// 숫자를 놓는 높이 m
         pub car_height: f32,
         /// 내 차보다 느린 차
@@ -2212,8 +2216,10 @@ pub mod radar_target {
     pub const C3: Tokens = Tokens {
         bar: 4.0,
         bar_alpha: 0.78,
+        bar_max: 280.0,
         bar_mid: 0.55,
         bar_min: 28.0,
+        car_half: 0.95,
         car_height: 1.75,
         caution: Rgba::hex(0xF5C84C),
         closing: 2.5,
@@ -2233,8 +2239,10 @@ pub mod radar_target {
     pub const C4: Tokens = Tokens {
         bar: 2.0,
         bar_alpha: 0.78,
+        bar_max: 280.0,
         bar_mid: 0.55,
         bar_min: 10.0,
+        car_half: 0.95,
         car_height: 1.75,
         caution: Rgba::hex(0xF5C84C),
         closing: 2.5,

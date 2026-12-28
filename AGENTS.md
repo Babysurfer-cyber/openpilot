@@ -106,7 +106,8 @@
 - 2026-12-28: Owner request: ShowRadarInfo 0 is not "hide" any more. It puts only the bar of
   level 1 on the road under each driving car, on both driving screens: orange front radar,
   violet corner radar, orange blending into violet ends when both radars see the car. Same
-  bar graphic (size, fade, glow) as under the speed numbers. RadarD lists a car both radars
+  bar graphic (thickness, fade, glow) as under the speed numbers, but as wide as the car on
+  the screen (1.9 m, so longer when closer; at least 56 px, at most 560 px). RadarD lists a car both radars
   see as a corner car, so radarState LeadData.frontRadarSeen tells the difference; it comes
   from RadarD's own front/corner pairs, held 0.5 s, and is for the screen only
   (radar_motion/front_seen.py, ui/onroad/radar_bar.py, onroad_native road/radar_target.rs).

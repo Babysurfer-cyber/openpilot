@@ -7,7 +7,7 @@ use core::fmt::Write;
 
 use arrayvec::{ArrayString, ArrayVec};
 use model::{Lead, RadarTarget};
-use scene::{Painter, Point, Rect, Rgba, Ribbon};
+use scene::{Painter, Point, Rect, Rgba, Ribbon, RoadProjection};
 
 use super::RoadScene;
 use super::lead_place::bound;
@@ -149,20 +149,35 @@ fn has_bar(ui: &Ui<'_>, target: &RadarTarget, t: &Tokens) -> bool {
         && !is_lead(target, state::lead(ui.now))
 }
 
-/// 차 밑의 막대. 길이는 숫자가 있을 때와 같다.
+/// 차 밑 막대의 반길이. 화면에 보이는 차 폭이라 가까울수록 길다.
+/// 먼 차도 보이고 옆에 붙은 차가 화면을 가르지 않게 한계를 둔다.
+fn bar_half(
+    projection: &RoadProjection,
+    target: &RadarTarget,
+    z: f32,
+    widest: f32,
+    t: &Tokens,
+) -> Option<f32> {
+    let side = |shift: f32| projection.project(target.distance, shift - target.lateral, z);
+    let (left, right) = (side(-t.car_half)?, side(t.car_half)?);
+    Some(bound((right.x - left.x).abs() / 2.0, t.bar_min, widest))
+}
+
+/// 차 밑의 막대. 두께와 빛은 숫자가 있을 때와 같고 길이는 차 폭이다.
 pub fn draw_bars(ui: &Ui<'_>, scene: &RoadScene<'_>, p: &mut Painter<'_>) {
     let t = radar_target::get(ui.device);
     let lane = &scene.road.lanes[2];
     let (ground, lift) = if lane.len() > 1 { (lane, 0.0) } else { (&scene.road.path, 1.22) };
+    let widest = t.bar_max * super::cover(ui, scene.view) as f32;
     for target in scene.road.radar.iter().filter(|target| has_bar(ui, target, t)) {
         let z = point_at(ground, target.distance).z + lift;
         let Some(at) = scene.projection.visible(target.distance, -target.lateral, z) else { continue };
-        let (like, colors) = match (target.corner, target.both) {
-            (false, _) => ("00", [t.front; 2]),
-            (true, false) => ("C 00", [t.corner; 2]),
-            (true, true) => ("C 00", [t.corner, t.front]),
+        let Some(half) = bar_half(&scene.projection, target, z, widest, t) else { continue };
+        let colors = match (target.corner, target.both) {
+            (false, _) => [t.front; 2],
+            (true, false) => [t.corner; 2],
+            (true, true) => [t.corner, t.front],
         };
-        let half = (ui.text_width(like, t.size, weight::VALUE) * 0.55).max(t.bar_min);
         draw_two_tone(Point::new(at.x, at.y + t.bar), half, colors, t, p);
     }
 }
@@ -219,6 +234,7 @@ fn draw_halo(center: Point, radius_x: f32, reach: f32, color: impl Fn(f32) -> Rg
 
 #[cfg(test)]
 mod tests {
+    use super::super::Eye;
     use super::*;
     use crate::ui::testing::{fonts, ui};
     use model::{Device, UiSnapshot};
@@ -283,6 +299,28 @@ mod tests {
         ] {
             assert!(!bar(Device::C3, 0, hidden));
         }
+    }
+
+    #[test]
+    fn a_bar_is_as_wide_as_the_car_on_the_screen() {
+        let fonts = fonts();
+        let now = UiSnapshot::default();
+        let projection = super::super::projection(&ui(&now, Device::C3, 0.0, &fonts), Eye::Road);
+        let t = &radar_target::C3;
+        let half = |distance, lateral| {
+            bar_half(&projection, &RadarTarget { distance, lateral, ..CAR }, 1.22, t.bar_max, t).unwrap()
+        };
+        // 초점거리 2648 을 1.1 배로 키운 영상에서 폭 1.9 m 인 차
+        for (distance, width) in [(20.0, 276.7), (30.0, 184.4), (60.0, 92.2)] {
+            assert!(
+                (half(distance, 3.5) * 2.0 - width).abs() < 1.0,
+                "{distance} m: {}",
+                half(distance, 3.5) * 2.0
+            );
+        }
+        assert!((half(30.0, 3.5) - half(30.0, -3.5)).abs() < 0.1);
+        assert_eq!(half(6.0, 3.5), t.bar_max);
+        assert_eq!(half(110.0, 3.5), t.bar_min);
     }
 
     #[test]

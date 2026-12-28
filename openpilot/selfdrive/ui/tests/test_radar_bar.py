@@ -18,13 +18,13 @@ def lead(**kwargs):
 
 
 def test_colors_tell_the_radar():
-  assert radar_bar.bar_colors(False, False)[:2] == (radar_bar.FRONT, radar_bar.FRONT)
-  assert radar_bar.bar_colors(True, False)[:2] == (radar_bar.CORNER, radar_bar.CORNER)
-  assert radar_bar.bar_colors(True, True)[:2] == (radar_bar.CORNER, radar_bar.FRONT)
+  assert radar_bar.bar_colors(False, False) == (radar_bar.FRONT, radar_bar.FRONT)
+  assert radar_bar.bar_colors(True, False) == (radar_bar.CORNER, radar_bar.CORNER)
+  assert radar_bar.bar_colors(True, True) == (radar_bar.CORNER, radar_bar.FRONT)
 
 
 def test_two_tone_blends_without_a_step():
-  ends, middle, _ = radar_bar.bar_colors(True, True)
+  ends, middle = radar_bar.bar_colors(True, True)
   colors = [radar_bar.blend(ends, middle, k / 100) for k in range(101)]
   assert colors[0] == middle
   assert colors[-1] == ends
@@ -74,7 +74,8 @@ class Renderer:
 
   def _map_to_screen(self, x, y, z):
     self.asked.append((x, y, pytest.approx(z)))
-    return (500.0, 600.0) if y > -10 else None
+    # The road camera's focal length times the zoom of the screen.
+    return (500.0 + 2648.0 * 1.1 * y / x, 600.0) if y > -10 else None
 
 
 def test_level_zero_draws_bars_on_the_road(monkeypatch):
@@ -83,20 +84,30 @@ def test_level_zero_draws_bars_on_the_road(monkeypatch):
   cars = [car(), car(radarSource="corner235"), car(radarSource="corner180", frontRadarSeen=True, yRel=-3.0), car(yRel=12.0)]
   renderer = Renderer(0)
   renderer._draw_radar_info_carrot(SM(cars))
-  y = 600.0 + radar_bar.BAR_H
-  assert drawn == [(500.0, y, False, False), (500.0, y, True, False), (500.0, y, True, True)]
+  y, half = 600.0 + radar_bar.BAR_H, pytest.approx(69.18, abs=0.1)  # a car of 1.9 m at 40 m
+  left, right = pytest.approx(281.5, abs=0.1), pytest.approx(718.5, abs=0.1)
+  assert drawn == [(left, y, half, False, False), (left, y, half, True, False), (right, y, half, True, True)]
   assert renderer.asked[0] == (40.0, -3.0, 1.3)  # on the lane line, so on the road
   drawn.clear()
   Renderer(0)._draw_radar_info_carrot(SM(cars, valid=False))
   assert drawn == []
 
 
+def test_a_bar_is_as_wide_as_the_car_on_the_screen(monkeypatch):
+  halves = {}
+  monkeypatch.setattr(radar_bar, "draw_bar", lambda x, y, half, *_: halves.setdefault(distance, half))
+  for distance in (8.0, 20.0, 30.0, 60.0, 110.0):
+    Renderer(0)._draw_radar_info_carrot(SM([car(dRel=distance)]))
+  assert halves == {8.0: radar_bar.MAX_HALF, 20.0: pytest.approx(138.4, abs=0.1), 30.0: pytest.approx(92.2, abs=0.1),
+                    60.0: pytest.approx(46.1, abs=0.1), 110.0: radar_bar.MIN_HALF}
+
+
+@pytest.mark.parametrize("half", [30.0, 296.0])
 @pytest.mark.parametrize("corner, front_seen", [(False, False), (True, False), (True, True)])
-def test_draw_bar_stays_in_its_place(monkeypatch, corner, front_seen):
+def test_draw_bar_stays_in_its_place(monkeypatch, corner, front_seen, half):
   boxes = []
   monkeypatch.setattr(radar_bar.rl, "draw_rectangle_gradient_ex", lambda box, *colors: boxes.append(box))
-  radar_bar.draw_bar(500.0, 600.0, corner, front_seen)
-  half = radar_bar.bar_colors(corner, front_seen)[2]
+  radar_bar.draw_bar(500.0, 600.0, half, corner, front_seen)
   assert min(x for x, *_ in boxes) == pytest.approx(500.0 - half, abs=0.01)
   assert max(x + width for x, _, width, _ in boxes) == pytest.approx(500.0 + half, abs=0.01)
   assert all(590.0 < y and y + height < 610.0 and width > 0 for _, y, width, height in boxes)

@@ -419,7 +419,7 @@ Negative relative speed means the gap is closing; positive relative speed means 
 
 `ShowDeviceState` (Show Device Info) turns the CPU, DISK, MEM and VOLT column on the right of the driving screen on and off; a tap on that place does the same. A value turns red when the CPU temperature is above 80°C, the storage or memory use is above 85%, or the voltage stays below 11.8 V for 5 seconds. While the column is off, a value that turns red still comes up alone for its first 10 seconds. It comes up again only after the value has been normal for more than a minute.
 
-`ShowRadarInfo` (Show Radar Info) 0 puts only a bar on the road under each driving car the radar sees: orange for the front radar, violet for a corner radar, and orange that blends into violet at both ends for a car both radars see. The car inside the lead box, standing cars and cars farther than 110 m have no bar. From 1 on, speeds are shown instead of the bars. It changes the display only, not the slowdown or lane changes.
+`ShowRadarInfo` (Show Radar Info) 0 puts only a bar on the road under each driving car the radar sees: orange for the front radar, violet for a corner radar, and orange that blends into violet at both ends for a car both radars see. The bar is as wide as the car on the screen, so it grows as the car gets closer. The car inside the lead box, standing cars and cars farther than 110 m have no bar. From 1 on, speeds are shown instead of the bars. It changes the display only, not the slowdown or lane changes.
 
 `CarrotUiRenderer` (Driving Screen Style) selects how the driving screen is drawn. `0` is the current screen and `1` is the modern screen rebuilt in Rust. The default is `0`. A change **applies after a reboot**.
 
