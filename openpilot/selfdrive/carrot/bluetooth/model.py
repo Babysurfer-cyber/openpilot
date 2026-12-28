@@ -18,6 +18,7 @@ REPEAT_SECONDS = 0.5
 MAX_HOLD_SECONDS = 10
 REPEAT_ACTIONS = ('accelCruise', 'decelCruise', 'accelCruiseLong', 'decelCruiseLong')
 COMMAND_TTL = 0.4
+REMOTE_LOCKED_FILE = '/dev/shm/carrot_remote_locked'  # one-shot marker: CarrotPlanner raises the alert
 # Linux input codes. A wheel step and a D-pad (hat axis) are stored as the key codes Linux has for them.
 WHEEL_AXES, SCROLL_UP, SCROLL_DOWN = (8, 11), 177, 178  # REL_WHEEL and its high-resolution twin
 DPAD_AXES = {16: (546, 547), 17: (544, 545)}  # ABS_HAT0X: left/right, ABS_HAT0Y: up/down
@@ -155,6 +156,7 @@ class Decoder:
     self.holds = {}
     self.frame_open = False
     self.repeated = set()
+    self.pressed = False  # a button or a touch went down since the reader looked; not the steps of a wheel
     self.frame_ignored = self.ignored = None  # (type, code) of a completed frame that no mapping can use
     self.frame_used = False
 
@@ -229,6 +231,7 @@ class Decoder:
 
   def press(self, key, pressed, now):
     if pressed:
+      self.pressed = self.pressed or key not in self.down
       self.down.setdefault(key, now)
     elif key in self.down:
       self.pending_keys.append((key, now - self.down.pop(key)))
@@ -290,6 +293,7 @@ class Decoder:
         hold['short_fired'] = True
     if self.touch:
       if self.start is None:
+        self.pressed = True
         self.start = (self.x, self.y)
         self.started = now
       self.last = (self.x, self.y)
@@ -347,6 +351,64 @@ class CommandWriter:
     events.append({'id': f'{self.session}:{self.sequence}', 'time': now, 'action': action, 'address': mac, 'hold': hold, 'repeat': repeat})
     self.events[channel] = events[-64:]
     self.publish(channel)
+
+
+class InputGuard:
+  """Refuses presses that a healthy remote does not send.
+
+  LOCK_PRESSES presses within LOCK_WINDOW_S lock the whole remote until it has been quiet for UNLOCK_QUIET_S: a worn
+  or wet contact raised the set speed from 80 to 156 km/h in 3 s. The fastest five presses of a wheel speed button
+  in 179 logged minutes took 1.5 s. A lane button counts again only after LANE_REPEAT_S without a press, so that a
+  bouncing contact does not ask for a second lane. The cancel buttons always pass."""
+  LOCK_PRESSES = 5
+  LOCK_WINDOW_S = 1.0
+  UNLOCK_QUIET_S = 5.0
+  LANE_REPEAT_S = 1.0
+  BOUNCE_S = 0.05  # contacts this close are one press
+
+  def __init__(self):
+    self.presses = {}    # address: times of the recent presses
+    self.locked = {}     # address: time of the last press while locked
+    self.announced = set()
+    self.lanes = {}      # (address, action): time of the last press
+
+  def press(self, mac, now):
+    """A button went down. Every press counts, whatever it is mapped to and also with the cruise off, so that a remote
+    that keeps sending is locked already when the cruise comes on."""
+    if self.is_locked(mac, now):
+      self.locked[mac] = now
+      return
+    times = [t for t in self.presses.get(mac, ()) if now - t < self.LOCK_WINDOW_S]
+    if not times or now - times[-1] >= self.BOUNCE_S:
+      times.append(now)
+    self.presses[mac] = times
+    if len(times) >= self.LOCK_PRESSES:
+      self.presses[mac] = []
+      self.locked[mac] = now
+      self.announced.discard(mac)
+
+  def is_locked(self, mac, now):
+    return mac in self.locked and now - self.locked[mac] < self.UNLOCK_QUIET_S
+
+  def refuse(self, mac, action, now):
+    """'' when the action may go out, else why not."""
+    if action in ('cancel', 'cancelLong'):
+      return ''
+    if self.is_locked(mac, now):
+      return 'locked'
+    if action in ('laneLeft', 'laneRight'):
+      last = self.lanes.get((mac, action))
+      self.lanes[mac, action] = now
+      if last is not None and now - last < self.LANE_REPEAT_S:
+        return 'repeat'
+    return ''
+
+  def announce(self, mac):
+    """True once per lock."""
+    if mac in self.announced:
+      return False
+    self.announced.add(mac)
+    return True
 
 
 class CommandReader:

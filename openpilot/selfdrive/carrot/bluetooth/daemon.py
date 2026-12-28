@@ -10,7 +10,8 @@ import uuid
 
 from openpilot.cereal import messaging
 from openpilot.system.memory_trace import FullGCTrace
-from openpilot.selfdrive.carrot.bluetooth.model import RUNTIME, CommandWriter, Decoder, address, atomic_json, config, read_json
+from openpilot.selfdrive.carrot.bluetooth.model import (REMOTE_LOCKED_FILE, RUNTIME, CommandWriter, Decoder, InputGuard, address, atomic_json,
+                                                         config, read_json)
 
 EVENT = struct.Struct('@llHHi')
 EVIOCGRAB = 0x40044590
@@ -62,6 +63,13 @@ def initial_buttons(fd):
   return {key for key in range(768) if bitmap[key // 8] & (1 << (key % 8))}
 
 
+def announce_lock():
+  try:
+    Path(REMOTE_LOCKED_FILE).touch()
+  except OSError:
+    pass
+
+
 def main():
   with FullGCTrace('carrot_bluetooth') as trace:
     run_reader(trace)
@@ -82,6 +90,7 @@ def run_reader(trace):
   errors = {}
   last_fire = {}
   learning = {}
+  guard = InputGuard()
   writer = CommandWriter()
   for channel in writer.events:
     writer.publish(channel)
@@ -91,6 +100,9 @@ def run_reader(trace):
     nonlocal last_event
     device = settings['devices'][mac]
     testing = learning.get('address') == mac
+    if decoder.pressed and not testing:
+      guard.press(mac, input_time or now)
+    decoder.pressed = False
     held = decoder.active_longs
     if hold_blocked and not testing:
       decoder.cancel_holds()
@@ -99,7 +111,12 @@ def run_reader(trace):
       reason = 'test' if testing else 'inactive'
       emitted = False
       active = device['enabled'] and started and car_ok and enabled and not testing
-      if active and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
+      refused = guard.refuse(mac, action, input_time or now) if active else ''
+      if refused:
+        reason = refused
+        if refused == 'locked' and guard.announce(mac):
+          announce_lock()
+      elif active and not (token in held and hold_blocked) and now - last_fire.get((mac, token), 0) >= 0.18:
         if token not in decoder.repeated:
           writer.attention(mac, action, now)
         if action != 'none':

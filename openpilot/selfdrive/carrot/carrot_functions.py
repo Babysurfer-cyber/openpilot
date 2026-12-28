@@ -686,6 +686,7 @@ class CarrotPlanner:
     # Give this transition priority over a pending auto speed-change chime.
     auto_mode_off_file = "/dev/shm/carrot_auto_mode_off"
     speed_change_file = "/dev/shm/carrot_prompt"
+    remote_locked_file = "/dev/shm/carrot_remote_locked"  # bluetooth/daemon.py: a remote locked by too many presses
     if os.path.isfile(auto_mode_off_file):
       self.events.add(EventName.audio0)
       try:
@@ -701,6 +702,12 @@ class CarrotPlanner:
       self.events.add(EventName.audio10)
       try:
         os.remove(speed_change_file)
+      except OSError:
+        pass
+    if os.path.isfile(remote_locked_file):
+      self.events.add(EventName.bluetoothRemoteLocked)
+      try:
+        os.remove(remote_locked_file)
       except OSError:
         pass
 

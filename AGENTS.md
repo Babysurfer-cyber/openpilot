@@ -77,6 +77,10 @@
   and again in cruise.py and remote_signal.py. carrot-wip lets +/- engage; do not
   bring that back. A lane change that has not started ends with the cruise; one
   under way keeps its signal. The wheel buttons and the lever are unchanged.
+  Same day: five presses within 1 s lock the remote until 5 s are quiet (alert
+  bluetoothRemoteLocked, cancel still works), and a lane button counts again only
+  1 s after its last press (InputGuard in carrot/bluetooth/model.py). The fastest
+  five wheel-button presses of 179 logged minutes took 1.5 s.
 
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens

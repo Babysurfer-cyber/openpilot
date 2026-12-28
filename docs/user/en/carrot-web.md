@@ -208,6 +208,8 @@ Remote buttons follow the same rules as the wheel buttons and the indicator leve
 - The lane change and indicator buttons need **Panda/SPAS Indicator Output** (`CanfdBlinkerKick`) to be on.
 - Using the indicator lever or hazard lights, or steering the other way, ends the lane change at once. One press is one lane.
 - If cruise is disengaged before the lane change starts, the request and its signal end together. A lane change already under way keeps its signal until it is done.
+- A lane change to the same side is accepted again one second after the last press. Anything quicker is treated as a bouncing contact and ignored.
+- Five or more presses within one second are treated as a fault and lock the remote. **Bluetooth Remote Locked** appears with a sound, and the remote unlocks after five seconds without a signal. Cruise cancel still works while it is locked. Steps of a wheel or knob are not counted.
 - A stuck button or a fault that keeps sending signals never turns a disengaged cruise back on.
 
 - Plug a Bluetooth ELM327 dongle into the OBD port and close the phone app. The dongle accepts one device at a time.

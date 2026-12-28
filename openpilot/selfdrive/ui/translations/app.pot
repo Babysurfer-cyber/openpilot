@@ -1157,6 +1157,14 @@ msgid "Right Lane Clear to Return"
 msgstr ""
 
 #: openpilot/selfdrive/selfdrived/events.py
+msgid "Bluetooth Remote Locked"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
+msgid "Too Many Presses, Unlocks After 5 Quiet Seconds"
+msgstr ""
+
+#: openpilot/selfdrive/selfdrived/events.py
 msgid "Slow Object Ahead"
 msgstr ""
 
