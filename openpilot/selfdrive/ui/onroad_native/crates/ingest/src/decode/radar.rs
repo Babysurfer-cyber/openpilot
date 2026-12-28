@@ -17,6 +17,8 @@ pub(crate) struct LeadCar {
     pub source: LeadSource,
     /// 둘레의 차를 코너 레이더로 봤다.
     pub corner: bool,
+    /// 그 차를 전방 레이더도 봤다.
+    pub front_seen: bool,
 }
 
 impl LeadCar {
@@ -31,6 +33,7 @@ impl LeadCar {
             lateral_speed: finite(m.get_v_lat()),
             source: lead_source(m.get_radar(), m.get_radar_track_id()),
             corner: matches!(m.get_radar_source(), Ok(RadarSource::Corner235 | RadarSource::Corner180)),
+            front_seen: m.get_front_radar_seen(),
         })
     }
 }

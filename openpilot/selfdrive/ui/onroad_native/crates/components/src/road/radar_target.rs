@@ -1,5 +1,6 @@
 //! 레이더 표시. 레이더가 잡은 주변 차의 속도를 차 지붕 위에 적는다.
 //! 판을 깔지 않아 그 차가 가려지지 않는다.
+//! 0 단계는 숫자 없이 막대만 차 밑에 놓고, 어느 레이더가 봤는지를 색으로 알린다.
 
 use core::f32::consts::PI;
 use core::fmt::Write;
@@ -37,13 +38,16 @@ fn is_lead(target: &RadarTarget, lead: Option<&Lead>) -> bool {
     })
 }
 
+fn in_range(target: &RadarTarget) -> bool {
+    target.distance > 2.5 && target.distance <= 110.0
+}
+
 /// 이 대상을 보여줄지, 보여주면 무엇을 적을지. 마주 오는 차는 기존 UI 처럼 빼기 부호와 빨강이다.
 pub fn resolve(ui: &Ui<'_>, target: &RadarTarget) -> Option<Mark> {
     let t = radar_target::get(ui.device);
     let mode = ui.now.settings.show_radar_info;
-    let in_range = target.distance > 2.5 && target.distance <= 110.0;
     let still = is_still(target, t);
-    if mode <= 0 || !in_range || is_lead(target, state::lead(ui.now)) {
+    if mode <= 0 || !in_range(target) || is_lead(target, state::lead(ui.now)) {
         return None;
     }
     if still && ui.is_c3() && mode < WITH_STILL {
@@ -136,6 +140,56 @@ pub fn draw(ui: &Ui<'_>, scene: &mut RoadScene<'_>, p: &mut Painter<'_>) {
     }
 }
 
+/// 차 밑에 막대만 놓을지. 숫자를 끈 0 단계에서 달리는 차에 놓는다.
+fn has_bar(ui: &Ui<'_>, target: &RadarTarget, t: &Tokens) -> bool {
+    ui.is_c3()
+        && ui.now.settings.show_radar_info <= 0
+        && in_range(target)
+        && !is_still(target, t)
+        && !is_lead(target, state::lead(ui.now))
+}
+
+/// 차 밑의 막대. 길이는 숫자가 있을 때와 같다.
+pub fn draw_bars(ui: &Ui<'_>, scene: &RoadScene<'_>, p: &mut Painter<'_>) {
+    let t = radar_target::get(ui.device);
+    let lane = &scene.road.lanes[2];
+    let (ground, lift) = if lane.len() > 1 { (lane, 0.0) } else { (&scene.road.path, 1.22) };
+    for target in scene.road.radar.iter().filter(|target| has_bar(ui, target, t)) {
+        let z = point_at(ground, target.distance).z + lift;
+        let Some(at) = scene.projection.visible(target.distance, -target.lateral, z) else { continue };
+        let (like, colors) = match (target.corner, target.both) {
+            (false, _) => ("00", [t.front; 2]),
+            (true, false) => ("C 00", [t.corner; 2]),
+            (true, true) => ("C 00", [t.corner, t.front]),
+        };
+        let half = (ui.text_width(like, t.size, weight::VALUE) * 0.55).max(t.bar_min);
+        draw_two_tone(Point::new(at.x, at.y + t.bar), half, colors, t, p);
+    }
+}
+
+/// [`draw_bar`]와 같은 막대에서 가운데가 `core` 색이고 양끝으로 갈수록 `side` 색으로 물든다.
+fn draw_two_tone(center: Point, half: f32, [side, core]: [Rgba; 2], t: &Tokens, p: &mut Painter<'_>) {
+    const STEPS: usize = 24;
+    // 가운데 0, 양끝 ±1 의 자리에서
+    let blend = |k: f32| {
+        let near = ((k.abs() - t.core) / (t.edge - t.core)).clamp(0.0, 1.0);
+        core.mix(side, near * near * (3.0 - 2.0 * near))
+    };
+    let light = |k: f32| match k.abs() {
+        k if k < 0.56 => 1.0 - (1.0 - t.bar_mid) * k / 0.56,
+        k => t.bar_mid * (1.0 - k) / (1.0 - 0.56),
+    };
+    let rows: [[Point; 2]; STEPS + 1] = core::array::from_fn(|i| {
+        let x = center.x + half * (2.0 * i as f32 / STEPS as f32 - 1.0);
+        [Point::new(x, center.y - t.bar / 2.0), Point::new(x, center.y + t.bar / 2.0)]
+    });
+    p.ribbon(Ribbon::new(&rows).ends(false, false), |at| {
+        let k = (at.point.x - center.x) / half;
+        blend(k).alpha(t.bar_alpha * light(k))
+    });
+    draw_halo(center, half * 0.95, t.bar * 3.2, |k| blend(k).alpha(t.bar_alpha * t.halo_alpha), p);
+}
+
 /// 숫자 밑의 짧은 빛. 양끝이 사라져 도로에 녹아든다.
 fn draw_bar(center: Point, half: f32, color: Rgba, t: &Tokens, p: &mut Painter<'_>) {
     let stops = [(-1.0, 0.0), (-0.56, t.bar_mid), (0.0, 1.0), (0.56, t.bar_mid), (1.0, 0.0)];
@@ -144,11 +198,11 @@ fn draw_bar(center: Point, half: f32, color: Rgba, t: &Tokens, p: &mut Painter<'
         [Point::new(x, center.y - t.bar / 2.0), Point::new(x, center.y + t.bar / 2.0)]
     });
     p.ribbon(Ribbon::new(&rows).ends(false, false), |at| color.alpha(t.bar_alpha * stops[at.row].1));
-    draw_halo(center, half * 0.95, t.bar * 3.2, color.alpha(t.bar_alpha * t.halo_alpha), p);
+    draw_halo(center, half * 0.95, t.bar * 3.2, |_| color.alpha(t.bar_alpha * t.halo_alpha), p);
 }
 
-/// 막대 둘레로 번지는 납작한 타원. 가운데 높이에서 가장 진하다.
-fn draw_halo(center: Point, radius_x: f32, reach: f32, color: Rgba, p: &mut Painter<'_>) {
+/// 막대 둘레로 번지는 납작한 타원. 가운데 높이에서 가장 진하다. 색은 가운데 0, 양끝 ±1 의 자리로 정한다.
+fn draw_halo(center: Point, radius_x: f32, reach: f32, color: impl Fn(f32) -> Rgba, p: &mut Painter<'_>) {
     const STEPS: usize = 24;
     let radius_y = reach * 0.65;
     let rows: [[Point; 2]; STEPS + 1] = core::array::from_fn(|i| {
@@ -159,7 +213,7 @@ fn draw_halo(center: Point, radius_x: f32, reach: f32, color: Rgba, p: &mut Pain
         [Point::new(x, center.y - half), Point::new(x, center.y + half)]
     });
     p.ribbon(Ribbon::new(&rows).columns(&[0.0, 0.5, 1.0]).ends(false, false), |at| {
-        color.faded(1.0 - (at.point.y - center.y).abs() / reach)
+        color((at.point.x - center.x) / radius_x).faded(1.0 - (at.point.y - center.y).abs() / reach)
     });
 }
 
@@ -169,8 +223,14 @@ mod tests {
     use crate::ui::testing::{fonts, ui};
     use model::{Device, UiSnapshot};
 
-    const CAR: RadarTarget =
-        RadarTarget { distance: 42.4, lateral: 3.0, speed: 20.0, lateral_speed: 0.0, corner: false };
+    const CAR: RadarTarget = RadarTarget {
+        distance: 42.4,
+        lateral: 3.0,
+        speed: 20.0,
+        lateral_speed: 0.0,
+        corner: false,
+        both: false,
+    };
 
     fn text(device: Device, mode: i32, target: RadarTarget) -> Option<String> {
         let fonts = fonts();
@@ -198,6 +258,31 @@ mod tests {
         assert_eq!(text(Device::C3, 3, RadarTarget { distance: 58.0, lateral: 0.5, ..CAR }), None);
         assert_eq!(text(Device::C3, 3, RadarTarget { distance: 111.0, ..CAR }), None);
         assert_eq!(text(Device::C3, 3, RadarTarget { distance: 2.0, ..CAR }), None);
+    }
+
+    #[test]
+    fn level_zero_has_bars_under_driving_cars_only() {
+        let fonts = fonts();
+        let bar = |device, level, target| {
+            let mut now = UiSnapshot::default();
+            now.settings.show_radar_info = level;
+            now.road.lead = Some(Lead { distance: 60.0, ..Lead::default() });
+            has_bar(&ui(&now, device, 0.0, &fonts), &target, radar_target::get(device))
+        };
+        assert!(bar(Device::C3, 0, CAR));
+        assert!(bar(Device::C3, 0, RadarTarget { corner: true, both: true, ..CAR }));
+        // 숫자를 적는 단계의 막대는 숫자 밑에 있다.
+        assert!(!bar(Device::C3, 1, CAR));
+        assert!(!bar(Device::C4, 0, CAR));
+        // 1 단계에서 숫자가 없는 차에는 막대도 없다.
+        for hidden in [
+            RadarTarget { speed: 0.5, ..CAR },
+            RadarTarget { distance: 58.0, lateral: 0.5, ..CAR },
+            RadarTarget { distance: 111.0, ..CAR },
+            RadarTarget { distance: 2.0, ..CAR },
+        ] {
+            assert!(!bar(Device::C3, 0, hidden));
+        }
     }
 
     #[test]

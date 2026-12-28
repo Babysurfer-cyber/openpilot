@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from openpilot.selfdrive.carrot.radar_motion.front_seen import FrontRadarSeen
 from openpilot.selfdrive.carrot.radar_motion.lead_dynamics import LEAD_ACCEL_TAU_S, LeadAccelTau
 from openpilot.selfdrive.carrot.radar_motion.lead_selection import (
   DPathLeadCandidate,
@@ -545,6 +546,7 @@ class DPathRadarController:
     self.primary_cut_out_predictor = RadarMotionPredictor(cut_out_only=True)
     self.trajectory_cutout = TrajectoryCutOutTracker()
     self.front_kinematic_associator = FrontRadarKinematicAssociator()
+    self.front_radar_seen = FrontRadarSeen()
     self.lead_two_tracker = DPathLeadTwoTracker()
     self.stationary_shadow_tracker = DPathStationaryShadowTracker()
     self.stopping_lane_corner_tracker = StoppingLaneCornerTracker()
@@ -964,6 +966,7 @@ class DPathRadarController:
         (point.source, point.track_id)
       ].d_path
       lead = self._lead_from_radar_point(point, d_path, 0.03, 0.0)
+      lead["frontRadarSeen"] = (point.source, point.track_id) in self.front_radar_seen
       if abs(d_path) < 1.8:
         center.append(lead)
       elif d_path > 0.0:
@@ -1033,6 +1036,7 @@ class DPathRadarController:
     )
     self.lead_dynamics.update(points, time_s - radar_to_model_time_s)
     front_kinematic_matches = self.front_kinematic_associator.update(points)
+    self.front_radar_seen.update(time_s, front_kinematic_matches)
 
     # This is intentionally first: model lead zero identifies leadOne with
     # front-first radar selection before independent CUT-IN prediction.

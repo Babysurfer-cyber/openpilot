@@ -215,6 +215,9 @@ impl Parts {
         if has(Layer::CutIn) && !s.yielding {
             self.cut_in.draw(ui, s, &mut p);
         }
+        if has(Layer::RadarTarget) && !s.yielding {
+            road::radar_target::draw_bars(ui, s, &mut p);
+        }
         if has(Layer::LeadBox) {
             self.lead.draw(ui, s, &mut p);
         }
