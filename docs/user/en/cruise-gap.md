@@ -178,13 +178,15 @@ On vehicles with adjustable gains, tune delay first only if acceleration and bra
 
 ### Gap cycle levels
 
-`CruiseGapLevels` sets how many levels the gap button cycles through. The minimum is 2; the maximum and default are the vehicle-supported count. Four-level vehicles offer 2–4, and three-level vehicles offer 2–3.
+`CruiseGapLevels` sets how many levels the gap button cycles through. Four-level vehicles offer 2–4, and three-level vehicles offer 2–3; the default is 3. The EV6 is set to 3 once on the first drive after updating to this version, then keeps your choice.
 
 - 2 levels: TF1↔TF2.
-- 3 levels: TF1→TF3→TF2→TF1.
+- 3 levels: TF4→TF3→TF2→TF4 on four-level vehicles, without TF1. TF3→TF2→TF1→TF3 on three-level vehicles.
 - 4 levels: the existing TF1→TF4→TF3→TF2→TF1 sequence.
 
 Changes apply on the next gap-button press. If the current level is outside the new range, the first press selects the configured maximum. Unused TF and gap-specific following responsiveness values are preserved. Holding the gap button still changes driving mode. This applies with openpilot longitudinal control; stock ACC retains its own levels.
+
+With 3 or 4 levels, every device start begins with gap 3. Turning only the ignition off and on keeps the last gap. With 2 levels the last gap is always kept.
 
 ### Four base time gaps
 

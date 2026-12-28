@@ -117,7 +117,7 @@ def press_gap(openpilot_long, maximum, requested, current, pcm_gap):
 
 
 @pytest.mark.parametrize("maximum,requested,expected", [
-  (4, 2, [1, 0, 1, 0]), (4, 3, [2, 1, 0, 2]), (4, 4, [3, 2, 1, 0]), (3, 4, [2, 1, 0, 2]),
+  (4, 2, [1, 0, 1, 0]), (4, 3, [3, 2, 1, 3]), (4, 4, [3, 2, 1, 0]), (3, 4, [2, 1, 0, 2]),
 ])
 def test_openpilot_long_gap_button_cycles_selected_levels(maximum, requested, expected):
   current = 0
@@ -128,6 +128,7 @@ def test_openpilot_long_gap_button_cycles_selected_levels(maximum, requested, ex
 
 @pytest.mark.parametrize("openpilot_long,requested,pcm_gap,current,expected", [
   (True, 2, 4, 3, 1),   # reducing from TF4 enters TF2 on the next press
+  (True, 3, 4, 0, 3),   # TF1 is not in the three-gap cycle: the next press enters its top gap
   (True, 4, 3, 0, 3),   # openpilot long cycles its own gap even when a stock gap is reported
   (True, 4, 4, 3, 2),
   (False, 2, 4, 0, 3),  # stock ACC follows the car's gap

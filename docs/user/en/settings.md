@@ -334,7 +334,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 |  | `LongActuatorDelay` | LongActuatorDelay(20)x0.01 | 20 | 0~200 (±5) |
 |  | `JLeadFactor3` | Jerk Lead Factor | 0 | 0~100 (±10) |
 |  | `RadarReactionFactor` | Radar Reaction Factor | 100 | 0~200 (±1) |
-| [Follow Gap](cruise-gap.md#following-gap) | `CruiseGapLevels` | Gap cycle levels | 4 | 2~4 (±1) |
+| [Follow Gap](cruise-gap.md#following-gap) | `CruiseGapLevels` | Gap cycle levels | 3 | 2~4 (±1) |
 |  | `TFollowGap1` | TF(1): TimeFollow1x0.01s | 110 | 40~300 (±5) |
 |  | `TFollowGap2` | TF(2): TimeFollow2x0.01s | 120 | 40~300 (±5) |
 |  | `TFollowGap3` | TF(3): TimeFollow3x0.01s | 140 | 40~300 (±5) |
@@ -349,7 +349,7 @@ On cars without explicit TBT, `VehicleNaviRouteDrive` can also supply clear left
 
 `MyDrivingMode` is `1` eco, `2` safe, `3` normal, or `4` high speed. High-speed mode ignores traffic-light control and increases acceleration tendency, so read its behavior before selecting it.
 
-`CruiseGapLevels` (Gap cycle levels) limits button cycling to 2 through the vehicle-supported maximum, which is the default. 2 uses TF1 and TF2; 3 uses TF1 through TF3. It applies on the next gap-button press and preserves unused TF and following responsiveness values. Applies with openpilot longitudinal control.
+`CruiseGapLevels` (Gap cycle levels) sets the gaps the button cycles through; the default is 3. 2 uses TF1 and TF2; 3 uses TF2 through TF4 (TF1 through TF3 on three-level vehicles); 4 uses all. With 3 or 4 levels the device starts at gap 3. See [Gap cycle levels](cruise-gap.md#following-gap). It applies on the next gap-button press and preserves unused TF and following responsiveness values. Applies with openpilot longitudinal control.
 
 `StoppingAccel`: default `0` (original behavior), range `-100 to 0`, step `10`. A negative value is multiplied by 0.01 and used as the acceleration; changes apply within about one second. See [Stopping and restarting](cruise-gap.md#stop-resume).
 

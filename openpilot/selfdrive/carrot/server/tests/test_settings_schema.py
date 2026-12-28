@@ -80,14 +80,14 @@ def test_gap_cycle_catalog_uses_vehicle_maximum_without_mutating_cache(settings,
   original = by_name["CruiseGapLevels"]
   data, adapted_groups, adapted_names, _ = with_vehicle_gap_limits((settings, groups, by_name, groups_list), maximum)
   selected = adapted_names["CruiseGapLevels"]
-  assert (selected["min"], selected["max"], selected["default"]) == (2, maximum, maximum)
+  assert (selected["min"], selected["max"], selected["default"]) == (2, maximum, 3)
   assert all(len(options) == maximum - 1 for options in selected["options"].values())
   from openpilot.selfdrive.carrot.server.services.params import clamp_numeric
   assert clamp_numeric(4, selected) == maximum
   assert clamp_numeric(1, selected) == 2
   assert next(p for p in data["params"] if p["name"] == "CruiseGapLevels") is selected
   assert next(p for p in adapted_groups[selected["group"]] if p["name"] == "CruiseGapLevels") is selected
-  assert (original["max"], original["default"]) == (4, 4)
+  assert (original["max"], original["default"]) == (4, 3)
   assert all(len(options) == 3 for options in original["options"].values())
 
 
@@ -104,7 +104,7 @@ def test_gap_cycle_read_matches_vehicle_limit(monkeypatch, maximum, stored, expe
 
 
 def test_gap_cycle_setting_is_registered_and_in_gap_menu(settings):
-  assert '{"CruiseGapLevels", {PERSISTENT, INT, "4"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
+  assert '{"CruiseGapLevels", {PERSISTENT, INT, "3"}}' in PARAMS_KEYS_PATH.read_text(encoding="utf-8")
   groups, by_name, _ = group_index(settings)
   categories = build_menu_categories(settings, by_name)
   section = next(section for category in categories for group in category["groups"] for section in group["sections"]

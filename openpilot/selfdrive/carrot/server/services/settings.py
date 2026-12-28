@@ -273,7 +273,7 @@ def with_vehicle_gap_limits(cache_parts: tuple, maximum: int) -> tuple:
   if setting is None:
     return cache_parts
   maximum = supported_gap_levels(maximum)
-  setting = {**setting, "max": maximum, "default": maximum,
+  setting = {**setting, "max": maximum, "default": min(setting["default"], maximum),
              "options": {locale: options[:maximum - 1] for locale, options in setting["options"].items()}}
   # Keep the process cache neutral when vehicle identification changes.
   def adapted(items):

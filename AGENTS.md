@@ -82,6 +82,12 @@
   1 s after its last press (InputGuard in carrot/bluetooth/model.py). The fastest
   five wheel-button presses of 179 logged minutes took 1.5 s.
 
+- 2026-12-28: Owner request: the gap button uses three gaps, 4, 3 and 2; gap 1 is
+  not used (CruiseGapLevels 3 on the EV6, set once by the Ev6ThreeGapsMigrated
+  marker; 4 brings gap 1 back). The device starts with gap 3 (set_start_gap in
+  manager_init); an ignition cycle keeps the last gap. An automatic gap 4 at
+  motorway entry was withdrawn the same day; do not add it.
+
 - 2026-12-28: Owner request for the modern driving screen only: the traffic light
   of the speed panel does not flicker (msxy panel.rs Signal, tokens
   traffic-light waitColor 0.4 s and waitLost 2 s, both from carrot-wip). Red is

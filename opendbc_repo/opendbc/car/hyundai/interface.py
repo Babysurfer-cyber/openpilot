@@ -263,11 +263,10 @@ class CarInterface(CarInterfaceBase):
 
     params = Params()
     params.put_int('LongitudinalPersonalityMax', 4)
-    # Restore the full EV6 button cycle once, then honor later choices, including 3.
-    if CP.carFingerprint == CAR.KIA_EV6 and CP.openpilotLongitudinalControl and not params.get_bool("Ev6GapCycleMigrated"):
-      if params.get_int("CruiseGapLevels") == 3:
-        params.put_int("CruiseGapLevels", 4)
-      params.put_bool("Ev6GapCycleMigrated", True)
+    # The driver uses gaps 4, 3 and 2 (2026-12-28): select the three-gap cycle once, then honor later choices.
+    if CP.carFingerprint == CAR.KIA_EV6 and CP.openpilotLongitudinalControl and not params.get_bool("Ev6ThreeGapsMigrated"):
+      params.put_int("CruiseGapLevels", 3)
+      params.put_bool("Ev6ThreeGapsMigrated", True)
 
     if CP.openpilotLongitudinalControl and not (CP.flags & HyundaiFlags.CANFD_CAMERA_SCC):
       addr, bus = 0x7d0, 0

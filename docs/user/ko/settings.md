@@ -334,7 +334,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **201개 파라미터**가 있으며 �
 |  | `LongActuatorDelay` | LongActuatorDelay(20)x0.01 | 20 | 0~200 (±5) |
 |  | `JLeadFactor3` | 앞차 가가속도 반응 | 0 | 0~100 (±10) |
 |  | `RadarReactionFactor` | 레이더 반응 계수 | 100 | 0~200 (±1) |
-| [차간거리](cruise-gap.md#following-gap) | `CruiseGapLevels` | 갭 단계 수 | 4 | 2~4 (±1) |
+| [차간거리](cruise-gap.md#following-gap) | `CruiseGapLevels` | 갭 단계 수 | 3 | 2~4 (±1) |
 |  | `TFollowGap1` | TF(1): 차량간격시간1x0.01s | 110 | 40~300 (±5) |
 |  | `TFollowGap2` | TF(2): 차량간격시간2x0.01s | 120 | 40~300 (±5) |
 |  | `TFollowGap3` | TF(3): 차량간격시간3x0.01s | 140 | 40~300 (±5) |
@@ -351,7 +351,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **201개 파라미터**가 있으며 �
 
 `MyDrivingMode`는 `1` 연비, `2` 안전, `3` 일반, `4` 고속 모드입니다. 고속 모드는 신호 감지를 무시하고 가속 성향을 높이므로 모드 이름만 보고 선택하지 말고 설명을 확인하세요.
 
-`CruiseGapLevels`(갭 단계 수)는 버튼 순환을 2단계부터 차량 최대 단계까지 줄일 수 있으며 기본값은 차량 최대 단계입니다. 2는 TF1·TF2, 3은 TF1~TF3을 사용합니다. 다음 갭 버튼 조작부터 적용하며 사용하지 않는 TF·추종응답성 값은 보관합니다. openpilot 가감속 제어에 적용합니다.
+`CruiseGapLevels`(갭 단계 수)는 버튼으로 순환할 단계를 정하며 기본값은 3단계입니다. 2는 TF1·TF2, 3은 TF2~TF4(3단계 차량은 TF1~TF3), 4는 모두 사용합니다. 3·4단계는 기기가 켜질 때 갭 3으로 시작합니다. [갭 단계 수](cruise-gap.md#following-gap)를 참고하세요. 다음 갭 버튼 조작부터 적용하며 사용하지 않는 TF·추종응답성 값은 보관합니다. openpilot 가감속 제어에 적용합니다.
 
 `StoppingAccel`(정지시작가속도)은 기본 `0`(기존 방식), 범위 `-100~0`, 변경 단위 `10`입니다. 음수면 저장값에 0.01을 곱한 가속도를 사용하고, 변경은 약 1초 안에 반영됩니다. [정차·재출발](cruise-gap.md#stop-resume)을 참고하세요.
 
