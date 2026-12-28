@@ -61,7 +61,9 @@
   spreads outward. 2026-12-28: it does so at every distance, for camera and radar
   leads alike; frame, light, corners and the bright line at the bottom grow with the
   box, so a close car gets a thicker frame (lead_box.rs lit, tokens lead-box.c3.far*
-  for the smallest box, near* for a large one). The dark shading inside the box stays
+  for the smallest box, near* for a large one). Also 2026-12-28:
+  close up it looked too thick to the owner, so near* is only a little above far* (frame 10 px, bottom
+  line 14 px, before 14 and 20); a far car keeps 9 and 12. The dark shading inside the box stays
   at every distance (no colour fill). Source colours, digits and danger colours keep
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.

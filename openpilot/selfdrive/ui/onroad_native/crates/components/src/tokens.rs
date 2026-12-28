@@ -1682,7 +1682,7 @@ pub mod lead_box {
         pub const MAX_X: f32 = 1750.0;
         pub const MAX_Y: f32 = 975.0;
         /// 가까운 앞차의 아래 변 굵기
-        pub const NEAR_FOOT: f32 = 20.0;
+        pub const NEAR_FOOT: f32 = 14.0;
         /// 가까운 앞차의 빛이 번지는 폭
         pub const NEAR_GLOW: f32 = 60.0;
         /// 박스의 반폭이 이만큼 커지면 near 값을 다 쓴다
@@ -1690,7 +1690,7 @@ pub mod lead_box {
         /// 가까운 앞차의 모서리
         pub const NEAR_RADIUS: f32 = 32.0;
         /// 가까운 앞차의 테두리 굵기
-        pub const NEAR_STROKE: f32 = 14.0;
+        pub const NEAR_STROKE: f32 = 10.0;
         /// 아래 변이 이보다 내려오면 가운데를 비워 주행 방식 글자가 앉는다
         pub const OPEN_AT: f32 = 938.0;
         pub const OPEN_OUT: f32 = 925.0;
