@@ -124,6 +124,11 @@ async def negotiate(client):
   return control, manifest
 
 
+async def renegotiate(control):
+  await control.send_json(requirements())
+  return await control.receive_json(timeout=2.)
+
+
 async def open_item(client, manifest, name):
   return await client.ws_connect(f"/api/navi/ws/v2/json/{manifest['session_id']}/{name}")
 
@@ -173,9 +178,14 @@ def test_websocket_manifest_has_complete_catalog_with_json_and_cluster_media_sub
         if item["kind"] == "json":
           assert item["params"]["delivery_mode"] == "on_change_with_heartbeat"
           assert item["params"]["interval_ms"] == 1000
+      # Negotiated only: the session is open, but it is no navigation connection before the first item.
       health = await (await client.get("/health")).json()
-      assert health["connected"] and health["session_id"] == manifest["session_id"]
-      assert receiver.cereal_snapshot()["connected"]
+      assert health["control_connected"] and health["session_id"] == manifest["session_id"]
+      assert not health["connected"] and not receiver.cereal_snapshot()["connected"]
+      socket = await open_item(client, manifest, "speed")
+      await send_item(receiver, socket, update(manifest, "speed", {"road_limit_kph": 80}))
+      health = await (await client.get("/health")).json()
+      assert health["connected"] and receiver.cereal_snapshot()["connected"] and receiver.dashboard_snapshot()["connected"]
   asyncio.run(scenario())
 
 
@@ -325,7 +335,7 @@ def test_control_close_invalidates_items_and_reconnect_uses_a_fresh_session():
       assert typed_control(receiver)[1] is None
       _, second = await negotiate(client)
       assert second["session_id"] != first["session_id"]
-      assert not typed_control(receiver)[1].speed.present
+      assert typed_control(receiver)[1] is None
       socket = await open_item(client, second, "speed")
       await send_item(receiver, socket, update(second, "speed", {"road_limit_kph": 60}, sequence=1))
       await old.send_json(update(first, "speed", {"road_limit_kph": 30}, sequence=101))
@@ -364,7 +374,90 @@ def test_pending_second_control_socket_cannot_keep_disconnected_owners_data_aliv
       next_manifest = await pending.receive_json(timeout=2.)
       assert next_manifest["type"] == "subscription_manifest"
       assert next_manifest["session_id"] != manifest["session_id"]
-      assert not typed_control(receiver)[1].speed.present
+      assert typed_control(receiver)[1] is None
+  asyncio.run(scenario())
+
+
+def test_session_without_data_is_not_connected_and_is_asked_to_reconnect(monkeypatch):
+  monkeypatch.setattr(protocol, "FIRST_ITEM_TIMEOUT_S", .1)
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      logged = []
+      receiver.item_log = lambda event, fields: logged.append((event, fields))
+      control, empty = await negotiate(client)
+      assert not receiver.cereal_snapshot()["connected"] and typed_control(receiver)[1] is None
+      closing = await control.receive(timeout=2.)
+      assert closing.type == WSMsgType.CLOSE and closing.data == 1012
+      await until(lambda: not receiver.health()["control_connected"])
+      assert ("carrot_navi_stream_error", {"name": "control", "error": "no navigation data after manifest"}) in logged
+      # The phone comes back with a fresh session and its data makes the connection.
+      control, manifest = await negotiate(client)
+      assert manifest["session_id"] != empty["session_id"]
+      socket = await open_item(client, manifest, "speed")
+      await send_item(receiver, socket, update(manifest, "speed", {"road_limit_kph": 60}))
+      assert receiver.cereal_snapshot()["connected"] and typed_control(receiver)[1].speed.road_limit_kph == 60
+      # Only the start is watched: a session that had data stays open while its streams are quiet.
+      await asyncio.sleep(.3)
+      assert not control.closed and receiver.cereal_snapshot()["connected"]
+  asyncio.run(scenario())
+
+
+def test_new_manifest_on_the_same_socket_restarts_the_wait_for_data(monkeypatch):
+  monkeypatch.setattr(protocol, "FIRST_ITEM_TIMEOUT_S", .4)
+  monkeypatch.setattr(protocol, "SESSION_CHANGE_HOLD_S", 0.)
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      control, _ = await negotiate(client)
+      await asyncio.sleep(.25)
+      manifest = await renegotiate(control)
+      assert not receiver.cereal_snapshot()["connected"]
+      await asyncio.sleep(.25)  # longer than the first wait would have allowed
+      assert receiver.health()["control_connected"]
+      socket = await open_item(client, manifest, "speed")
+      await send_item(receiver, socket, update(manifest, "speed", {"road_limit_kph": 70}))
+      await asyncio.sleep(.3)
+      assert receiver.cereal_snapshot()["connected"] and not control.closed
+      # A malformed item is no data.
+      manifest = await renegotiate(control)
+      bad = await open_item(client, manifest, "speed")
+      await bad.send_json(update(manifest, "speed", {"road_limit_kph": 70}, kind="image"))
+      await rejected(bad)
+      assert not receiver.cereal_snapshot()["connected"]
+      assert (await control.receive(timeout=2.)).data == 1012
+  asyncio.run(scenario())
+
+
+def test_session_change_while_sending_keeps_the_connection_for_a_moment_only(monkeypatch):
+  monkeypatch.setattr(protocol, "SESSION_CHANGE_HOLD_S", .3)
+
+  async def scenario():
+    async with receiver_client() as (receiver, client):
+      control, first = await negotiate(client)
+      socket = await open_item(client, first, "speed")
+      await send_item(receiver, socket, update(first, "speed", {"road_limit_kph": 80}))
+      second = await renegotiate(control)
+      # Connected as before, but nothing of the old session is left.
+      assert receiver.cereal_snapshot()["connected"] and receiver.cereal_snapshot()["items"] == {}
+      parsed = typed_control(receiver)[1]
+      assert parsed.session_id == second["session_id"] and not parsed.speed.present
+      # A phone that keeps asking without ever sending does not extend it.
+      await asyncio.sleep(.2)
+      await renegotiate(control)
+      await until(lambda: not receiver.cereal_snapshot()["connected"])
+      assert receiver.health()["control_connected"]
+      # A closed connection ends it at once.
+      manifest = await renegotiate(control)
+      socket = await open_item(client, manifest, "speed")
+      await send_item(receiver, socket, update(manifest, "speed", {"road_limit_kph": 70}))
+      await renegotiate(control)
+      assert receiver.cereal_snapshot()["connected"]
+      await control.close()
+      await until(lambda: not receiver.health()["control_connected"])
+      assert not receiver.cereal_snapshot()["connected"]
+      await negotiate(client)
+      assert not receiver.cereal_snapshot()["connected"]
   asyncio.run(scenario())
 
 
