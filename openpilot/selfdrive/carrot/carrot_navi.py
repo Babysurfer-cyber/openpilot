@@ -29,6 +29,8 @@ PROTOCOL_VERSION = 2
 CATALOG_REVISION = 1
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 CONTROL_WEBSOCKET_HEARTBEAT_S = 5.0
+FIRST_ITEM_TIMEOUT_S = 15.0
+SESSION_CHANGE_HOLD_S = 1.0
 STREAM_WEBSOCKET_HEARTBEAT_S = 10.0
 BIND_RETRY_COUNT = 10
 BIND_RETRY_INTERVAL_S = 0.5
@@ -497,6 +499,7 @@ class CarrotNaviReceiver:
     self._binary_keyframes: dict[str, ItemRecord] = {}
     self._received_count = 0
     self._session_received_count = 0
+    self._session_hold_until_ns = 0
     self._last_received_at_ms = 0
     self._last_peer = "-"
     self._last_error: str | None = None
@@ -582,6 +585,8 @@ class CarrotNaviReceiver:
 
     session_id = secrets.token_hex(8)
     with self._lock:
+      if self._session_received_count > 0 and self._session_started_locked():
+        self._session_hold_until_ns = time.monotonic_ns() + int(SESSION_CHANGE_HOLD_S * 1e9)
       manifest = build_manifest(
         session_id,
         map_theme=self._map_theme,
@@ -647,6 +652,18 @@ class CarrotNaviReceiver:
       self._mark_state_changed_locked()
       return True
 
+  def _session_started_locked(self) -> bool:
+    # A negotiated control socket alone is not a navigation connection: the phone must have sent an item in this session.
+    # ms-xy1.0: a phone that was sending and opens a new session on its connection stays connected until the first item
+    # of that session (0.05-0.16 s in the logged drives), so the road limit and the stock route do not flicker in between.
+    if self._control_connections == 0 or self._session_id is None:
+      return False
+    return self._session_received_count > 0 or time.monotonic_ns() < self._session_hold_until_ns
+
+  def waiting_for_first_item(self, session_id: str) -> bool:
+    with self._lock:
+      return self._session_id == session_id and self._session_received_count == 0
+
   def control_connected(self) -> None:
     with self._lock:
       self._control_connections += 1
@@ -656,6 +673,7 @@ class CarrotNaviReceiver:
     with self._lock:
       self._control_connections = max(0, self._control_connections - 1)
       if self._control_connections == 0:
+        self._session_hold_until_ns = 0
         # ms-xy1.0 (ms-xy cabe0ce7d): when the last negotiated control socket closes the session ends and its items
         # are withdrawn at once, instead of being held until they expire. A reconnect negotiates a fresh session.
         self._session_id = None
@@ -821,7 +839,7 @@ class CarrotNaviReceiver:
         "app_foreground": self._app_foreground_locked(),
         "control_connected": self._control_connections > 0,
         # ms-xy1.0: ms-xy health reports the session state the cereal snapshot uses.
-        "connected": self._control_connections > 0 and self._session_id is not None,
+        "connected": self._session_started_locked(),
         "control_connections": self._control_connections,
         "session_id": self._session_id,
         "app_version": self._app_version,
@@ -861,7 +879,7 @@ class CarrotNaviReceiver:
       return {
         "generation": self._state_generation,
         "session_id": self._session_id or "",
-        "connected": self._control_connections > 0 and self._session_id is not None,
+        "connected": self._session_started_locked(),
         "items": items,
       }
 
@@ -923,7 +941,7 @@ class CarrotNaviReceiver:
     """
     with self._lock:
       return {
-        "connected": self._control_connections > 0 and self._session_id is not None,
+        "connected": self._session_started_locked(),
         "session_id": self._session_id or "",
         "app_version": self._app_version,
         "manifest_revision": int(self._manifest["revision"]) if self._manifest else 0,
@@ -1160,6 +1178,16 @@ async def traffic_diagnostic(request: web.Request) -> web.Response:
   return web.json_response(summarize_traffic(request.app[RECEIVER_KEY].cereal_snapshot()))
 
 
+async def _check_first_item(receiver: CarrotNaviReceiver, ws: web.WebSocketResponse, session_id: str) -> None:
+  # A working control heartbeat does not guarantee that the phone opened any
+  # data streams. Only check startup: on-change streams may legitimately go quiet.
+  await asyncio.sleep(FIRST_ITEM_TIMEOUT_S)
+  if not ws.closed and receiver.waiting_for_first_item(session_id):
+    receiver.log_stream_error("control", "no navigation data after manifest")
+    print("[carrot_navi][WS] no data after manifest; requesting reconnect", flush=True)
+    await _safe_close_websocket(ws, 1012, b"no navigation data after manifest")
+
+
 async def ws_control(request: web.Request) -> web.WebSocketResponse:
   receiver = request.app[RECEIVER_KEY]
   owner = request.app[CONTROL_OWNER_KEY]
@@ -1175,6 +1203,7 @@ async def ws_control(request: web.Request) -> web.WebSocketResponse:
   # ms-xy1.0 (ms-xy cabe0ce7d): only a negotiated control socket counts as connected, so a second socket that never
   # negotiated cannot keep a disconnected owner's session and items alive.
   negotiated = False
+  startup: asyncio.Task | None = None
   print(f"[carrot_navi][WS] control connected peer={peer} app={app_version}", flush=True)
   try:
     async for message in ws:
@@ -1199,6 +1228,9 @@ async def ws_control(request: web.Request) -> web.WebSocketResponse:
           if not negotiated:
             receiver.control_connected()
             negotiated = True
+          if startup is not None:
+            startup.cancel()
+          startup = asyncio.create_task(_check_first_item(receiver, ws, manifest["session_id"]))
           if not await _safe_send_json(ws, manifest):
             break
         else:
@@ -1213,6 +1245,8 @@ async def ws_control(request: web.Request) -> web.WebSocketResponse:
   finally:
     if owner.socket is ws:
       owner.socket = None
+    if startup is not None:
+      startup.cancel()
     if negotiated:
       receiver.control_disconnected()
     _untrack_websocket(request, ws)
