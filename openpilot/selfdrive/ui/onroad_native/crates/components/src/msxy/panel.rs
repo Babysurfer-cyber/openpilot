@@ -33,6 +33,11 @@ impl Signal {
     }
 }
 
+/// 아래 줄에서 모드와 통신 칸의 가운데. 제한속도 표지판은 두 칸에서 같은 거리에 둔다.
+const MODE: f32 = 76.0;
+const LINK: f32 = 318.0;
+const LIMIT: f32 = f32::midpoint(MODE, LINK);
+
 pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<'_>) {
     let rect = Rect::new(LEFT, ui.height() - PANEL_BOTTOM - 300.0, PANEL_WIDTH, 300.0);
     plate(p, rect, 34.0);
@@ -48,9 +53,9 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<
     p.fill_rounded(Rect::new(x + 24.0, y + 166.0, rect.w - 48.0, 2.0), 1.0, INK.alpha(0.15));
 
     let row = y + 246.0;
-    draw_mode(ui, hud, x + 76.0, row, p);
-    draw_limit(ui, hud, Point::new(x + 200.0, y + 233.0), p);
-    draw_link(ui, hud, x + 318.0, row, p);
+    draw_mode(ui, hud, x + MODE, row, p);
+    draw_limit(ui, hud, Point::new(x + LIMIT, y + 233.0), p);
+    draw_link(ui, hud, x + LINK, row, p);
     for i in 0..4 {
         let cell = Rect::new(x + 388.0, row + 11.0 - f32::from(i) * 19.0, 70.0, 14.0);
         p.fill_rounded(cell, 6.0, if i < hud.gap { ui.drive.color() } else { DIM.alpha(0.40) });
