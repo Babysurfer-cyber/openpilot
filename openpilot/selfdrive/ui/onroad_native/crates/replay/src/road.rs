@@ -67,7 +67,8 @@ fn read_curve(raw: &Value) -> Curve {
 /// 어느 쪽인지나 얼마나 먼지를 모르면 없는 차다. `side`는 왼쪽이 음수, 오른쪽이 양수다.
 fn read_cut_in(raw: &Value) -> Option<CutIn> {
     let side = single(&raw["side"]).filter(|side| *side != 0.0)?;
-    Some(CutIn { from_right: side > 0.0, distance: single(&raw["distance"])? })
+    let (distance, lateral) = (single(&raw["distance"])?, single(&raw["lateral"]));
+    Some(CutIn { from_right: side > 0.0, distance, lateral })
 }
 
 fn read_lead(raw: &Value) -> Option<Lead> {

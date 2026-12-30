@@ -1,6 +1,6 @@
 //! 앞길에서 몸이 쏠릴 커브와 끼어들 차.
 
-use model::{Curve, CutIn};
+use model::{Curve, CutIn, Lead};
 
 use super::lead::RADAR_TO_CAMERA;
 use super::line::lateral_at;
@@ -80,12 +80,17 @@ impl Bends {
 /// 켜고 끄기 전에 이어져야 하는 시간(초).
 const APPEAR: f32 = 0.1;
 const VANISH: f32 = 0.3;
-/// 한 번 켜지면 이만큼은 보여준다(초). 레이더의 확인은 차가 앞차가 되면 바로 끝나 길이 다 자라기 전에 사라졌다.
+/// 한 번 켜지면 이만큼은 보여준다(초). 레이더의 확인은 차가 앞차가 되면 바로 끝나 읽기 전에 사라졌다.
 const SHORTEST: f32 = 1.0;
 /// 내 길 가운데에서 이만큼은 떨어져 있어야 옆에서 들어오는 차다(m).
 const ASIDE: f32 = 0.5;
 /// 프레임 간격이 조금 짧아도 한 장 더 기다리지 않는다.
 const SLACK: f32 = 0.02;
+/// 새 자리를 믿는 몫. 모델이 본 거리는 떨리고, 레이더가 본 차에는 테두리가 붙어 있어야 한다.
+const TRUST_MODEL: f32 = 0.06;
+const TRUST_RADAR: f32 = 0.25;
+/// 앞뒤와 좌우로 이만큼 안에 있으면 같은 차다(m).
+const SAME_CAR: [f32; 2] = [4.0, 1.5];
 
 /// 끼어들기 예고를 깜박이지 않게 켜고 끈다.
 #[derive(Debug, Default)]
@@ -96,6 +101,8 @@ pub(super) struct Merge {
     run: f32,
     /// 켜진 뒤 지난 시간(초)
     lit: f32,
+    /// 레이더가 마지막으로 확인한 뒤 지난 시간(초)
+    unseen: f32,
 }
 
 impl Merge {
@@ -103,14 +110,16 @@ impl Merge {
         self.last.filter(|_| self.on)
     }
 
-    pub fn follow(&mut self, now: Option<CutIn>, seconds: f32) {
-        if let Some(now) = now {
-            // 지난번 끼어들기의 거리를 이어받지 않는다.
-            let same = self.last.filter(|last| last.from_right == now.from_right);
-            let same = same.filter(|_| self.on || self.run > 0.0);
-            let before = same.map_or(now.distance, |last| last.distance);
-            self.last = Some(CutIn { distance: before + (now.distance - before) * 0.06, ..now });
-        }
+    /// `lead`는 지금 앞차다.
+    pub fn follow(&mut self, now: Option<CutIn>, lead: Option<Lead>, seconds: f32) {
+        self.unseen = if now.is_some_and(|now| now.lateral.is_some()) { 0.0 } else { self.unseen + seconds };
+        // 지난번 끼어들기의 자리를 이어받지 않는다.
+        let last = self.last.filter(|_| self.on || self.run > 0.0);
+        self.last = match (last, now) {
+            (Some(last), Some(now)) if last.from_right == now.from_right => Some(self.join(last, now)),
+            (Some(last), None) => Some(self.leave(last, lead)),
+            (_, now) => now,
+        };
         self.run = if now.is_some() == self.on { 0.0 } else { self.run + seconds };
         self.lit = if self.on { self.lit + seconds } else { 0.0 };
         let wait = if self.on { VANISH } else { APPEAR };
@@ -119,6 +128,47 @@ impl Merge {
             self.run = 0.0;
         }
     }
+
+    /// 레이더가 잠깐 놓친 것은 넘긴다.
+    fn held(&self) -> bool {
+        self.unseen < VANISH - SLACK
+    }
+
+    fn join(&self, last: CutIn, now: CutIn) -> CutIn {
+        match now.lateral {
+            Some(lateral) if last.lateral.is_some() && same_car(&last, now.distance, lateral) => CutIn {
+                distance: toward(last.distance, now.distance, TRUST_RADAR),
+                lateral: last.lateral.map(|before| toward(before, lateral, TRUST_RADAR)),
+                ..now
+            },
+            // 다른 차이거나 이제 막 확인했다. 그 차의 자리에서 시작한다.
+            Some(_) => now,
+            None if last.lateral.is_some() && self.held() => last,
+            None => CutIn { distance: toward(last.distance, now.distance, TRUST_MODEL), ..now },
+        }
+    }
+
+    /// 더는 끼어드는 차가 아니다. 앞차가 되었으면 테두리는 앞차 박스에 넘기고 내 길의 표시만 그 차를 따른다.
+    fn leave(&self, last: CutIn, lead: Option<Lead>) -> CutIn {
+        match lead.filter(|lead| same_car(&last, lead.distance, lead.lateral)) {
+            Some(lead) => {
+                let distance = toward(last.distance, lead.distance, TRUST_RADAR);
+                CutIn { distance, lateral: None, ..last }
+            }
+            None => CutIn { lateral: last.lateral.filter(|_| self.held()), ..last },
+        }
+    }
+}
+
+/// 옆 자리를 모르면 거리만 본다.
+fn same_car(last: &CutIn, distance: f32, lateral: f32) -> bool {
+    let [far, aside] = SAME_CAR;
+    (distance - last.distance).abs() < far
+        && last.lateral.is_none_or(|before| (lateral - before).abs() < aside)
+}
+
+fn toward(from: f32, to: f32, share: f32) -> f32 {
+    from + (to - from) * share
 }
 
 /// 내 길로 들어오는 차. 레이더가 확인한 차가 먼저고, 없으면 모델이 곧 앞차가 된다고 본 차다.
@@ -140,7 +190,7 @@ fn confirmed(frame: &Frame) -> Option<CutIn> {
     // 레이더의 자리는 왼쪽이 양수다.
     let aside = -car.lateral - lateral_at(&frame.msg.model.path, car.distance + RADAR_TO_CAMERA)?;
     let entering = aside.abs() > ASIDE && ahead_of_lead(frame, car.distance);
-    entering.then_some(CutIn { from_right: aside > 0.0, distance: car.distance })
+    entering.then_some(CutIn { from_right: aside > 0.0, distance: car.distance, lateral: Some(car.lateral) })
 }
 
 /// 지금은 앞차가 아닌데 2초 뒤에는 앞차일 차. 앞차보다 확실히 가까이 들어올 차도 알린다.
@@ -155,13 +205,17 @@ fn foreseen(frame: &Frame) -> Option<CutIn> {
     let sure = distance < 45.0 && soon.x_std < 16.0 && aside.abs() > ASIDE;
     let enters = (now.probability < 0.5 && soon.probability > 0.5)
         || (ahead_of_lead(frame, distance) && soon.probability > 0.8);
-    (sure && enters).then_some(CutIn { from_right: aside > 0.0, distance })
+    (sure && enters).then_some(CutIn { from_right: aside > 0.0, distance, lateral: None })
+}
+
+/// 지금 앞차.
+pub(super) fn lead(frame: &Frame) -> Option<Lead> {
+    road::radar_lead(frame, &frame.msg.radar.lead_one)
 }
 
 /// 앞차가 없거나 앞차보다 확실히 가깝다.
 fn ahead_of_lead(frame: &Frame, distance: f32) -> bool {
-    let lead = road::radar_lead(frame, &frame.msg.radar.lead_one);
-    lead.is_none_or(|lead| lead.distance - distance > 3.5)
+    lead(frame).is_none_or(|lead| lead.distance - distance > 3.5)
 }
 
 #[cfg(test)]
@@ -211,33 +265,70 @@ mod tests {
         assert!((curve(&bends, 0.0).lateral[10] - 1.12).abs() < 0.001);
     }
 
+    /// 모델만 본 차. `lateral`이 있으면 레이더도 본 차다.
+    fn car(distance: f32, lateral: Option<f32>) -> Option<CutIn> {
+        Some(CutIn { from_right: false, distance, lateral })
+    }
+
     #[test]
     fn a_merge_waits_before_it_changes() {
-        let car = |distance| Some(CutIn { from_right: false, distance });
+        let car = |distance| car(distance, None);
         let mut merge = Merge::default();
-        merge.follow(car(30.0), 0.05);
+        merge.follow(car(30.0), None, 0.05);
         assert_eq!(merge.shown(), None);
-        merge.follow(None, 0.05);
-        merge.follow(car(30.0), 0.05);
+        merge.follow(None, None, 0.05);
+        merge.follow(car(30.0), None, 0.05);
         assert_eq!(merge.shown(), None, "한 장짜리는 켜지 않는다");
-        merge.follow(car(20.0), 0.05);
+        merge.follow(car(20.0), None, 0.05);
         assert!((merge.shown().unwrap().distance - 29.4).abs() < 0.001);
         // 켜지면 1초는 보이고, 그 뒤로는 0.3초를 기다려 끈다.
         for _ in 0..19 {
-            merge.follow(None, 0.05);
+            merge.follow(None, None, 0.05);
             assert!(merge.shown().is_some());
         }
-        merge.follow(None, 0.05);
+        merge.follow(None, None, 0.05);
         assert_eq!(merge.shown(), None);
-        (0..30).for_each(|_| merge.follow(car(20.0), 0.05));
+        (0..30).for_each(|_| merge.follow(car(20.0), None, 0.05));
         for _ in 0..5 {
-            merge.follow(None, 0.05);
+            merge.follow(None, None, 0.05);
             assert!(merge.shown().is_some());
         }
-        merge.follow(None, 0.05);
+        merge.follow(None, None, 0.05);
         assert_eq!(merge.shown(), None);
-        merge.follow(car(10.0), 0.05);
-        merge.follow(car(10.0), 0.05);
+        merge.follow(car(10.0), None, 0.05);
+        merge.follow(car(10.0), None, 0.05);
         assert_eq!(merge.shown(), car(10.0), "앞의 끼어들기와 섞이지 않는다");
+    }
+
+    /// 켜진 뒤 여러 장을 이어 본 것.
+    fn after(cars: &[Option<CutIn>], lead: Option<Lead>) -> CutIn {
+        let mut merge = Merge::default();
+        (0..10).for_each(|_| merge.follow(car(20.0, Some(2.0)), None, 0.05));
+        cars.iter().for_each(|&now| merge.follow(now, lead, 0.05));
+        merge.shown().unwrap()
+    }
+
+    #[test]
+    fn the_mark_stays_on_the_car_the_radar_sees() {
+        assert_eq!(after(&[], None), car(20.0, Some(2.0)).unwrap());
+        // 1 m 를 옮긴 차를 0.25초 안에 거의 따라간다.
+        let moved = after(&[car(19.0, Some(1.0)); 5], None);
+        assert!((moved.distance - 19.24).abs() < 0.01 && (moved.lateral.unwrap() - 1.24).abs() < 0.01);
+        assert_eq!(after(&[car(12.0, Some(2.4))], None), car(12.0, Some(2.4)).unwrap(), "다른 차");
+        // 레이더가 놓친 0.3초는 그 자리에 두고, 그 뒤에는 어디 있는지 모른다.
+        for lost in [None, car(23.0, None)] {
+            assert_eq!(after(&[lost; 5], None).lateral, Some(2.0));
+            assert_eq!(after(&[lost; 6], None).lateral, None);
+        }
+    }
+
+    #[test]
+    fn the_lead_box_takes_the_car_over() {
+        let lead = |distance, lateral| Some(Lead { distance, lateral, ..Lead::default() });
+        let taken = after(&[None], lead(19.0, 1.4));
+        assert_eq!((taken.lateral, taken.distance), (None, 19.75));
+        for other in [lead(50.0, 0.0), lead(22.0, 0.1)] {
+            assert_eq!(after(&[None], other), car(20.0, Some(2.0)).unwrap(), "앞차는 다른 차다");
+        }
     }
 }

@@ -113,7 +113,10 @@ fn the_road_ahead_is_read() {
     }));
     let road = road.snapshot.road;
     assert_eq!((road.curve.travelled, road.curve.lateral.len(), road.curve.lateral[79]), (12.5, 80, 1.5));
-    assert_eq!(road.cut_in, Some(CutIn { from_right: true, distance: 24.0 }));
+    assert_eq!(road.cut_in, Some(CutIn { from_right: true, distance: 24.0, lateral: None }));
+    let seen =
+        read_one(json!({ "cutIn": { "side": -1, "distance": 9, "lateral": 2.5 } })).snapshot.road.cut_in;
+    assert_eq!(seen, Some(CutIn { from_right: false, distance: 9.0, lateral: Some(2.5) }));
     for nothing in [json!(null), json!({ "side": 0, "distance": 9 }), json!({ "side": -1 })] {
         let road = read_one(json!({ "cutIn": nothing })).snapshot.road;
         assert!(road.cut_in.is_none() && road.curve.lateral.is_empty());

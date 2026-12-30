@@ -52,7 +52,8 @@ fn curve(now: &mut UiSnapshot, travelled: f32) {
 
 fn cut_in(now: &mut UiSnapshot, _: f32) {
     let road = &mut now.road;
-    (road.cut_in, road.lane_kinds) = (Some(CutIn { from_right: false, distance: 27.0 }), [10, 31]);
+    (road.cut_in, road.lane_kinds) =
+        (Some(CutIn { from_right: false, distance: 27.0, lateral: Some(2.2) }), [10, 31]);
     let lead = road.lead.as_mut().unwrap();
     (lead.distance, lead.source) = (52.0, LeadSource::Track);
 }

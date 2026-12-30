@@ -2,7 +2,7 @@
 //! 네 변은 늘 온전하다. 글자나 표지판과 부딪히면 자르지 않고 박스를 옮기거나 줄인다.
 
 use model::Lead;
-use scene::{Point, Rect};
+use scene::Rect;
 
 use super::RoadScene;
 use crate::layout::SpeedBlock;
@@ -47,28 +47,40 @@ pub(super) fn bound(value: f32, low: f32, high: f32) -> f32 {
 /// 좁은 화면에서 박스와 화면 끝 사이
 const EDGE_GAP: f32 = 24.0;
 
-/// 카메라에 보이는 차 뒷면. 아주 가까워 바닥이 화면 아래로 나가도 화면 안에 머문다.
+/// 카메라에 보이는 앞차 뒷면. 좌우로도 화면 안에 머문다.
 fn project(ui: &Ui<'_>, scene: &RoadScene<'_>, lead: &Lead, t: &Tokens) -> Option<LeadPlace> {
-    let z = point_at(&scene.road.path, lead.distance).z + t.lift;
-    let side = |shift: f32| scene.projection.project(lead.distance, shift - lead.lateral, z);
+    let place = back(ui, scene, lead.distance, lead.lateral, t)?;
+    // 좁은 화면에서는 가운데를 옮기지 않고 넘친 쪽 변만 들인다.
+    if ui.is_tight() {
+        return Some(place);
+    }
+    let right = if ui.is_c3() { ui.across(c3::MAX_X) } else { scene.view.w - c4::MAX_INSET };
+    Some(LeadPlace { x: bound(place.x, ui.across(t.min_x), right), ..place })
+}
+
+/// 카메라에 보이는 차 뒷면. 아주 가까워 바닥이 화면 아래로 나가도 화면 안에 머문다.
+/// `lateral`은 왼쪽이 양수다.
+fn back(ui: &Ui<'_>, scene: &RoadScene<'_>, distance: f32, lateral: f32, t: &Tokens) -> Option<LeadPlace> {
+    let z = point_at(&scene.road.path, distance).z + t.lift;
+    let side = |shift: f32| scene.projection.project(distance, shift - lateral, z);
     let (left, right) = (side(-t.car_half)?, side(t.car_half)?);
-    let limit = match ui.is_c3() {
-        true => Point::new(ui.across(c3::MAX_X), ui.near_bottom(c3::MAX_Y)),
-        false => Point::new(scene.view.w - c4::MAX_INSET, scene.view.h - c4::MAX_INSET_Y),
-    };
+    let lowest = if ui.is_c3() { ui.near_bottom(c3::MAX_Y) } else { scene.view.h - c4::MAX_INSET_Y };
     let middle = left.mix(right, 0.5);
     let widest = t.max_half * super::cover(ui, scene.view) as f32;
     let half = bound((right.x - left.x).abs() / 2.0, t.min_half, widest);
     // 바퀴 아래까지 조금 더 내린다.
     let drop = if ui.is_c3() { half * c3::DROP } else { 0.0 };
-    let y = bound(middle.y + drop, t.min_y, limit.y);
-    Some(LeadPlace {
-        // 좁은 화면에서는 가운데를 옮기지 않고 넘친 쪽 변만 들인다.
-        x: if ui.is_tight() { middle.x } else { bound(middle.x, ui.across(t.min_x), limit.x) },
-        y,
-        half,
-        top: bound(y - half * t.ratio, t.min_top, y - t.min_height),
-    })
+    let y = bound(middle.y + drop, t.min_y, lowest);
+    let top = bound(y - half * t.ratio, t.min_top, y - t.min_height);
+    Some(LeadPlace { x: middle.x, y, half, top })
+}
+
+/// 옆에서 들어오는 차의 뒷면. 앞차 박스와 같은 크기라 앞차가 되면 그 자리에 박스가 선다.
+/// 옆 차로의 차는 화면 끝에 걸리므로 화면 안으로 끌어오지 않는다.
+pub(super) fn beside(ui: &Ui<'_>, scene: &RoadScene<'_>, distance: f32, lateral: f32) -> Option<LeadPlace> {
+    let t = lead_box::get(ui.device);
+    let raw = back(ui, scene, distance, lateral, t)?;
+    Some(if ui.is_c3() { fit_between(raw, ceiling(ui, scene), floor(ui, t), t) } else { raw })
 }
 
 /// C4 왼쪽 숫자가 끝나는 자리.
@@ -99,10 +111,7 @@ impl TextEnds {
 fn fit(ui: &Ui<'_>, scene: &RoadScene<'_>, raw: LeadPlace, t: &Tokens) -> LeadPlace {
     if ui.is_c3() {
         // 아래쪽 안내는 박스 위에 그려지므로 피하지 않고 그 뒤로 들어간다.
-        // 위쪽 글자와 신호등은 화면 좌표라 도로 좌표로 되돌린다.
-        let center = ui.height() / 2.0;
-        let ceiling = (scene.layout.road_top - center) / super::zoom(ui.device) + center;
-        let place = fit_between(raw, ceiling, floor(ui, t), t);
+        let place = fit_between(raw, ceiling(ui, scene), floor(ui, t), t);
         // 좁은 화면에서도 글자를 피해 차에서 떨어지지 않는다.
         return if ui.is_tight() { fit_edges(ui, place, t) } else { place };
     }
@@ -115,6 +124,12 @@ fn fit_between(raw: LeadPlace, ceiling: f32, floor: f32, t: &Tokens) -> LeadPlac
     let y = raw.y.min(floor);
     let top = (y - (raw.half * (t.ratio + c3::DROP)).max(t.min_height)).max(ceiling);
     LeadPlace { y, top: top.min(y - t.min_height), ..raw }
+}
+
+/// 윗변이 올라갈 수 있는 한계. 위쪽 글자와 신호등은 화면 좌표라 도로 좌표로 되돌린다.
+fn ceiling(ui: &Ui<'_>, scene: &RoadScene<'_>) -> f32 {
+    let center = ui.height() / 2.0;
+    (scene.layout.road_top - center) / super::zoom(ui.device) + center
 }
 
 /// 아랫변이 내려갈 수 있는 한계. 위아래로 긴 화면에서는 아래 글자 위에서 멈춘다.

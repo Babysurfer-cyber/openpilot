@@ -109,13 +109,15 @@ pub struct Curve {
     pub lateral: ArrayVec<f32, 80>,
 }
 
-/// 끼어들기 예고. 쪽과 거리만 안다.
+/// 끼어들기 예고.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CutIn {
     /// 오른쪽에서 들어온다. 아니면 왼쪽이다
     pub from_right: bool,
     /// 내 길에 들어올 자리까지의 거리(m)
     pub distance: f32,
+    /// 레이더가 본 그 차의 옆 자리(m). 왼쪽이 양수. 모델만 본 차는 쪽과 거리만 안다
+    pub lateral: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
