@@ -3,6 +3,7 @@
 //! 충격 안내가 맨 먼저다. 그다음 C3 는 사이드바와 당근(실험 모드) 버튼을 보고, 남은 곳을 누르면 사이드바를
 //! 여닫는다. C4 는 어디를 눌러도 홈으로 간다. 순서와 누르는 때는 기존 UI 와 같다.
 
+use model::hud::Tires;
 use model::{Device, ImpactFeedback, UiSnapshot};
 use scene::{Point, Rect};
 
@@ -19,6 +20,8 @@ pub enum Action {
     DeviceInfo,
     /// 운전자 카메라를 미리 본다
     DriverView,
+    /// 화면 녹화를 켜거나 끈다
+    Record,
     /// 화면이 쓰지 않은 손길이 끝남
     Tapped,
     /// 충격 안내를 띄운 쪽에 줄 답
@@ -50,11 +53,15 @@ enum Grip {
     Info,
     /// 핸들 그림의 둘레. 참이면 그림 위에서 눌렀다
     Wheel(bool),
+    /// 오른쪽 아래 차 그림
+    Car,
 }
 
 /// 기존 화면에서 기기 상태 줄과 핸들 그림이 받는 자리. 오른쪽 끝에서 잰다. `onroad/onroad_touch.py`
 const INFO: Rect = Rect::new(280.0, 255.0, 250.0, 550.0);
 const WHEEL: Rect = Rect::new(250.0, 0.0, 250.0, 255.0);
+/// 차 그림과 타이어 숫자. 높이도 화면 아래 끝에서 잰다
+const CAR: Rect = Rect::new(250.0, 250.0, 250.0, 250.0);
 /// 핸들 그림
 const WHEEL_AT: Point = Point::new(150.0, 139.0);
 const WHEEL_RADIUS: f32 = 96.0;
@@ -103,8 +110,8 @@ impl Touch {
     }
 
     /// 이 브랜치의 화면에서 도로 말고 다른 일을 하는 자리.
-    fn corner(&self, now: &UiSnapshot, width: f32, at: Point) -> Option<Grip> {
-        now.hud.as_ref()?;
+    fn corner(&self, now: &UiSnapshot, (width, height): (f32, f32), at: Point) -> Option<Grip> {
+        let hud = now.hud.as_ref()?;
         let from_right = |r: Rect| {
             let left = width - r.x;
             (left..left + r.w).contains(&at.x) && (r.y..r.bottom()).contains(&at.y)
@@ -114,6 +121,10 @@ impl Touch {
         } else if from_right(WHEEL) {
             let on_wheel = (at - Point::new(width - WHEEL_AT.x, WHEEL_AT.y)).length() <= WHEEL_RADIUS;
             Some(Grip::Wheel(on_wheel))
+        } else if hud.tires.as_ref().is_some_and(Tires::has_car)
+            && from_right(Rect::new(CAR.x, height - CAR.y, CAR.w, CAR.h))
+        {
+            Some(Grip::Car)
         } else {
             None
         }
@@ -137,7 +148,7 @@ impl Touch {
     ) -> Option<Action> {
         self.watch(now);
         let on_mark = now.hud.is_none() && mark.is_some_and(|mark| mark.has(at));
-        let corner = self.corner(now, crate::size(device).0, at);
+        let corner = self.corner(now, crate::size(device), at);
         let status = &now.shell.sidebar;
         match (press, self.grip) {
             (Press::Down, _) => {
@@ -165,6 +176,7 @@ impl Touch {
                     Grip::Mark => on_mark.then_some(Action::Experimental),
                     Grip::Road => Some(Action::Tapped),
                     Grip::Info => (corner == Some(Grip::Info)).then_some(Action::DeviceInfo),
+                    Grip::Car => (corner == Some(Grip::Car)).then_some(Action::Record),
                     Grip::Wheel(pressed) => {
                         (pressed && corner == Some(Grip::Wheel(true))).then_some(Action::DriverView)
                     }
@@ -307,6 +319,26 @@ mod tests {
             "그림 둘레는 아무 일도 하지 않는다"
         );
         assert!(!touch.sidebar_open);
+    }
+
+    /// 차 그림을 누르면 녹화다. 그림이 없으면 그 자리도 도로다.
+    #[test]
+    fn the_car_is_the_record_button() {
+        let (mut touch, mut now) = (Touch::default(), ours());
+        touch.watch(&now);
+        touch.sidebar_open = false;
+        let car = Point::new(2035.0, 953.0);
+        let mut tap = |now: &UiSnapshot, to: Point| {
+            touch.follow(now, Device::C3, Some(MARK), Press::Down, car);
+            (touch.follow(now, Device::C3, Some(MARK), Press::Up, to), touch.sidebar_open)
+        };
+        for place in [2, 3] {
+            now.hud.as_mut().unwrap().tires = Some(Tires { place, ..Tires::default() });
+            assert_eq!(tap(&now, car), (Some(Action::Record), false));
+            assert_eq!(tap(&now, ROAD), (None, false));
+        }
+        now.hud.as_mut().unwrap().tires = Some(Tires { place: 1, ..Tires::default() });
+        assert_eq!(tap(&now, car), (Some(Action::Tapped), true));
     }
 
     #[test]

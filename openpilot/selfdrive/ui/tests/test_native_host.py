@@ -174,10 +174,11 @@ def ui(monkeypatch):
   params = {'ExperimentalModeConfirmed': True}
   state = NS(started=True, has_longitudinal_control=True, sm={'selfdriveState': NS(experimentalMode=False)},
              params=NS(get_bool=params.get, put_bool=params.__setitem__))
-  road = NS(on=True, taps=0, bookmarks=0, infos=0, showing=lambda: road.on)
+  road = NS(on=True, taps=0, bookmarks=0, infos=0, records=0, showing=lambda: road.on)
   road.tap = lambda: setattr(road, 'taps', road.taps + 1)
   road.toggle_device_info = lambda: setattr(road, 'infos', road.infos + 1)
   road.driver_camera_callback = lambda: app.push_widget('driver camera')
+  road.record_callback = lambda: setattr(road, 'records', road.records + 1)
   road.bookmark_callback = lambda: setattr(road, 'bookmarks', road.bookmarks + 1)
   layout = NS(ticks=0, settings=[])
   layout.update_without_render = lambda: setattr(layout, 'ticks', layout.ticks + 1)
@@ -312,12 +313,13 @@ def test_touch_events(ui):
   frames = ui.host().frames(ui.layout)
   next(frames)
   ui.library.events += [(nh.EventKind.TOUCHED, 0), (nh.EventKind.BOOKMARK, 0), (nh.EventKind.DEVICE_INFO, 0),
-                        (nh.EventKind.EXPERIMENTAL, 0)]
-  for _ in range(4):
+                        (nh.EventKind.EXPERIMENTAL, 0), (nh.EventKind.RECORD, 0)]
+  for _ in range(5):
     next(frames)
     if ui.library.events == []:
       break
-  assert ui.road.taps == 1 and ui.road.bookmarks == 1 and ui.road.infos == 1 and ui.params['ExperimentalMode'] is True
+  assert ui.road.taps == 1 and ui.road.bookmarks == 1 and ui.road.infos == 1 and ui.road.records == 1
+  assert ui.params['ExperimentalMode'] is True
   assert ui.app.mouse_events and ui.app.mouse_events[0][4]  # device 가 left_down 으로 본다
   next(frames)
   next(frames)
@@ -607,6 +609,8 @@ def test_the_road_view_does_what_the_current_screen_does_with_taps(monkeypatch):
   assert module.NativeRoadView.current is road and road.current_alert() == ('alert', 'sm')
   road.set_driver_camera_callback('open')
   assert road.driver_camera_callback == 'open'
+  road.set_record_callback('record')
+  assert road.record_callback == 'record'
 
   road.toggle_device_info()
   assert written == [('ShowDeviceState', onroad_touch.next_device_state(1))]

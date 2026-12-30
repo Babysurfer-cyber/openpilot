@@ -6,6 +6,7 @@ use scene::{Painter, Point, Rect};
 
 use super::{BOTTOM, EDGE, INK, RED, RIGHT, SUB, marks};
 use crate::state::DriveState;
+use crate::status::recording;
 use crate::{Look, Ui};
 
 /// `lanes`는 차로 안내의 자리다. 그 아래에 깔릴 상태 줄은 뺀다.
@@ -24,8 +25,12 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, lanes: Option<Rect>, p: &mut Painter<
     if matches!(tires.place, 1 | 3) {
         draw_tires(ui, tires, Point::new(x - 5.0, EDGE + 130.0), p);
     }
-    if matches!(tires.place, 2 | 3) {
+    if tires.has_car() {
         let at = Point::new(x - 5.0, ui.height() - BOTTOM - 107.0);
+        // 차 그림이 녹화 버튼이다. 누르는 자리는 `screen/touch.rs`
+        if ui.now.recording {
+            recording::draw_centered(ui, [at.x, at.y - 104.0], 0.62, p);
+        }
         marks::car(p, at, 150.0, tires.door);
         draw_tires(ui, tires, at, p);
     }

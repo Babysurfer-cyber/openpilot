@@ -132,6 +132,7 @@ def make_main_layout(module, gui_app, ui_state, params):
     gui_app.is_recording(),
     lambda: read_screen_record(params),
   )
+  layout._record_tap_time = -module.RECORD_TAP_PAUSE
   return layout
 
 
@@ -286,6 +287,51 @@ def test_delayed_screen_record_write_cannot_reverse_start(main_layout_module, mo
   params.values["ScreenRecord"] = False
   now = 1.5
   assert layout._handle_carrot_record_cmd(carrot_command(1, "START")) is False
+
+
+def test_car_icon_starts_and_stops_the_recording(main_layout_module, monkeypatch):
+  module, gui_app, ui_state = main_layout_module
+  params = FakeParams({"ScreenRecord": False})
+  layout = make_main_layout(module, gui_app, ui_state, params)
+  now = 0.0
+  monkeypatch.setattr(module.time, "monotonic", lambda: now)
+
+  def frame():
+    return layout._handle_carrot_record_cmd(carrot_command(0, ""))
+
+  assert frame() is False
+  layout._toggle_screen_record()
+  assert frame() is True and params.writes == [("ScreenRecord", True)]
+  now = 0.6  # the write has not landed yet and the finger bounced: still recording
+  layout._toggle_screen_record()
+  assert frame() is True and params.writes == [("ScreenRecord", True)]
+
+  params.values["ScreenRecord"] = True
+  now = 5.0
+  assert frame() is True
+  layout._toggle_screen_record()
+  assert frame() is False and params.writes[1:] == [("ScreenRecord", False)]
+  params.values["ScreenRecord"] = False
+  now = 9.0
+  assert frame() is False
+
+  # The web's Record button and the icon share the state: the icon stops what the web started.
+  params.values["ScreenRecord"] = True
+  now = 10.0
+  assert frame() is True
+  layout._toggle_screen_record()
+  assert frame() is False
+
+
+def test_a_recorder_that_cannot_start_takes_the_request_back(main_layout_module, monkeypatch):
+  module, gui_app, ui_state = main_layout_module
+  params = FakeParams({"ScreenRecord": False})
+  layout = make_main_layout(module, gui_app, ui_state, params)
+  monkeypatch.setattr(module.time, "monotonic", lambda: 3.0)
+  monkeypatch.setattr(gui_app, "start_recording", lambda: None)
+  layout._toggle_screen_record()
+  assert layout._handle_carrot_record_cmd(carrot_command(0, "")) is False
+  assert params.writes == [("ScreenRecord", True), ("ScreenRecord", False)]
 
 
 def test_missing_screen_record_ack_is_bounded(main_layout_module, monkeypatch):

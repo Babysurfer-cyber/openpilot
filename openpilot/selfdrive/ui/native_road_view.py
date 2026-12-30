@@ -18,6 +18,7 @@ class NativeRoadView(Widget):
     NativeRoadView.current = self
     self.bookmark_callback = bookmark_callback
     self.driver_camera_callback: Callable[[], None] | None = None
+    self.record_callback: Callable[[], None] | None = None
     self._shown = False
     self._alerts = AlertRenderer()
     self._rapid_taps = RapidTapCounter()
@@ -38,6 +39,9 @@ class NativeRoadView(Widget):
 
   def set_driver_camera_callback(self, callback: Callable[[], None]) -> None:
     self.driver_camera_callback = callback
+
+  def set_record_callback(self, callback: Callable[[], None]) -> None:
+    self.record_callback = callback
 
   def current_alert(self):
     return self._alerts.get_alert(ui_state.sm)

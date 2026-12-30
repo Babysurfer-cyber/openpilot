@@ -38,6 +38,7 @@ enum {
   CARROT_ONROAD_EVENT_BOOKMARK = 6,      // 북마크. 기존 UI 가 밀기를 꺼 두어 지금은 보내지 않는다
   CARROT_ONROAD_EVENT_DEVICE_INFO = 7,   // 기기 상태 줄을 눌렀다. ShowDeviceState 를 바꾼다
   CARROT_ONROAD_EVENT_DRIVER_VIEW = 8,   // 핸들 그림을 눌렀다. 운전자 카메라를 미리 본다
+  CARROT_ONROAD_EVENT_RECORD = 9,        // 오른쪽 아래 차 그림을 눌렀다. 화면 녹화를 켜거나 끈다
 };
 
 typedef struct {

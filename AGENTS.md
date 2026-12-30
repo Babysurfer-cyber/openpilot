@@ -70,6 +70,16 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-30: Owner request: a tap on the car icon at the lower right of the driving
+  screen starts and stops the screen recording, on both screens. It toggles
+  ScreenRecord like the web's Record button (layouts/main.py _toggle_screen_record),
+  so both show the same state. The button covers the icon with its tire pressures
+  (250 x 250 px in the corner; onroad_touch.py, onroad_native screen/touch.rs) and is
+  there only while ShowTpms shows the icon (2 or 3); otherwise the place is road and
+  opens the sidebar. Red dot and REC above the icon tell that the recorder runs. A
+  second tap within 1 s is ignored. Taps there don't count for the restart by four
+  quick taps.
+
 - 2026-12-30: Owner decision for the modern driving screen: a car that cuts in gets
   yellow corners around it and ripples of light that spread from its foot over the
   road toward our path; our path turns yellow in front of the place where it comes

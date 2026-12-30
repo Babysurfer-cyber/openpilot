@@ -10,6 +10,8 @@ DEVICE_INFO_WIDTH = 250
 DEVICE_INFO_HEIGHT = 550
 INDICATOR_WIDTH = 250            # QRect(width() - 250, 0, 250, 255)
 INDICATOR_HEIGHT = 255
+CAR_WIDTH = 250                  # the car icon with its tire pressures, from the bottom right corner
+CAR_HEIGHT = 250
 RAPID_TAP_INTERVAL = 0.5         # seconds between taps that keep counting
 RAPID_TAP_RESTART_COUNT = 3      # ms-xy restarts when its counter reaches 3 (the 4th rapid tap)
 
@@ -17,6 +19,7 @@ RAPID_TAP_RESTART_COUNT = 3      # ms-xy restarts when its counter reaches 3 (th
 class TouchRegion(Enum):
   DEVICE_INFO = "device_info"    # CPU / DISK / MEM / VOLT column: toggles ShowDeviceState
   INDICATOR = "indicator"        # experimental-mode indicator: a tap there does nothing
+  CAR = "car"                    # lower right car icon: starts and stops the screen recording
   OTHER = "other"                # rest of the view: sidebar, rapid-tap restart
 
 
@@ -24,12 +27,14 @@ def _inside(x: float, y: float, left: float, top: float, width: float, height: f
   return left <= x < left + width and top <= y < top + height
 
 
-def touch_region(x: float, y: float, rect) -> TouchRegion:
+def touch_region(x: float, y: float, rect, car_shown: bool = False) -> TouchRegion:
   rx, ry = x - rect.x, y - rect.y
   if _inside(rx, ry, rect.width - DEVICE_INFO_RIGHT_MARGIN, DEVICE_INFO_TOP, DEVICE_INFO_WIDTH, DEVICE_INFO_HEIGHT):
     return TouchRegion.DEVICE_INFO
   if _inside(rx, ry, rect.width - INDICATOR_WIDTH, 0, INDICATOR_WIDTH, INDICATOR_HEIGHT):
     return TouchRegion.INDICATOR
+  if car_shown and _inside(rx, ry, rect.width - CAR_WIDTH, rect.height - CAR_HEIGHT, CAR_WIDTH, CAR_HEIGHT):
+    return TouchRegion.CAR
   return TouchRegion.OTHER
 
 

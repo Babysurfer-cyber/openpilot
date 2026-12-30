@@ -114,6 +114,8 @@ The `Record` button on the Drive page toggles the device `ScreenRecord` state.
 3. Select `Record` again after capturing the required behavior.
 4. Open `Logs > Screen Record` to play or download the saved file.
 
+On the device's driving screen, tapping the car icon at the lower right starts and stops the same recording. `REC` appears above the icon while recording. The car icon is shown when `ShowTpms` is `2` or `3`.
+
 A screen recording helps explain what was visible, but it does not replace the raw driving log required for vehicle-control analysis. Use [Sending Dashcam Logs for Analysis](dashcam-log-sharing.md) for abnormal driving behavior.
 
 ### Replaying a recorded drive

@@ -139,6 +139,13 @@ pub struct Tires {
     pub door: bool,
 }
 
+impl Tires {
+    /// 오른쪽 아래에 차 그림이 있다.
+    pub fn has_car(&self) -> bool {
+        matches!(self.place, 2 | 3)
+    }
+}
+
 /// 숫자와 단위.
 pub type Distance = (String, String);
 

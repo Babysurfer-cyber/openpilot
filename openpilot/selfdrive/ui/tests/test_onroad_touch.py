@@ -42,6 +42,15 @@ def test_touch_regions_follow_ms_xy_rectangles(x, y, region):
   assert touch_region(x, y, RECT) == region
 
 
+@pytest.mark.parametrize("x, y, inside", [
+  (RIGHT - 250, 830, True), (RIGHT - 1, 1079, True), (RIGHT - 125, 960, True),
+  (RIGHT - 251, 960, False), (RIGHT - 125, 829, False),
+])
+def test_the_car_icon_is_a_button_only_while_it_is_shown(x, y, inside):
+  assert touch_region(x, y, RECT, car_shown=True) == (TouchRegion.CAR if inside else TouchRegion.OTHER)
+  assert touch_region(x, y, RECT) == TouchRegion.OTHER
+
+
 def test_touch_regions_are_relative_to_the_view():
   full = SimpleNamespace(x=0.0, y=0.0, width=2160.0, height=1080.0)
   assert touch_region(2160 - 100, 100, full) == TouchRegion.INDICATOR
@@ -109,7 +118,7 @@ class FakeParams:
     self.writes.append((key, value))
 
 
-def road_view(params, now, interacting=False):
+def road_view(params, now, interacting=False, car_shown=False):
   clock = SimpleNamespace(t=now)
   ns = {
     "touch_region": touch_region, "TouchRegion": TouchRegion, "next_device_state": next_device_state,
@@ -120,13 +129,27 @@ def road_view(params, now, interacting=False):
   view.clicks = []
   view._rect = RECT
   view._rapid_taps = RapidTapCounter()
-  view._hud_renderer = SimpleNamespace(user_interacting=lambda: interacting)
+  view._hud_renderer = SimpleNamespace(user_interacting=lambda: interacting, car_icon_shown=lambda: car_shown)
   view._click_callback = lambda: view.clicks.append(clock.t)
+  view.records = []
+  view._record_callback = lambda: view.records.append(clock.t)
   return view, clock
 
 
 def pos(x, y):
   return SimpleNamespace(x=x, y=y)
+
+
+def test_car_icon_tap_only_asks_for_the_recording():
+  params = FakeParams()
+  view, _ = road_view(params, 5.0, car_shown=True)
+  for _ in range(4):  # quick taps there never restart the driving processes
+    view._handle_mouse_press(pos(RIGHT - 125, 960))
+  assert view.records == [5.0] * 4 and view.clicks == [] and params.writes == []
+
+  view, _ = road_view(params, 5.0, car_shown=False)
+  view._handle_mouse_press(pos(RIGHT - 125, 960))
+  assert view.records == [] and view.clicks == [5.0]
 
 
 def test_device_column_tap_toggles_device_state_only():

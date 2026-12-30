@@ -124,6 +124,22 @@ fn the_right_side_keeps_its_margin() {
     assert!((2105.0..=2120.0).contains(&farthest), "{farthest}");
 }
 
+/// 녹화 중이면 차 그림 위에 REC 가 뜨고 다른 글자와 겹치지 않는다.
+#[test]
+fn recording_is_told_above_the_car() {
+    let mut now = change(|hud| {
+        let values = core::array::from_fn(|_| "36".into());
+        hud.tires = Some(Tires { place: 3, values, ..Tires::default() });
+    });
+    let quiet = compose(&now, only(Layer::Hud)).glyphs.len();
+    now.recording = true;
+    let scene = compose(&now, only(Layer::Hud));
+    assert_eq!(scene.glyphs.len(), quiet + 3);
+    now.hud.as_mut().unwrap().tires.as_mut().unwrap().place = 1;
+    let without_car = compose(&now, only(Layer::Hud)).glyphs.len();
+    assert_eq!(without_car, quiet - 8, "차 그림이 없으면 표시도 없다");
+}
+
 /// 감속해도 길과 차선의 색이 그대로다.
 #[test]
 fn braking_leaves_the_road_as_it_is() {

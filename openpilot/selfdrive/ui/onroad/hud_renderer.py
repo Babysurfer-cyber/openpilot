@@ -1038,6 +1038,9 @@ class HudRenderer(Widget):
       return '  -'
     return f'{round(tpms):.0f}'
 
+  def car_icon_shown(self) -> bool:
+    return self._show_tpms in (2, 3)
+
   def _draw_tpms(self, rect: rl.Rectangle) -> None:
     if self._show_tpms not in (1, 2, 3):
       return
@@ -1058,7 +1061,7 @@ class HudRenderer(Widget):
 
     if self._show_tpms in (1, 3):
       self._draw_tpms_values(bx, rect.y + 130, dw, fl, fr, rl_v, rr)
-    if self._show_tpms in (2, 3):
+    if self.car_icon_shown():
       by = rect.y + rect.height - 280 / 2 + 15 + LOWER_TPMS_DROP
       # ms-xy: car icon in the middle of the lower TPMS; a door-open icon blinks red 0.5 s / white 0.5 s,
       # restarting in red each time a door opens.
@@ -1067,6 +1070,10 @@ class HudRenderer(Widget):
       self._draw_texture_rect(self._ic_car_door_open if show_red_door_icon else self._ic_car,
                               bx - car_size // 2, by - car_size // 2 - 5, car_size, car_size)
       self._draw_tpms_values(bx, by, dw, fl, fr, rl_v, rr)
+      if gui_app.is_recording():  # the car icon is the record button (onroad_touch.py)
+        rl.draw_circle(int(bx - 43), int(by - 121), 12, rl.BLACK)
+        rl.draw_circle(int(bx - 43), int(by - 121), 9, MSXY.RED)
+        self._text("REC", bx + 16, by - 106, 36, rl.WHITE)
 
   def _door_blink_on(self) -> bool:
     return math.fmod(time.monotonic() - self._door_open_start, 1.0) < 0.5

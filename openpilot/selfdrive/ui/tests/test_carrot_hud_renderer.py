@@ -78,6 +78,7 @@ def hud_module(monkeypatch):
   gui_app = SimpleNamespace(
     font=lambda weight: ("font", weight),
     texture=lambda path: ("texture", path),
+    is_recording=lambda: False,
   )
 
   stubs = {
@@ -1242,6 +1243,21 @@ def test_tpms_door_icon_blinks_from_door_open(panel, elapsed, icon):
   (car,) = panel.textures
   assert (car.name, car.x, car.y, car.w) == (icon, 1945, 872, 180)
   assert len(monkey_values) == 1
+
+
+@pytest.mark.parametrize("show_tpms, recording, words", [(3, True, 1), (2, True, 1), (3, False, 0), (1, True, 0), (0, True, 0)])
+def test_rec_above_the_car_icon_while_recording(panel, monkeypatch, show_tpms, recording, words):
+  module, r = panel.module, panel.renderer
+  r._show_tpms = show_tpms
+  monkeypatch.setattr(module.gui_app, "is_recording", lambda: recording)
+  monkeypatch.setattr(module.rl, "draw_circle", lambda *_: None, raising=False)
+  tpms = SimpleNamespace(fl=35, fr=35, rl=35, rr=35)
+  panel.ui.sm = PanelSM(carState=SimpleNamespace(tpms=tpms, doorOpenAny=False))
+  r._draw_tpms_values = lambda *_: None
+  said = []
+  r._text = lambda text, *_: said.append(text)
+  r._draw_tpms(module.rl.Rectangle(0, 0, 2160, 1080))
+  assert said == ["REC"] * words
 
 
 @pytest.mark.parametrize("alive, gear, dimmed", [(True, "reverse", True), (True, "drive", False), (False, "reverse", False)])

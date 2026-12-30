@@ -42,6 +42,7 @@ class EventKind(IntEnum):
   BOOKMARK = 6
   DEVICE_INFO = 7
   DRIVER_VIEW = 8
+  RECORD = 9
 
 
 class Config(ctypes.Structure):
@@ -245,6 +246,8 @@ class NativeHost:
       self._road.toggle_device_info()
     elif kind == EventKind.DRIVER_VIEW and self._road.driver_camera_callback:
       self._road.driver_camera_callback()
+    elif kind == EventKind.RECORD and self._road.record_callback:
+      self._road.record_callback()
 
   def _keep_awake(self) -> None:
     # device.update() 가 이 목록을 보고 화면 꺼짐과 밝기 시간을 다시 센다.
