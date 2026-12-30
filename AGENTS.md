@@ -70,6 +70,19 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-30: Owner decision for the modern driving screen: a car that cuts in gets
+  yellow corners around it and ripples of light that spread from its foot over the
+  road toward our path; our path turns yellow in front of the place where it comes
+  in, with a line across. This replaces carrot-wip's yellow band from the next lane
+  (it joined our path no nearer than 15 m, so it lay on close cars). Do not bring
+  the band back with a sync. The owner refused arrows. The corners have the size
+  and the line width of the lead box, but stay open so that both cannot be mixed
+  up, and they are not pulled into the screen as the lead box is. Only a car the
+  radar confirms (`CutIn::lateral`) gets corners and ripples: for a car only the
+  model expects the place is unknown, so only our path turns yellow, stronger on
+  the side it comes from. When the car becomes the lead, the corners fade at once
+  and the lead box takes over. No sound, slowing unchanged.
+
 - 2026-12-28: Owner choice: the sidebar button that opens the Carrot Web QR code
   shows a QR symbol on a white button (assets/icons/carrot_web.png, 180x180 as
   drawn on the C3X), not carrot-wip's carrot. One file for the current screen, the
@@ -167,14 +180,13 @@
   minute. Display only: longitudinalPlan.trafficState and the current screen are
   unchanged.
 
-- 2026-12-27: Owner request: the modern driving screen shows carrot-wip's cut-in
-  animation (road/cut_in.rs, drawing unchanged). Its only trigger there, the
-  model's lead 2 s ahead, came 5 times in 62 logged minutes with the SC model, for
-  0.2 to 0.6 s. ingest steady/ahead.rs therefore also takes the nearest car of
-  radarState.leadsCutIn (17 times, 13 of them became the lead within 6 s) and
-  keeps the animation on for at least 1 s. Display only: radard, the planner and
-  the messages are unchanged. Not below 4 m/s, during our own lane change, or on
-  the side of our blinker.
+- 2026-12-27: Owner request: the modern driving screen marks a car that cuts in.
+  carrot-wip's only trigger, the model's lead 2 s ahead, came 5 times in 62 logged
+  minutes with the SC model, for 0.2 to 0.6 s. ingest steady/ahead.rs therefore
+  also takes the nearest car of radarState.leadsCutIn (17 times, 13 of them became
+  the lead within 6 s) and keeps the mark on for at least 1 s. Display only: radard,
+  the planner and the messages are unchanged. Not below 4 m/s, during our own lane
+  change, or on the side of our blinker. The drawing was replaced on 2026-12-30.
 - 2026-12-27: Taken over from carrot-wip (568de5b..6e09f80, owner's choice) for the
   modern driving screen: the path lies on the same floor as the lane lines
   (ingest steady/floor.rs), a sharp bend keeps the path whole and evenly wide

@@ -133,7 +133,7 @@ fields! {
     }
     Lead { distance, lateral, relative_speed, speed, source }
     Curve { travelled, lateral }
-    CutIn { from_right, distance }
+    CutIn { from_right, distance, lateral }
     Calibration { rpy, wide_from_device }
     Plan { follow_distance, traffic_state, slowdown_kph }
     Vehicle { road_sensor, max_lateral_accel }

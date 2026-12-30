@@ -834,38 +834,70 @@ pub mod cut_in {
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Tokens {
-        /// 길 바탕
-        pub alpha: f32,
-        /// 들어올 차의 길
+        /// 끼어드는 차의 표시
         pub color: Rgba,
-        /// 가장자리로 갈수록 한 겹씩 더하는 진하기
-        pub edge_alpha: f32,
-        /// 빛이 흐르는 간격 (초)
-        pub flow: f32,
-        /// 앞으로 흐르는 빛
-        pub flow_alpha: f32,
-        /// 옆에서 앞으로 자라나는 시간 (초)
+        /// 테두리 모서리의 둥근 반지름. 폭 대비
+        pub corner: f32,
+        /// 선에 붙은 빛의 진하기
+        pub glow_alpha: f32,
+        /// 처음에 바깥에서 조이는 폭. 테두리 폭 대비
+        pub grip: f32,
+        /// 조이는 시간 (초)
+        pub grip_time: f32,
+        /// 들어올 자리의 선이 그어지는 시간 (초)
         pub grow: f32,
-        /// 테두리와 흐르는 빛에 섞는 색
+        /// 모서리에서 가로로 뻗는 길이. 폭 대비
+        pub leg_x: f32,
+        /// 모서리에서 세로로 뻗는 길이. 높이 대비
+        pub leg_y: f32,
+        /// 선에 섞는 밝은 색
         pub light: Rgba,
+        /// 테두리와 길의 선이 밝아지는 정도
         pub light_mix: f32,
-        /// 양쪽 선
-        pub rail_alpha: f32,
-        /// 양쪽 선 반폭. 길 반폭 대비
+        /// 가까운 차가 들어올 자리의 선 굵기
+        pub line: f32,
+        /// 먼 차가 들어올 자리의 선 굵기
+        pub line_far: f32,
+        /// 들어올 자리 앞의 길에 드는 노란색
+        pub path_alpha: f32,
+        /// 어느 차인지 모를 때 들어오는 쪽의 반대쪽에 남는 진하기
+        pub path_far: f32,
+        /// 길에 든 노란색이 숨쉬는 간격 (초)
+        pub pulse: f32,
+        /// 길 양쪽 선의 반폭 m
         pub rail_half: f32,
+        /// 파동 하나가 퍼지는 시간 (초)
+        pub ripple: f32,
+        /// 바닥에 누운 파동의 높이. 폭 대비
+        pub ripple_flat: f32,
+        /// 파동 선 굵기. 테두리 폭 대비
+        pub ripple_line: f32,
+        pub ripple_max: f32,
+        pub ripple_min: f32,
     }
 
     pub const COMMON: Tokens = Tokens {
-        alpha: 0.34,
-        color: Rgba::hex(0xF5C84C),
-        edge_alpha: 0.15,
-        flow: 1.3,
-        flow_alpha: 0.4,
-        grow: 0.55,
-        light: Rgba::hex(0xF7F5F2),
-        light_mix: 0.55,
-        rail_alpha: 0.95,
-        rail_half: 0.045,
+        color: Rgba::hex(0xFFD23C),
+        corner: 0.1,
+        glow_alpha: 0.4,
+        grip: 0.35,
+        grip_time: 0.28,
+        grow: 0.35,
+        leg_x: 0.24,
+        leg_y: 0.27,
+        light: Rgba::hex(0xFFF6D8),
+        light_mix: 0.18,
+        line: 10.0,
+        line_far: 8.0,
+        path_alpha: 0.62,
+        path_far: 0.3,
+        pulse: 1.1,
+        rail_half: 0.05,
+        ripple: 1.5,
+        ripple_flat: 0.27,
+        ripple_line: 0.028,
+        ripple_max: 13.0,
+        ripple_min: 8.0,
     };
 }
 

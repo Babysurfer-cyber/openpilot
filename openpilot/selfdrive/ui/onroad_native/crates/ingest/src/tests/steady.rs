@@ -223,7 +223,9 @@ fn a_car_the_radar_confirmed_is_announced() {
         last
     };
     let none = [false; 2];
-    let car = |from_right, distance| Some(CutIn { from_right, distance });
+    let car = |from_right, distance| {
+        Some(CutIn { from_right, distance, lateral: Some(if from_right { -2.0 } else { 2.0 }) })
+    };
     assert_eq!(shown(None, &[(30.0, 2.0)], none), car(false, 30.0));
     assert_eq!(shown(Some(50.0), &[(40.0, 2.0), (20.0, -2.0)], none), car(true, 20.0), "가까운 차");
     assert_eq!(shown(Some(31.0), &[(30.0, 2.0)], none), None, "이미 앞차로 잡았다");

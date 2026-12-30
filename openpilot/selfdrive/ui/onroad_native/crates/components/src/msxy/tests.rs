@@ -150,13 +150,53 @@ fn braking_leaves_the_road_as_it_is() {
     assert!(braking != slowing && slowing != plain && plain != braking);
 }
 
-/// 끼어드는 차의 길은 이 화면에도 그린다.
+/// 모델만 본 차는 내 길에만 표시하고, 레이더가 본 차에는 테두리와 파동을 더한다.
 #[test]
-fn a_merging_car_draws_its_way_in() {
+fn a_merging_car_is_marked() {
     let mut now = driving();
     let plain = drawn(&now, only(Layer::CutIn));
-    now.road.cut_in = Some(model::CutIn { from_right: true, distance: 30.0 });
-    assert!(drawn(&now, only(Layer::CutIn)) > plain);
+    let mut with = |lateral| {
+        now.road.cut_in = Some(model::CutIn { from_right: true, distance: 30.0, lateral });
+        drawn(&now, only(Layer::CutIn))
+    };
+    let (guessed, seen) = (with(None), with(Some(-2.0)));
+    assert!(guessed > plain && seen > guessed + 500, "{plain} {guessed} {seen}");
+}
+
+/// 옆 차로의 차는 화면 끝에 걸려도 그 자리에 둔다. 앞차 박스만 화면 안으로 끌어온다.
+#[test]
+fn the_mark_of_a_close_car_may_leave_the_screen() {
+    let mut now = driving();
+    let mut left = |lateral| {
+        now.road.cut_in = Some(model::CutIn { from_right: false, distance: 7.0, lateral: Some(lateral) });
+        let scene = compose(&now, only(Layer::CutIn));
+        scene.vertices.iter().map(|vertex| vertex.x).fold(f32::INFINITY, f32::min)
+    };
+    let (near, far) = (left(2.0), left(3.5));
+    assert!(far < near - 200.0 && far < -100.0, "{near} {far}");
+}
+
+/// 전체 화면 경고 중에는 파동과 빛이 멈춘다.
+#[test]
+fn the_mark_stands_still_under_a_full_alert() {
+    let mut now = driving();
+    now.road.cut_in = Some(model::CutIn { from_right: true, distance: 30.0, lateral: Some(-2.0) });
+    let vertices = |now: &UiSnapshot, steps: u32| {
+        let (fonts, mut scene) = (fonts(), Scene::default());
+        let mut screen = Screen::new(Device::C3, "ko");
+        for step in 0..steps {
+            let time = 1.0 + f64::from(step) * 0.05;
+            screen.compose(
+                Frame { snapshot: now, time, video: None, layers: only(Layer::CutIn) },
+                &fonts,
+                &mut scene,
+            );
+        }
+        scene.vertices
+    };
+    assert!(vertices(&now, 160) != vertices(&now, 167));
+    now.drive.alert = Some(Alert { size: AlertSize::Full, ..Alert::default() });
+    assert!(vertices(&now, 160) == vertices(&now, 167));
 }
 
 #[test]

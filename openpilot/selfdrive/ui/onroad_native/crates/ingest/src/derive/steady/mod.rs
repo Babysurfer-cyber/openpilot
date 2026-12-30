@@ -98,7 +98,7 @@ impl Steady {
         }
         self.bends.learn(&model.leans);
         let seconds = step.map_or(0.0, |step| step.seconds);
-        self.merge.follow(ahead::cut_in(frame), seconds);
+        self.merge.follow(ahead::cut_in(frame), ahead::lead(frame), seconds);
         seconds
     }
 
