@@ -188,6 +188,9 @@ def ui(monkeypatch):
   class NativeHud:
     count, plot_mode, lane_blink = 0, 3, NS(direction=2, visible=True)
 
+    def __init__(self, recorder):
+      assert isinstance(recorder, FakeRecorder)
+
     def update(self):
       self.count += 1
       return f'{{"tick":{self.count}}}'
@@ -571,11 +574,39 @@ def test_a_recorder_that_dies_is_not_started_again_until_turned_off(recorder):
   made.stop_recording()
 
 
+@pytest.mark.parametrize('code, fault', [(9, 'failed'), (10, 'full'), (-9, 'failed')])
+def test_the_screen_hears_why_nothing_was_recorded(recorder, monkeypatch, code, fault):
+  from openpilot.selfdrive.ui import native_recorder
+  source = (UI_DIR / 'onroad_native/crates/app/src/lib.rs').read_text(encoding='utf-8')
+  assert f'Storage = {native_recorder.STORAGE_FULL},' in source
+  made = recorder.make(f'import os; os._exit({code})' if code > 0 else f'import os; os.kill(os.getpid(), {-code})')
+  assert made.fault() == ''
+  made.start_recording()
+  assert made.fault() == ''
+  wait(lambda: not made.is_recording())
+  made.stop_recording()  # 화면 쪽이 바로 끔으로 되돌려도 까닭은 남는다
+  assert made.fault() == fault
+  made.start_recording()
+  assert made.fault() == ''
+  wait(lambda: not made.is_recording())
+  assert made.fault() == fault
+  monkeypatch.setattr(native_recorder, 'FAULT_SHOWN', 0.0)
+  assert made.fault() == ''
+
+
+def test_turning_it_off_is_not_a_fault(recorder, compiled):
+  made = recorder.make(library=compiled())
+  made.start_recording()
+  made.stop_recording()
+  wait(lambda: made.is_recording() or not made._closing)
+  assert made.fault() == ''
+
+
 def test_a_refused_connection_gives_up(recorder):
   made = recorder.make('import sys; sys.stdin.read()')
   made._connect = lambda fd: -1
   made.start_recording()
-  assert not made.is_recording() and made._broken
+  assert not made.is_recording() and made._broken and made.fault() == 'failed'
   wait(lambda: made.is_recording() or not made._closing)
 
 

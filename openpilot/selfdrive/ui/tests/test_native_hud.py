@@ -167,6 +167,17 @@ def test_every_key_is_known_to_the_reader(hud):
   assert len(keys) > 40 and keys - known == set()
 
 
+@pytest.mark.parametrize('on, fault, korean, expected', [
+  (True, '', True, ''), (False, 'full', True, '저장공간 부족'), (False, 'failed', True, '녹화 실패'),
+  (False, 'full', False, 'Storage full'), (False, '', True, '')])
+def test_the_recording_shows_from_the_tap_on_and_says_why_it_failed(hud, on, fault, korean, expected):
+  native = hud.make(NS(is_recording=lambda: on, fault=lambda: fault))
+  hud.renderer._show_debug_ui, hud.renderer._show_tpms, hud.renderer._korean = 0, 0, korean
+  hud.renderer.device_rows = lambda now: []
+  sm = Messages(deviceState=NS(networkType=NS(raw=None)), carState=NS(gearShifter='drive'))
+  assert native._status(sm, 12.0)['record'] == {'on': on, 'fault': expected}
+
+
 @pytest.mark.parametrize('rows', ([], [('CPU', '81°C', True)]))
 def test_device_rows_come_from_the_current_hud(hud, rows):
   native, asked = hud.make(), []

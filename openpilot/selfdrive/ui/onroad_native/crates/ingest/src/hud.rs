@@ -3,8 +3,8 @@
 use core::fmt;
 
 use model::hud::{
-    CenterIcon, Cruise, Limit, Mode, Naver, Paint, Remote, Route, RouteBar, Shape, SignalBox, SignalBoxes,
-    SlowObject, Tires, TrafficEvent, TrafficLight, Turn, TurnIcon, Wheel,
+    CenterIcon, Cruise, Limit, Mode, Naver, Paint, Record, Remote, Route, RouteBar, Shape, SignalBox,
+    SignalBoxes, SlowObject, Tires, TrafficEvent, TrafficLight, Turn, TurnIcon, Wheel,
 };
 use model::{Hud, UiSnapshot};
 use serde_json::Value;
@@ -55,7 +55,7 @@ pub fn read(text: &[u8]) -> Result<HudReading, HudError> {
     }
     items! {
         metric, korean, speed_tone, cruise, source, mode, remote, gap, light, apn, wifi, limit, naver,
-        overtake, wheel, device, tires, route, bar, turn, event, icons, boxes, carrot_cruise, vision_lead,
+        overtake, wheel, device, tires, record, route, bar, turn, event, icons, boxes, carrot_cruise, vision_lead,
         second_lead_decides, slow, lane_info, lamps, decel, corners, debug, reverse, online,
     }
     Ok(out)
@@ -84,6 +84,7 @@ macro_rules! objects {
 
 objects! {
     Cruise { text, pump, hidden, pedal }
+    Record { on, fault }
     Mode { kind, text, atc, hidden }
     Remote { battery }
     TrafficLight { red, green, app }
@@ -265,7 +266,8 @@ mod tests {
                 "icon":[["polygon","category",0.0,1,2,3,4,5,6],["circle","white",2,50,50,10]]},
             "icons":[["steer",0],["lane_change_l",-400]],
             "boxes":{"frame":7,"list":[[0.1,0.2,0.3,0.4,255,0,0,255,3.0,true,"S1"]]},
-            "slow":{"distance":30.5,"left":-0.2,"speed":"12","braking":true},"lamps":[2,0],"decel":360}"#;
+            "slow":{"distance":30.5,"left":-0.2,"speed":"12","braking":true},"lamps":[2,0],"decel":360,
+            "record":{"on":true,"fault":"full"}}"#;
         let HudReading { hud, refused } = read(text.as_bytes()).unwrap();
         assert_eq!(refused, 0);
         assert_eq!((hud.speed_tone, hud.cruise.text.as_str(), hud.cruise.pedal, hud.apn), (2, "90", true, 3));
@@ -280,6 +282,7 @@ mod tests {
         assert_eq!(hud.icons, [(CenterIcon::Steer, 0), (CenterIcon::LaneChangeL, -400)]);
         assert_eq!(hud.boxes.as_ref().map(|boxes| (boxes.frame, boxes.list.len())), Some((7, 1)));
         assert_eq!((hud.lamps, hud.decel), ([2, 0], 360.0));
+        assert_eq!(hud.record, Record { on: true, fault: "full".into() });
         assert_eq!((hud.naver, hud.live), (None, false));
     }
 

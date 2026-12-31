@@ -1,4 +1,4 @@
-use model::hud::{Distance, Mode, RouteBar, SlowObject, Tires, TrafficLight, Turn, TurnIcon};
+use model::hud::{Distance, Mode, Record, RouteBar, SlowObject, Tires, TrafficLight, Turn, TurnIcon};
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
 use scene::{Item, Rect, Scene};
 
@@ -123,6 +123,16 @@ fn recording_is_told_above_the_car() {
     now.recording = true;
     let scene = compose(&now, only(Layer::Hud));
     assert_eq!(scene.glyphs.len(), quiet + 3);
+    now.hud.as_mut().unwrap().record = Record { on: true, fault: String::new() };
+    let look = |scene: &Scene| format!("{:?}{:?}", scene.items, scene.glyphs);
+    let red = compose(&now, only(Layer::Hud));
+    assert!(look(&red) == look(&scene), "적기 시작하면 켠 때와 상관없이 빨갛다");
+    now.recording = false;
+    let waiting = compose(&now, only(Layer::Hud));
+    assert_eq!(waiting.glyphs.len(), quiet + 3, "누르자마자 뜬다");
+    assert!(look(&waiting) != look(&scene), "아직 적지 않는다");
+    now.hud.as_mut().unwrap().record = Record { on: false, fault: "저장공간 부족".into() };
+    assert!(compose(&now, only(Layer::Hud)).glyphs.len() > quiet + 3);
     now.hud.as_mut().unwrap().tires.as_mut().unwrap().place = 1;
     let without_car = compose(&now, only(Layer::Hud)).glyphs.len();
     assert_eq!(without_car, quiet - 8, "차 그림이 없으면 표시도 없다");

@@ -114,6 +114,10 @@
   opens the sidebar. Red dot and REC above the icon tell that the recorder runs. A
   second tap within 1 s is ignored. Taps there don't count for the restart by four
   quick taps.
+  Since 2026-12-31 the modern screen shows REC in gray from the tap on and in red once
+  the recorder writes (`UiSnapshot.recording`): it takes a second or two to start, and
+  with nothing on the screen a second tap switched it off again. When recording fails,
+  the reason (storage full or not recorded) stands there for 5 s.
 
 - 2026-12-30: Owner decision for the modern driving screen: a car that cuts in gets
   yellow corners around it and ripples of light that spread from its foot over the

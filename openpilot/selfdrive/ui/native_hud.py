@@ -33,6 +33,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 SCREEN_W, SCREEN_H = 2160, 1080
 VISION_LEAD_OFFSET = 1.52  # model_renderer: camera to radar
 ERROR_LOG_INTERVAL = 60.0
+# Why the screen recording did not work (Recorder.fault), Korean and English.
+RECORD_FAULTS = {'full': ('저장공간 부족', 'Storage full'), 'failed': ('녹화 실패', 'Not recorded')}
 
 
 def arrival_words(remaining_s: int, korean: bool, wall_now: float) -> str:
@@ -88,7 +90,8 @@ def _route_bar(bar: RouteBar | None, is_metric: bool, korean: bool) -> dict | No
 class NativeHud:
   """Runs the current HUD's state (HudRenderer and its parts) without drawing it."""
 
-  def __init__(self):
+  def __init__(self, recorder=None):
+    self._recorder = recorder  # native_recorder.Recorder: the car icon is its button
     self._hud = HudRenderer()
     # The rectangle the current UI draws its HUD in: the sizes some elements ask for are those of the full screen.
     self._hud._rect = rl.Rectangle(UI_BORDER_SIZE, UI_BORDER_SIZE, SCREEN_W - 2 * UI_BORDER_SIZE, SCREEN_H - 2 * UI_BORDER_SIZE)
@@ -179,6 +182,10 @@ class NativeHud:
       out["tires"] = {"place": hud._show_tpms, "values": [hud._get_tpms_text(v).strip() for v in tires],
                       "low": [5 <= v < 31 for v in tires],
                       "door": bool(car_state.doorOpenAny) and hud._door_blink_on()}
+    if self._recorder is not None:
+      # `on` from the tap on. The first picture is written a second or two later, and the renderer knows when.
+      recording, fault = self._recorder.is_recording(), RECORD_FAULTS.get(self._recorder.fault())
+      out["record"] = {"on": recording, "fault": fault[0 if hud._korean else 1] if fault else ""}
     return out
 
   # ---- top left -------------------------------------------------------------------------------------------------

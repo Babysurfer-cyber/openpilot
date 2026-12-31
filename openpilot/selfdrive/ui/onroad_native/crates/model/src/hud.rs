@@ -35,6 +35,8 @@ pub struct Hud {
     /// 이름, 값, 나쁨
     pub device: Vec<(String, String, bool)>,
     pub tires: Option<Tires>,
+    /// 화면 녹화. 정말 적고 있는지는 `UiSnapshot::recording`이 안다
+    pub record: Record,
     /// 목적지까지의 안내
     pub route: Option<Route>,
     /// 목적지 없이 보이는 앞길 막대
@@ -79,6 +81,14 @@ pub struct Cruise {
     pub hidden: bool,
     /// 운전자가 페달로 속도를 정하는 중. 핸들은 보지 않는다
     pub pedal: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Record {
+    /// 녹화를 켰다. 첫 장을 적기까지 1 ~ 2초쯤 걸린다
+    pub on: bool,
+    /// 방금 녹화하지 못한 까닭
+    pub fault: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
