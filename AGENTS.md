@@ -70,6 +70,13 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-31: Owner request: the gap in the lower left speed panel is four squares in two
+  rows, the right column half a step higher, on both driving screens (the owner's own
+  sketch, instead of the bars and of a car icon). They light up from the lower left, one
+  per gap; unlit ones stay grey; no gap number. They grow for a moment on a change. The
+  gap comes from selfdriveState (0.1 s); LongitudinalPersonality, read once a second,
+  only stands in for a missing message. Display only. Do not bring the bars back with a
+  carrot-wip sync.
 - 2026-12-31: Owner request: LowSpeedNoseIn has a step 3, "ease off early" (0-2 are
   unchanged, the default stays 1). At or below 20 km/h a car beside us that moves in
   steadily and would cross our lane line within 1 s is published as

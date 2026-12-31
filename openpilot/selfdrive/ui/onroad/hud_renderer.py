@@ -33,6 +33,11 @@ REMOTE_ICON_W, REMOTE_ICON_H = 26, 36  # bluetooth.png is twice this size
 LOWER_TPMS_DROP = 12
 SPEED_PANEL_DROP = 6
 APPLY_SOURCE_WIDTH = 142
+# The gap as four squares in two rows, the right column half a step higher (owner request): size, step and radius.
+GAP_SQUARE = (38, 35)
+GAP_SQUARE_STEP = (46, 43)
+GAP_SQUARE_RADIUS = 8
+GAP_POP = 0.12  # how much larger they are right after a change; more would reach the APN box
 
 
 @dataclass(frozen=True)
@@ -205,6 +210,9 @@ class HudRenderer(Widget):
     self._cruise_text = "--"
     self._cruise_size = 110.0
     self._cruise_pump = 0.0
+    self._gap_message: int | None = None
+    self._gap_last: int | None = None
+    self._gap_pump = 0.0
     # ms-xy AUTO badge: 3 s text pulse on entering AUTO and on an auto speed change.
     self._driving_mode_last = 1
     self._road_name_last = ""
@@ -362,6 +370,7 @@ class HudRenderer(Widget):
         self._cruise_pump = CRUISE_PUMP_FRAMES
     self._cruise_size = 110.0 + 7.0 * math.ceil(max(0.0, self._cruise_pump))
     self._cruise_pump = max(0.0, self._cruise_pump - ticks)
+    self._update_gap(sm, ticks)
 
     try:
       mode = int(sm['longitudinalPlan'].myDrivingMode)
@@ -536,8 +545,22 @@ class HudRenderer(Widget):
       tint,
     )
 
+  def _update_gap(self, sm, ticks: float) -> None:
+    """The gap 0.1 s after the button. The settings are read once a second and only stand in for a missing message."""
+    try:
+      self._gap_message = int(sm['selfdriveState'].personality.raw) if sm.alive['selfdriveState'] else None
+    except Exception:
+      self._gap_message = None
+    gap = self._get_cruise_gap()
+    self._gap_pump = max(0.0, self._gap_pump - ticks)
+    if gap != self._gap_last:
+      if self._gap_last is not None:
+        self._gap_pump = CRUISE_PUMP_FRAMES
+      self._gap_last = gap
+
   def _get_cruise_gap(self) -> int:
-    return int(self._longitudinal_personality) + 1
+    personality = self._longitudinal_personality if self._gap_message is None else self._gap_message
+    return int(personality) + 1
 
   def _update_device_info(self):
     sm = ui_state.sm
@@ -762,13 +785,7 @@ class HudRenderer(Widget):
     self._text(mode_text, dx, dy - 2, 32, text_color)
     self._draw_remote_battery(dx, dy - 45)
 
-    # gap bars (no gap number, as ms-xy)
-    gap = self._get_cruise_gap()
-    dx = bx + 300 - 30
-    dy = by + 175 + 10
-    ddy = 80.0 / 4.0
-    for i in range(max(0, min(gap, 4))):
-      self._rbox(int(dx), int(dy - ddy * (i + 1) + 2), 70, int(ddy) - 2, rl.Color(255, 255, 255, 190), 4, 3)
+    self._draw_gap_squares(bx + 305, by + 144)
 
     # traffic lights in the old gear box slot: always drawn, 10% when off, 1.4x when the app reports the light
     self._draw_carrot_traffic_light(bx, by, snap)
@@ -783,6 +800,18 @@ class HudRenderer(Widget):
       self._text("APM" if apn == APN_APP else "APN", dx, dy, 35, rl.WHITE)
     if snap.wifi:
       self._text("Wi-Fi", dx, dy - 45, 30, rl.WHITE)
+
+  def _draw_gap_squares(self, cx: float, cy: float) -> None:
+    """The gap without a number: squares light up one by one from the lower left, each half a step higher."""
+    gap = self._get_cruise_gap()
+    k = 1.0 + GAP_POP * min(1.0, max(0.0, self._gap_pump) / CRUISE_PUMP_FRAMES)
+    (w, h), (right, up) = GAP_SQUARE, GAP_SQUARE_STEP
+    for i in range(4):
+      side, row = i % 2 - 0.5, i // 2 - 0.5
+      x, y = cx + side * right * k, cy - (row + side / 2) * up * k
+      lit = i < gap
+      self._rbox(x - w * k / 2, y - h * k / 2, w * k, h * k, rl.Color(255, 255, 255, 190 if lit else 45),
+                 GAP_SQUARE_RADIUS * k, 3 if lit else 0)
 
   @staticmethod
   def _apn_state(snap: PanelSnapshot) -> int:

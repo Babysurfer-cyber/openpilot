@@ -11,7 +11,7 @@ mod view;
 
 use scene::{Painter, Point, Rect, Rgba};
 
-pub(crate) use panel::Signal;
+pub(crate) use panel::Panel;
 
 use crate::tokens::color;
 use crate::{Ui, lerp};
@@ -54,14 +54,14 @@ pub(crate) fn card_bottom(ui: &Ui<'_>) -> f32 {
 pub(crate) const PLOT: Rect = Rect::new(EDGE + 20.0, 334.0, 636.0, 298.0);
 
 /// 도로를 그린 다음, 알림 카드 앞에 그린다.
-pub(crate) fn draw(ui: &Ui<'_>, signal: &mut Signal, p: &mut Painter<'_>) {
+pub(crate) fn draw(ui: &Ui<'_>, panel: &mut Panel, p: &mut Painter<'_>) {
     view::draw_speed(ui, p);
     let Some(hud) = ui.now.hud.as_ref().filter(|hud| hud.live) else { return };
     view::draw_border(ui, hud, p);
     view::draw_center(ui, hud, p);
     guide::draw(ui, hud, p);
     side::draw(ui, hud, p);
-    panel::draw(ui, hud, signal, p);
+    panel::draw(ui, hud, panel, p);
     view::draw_debug(ui, hud, p);
     if hud.reverse {
         // 후진 중에는 알림만 남기고 모두 어둡게 한다.

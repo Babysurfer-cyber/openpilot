@@ -135,6 +135,7 @@ def make_param_renderer(module, *, next_refresh=0.0):
   renderer._show_tpms = 93
   renderer._show_plot_mode = 94
   renderer._longitudinal_personality = 95
+  renderer._gap_message = None
   return renderer
 
 
@@ -639,6 +640,8 @@ def panel(hud_module, monkeypatch):
   renderer._cruise_text = "--"
   renderer._cruise_size = 110.0
   renderer._cruise_pump = 0.0
+  renderer._gap_message = renderer._gap_last = None
+  renderer._gap_pump = 0.0
   renderer._atc_enabled = False
   renderer._auto_text_hidden = False
   renderer._auto_blink = 0.0
@@ -792,16 +795,44 @@ def test_remote_battery_takes_the_gps_place(panel, connected, battery, text, col
   assert icons[0].x + label.x + width / 2 == 2 * 90  # symbol and number are centred together
 
 
-@pytest.mark.parametrize("personality, bars", [(0, 1), (1, 2), (2, 3), (3, 4)])
-def test_gap_bars_are_white_with_no_gap_number(panel, personality, bars):
+def gap_squares(panel):
+  panel.boxes.clear()
+  panel.renderer._draw_carrot_lower_status(140, 850, panel.module.PanelSnapshot())
+  return [b for b in panel.boxes if b.w == pytest.approx(b.h * 38 / 35)]
+
+
+@pytest.mark.parametrize("personality, lit", [(0, 1), (1, 2), (2, 3), (3, 4), (7, 4)])
+def test_gap_lights_four_squares_from_the_lower_left_without_a_number(panel, personality, lit):
   module = panel.module
   panel.renderer._longitudinal_personality = personality
-  panel.renderer._draw_carrot_lower_status(140, 850, module.PanelSnapshot())
-  gap_boxes = [b for b in panel.boxes if b.w == 70]
-  assert len(gap_boxes) == bars
-  assert all(b.fill == module.rl.Color(255, 255, 255, 190) and b.x == 410 for b in gap_boxes)
-  assert [b.y for b in gap_boxes] == [int(1035 - 20 * (i + 1) + 2) for i in range(bars)]
+  squares = gap_squares(panel)
+  assert [b.fill for b in squares] == [module.rl.Color(255, 255, 255, 190 if i < lit else 45) for i in range(4)]
+  a, b, c, d = squares
+  # two rows, the right column half a step higher, clear of the APN box (285..395) and inside the panel (..495, ..1060)
+  assert a.x == c.x and b.x == d.x and 395 < a.x and a.x + a.w < b.x and b.x + b.w < 495
+  assert [a.y - b.y, b.y - c.y, c.y - d.y] == [21.5] * 3
+  assert a.y + a.h < 1060 and c.y + c.h < a.y
   assert not any(t.text == str(personality + 1) for t in panel.texts)
+
+
+def test_gap_follows_the_message_at_once_and_grows_on_a_change(panel):
+  r = panel.renderer
+  r._longitudinal_personality = 2
+
+  def step(personality, alive=True):
+    sm = panel_state_sm(mode=3)
+    sm["selfdriveState"] = SimpleNamespace(personality=SimpleNamespace(raw=personality))
+    sm.alive["selfdriveState"] = alive
+    step_panel(panel, sm)
+    return r._get_cruise_gap(), round(gap_squares(panel)[0].w / 38, 3)
+
+  assert step(2) == (3, 1.0)  # not a change: the first value
+  # the settings still say 3, the message is newer
+  assert [step(1) for _ in range(6)] == [(2, 1.12), (2, 1.096), (2, 1.072), (2, 1.048), (2, 1.024), (2, 1.0)]
+  step(3)
+  assert all(395 < b.x and b.x + b.w < 495 for b in gap_squares(panel))
+  # without the message the settings stand in
+  assert step(3, alive=False)[0] == 3
 
 
 @pytest.mark.parametrize("model, app, red, green", [

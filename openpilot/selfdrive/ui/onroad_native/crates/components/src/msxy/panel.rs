@@ -9,7 +9,7 @@ use super::{
 };
 use crate::tokens::font::weight;
 use crate::tokens::{color, speed_limit, traffic_light};
-use crate::{FittedNumber, Look, Settle, Settled, Ui, lerp};
+use crate::{Change, FittedNumber, Look, Phase, Settle, Settled, Ui, lerp};
 
 /// 등이 켜지고 꺼지는 시간(초). 빨강이 늦지 않게 짧다
 const FADE: f32 = 0.15;
@@ -33,12 +33,19 @@ impl Signal {
     }
 }
 
+/// 속도 판이 앞 화면에서 이어받는 것.
+#[derive(Debug, Default)]
+pub(crate) struct Panel {
+    signal: Signal,
+    gap: Gap,
+}
+
 /// 아래 줄에서 모드와 통신 칸의 가운데. 제한속도 표지판은 두 칸에서 같은 거리에 둔다.
 const MODE: f32 = 76.0;
 const LINK: f32 = 318.0;
 const LIMIT: f32 = f32::midpoint(MODE, LINK);
 
-pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<'_>) {
+pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, panel: &mut Panel, p: &mut Painter<'_>) {
     let rect = Rect::new(LEFT, ui.height() - PANEL_BOTTOM - 300.0, PANEL_WIDTH, 300.0);
     plate(p, rect, 34.0);
     let (x, y) = (rect.x, rect.y);
@@ -49,21 +56,54 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, signal: &mut Signal, p: &mut Painter<
         draw_pill(ui, text, [AMBER, GREEN, BLUE][usize::from(*tone).min(2)], bar, p);
     }
     draw_set_speed(ui, hud, x, y, p);
-    draw_light(signal.follow(ui, hud.light), Rect::new(x + 396.0, y + 20.0, 62.0, 128.0), p);
+    draw_light(panel.signal.follow(ui, hud.light), Rect::new(x + 396.0, y + 20.0, 62.0, 128.0), p);
     p.fill_rounded(Rect::new(x + 24.0, y + 166.0, rect.w - 48.0, 2.0), 1.0, INK.alpha(0.15));
 
     let row = y + 246.0;
     draw_mode(ui, hud, x + MODE, row, p);
     draw_limit(ui, hud, Point::new(x + LIMIT, y + 233.0), p);
     draw_link(ui, hud, x + LINK, row, p);
-    for i in 0..4 {
-        let cell = Rect::new(x + 388.0, row + 11.0 - f32::from(i) * 19.0, 70.0, 14.0);
-        p.fill_rounded(cell, 6.0, if i < hud.gap { ui.drive.color() } else { DIM.alpha(0.40) });
-    }
+    panel.gap.draw(ui, hud.gap, Point::new(x + 427.0, y + 234.0), p);
 }
 
-/// 설정속도가 바뀐 순간 가장 크게 커지는 배율
+/// 설정속도와 차간 단계가 바뀐 순간 가장 크게 커지는 배율
 const POP: f32 = 1.17;
+
+/// 차간 네 단계를 사각형 네 개로 보여준다. 두 줄로 놓고 오른쪽을 반 칸 높여, 왼쪽 아래부터 한 칸씩 올라가며 켜진다.
+#[derive(Debug, Default)]
+struct Gap {
+    levels: [Phase; 4],
+    changed: Change<u8>,
+}
+
+impl Gap {
+    const W: f32 = 38.0;
+    const H: f32 = 35.0;
+    const STEP: [f32; 2] = [46.0, 43.0];
+    const RADIUS: f32 = 8.0;
+
+    /// 가까운 단계부터 센 `i`번째 칸의 자리. `k`는 단계가 바뀌어 커진 배율이다.
+    fn cell(at: Point, i: u8, k: f32) -> Rect {
+        let [right, up] = Self::STEP;
+        let (side, row) = (f32::from(i % 2) - 0.5, f32::from(i / 2) - 0.5);
+        // 네 칸의 한가운데가 `at`에 오게 왼쪽은 반의반 칸 내리고 오른쪽은 그만큼 올린다.
+        let (x, y) = (side * right, -(row + side / 2.0) * up);
+        Rect::new(at.x + (x - Self::W / 2.0) * k, at.y + (y - Self::H / 2.0) * k, Self::W * k, Self::H * k)
+    }
+
+    fn draw(&mut self, ui: &Ui<'_>, gap: u8, at: Point, p: &mut Painter<'_>) {
+        let k = lerp(1.0, POP, self.changed.follow(ui, (gap > 0).then_some(gap)));
+        for (i, level) in (0..).zip(&mut self.levels) {
+            let (cell, lit) = (Self::cell(at, i, k), level.follow(ui, i < gap).k);
+            if lit < 0.99 {
+                p.fill_rounded(cell, Self::RADIUS * k, DIM.alpha(0.28 * (1.0 - lit)));
+            }
+            if lit > 0.01 {
+                p.faded(lit).fill_rounded(cell, Self::RADIUS * k, ui.drive.color());
+            }
+        }
+    }
+}
 
 fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
     if !hud.cruise.hidden {
