@@ -116,6 +116,10 @@ The `Record` button on the Drive page toggles the device `ScreenRecord` state.
 
 On the device's driving screen, tapping the car icon at the lower right starts and stops the same recording. `REC` appears above the icon while recording. The car icon is shown when `ShowTpms` is `2` or `3`.
 
+On the modern screen a gray `REC` appears as soon as you tap, and turns into a red dot once the video is being saved. Tapping again while it is gray cancels the recording. If recording fails, `Storage full` (less than 2 GB free) or `Not recorded` is shown in the same place for five seconds.
+
+Recordings are saved in one-minute files and are never deleted automatically. The modern screen uses about 2.3 GB per hour, so delete files you no longer need in `Logs > Screen Record`.
+
 A screen recording helps explain what was visible, but it does not replace the raw driving log required for vehicle-control analysis. Use [Sending Dashcam Logs for Analysis](dashcam-log-sharing.md) for abnormal driving behavior.
 
 ### Replaying a recorded drive

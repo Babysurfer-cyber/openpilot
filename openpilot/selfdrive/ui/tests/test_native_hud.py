@@ -102,6 +102,14 @@ def test_arrival_is_a_twelve_hour_clock(hud, monkeypatch):
     assert hud.module.arrival_words(600, False, 0.0) == f'Arrive {english}'
 
 
+@pytest.mark.parametrize('gas, state, expected', [
+  (True, 'overriding', True), (False, 'overriding', False), (False, 'preEnabled', True), (False, 'enabled', False)])
+def test_only_a_pedal_takes_the_cruise_over(hud, gas, state, expected):
+  # `overriding` with the accelerator untouched is the steering wheel.
+  message = log.SelfdriveState.new_message(enabled=True, state=state)
+  assert hud.module.pedal_sets_speed(gas, message.state) is expected
+
+
 def test_traffic_bar_parts_stay_inside_the_bar(hud):
   def segment(start, length, code):
     return NS(start_m=start, length_m=length, code=code)
@@ -157,6 +165,17 @@ def test_every_key_is_known_to_the_reader(hud):
   # The reader names its fields in lists between braces.
   known = {word for block in re.findall(r'\{([\sa-z_,]+)\}', reader) for word in re.findall(r'[a-z_]+', block)}
   assert len(keys) > 40 and keys - known == set()
+
+
+@pytest.mark.parametrize('on, fault, korean, expected', [
+  (True, '', True, ''), (False, 'full', True, '저장공간 부족'), (False, 'failed', True, '녹화 실패'),
+  (False, 'full', False, 'Storage full'), (False, '', True, '')])
+def test_the_recording_shows_from_the_tap_on_and_says_why_it_failed(hud, on, fault, korean, expected):
+  native = hud.make(NS(is_recording=lambda: on, fault=lambda: fault))
+  hud.renderer._show_debug_ui, hud.renderer._show_tpms, hud.renderer._korean = 0, 0, korean
+  hud.renderer.device_rows = lambda now: []
+  sm = Messages(deviceState=NS(networkType=NS(raw=None)), carState=NS(gearShifter='drive'))
+  assert native._status(sm, 12.0)['record'] == {'on': on, 'fault': expected}
 
 
 @pytest.mark.parametrize('rows', ([], [('CPU', '81°C', True)]))

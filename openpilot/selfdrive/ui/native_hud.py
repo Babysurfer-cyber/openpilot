@@ -33,6 +33,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 SCREEN_W, SCREEN_H = 2160, 1080
 VISION_LEAD_OFFSET = 1.52  # model_renderer: camera to radar
 ERROR_LOG_INTERVAL = 60.0
+# Why the screen recording did not work (Recorder.fault), Korean and English.
+RECORD_FAULTS = {'full': ('저장공간 부족', 'Storage full'), 'failed': ('녹화 실패', 'Not recorded')}
 
 
 def arrival_words(remaining_s: int, korean: bool, wall_now: float) -> str:
@@ -51,6 +53,15 @@ def remaining_words(dist_m: int, korean: bool, is_metric: bool) -> str:
 def _distance(dist_m: int, is_metric: bool) -> list[str]:
   """Number and unit."""
   return format_distance(dist_m, is_metric).split(' ', 1)
+
+
+def pedal_sets_speed(gas_pressed: bool, state) -> bool:
+  """The driver's pedal decides the speed: the accelerator, or the brake held while engaging at a standstill.
+
+  Taking the steering wheel ends up in the same `overriding` state, but the cruise goes on, so the set speed and the
+  gap keep their colour (owner request 2026-12-31).
+  """
+  return bool(gas_pressed) or state == log.SelfdriveState.OpenpilotState.preEnabled
 
 
 def _route_bar(bar: RouteBar | None, is_metric: bool, korean: bool) -> dict | None:
@@ -79,7 +90,8 @@ def _route_bar(bar: RouteBar | None, is_metric: bool, korean: bool) -> dict | No
 class NativeHud:
   """Runs the current HUD's state (HudRenderer and its parts) without drawing it."""
 
-  def __init__(self):
+  def __init__(self, recorder=None):
+    self._recorder = recorder  # native_recorder.Recorder: the car icon is its button
     self._hud = HudRenderer()
     # The rectangle the current UI draws its HUD in: the sizes some elements ask for are those of the full screen.
     self._hud._rect = rl.Rectangle(UI_BORDER_SIZE, UI_BORDER_SIZE, SCREEN_W - 2 * UI_BORDER_SIZE, SCREEN_H - 2 * UI_BORDER_SIZE)
@@ -133,7 +145,8 @@ class NativeHud:
       "korean": hud._korean,
       "speed_tone": hud._speed_tone(snap),
       "cruise": {"text": hud._cruise_text, "pump": round((hud._cruise_size - 110.0) / 7.0),
-                 "hidden": bool(snap.long_active and snap.gas_pressed and hud._blink_timer > 7)},
+                 "hidden": bool(snap.long_active and snap.gas_pressed and hud._blink_timer > 7),
+                 "pedal": pedal_sets_speed(snap.gas_pressed, sm["selfdriveState"].state)},
       "mode": {"kind": snap.driving_mode, "text": hud._driving_mode_badge(snap.driving_mode)[0], "atc": hud._atc_enabled,
                "hidden": hud._auto_text_hidden and snap.driving_mode == 5},
       "gap": max(0, min(hud._get_cruise_gap(), 4)),
@@ -169,6 +182,10 @@ class NativeHud:
       out["tires"] = {"place": hud._show_tpms, "values": [hud._get_tpms_text(v).strip() for v in tires],
                       "low": [5 <= v < 31 for v in tires],
                       "door": bool(car_state.doorOpenAny) and hud._door_blink_on()}
+    if self._recorder is not None:
+      # `on` from the tap on. The first picture is written a second or two later, and the renderer knows when.
+      recording, fault = self._recorder.is_recording(), RECORD_FAULTS.get(self._recorder.fault())
+      out["record"] = {"on": recording, "fault": fault[0 if hud._korean else 1] if fault else ""}
     return out
 
   # ---- top left -------------------------------------------------------------------------------------------------

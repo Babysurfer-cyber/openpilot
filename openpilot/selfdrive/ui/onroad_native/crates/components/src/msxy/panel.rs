@@ -7,6 +7,7 @@ use scene::{Cap, InkBounds, Painter, Point, Rect, Rgba};
 use super::{
     AMBER, BLUE, DARK, DIM, GREEN, INK, LEFT, PANEL_BOTTOM, PANEL_WIDTH, RED, lamp, light_color, plate,
 };
+use crate::state::DriveState;
 use crate::tokens::font::weight;
 use crate::tokens::{color, speed_limit, traffic_light};
 use crate::{Change, FittedNumber, Look, Phase, Settle, Settled, Ui, lerp};
@@ -63,7 +64,13 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, panel: &mut Panel, p: &mut Painter<'_
     draw_mode(ui, hud, x + MODE, row, p);
     draw_limit(ui, hud, Point::new(x + LIMIT, y + 233.0), p);
     draw_link(ui, hud, x + LINK, row, p);
-    panel.gap.draw(ui, hud.gap, Point::new(x + 427.0, y + 234.0), p);
+    panel.gap.draw(ui, hud, Point::new(x + 427.0, y + 234.0), p);
+}
+
+/// 설정속도와 차간의 색. 핸들을 잡아도 크루즈는 그대로 달리므로 페달을 밟을 때만 운전자의 색으로 바뀐다.
+fn cruise_color(ui: &Ui<'_>, hud: &Hud) -> Rgba {
+    let steered = ui.drive == DriveState::Override && !hud.cruise.pedal;
+    if steered { DriveState::Engaged } else { ui.drive }.color()
 }
 
 /// 설정속도와 차간 단계가 바뀐 순간 가장 크게 커지는 배율
@@ -91,7 +98,8 @@ impl Gap {
         Rect::new(at.x + (x - Self::W / 2.0) * k, at.y + (y - Self::H / 2.0) * k, Self::W * k, Self::H * k)
     }
 
-    fn draw(&mut self, ui: &Ui<'_>, gap: u8, at: Point, p: &mut Painter<'_>) {
+    fn draw(&mut self, ui: &Ui<'_>, hud: &Hud, at: Point, p: &mut Painter<'_>) {
+        let (gap, color) = (hud.gap, cruise_color(ui, hud));
         let k = lerp(1.0, POP, self.changed.follow(ui, (gap > 0).then_some(gap)));
         for (i, level) in (0..).zip(&mut self.levels) {
             let (cell, lit) = (Self::cell(at, i, k), level.follow(ui, i < gap).k);
@@ -99,7 +107,7 @@ impl Gap {
                 p.fill_rounded(cell, Self::RADIUS * k, DIM.alpha(0.28 * (1.0 - lit)));
             }
             if lit > 0.01 {
-                p.faded(lit).fill_rounded(cell, Self::RADIUS * k, ui.drive.color());
+                p.faded(lit).fill_rounded(cell, Self::RADIUS * k, color);
             }
         }
     }
@@ -112,7 +120,7 @@ fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
         // 바뀐 순간 두 자리도 세 자리도 같은 비율로 커진다. 옆의 속도 제한 까닭을 덮지 않게 왼쪽으로 더 커진다.
         let pop = (1.0 + hud.cruise.pump * 7.0 / 110.0).min(POP);
         let x = x + 142.0 - (pop - 1.0) * 35.0;
-        let look = Look::value(size * pop, ui.drive.color()).tracking(-3.0).centered().plain();
+        let look = Look::value(size * pop, cruise_color(ui, hud)).tracking(-3.0).centered().plain();
         ui.number(p, &hud.cruise.text, x, y + 142.0, look);
     }
     if let Some((name, speed)) = &hud.source {

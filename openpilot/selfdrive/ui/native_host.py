@@ -140,7 +140,7 @@ class NativeHost:
     from openpilot.selfdrive.ui.native_road_view import NativeRoadView
     from openpilot.selfdrive.ui.ui_state import device, ui_state
     self._road, self._device, self._state = NativeRoadView.current, device, ui_state
-    self._hud = NativeHud()
+    self._hud = NativeHud(self._recorder)
     raylib = self._app.render()
     while True:
       if self._should_draw(layout):

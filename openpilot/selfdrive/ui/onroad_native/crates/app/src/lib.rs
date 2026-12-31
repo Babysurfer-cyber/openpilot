@@ -31,6 +31,8 @@ pub enum Failure {
     Gpu = 8,
     /// 녹화하지 못했다. 녹화 프로세스에서만 난다
     Recording = 9,
+    /// 남은 저장 공간이 모자라 녹화하지 못했다. `native_recorder.py`가 이 번호로 까닭을 가린다
+    Storage = 10,
 }
 
 impl Failure {

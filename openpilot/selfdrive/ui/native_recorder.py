@@ -10,10 +10,13 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 FOLDER = '/data/media/0/videos'
 LITTLE_CORES = {0, 1, 2, 3}
+STORAGE_FULL = 10  # 녹화 프로세스가 끝나는 번호. crates/app/src/lib.rs 의 Failure::Storage
+FAULT_SHOWN = 5.0  # 녹화하지 못한 까닭을 화면에 두는 시간(초)
 
 
 class Recorder:
@@ -25,11 +28,13 @@ class Recorder:
     self._process: subprocess.Popen | None = None
     self._closing: list[subprocess.Popen] = []  # 파일을 마무리하는 중
     self._broken = False
+    self._fault, self._fault_at = '', 0.0
 
   def start_recording(self) -> None:
     # 저절로 끝났으면 껐다 켤 때까지 다시 띄우지 않는다. 그사이 화면 쪽이 ScreenRecord 를 끔으로 되돌린다.
     if self.is_recording() or self._broken:
       return
+    self._fault = ''
     try:
       near, far = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     except OSError as e:
@@ -63,29 +68,35 @@ class Recorder:
       self.start_recording()
 
   def is_recording(self) -> bool:
-    self._closing = [process for process in self._closing if not _ended(process)]
-    if self._process is not None and _ended(self._process):
+    self._closing = [process for process in self._closing if _ended(process) is None]
+    if self._process is not None and (code := _ended(self._process)) is not None:
       self._process = None
       self._connect(-1)
-      self._give_up('ended by itself')
+      self._give_up('ended by itself', 'full' if code == STORAGE_FULL else 'failed')
     return self._process is not None
 
-  def _give_up(self, reason: str) -> None:
+  def fault(self) -> str:
+    """방금 녹화하지 못했으면 그 까닭: 'full'(저장 공간) 또는 'failed'. 다시 켜거나 잠시 지나면 빈 글자다."""
+    return self._fault if time.monotonic() - self._fault_at < FAULT_SHOWN else ''
+
+  def _give_up(self, reason: str, fault: str = 'failed') -> None:
     from openpilot.common.swaglog import cloudlog
     self._broken = True
+    self._fault, self._fault_at = fault, time.monotonic()
     cloudlog.error(f'screen recorder: {reason}')
 
 
-def _ended(process: subprocess.Popen) -> bool:
+def _ended(process: subprocess.Popen) -> int | None:
+  """끝난 번호. 아직 돌면 None."""
   code = process.poll()
   if code is None:
-    return False
+    return None
   from openpilot.common.swaglog import cloudlog
   with process.stderr:
     # 끝난 뒤라 바로 읽힌다.
     said = process.stderr.read().decode(errors='replace').strip()
   cloudlog.info(f'screen recorder: exit {code}: {said}')
-  return True
+  return code
 
 
 def main(library: str, device: str, folder: str, fd: str) -> int:

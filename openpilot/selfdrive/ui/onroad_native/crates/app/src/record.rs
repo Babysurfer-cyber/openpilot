@@ -3,6 +3,7 @@
 
 use core::fmt;
 use std::error::Error;
+use std::io;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::rc::Rc;
@@ -14,6 +15,8 @@ use platform::screen::Screen;
 use raster::gles::{Correction, Nv12Layout, Picture, ScreenCopy, Turn};
 use recorder::{Link, Plan};
 
+use crate::Failure;
+
 /// 기기마다의 영상 크기와 초당 비트. C3 는 패널의 2/3, C4 는 패널의 두 배다.
 pub fn plan(device: Device, folder: &Path) -> Plan {
     let (width, height, bitrate) = match device {
@@ -21,6 +24,14 @@ pub fn plan(device: Device, folder: &Path) -> Plan {
         Device::C4 => (1072, 480, 3_000_000),
     };
     Plan { width, height, fps: 20, bitrate, folder: folder.to_owned() }
+}
+
+/// 녹화 프로세스가 끝난 까닭. 저장 공간은 운전자가 비울 수 있어 따로 알린다.
+pub fn failure(error: &io::Error) -> Failure {
+    match error.kind() {
+        io::ErrorKind::StorageFull => Failure::Storage,
+        _ => Failure::Recording,
+    }
 }
 
 /// 진행 중인 녹화.
@@ -101,6 +112,13 @@ impl fmt::Display for Capture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_disk_is_told_apart() {
+        assert_eq!(failure(&io::Error::from_raw_os_error(28)), Failure::Storage); // ENOSPC
+        assert_eq!(failure(&io::Error::new(io::ErrorKind::StorageFull, "2 GB")), Failure::Storage);
+        assert_eq!(failure(&io::ErrorKind::TimedOut.into()), Failure::Recording);
+    }
 
     #[test]
     fn a_video_has_the_shape_of_the_screen() {

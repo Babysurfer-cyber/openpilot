@@ -260,7 +260,7 @@ pub unsafe extern "C" fn carrot_onroad_recorder(fd: i32, device: u32, folder: *c
         };
         let (Some(socket), Some(folder)) = (socket, folder) else { return Err(Failure::Argument) };
         let plan = record::plan(device, Path::new(OsStr::from_bytes(folder.to_bytes())));
-        recorder::run(socket, &plan).map(|()| 0).map_err(|error| Failure::Recording.because(error))
+        recorder::run(socket, &plan).map(|()| 0).map_err(|error| record::failure(&error).because(error))
     })
 }
 

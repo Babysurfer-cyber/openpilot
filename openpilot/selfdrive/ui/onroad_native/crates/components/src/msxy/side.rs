@@ -24,11 +24,21 @@ pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     if tires.has_car() {
         let at = Point::new(x - 5.0, ui.height() - BOTTOM - 107.0);
         // 차 그림이 녹화 버튼이다. 누르는 자리는 `screen/touch.rs`
-        if ui.now.recording {
-            recording::draw_centered(ui, [at.x, at.y - 104.0], 0.62, p);
-        }
+        draw_record(ui, hud, [at.x, at.y - 104.0], p);
         marks::car(p, at, 150.0, tires.door);
         draw_tires(ui, tires, at, p);
+    }
+}
+
+/// 누르자마자 회색으로, 적기 시작하면 빨갛게 뜬다. 준비하는 동안 아무 표시가 없으면 다시 눌러 꺼 버린다. 녹화하지 못했으면
+/// 그 까닭을 같은 자리에 잠깐 적는다.
+fn draw_record(ui: &Ui<'_>, hud: &Hud, at: [f32; 2], p: &mut Painter<'_>) {
+    let record = &hud.record;
+    if ui.now.recording || record.on {
+        let waiting = (!ui.now.recording).then_some(SUB);
+        recording::draw_centered(ui, at, 0.62, waiting, p);
+    } else if !record.fault.is_empty() {
+        ui.text(p, &record.fault, at[0], at[1], Look::text(32.0, RED).centered());
     }
 }
 
