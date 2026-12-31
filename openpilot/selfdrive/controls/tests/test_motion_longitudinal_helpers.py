@@ -6,8 +6,13 @@ import numpy as np
 import pytest
 
 from openpilot.selfdrive.controls.lib.cutin_predecel import (
+  NOSE_IN_MAX_JERK_MPS3,
+  NOSE_IN_MIN_ACCEL_LIMIT,
+  NOSE_IN_SCORE,
+  NoseInEase,
   apply_cutin_predecel_accel_limit,
   get_cutin_predecel_accel_limit,
+  get_nose_in_accel_limit,
 )
 from openpilot.selfdrive.controls.lib.longitudinal_cutout import cutout_obstacle_relief
 
@@ -16,6 +21,10 @@ def risk(**changes):
   values = dict(status=True, radar=True, score=0.9, dRel=20.0, vRel=-6.5)
   values.update(changes)
   return NS(leadCutInRisk=NS(**values))
+
+
+def nose(**changes):
+  return risk(**{"score": NOSE_IN_SCORE, "dRel": 3.0, "vRel": -0.5, "vLead": 3.5, **changes})
 
 
 def lead(**changes):
@@ -50,6 +59,43 @@ def test_cutin_response_is_bounded_and_increases_with_collision_urgency():
   assert ordinary == pytest.approx(-0.608, abs=0.002)
   assert distant == pytest.approx(-0.25)
   assert urgent < ordinary < distant < 0.0
+
+
+@pytest.mark.parametrize(("changes", "expected"), [
+  ({}, -0.5),
+  ({"dRel": 7.0}, -0.5),                          # 5 m and 1 s at 4 m/s: 9 m would do
+  ({"dRel": 8.0}, -0.25),
+  ({"dRel": 9.5}, 0.0),                           # long enough: only no acceleration
+  ({"vRel": 0.4, "vLead": 4.4}, -0.5),
+  ({"vRel": 1.0, "vLead": 5.0}, -0.25),           # it opens the gap by itself
+  ({"vRel": 1.6, "vLead": 5.6}, None),
+  ({"dRel": 0.0}, None), ({"dRel": float("nan")}, None), ({"vLead": float("inf")}, None),
+])
+def test_nose_about_to_come_in_asks_for_gentle_easing_only(changes, expected):
+  state = nose(**changes)
+  limit = get_nose_in_accel_limit(state.leadCutInRisk)
+  assert limit == (None if expected is None else pytest.approx(expected))
+  # The planner's own ceiling only ends acceleration.
+  assert get_cutin_predecel_accel_limit(state) == (None if expected is None else 0.0)
+
+
+def test_nose_in_ease_ramps_down_and_never_weakens_the_plan():
+  ease, output = NoseInEase(), 0.8
+  for _ in range(40):
+    eased = ease.apply(0.8, output, 0.05, nose(), True)
+    assert -1e-9 <= output - eased <= NOSE_IN_MAX_JERK_MPS3 * 0.05 + 1e-9
+    output = eased
+  assert output == pytest.approx(NOSE_IN_MIN_ACCEL_LIMIT)
+  assert ease.apply(-1.4, output, 0.05, nose(), True) == -1.4
+
+
+@pytest.mark.parametrize(("state", "active"), [
+  (nose(), False), (nose(status=False), True), (nose(vRel=2.0), True), (risk(), True),
+])
+def test_nose_in_ease_leaves_the_plan_alone(state, active):
+  ease = NoseInEase()
+  ease.apply(0.5, -0.5, 0.05, nose(), True)
+  assert ease.apply(0.5, -0.5, 0.05, state, active) == 0.5 and ease.cap is None
 
 
 def test_cutin_risk_smoothly_removes_positive_acceleration_before_decelerating():

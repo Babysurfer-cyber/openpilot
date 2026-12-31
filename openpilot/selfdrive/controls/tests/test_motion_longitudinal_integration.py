@@ -21,6 +21,9 @@ from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.cutin_predecel import (
+  NOSE_IN_MIN_ACCEL_LIMIT,
+  NOSE_IN_SCORE,
+  NoseInEase,
   apply_cutin_predecel_accel_limit,
   get_cutin_predecel_accel_limit,
 )
@@ -197,6 +200,7 @@ def planner_module(mpc_module):
     "get_accel_from_plan": get_accel_from_plan,
     "get_cutin_predecel_accel_limit": get_cutin_predecel_accel_limit,
     "apply_cutin_predecel_accel_limit": apply_cutin_predecel_accel_limit,
+    "NoseInEase": NoseInEase,
     "PrepareAccel": PrepareAccel,
     "HumanLikeLaneChanges": HumanLikeLaneChanges,
     "OvertakeAccelBoost": OvertakeAccelBoost,
@@ -238,16 +242,19 @@ class PlannerInputs(dict):
     return self.fresh
 
 
+def planner_carrot(mode="acc", lane_change=False):
+  return NS(mode=mode, soft_hold_active=False, jerk_factor_apply=1.0, jerk_factor=1.0,
+            aChangeCostStarting=10.0, lane_change_active=lane_change,
+            update=lambda *_: 72.0, get_carrot_accel=lambda _: 1.0)
+
+
 def run_planner(module, *, stop=False, carrot_lane_change=False, sm=None, **inputs):
   if sm is None:
     sm = PlannerInputs(**inputs)
   planner = module["LongitudinalPlanner"](NS(openpilotLongitudinalControl=True), init_v=15.0)
   planner.output_should_stop = stop
   mode = "blended" if sm["selfdriveState"].experimentalMode else "acc"
-  carrot = NS(mode=mode, soft_hold_active=False, jerk_factor_apply=1.0, jerk_factor=1.0,
-              aChangeCostStarting=10.0, lane_change_active=carrot_lane_change,
-              update=lambda *_: 72.0, get_carrot_accel=lambda _: 1.0)
-  planner.update(sm, carrot)
+  planner.update(sm, planner_carrot(mode, carrot_lane_change))
   return planner
 
 
@@ -257,6 +264,31 @@ def test_production_planner_passes_risk_ceiling_into_mpc(planner_module):
   assert ordinary.mpc.accel_limits[1] == 1.0
   assert changed.mpc.accel_limits[1] == pytest.approx(-0.15)
   assert changed.mpc.cutout_enabled
+
+
+def nose_inputs(**changes):
+  sm = PlannerInputs(**changes)
+  sm["carState"].vEgo = 4.0
+  risk = sm["radarState"].leadCutInRisk
+  risk.score, risk.dRel, risk.vRel, risk.vLead = NOSE_IN_SCORE, 3.0, -0.5, 3.5
+  return sm
+
+
+def test_production_planner_eases_off_for_a_nose_about_to_come_in(planner_module):
+  plain, eased = nose_inputs(risk=False), nose_inputs()
+  ordinary, changed = run_planner(planner_module, sm=plain), run_planner(planner_module, sm=eased)
+  assert ordinary.output_a_target >= 0.0 and changed.mpc.accel_limits[1] == 0.0
+  for _ in range(12):
+    changed.update(eased, planner_carrot())
+  assert changed.output_a_target == pytest.approx(NOSE_IN_MIN_ACCEL_LIMIT)
+  assert changed.a_desired <= changed.output_a_target
+  assert changed.output_v_target_now <= 4.0
+
+
+@pytest.mark.parametrize("changes", [{"fresh": False}, {"gas": True}, {"reset": True}])
+def test_production_planner_does_not_ease_off_when_stale_or_overridden(planner_module, changes):
+  baseline, planner = (run_planner(planner_module, sm=nose_inputs(risk=risk, **changes)) for risk in (False, True))
+  assert planner.output_a_target == baseline.output_a_target and planner.nose_in_ease.cap is None
 
 
 @pytest.mark.parametrize("changes", [{"fresh": False}, {"gas": True}, {"reset": True}])

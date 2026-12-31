@@ -455,7 +455,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CanfdBlinkerKickTest", {CLEAR_ON_MANAGER_START, INT, "0"}},
     {"CanfdBlinkerKickStatus", {CLEAR_ON_MANAGER_START, STRING}},
     {"AtcPreLaneChange", {PERSISTENT, BOOL, "0"}},
-    {"LowSpeedNoseIn", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow: log low-speed nose-in cut-ins (cloudlog nose_in_shadow), 2 apply: also publish a held nose as leadTwo
+    {"LowSpeedNoseIn", {PERSISTENT, INT, "1"}},  // 0 off, 1 shadow: log low-speed nose-in cut-ins (cloudlog nose_in_shadow), 2 apply: also publish a held nose as leadTwo, 3 also ease off before the nose is in (leadCutInRisk)
     {"SlowObjectAhead", {PERSISTENT, INT, "1"}},  // 0 off, 1 alert, screen mark and log (cloudlog slow_object_ahead) for a slow moving object in our lane that only the radars see, 2 also publish it as leadTwo
     {"FarLeadAccelSuppress", {PERSISTENT, INT, "0"}},  // 0 off, 1 soften (accel ceiling 0.2 m/s^2 from 20 s to approach), 2 suppress (0.0 from 40 s), 3 predictive lead and road acceleration ceiling
     {"AutoTurnControlHighwaySpeed", {PERSISTENT, INT, "0"}},

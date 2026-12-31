@@ -24,6 +24,16 @@ moved at least 0.2 m inwards (halving the unconfirmed fires in the logs) is
 held and offered as leadTwo until it is back beyond 1.8 m, moves ahead, comes
 alongside or is lost, or a closer nose appears; DPathRadarD publishes it only when it is closer than
 the existing leadTwo and is not leadOne.
+
+In preview mode (apply plus this) a car beside us whose nose moves in steadily
+is offered before that: when its lateral motion over the last second puts it
+across our lane line within the next second. DPathRadarD publishes it as
+leadCutInRisk with a score of its own: no acceleration, and gentle easing while
+the gap is short (controls/lib/cutin_predecel.py). It never becomes a lead
+by itself: the apply rule above still decides that. On 5.1 h of logged driving
+at or below 20 km/h the preview started for 25 cars that nothing else had
+recognised yet; 18 came in, 12 of them recognised at least 0.5 s later than by
+the preview, and 7 stayed out, for which it took off about 1 to 3 km/h.
 """
 
 from __future__ import annotations
@@ -35,6 +45,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from openpilot.selfdrive.carrot.radar_motion.primary import VisionLead
+from openpilot.selfdrive.controls.lib.cutin_predecel import NOSE_IN_SCORE
 
 FIRE_MAX_V_EGO_MPS = 20.0 / 3.6
 REFERENCE_MAX_V_EGO_MPS = 30.0 / 3.6
@@ -88,6 +99,27 @@ HANDOVER_MAX_V_DELTA_MPS = 1.5
 CLOSER_NOSE_MARGIN_M = 1.0
 NOSE_LEAD_A_LEAD_TAU_S = 1.5
 
+# Preview mode: steady inward motion that crosses our lane line within the horizon.
+PREVIEW_WINDOW_S = 1.0
+PREVIEW_MIN_SPAN_S = 0.6
+PREVIEW_MIN_SAMPLES = 5
+PREVIEW_HORIZON_S = 1.0
+PREVIEW_MIN_INWARD_MPS = 0.2
+PREVIEW_MAX_RESIDUAL_M = 0.12
+PREVIEW_MIN_ABS_Y_M = 1.0  # closer to our centre it is not coming in from the side: something crossing the road
+PREVIEW_MAX_ABS_Y_M = 2.3
+PREVIEW_INSIDE_LINE_M = 0.1
+LINE_MIN_PROBABILITY = 0.5
+LINE_MIN_OFFSET_M = 0.8
+LINE_MAX_OFFSET_M = 2.6
+LINE_DEFAULT_OFFSET_M = 1.7
+LINE_MAX_USED_OFFSET_M = 1.9
+# It ends when the car stops coming in before our line, moves back out, or did not come in for this long.
+PREVIEW_STOPPED_INWARD_MPS = 0.05
+PREVIEW_STOPPED_S = 0.5
+PREVIEW_BACK_OUT_M = 0.2
+PREVIEW_MAX_S = 4.0
+
 # Recognition: an existing lead or cut-in at the nose position.
 RECOGNISED_MAX_D_DELTA_M = 1.5
 RECOGNISED_MAX_Y_DELTA_M = 1.2
@@ -139,7 +171,7 @@ class NoseInEvent:
 
 @dataclass(frozen=True)
 class NoseInHoldChange:
-  kind: str  # "start" or "end"
+  kind: str  # "start" or "end" of a hold, "preview_start" or "preview_end"
   track_id: int
   d_rel: float
   y_rel: float
@@ -173,6 +205,13 @@ class _Hold:
   since_s: float
   last_seen_s: float
   model_probability: float
+
+
+@dataclass
+class _Preview(_Hold):
+  min_abs_y: float
+  line_m: float
+  coming_in_s: float  # last time it was still moving in, or was across our line
 
 
 @dataclass(frozen=True)
@@ -246,6 +285,31 @@ def merge_lead_two(
   return nose_lead
 
 
+def merge_cutin_risk(preview: dict[str, Any] | None, risk: dict[str, Any] | None) -> dict[str, Any] | None:
+  """The leadCutInRisk to publish: the one we reach first."""
+  if preview is None or (risk and risk.get("status", True) and _time_to_reach_s(risk) <= _time_to_reach_s(preview)):
+    return risk
+  return preview
+
+
+def _time_to_reach_s(lead: dict[str, Any]) -> float:
+  return float(lead["dRel"]) / max(-float(lead["vRel"]), MIN_CLOSING_SPEED_MPS)
+
+
+def lane_line_offsets(model: Any) -> tuple[float, float]:
+  """How far our left and right lane lines are to the side of the car, with a normal lane where the model sees none."""
+  lines, probabilities = getattr(model, "laneLines", ()), getattr(model, "laneLineProbs", ())
+  offsets = []
+  for index in (1, 2):
+    offset = LINE_DEFAULT_OFFSET_M
+    if len(lines) > index and len(probabilities) > index and len(lines[index].y):
+      seen = abs(float(lines[index].y[0]))
+      if float(probabilities[index]) > LINE_MIN_PROBABILITY and LINE_MIN_OFFSET_M < seen < LINE_MAX_OFFSET_M:
+        offset = min(seen, LINE_MAX_USED_OFFSET_M)
+    offsets.append(offset)
+  return offsets[0], offsets[1]
+
+
 def _vision_probability(vision: VisionLead | None, point: NoseInPoint) -> float:
   if (vision is not None and vision.probability >= VISION_MIN_PROBABILITY
       and abs(vision.d_rel - point.d_rel) < VISION_MAX_D_DELTA_M
@@ -255,21 +319,30 @@ def _vision_probability(vision: VisionLead | None, point: NoseInPoint) -> float:
 
 
 class LowSpeedNoseInDetector:
-  def __init__(self, apply: bool = False) -> None:
-    self.apply = apply
+  def __init__(self, apply: bool = False, preview: bool = False) -> None:
+    self.apply = apply or preview
+    self.preview = preview
     self._history: dict[tuple[str, int], deque[_Sample]] = {}
     self._last_time_s: float | None = None
     self._fired: dict[tuple[str, str, int], float] = {}
     self._hold: _Hold | None = None
-    # Apply mode outputs of the last update.
+    self._preview: _Preview | None = None
+    self._previewed: dict[tuple[str, int], float] = {}
+    # Apply mode outputs of the last update. The preview is a car that is about to come in.
     self.lead: dict[str, Any] | None = None
+    self.preview_lead: dict[str, Any] | None = None
     self.hold_changes: list[NoseInHoldChange] = []
 
   def reset(self) -> NoseInHoldChange | None:
-    """Forget everything. Returns the end of a running hold, if there was one."""
-    ended = self._end_hold(self._last_time_s, 0.0, "reset") if self._hold is not None else None
+    """Forget everything. Returns the end of a running hold or preview, if there was one."""
+    ended = None
+    if self._preview is not None:
+      ended = self._end_preview(self._last_time_s, 0.0, "reset")
+    if self._hold is not None:
+      ended = self._end_hold(self._last_time_s, 0.0, "reset")
     self._history.clear()
     self._fired.clear()
+    self._previewed.clear()
     self._last_time_s = None
     self.lead = None
     return ended
@@ -283,6 +356,8 @@ class LowSpeedNoseInDetector:
     lead_one_d: float | None,
     recognised_positions: tuple[tuple[float, float], ...] = (),
     vision: VisionLead | None = None,
+    lane_lines: tuple[float, float] = (LINE_DEFAULT_OFFSET_M, LINE_DEFAULT_OFFSET_M),
+    blinkers: tuple[bool, bool] = (False, False),
   ) -> list[NoseInEvent]:
     self.hold_changes = []
     if not all(math.isfinite(v) for v in (time_s, v_ego, steering_deg)):
@@ -333,6 +408,8 @@ class LowSpeedNoseInDetector:
     self._fired = {k: t for k, t in self._fired.items() if time_s - t < REFIRE_S}
     if self.apply:
       self._update_hold(time_s, v_ego, points, candidates, vision)
+    if self.preview:
+      self._update_preview(time_s, v_ego, steering_deg, points, lead_d, recognised_positions, lane_lines, blinkers)
     return events
 
   def _candidates(self, v_ego: float, points: tuple[NoseInPoint, ...], lead_d: float) -> list[_Candidate]:
@@ -381,20 +458,8 @@ class LowSpeedNoseInDetector:
         "start", point.track_id, point.d_rel, point.y_rel, v_ego * 3.6, 0.0, "nose in",
       ))
     else:
-      seen = next((p for p in points if (p.sensor, p.track_id) == hold.key), None)
-      if seen is None:
-        # The radar re-creates tracks: take over a front return at the same place.
-        near = [
-          p for p in points
-          if p.sensor == FRONT and abs(p.d_rel - hold.point.d_rel) <= HANDOVER_MAX_D_DELTA_M
-          and abs(p.y_rel - hold.point.y_rel) <= HANDOVER_MAX_Y_DELTA_M and abs(p.y_rel) <= HOLD_MAX_ABS_Y_M
-          and p.y_rel * hold.point.y_rel >= 0.0
-          and abs(max(v_ego + p.v_rel, 0.0) - hold.v_lead) <= HANDOVER_MAX_V_DELTA_MPS
-        ]
-        seen = min(near, key=lambda p: abs(p.d_rel - hold.point.d_rel) + abs(p.y_rel - hold.point.y_rel), default=None)
+      seen = self._follow(hold, time_s, v_ego, points, HOLD_MAX_ABS_Y_M)
       if seen is not None:
-        hold.key, hold.point, hold.last_seen_s = (seen.sensor, seen.track_id), seen, time_s
-        hold.v_lead = max(v_ego + seen.v_rel, 0.0)
         hold.model_probability = _vision_probability(vision, seen)
       reason = None
       if time_s - hold.last_seen_s > MAX_SAMPLE_GAP_S:
@@ -411,6 +476,132 @@ class LowSpeedNoseInDetector:
         self.hold_changes.append(self._end_hold(time_s, v_ego, reason))
         return
     self.lead = self._lead(hold)
+
+  @staticmethod
+  def _follow(
+    hold: _Hold, time_s: float, v_ego: float, points: tuple[NoseInPoint, ...], max_abs_y: float,
+  ) -> NoseInPoint | None:
+    """Move a held car to where the radar sees it now. None: not seen in this frame."""
+    seen = next((p for p in points if (p.sensor, p.track_id) == hold.key), None)
+    if seen is None:
+      # The radar re-creates tracks: take over a front return at the same place.
+      near = [
+        p for p in points
+        if p.sensor == FRONT and abs(p.d_rel - hold.point.d_rel) <= HANDOVER_MAX_D_DELTA_M
+        and abs(p.y_rel - hold.point.y_rel) <= HANDOVER_MAX_Y_DELTA_M and abs(p.y_rel) <= max_abs_y
+        and p.y_rel * hold.point.y_rel >= 0.0
+        and abs(max(v_ego + p.v_rel, 0.0) - hold.v_lead) <= HANDOVER_MAX_V_DELTA_MPS
+      ]
+      seen = min(near, key=lambda p: abs(p.d_rel - hold.point.d_rel) + abs(p.y_rel - hold.point.y_rel), default=None)
+    if seen is not None:
+      hold.key, hold.point, hold.last_seen_s = (seen.sensor, seen.track_id), seen, time_s
+      hold.v_lead = max(v_ego + seen.v_rel, 0.0)
+    return seen
+
+  def _inward_motion(self, key: tuple[str, int], time_s: float) -> tuple[float, float] | None:
+    """Inward speed over the last second and how far the positions are from a steady motion."""
+    samples = [(s.time_s - time_s, abs(s.y_rel)) for s in self._history.get(key, ())
+               if time_s - s.time_s <= PREVIEW_WINDOW_S]
+    if len(samples) < PREVIEW_MIN_SAMPLES or samples[-1][0] - samples[0][0] < PREVIEW_MIN_SPAN_S:
+      return None
+    count = len(samples)
+    mean_t, mean_y = sum(t for t, _ in samples) / count, sum(y for _, y in samples) / count
+    slope = (sum((t - mean_t) * (y - mean_y) for t, y in samples)
+             / sum((t - mean_t) ** 2 for t, _ in samples))
+    residual = math.sqrt(sum((y - mean_y - slope * (t - mean_t)) ** 2 for t, y in samples) / count)
+    return -slope, residual
+
+  def _preview_candidates(
+    self, time_s: float, v_ego: float, steering_deg: float, points: tuple[NoseInPoint, ...], lead_d: float,
+    recognised_positions: tuple[tuple[float, float], ...], lane_lines: tuple[float, float], blinkers: tuple[bool, bool],
+  ) -> list[tuple[NoseInPoint, float]]:
+    if v_ego > FIRE_MAX_V_EGO_MPS or abs(steering_deg) > MAX_STEERING_DEG:
+      return []
+    result = []
+    for point in points:
+      side = 0 if point.y_rel > 0.0 else 1  # left is positive
+      if (point.sensor != FRONT or not NOSE_MIN_D_M < point.d_rel <= NOSE_MAX_D_M
+          or point.d_rel >= lead_d - LEAD_ONE_MARGIN_M or not PREVIEW_MIN_ABS_Y_M <= abs(point.y_rel) <= PREVIEW_MAX_ABS_Y_M
+          or v_ego + point.v_rel < MIN_MOVING_SPEED_MPS or blinkers[side]
+          or point.d_rel / max(-point.v_rel, MIN_CLOSING_SPEED_MPS) < MIN_TIME_TO_REACH_S
+          or time_s - self._previewed.get((point.sensor, point.track_id), -math.inf) < REFIRE_S):
+        continue
+      if any(abs(d - point.d_rel) < RECOGNISED_MAX_D_DELTA_M and abs(y - point.y_rel) < RECOGNISED_MAX_Y_DELTA_M
+             for d, y in recognised_positions):
+        continue
+      motion = self._inward_motion((point.sensor, point.track_id), time_s)
+      if (motion is None or motion[0] < PREVIEW_MIN_INWARD_MPS or motion[1] > PREVIEW_MAX_RESIDUAL_M
+          or abs(point.y_rel) - motion[0] * PREVIEW_HORIZON_S > lane_lines[side] - PREVIEW_INSIDE_LINE_M):
+        continue
+      result.append((point, lane_lines[side]))
+    return result
+
+  def _update_preview(
+    self, time_s: float, v_ego: float, steering_deg: float, points: tuple[NoseInPoint, ...], lead_d: float,
+    recognised_positions: tuple[tuple[float, float], ...], lane_lines: tuple[float, float], blinkers: tuple[bool, bool],
+  ) -> None:
+    self._previewed = {k: t for k, t in self._previewed.items() if time_s - t < REFIRE_S}
+    preview = self._preview
+    if self._hold is not None:
+      # The nose is in the lane and is a lead now.
+      if preview is not None:
+        self.hold_changes.append(self._end_preview(time_s, v_ego, "nose in"))
+      return
+    if preview is None:
+      starts = self._preview_candidates(
+        time_s, v_ego, steering_deg, points, lead_d, recognised_positions, lane_lines, blinkers)
+      if not starts:
+        return
+      point, line_m = min(starts, key=lambda start: start[0].d_rel)
+      key = (point.sensor, point.track_id)
+      preview = self._preview = _Preview(
+        key, point, max(v_ego + point.v_rel, 0.0), time_s, time_s, 0.0, abs(point.y_rel), line_m, time_s)
+      self.hold_changes.append(NoseInHoldChange(
+        "preview_start", point.track_id, point.d_rel, point.y_rel, v_ego * 3.6, 0.0, "coming in"))
+    else:
+      reason = self._preview_end_reason(preview, time_s, v_ego, points, blinkers)
+      if reason is not None:
+        self.hold_changes.append(self._end_preview(time_s, v_ego, reason))
+        return
+    self.preview_lead = {**self._lead(preview), "score": NOSE_IN_SCORE}
+
+  def _preview_end_reason(
+    self, preview: _Preview, time_s: float, v_ego: float, points: tuple[NoseInPoint, ...], blinkers: tuple[bool, bool],
+  ) -> str | None:
+    if self._follow(preview, time_s, v_ego, points, PREVIEW_MAX_ABS_Y_M) is not None:
+      self._previewed[preview.key] = preview.since_s
+    abs_y = abs(preview.point.y_rel)
+    preview.min_abs_y = min(preview.min_abs_y, abs_y)
+    motion = self._inward_motion(preview.key, time_s)
+    # A re-created track has no motion yet: keep the time it was last seen coming in.
+    if abs_y <= preview.line_m or (motion is not None and motion[0] >= PREVIEW_STOPPED_INWARD_MPS):
+      preview.coming_in_s = time_s
+    if time_s - preview.last_seen_s > MAX_SAMPLE_GAP_S:
+      return "track lost"
+    if v_ego > REFERENCE_MAX_V_EGO_MPS:
+      return "ego speed"
+    if blinkers[0 if preview.point.y_rel > 0.0 else 1]:
+      return "own blinker"
+    if preview.point.d_rel <= HOLD_MIN_D_M:
+      return "alongside"
+    if preview.point.d_rel > HOLD_MAX_D_M:
+      return "moved ahead"
+    if abs_y > preview.min_abs_y + PREVIEW_BACK_OUT_M:
+      return "moved back out"
+    if time_s - preview.coming_in_s > PREVIEW_STOPPED_S:
+      return "stopped coming in"
+    if time_s - preview.since_s > PREVIEW_MAX_S:
+      return "time out"
+    return None
+
+  def _end_preview(self, time_s: float | None, v_ego: float, reason: str) -> NoseInHoldChange:
+    preview = self._preview
+    assert preview is not None
+    self._preview = None
+    self.preview_lead = None
+    held_s = (time_s - preview.since_s) if time_s is not None else 0.0
+    return NoseInHoldChange(
+      "preview_end", preview.point.track_id, preview.point.d_rel, preview.point.y_rel, v_ego * 3.6, held_s, reason)
 
   def _end_hold(self, time_s: float | None, v_ego: float, reason: str) -> NoseInHoldChange:
     hold = self._hold

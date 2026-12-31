@@ -29,20 +29,21 @@ def run_planner_output(mode='acc', *, mpc_stop=False, model_stop=False, lead=Non
   start = next(i for i, n in enumerate(update.body) if isinstance(n, ast.If)
                and any(isinstance(x, ast.Assign) and any(ast.unparse(t) == 'self.output_should_stop' for t in x.targets)
                        for x in n.body))
-  # The signal assist steps run after the selection and have tests of their own.
-  signal_steps = []
+  # The easing for a nose about to come in and the signal assist run after the selection and have tests of their own.
+  steps = []
   state = SimpleNamespace(
-    mpc=SimpleNamespace(mode=mode), j_desired_trajectory=[0.],
-    apply_signal_stop_prepare=lambda sm, carrot, reset_state: signal_steps.append('prepare'),
-    apply_signal_start_guard=lambda carrot, v_ego: signal_steps.append('guard'),
+    mpc=SimpleNamespace(mode=mode), j_desired_trajectory=[0.], output_a_target=0.,
+    apply_nose_in_ease=lambda radar_state, v_ego, previous, active: steps.append('nose in'),
+    apply_signal_stop_prepare=lambda sm, carrot, reset_state: steps.append('prepare'),
+    apply_signal_start_guard=lambda carrot, v_ego: steps.append('guard'),
   )
   sm = {'radarState': SimpleNamespace(leadOne=lead or SimpleNamespace(status=False)), 'carState': SimpleNamespace(vEgo=5.)}
   ns = {'self': state, 'np': np, 'sm': sm, 'carrot': None, 'reset_state': False, 'v_ego': 5.,
-        'output_should_stop_mpc': mpc_stop, 'output_should_stop_e2e': model_stop,
+        'cutin_predecel_limit': None, 'output_should_stop_mpc': mpc_stop, 'output_should_stop_e2e': model_stop,
         'output_a_target_mpc': -.3, 'output_a_target_e2e': -.5,
         'output_v_target_mpc': .6, 'output_v_target_now_e2e': .4}
   exec(compile(ast.Module(body=update.body[start:], type_ignores=[]), str(path), 'exec'), ns)
-  assert signal_steps == ['prepare', 'guard']
+  assert steps == ['nose in', 'prepare', 'guard']
   return state
 
 

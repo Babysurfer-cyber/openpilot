@@ -70,6 +70,16 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-31: Owner request: LowSpeedNoseIn has a step 3, "ease off early" (0-2 are
+  unchanged, the default stays 1). At or below 20 km/h a car beside us that moves in
+  steadily and would cross our lane line within 1 s is published as
+  radarState.leadCutInRisk with score 2 (NOSE_IN_SCORE; the scores of the controller are
+  probabilities, 0 to 1), and the planner stops accelerating and eases off by at most
+  0.5 m/s2 while the gap is short. It is no lead and never limits braking; the rule of
+  step 2 (nose within 1.5 m of our centre) still decides when the car becomes leadTwo.
+  It ends when the car stops, moves back out or is not in after 4 s. Keep it gentle: in
+  5.1 h of low-speed logs 7 of the 25 cars seen this way stayed out.
+
 - 2026-12-31: Owner request: the reason of a slowdown in the lower left speed panel
   (ATC, ROUTE, SECTION, ...) is written in capital letters on both driving screens. A
   name too long for its place shrinks, it is not cut. Display only, in
