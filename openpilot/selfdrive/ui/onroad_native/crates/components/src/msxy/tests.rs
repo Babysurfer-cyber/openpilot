@@ -238,6 +238,25 @@ fn the_set_speed_grows_in_its_place() {
     }
 }
 
+/// 속도를 줄이는 까닭은 가장 긴 이름도 잘리지 않고 설정속도와 신호등 사이에 들어간다.
+#[test]
+fn the_reason_of_the_slowdown_is_shown_whole() {
+    let name = |text: &str| {
+        let now = change(|hud| {
+            *hud = Hud { live: true, ..Hud::waiting() };
+            hud.source = Some((text.into(), "45".into()));
+        });
+        let glyphs = compose(&now, only(Layer::Hud)).glyphs;
+        let row = |x: f32, y: f32| (285.0..420.0).contains(&x) && (770.0..840.0).contains(&y);
+        glyphs.iter().filter(|glyph| row(glyph.x, glyph.y)).map(|glyph| glyph.x).collect::<Vec<_>>()
+    };
+    for text in [
+        "ATC", "ATC2", "ROUTE", "ROAD", "TURN", "BUMP", "SECTION", "POLICE", "WAZE", "RAMP", "VTRUN", "MODEL",
+    ] {
+        assert_eq!(name(text).len(), text.len(), "{text}: {:?}", name(text));
+    }
+}
+
 /// 제한속도 표지판에는 숫자만 있고, 단속 중에만 `CAM`이 붙는다.
 #[test]
 fn the_limit_sign_names_only_a_camera() {

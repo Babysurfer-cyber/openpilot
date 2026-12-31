@@ -70,6 +70,12 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2026-12-31: Owner request: the reason of a slowdown in the lower left speed panel
+  (ATC, ROUTE, SECTION, ...) is written in capital letters on both driving screens. A
+  name too long for its place shrinks, it is not cut. Display only, in
+  hud_renderer.py: carrotMan.desiredSource keeps its names ("atc", "route"), because
+  cruise.py, carrot_functions.py and auto_overtake.py compare them.
+
 - 2026-12-31: Owner request: the lane guidance of the navigation app (the box with one
   arrow per lane and "-/N", above the car icon at the lower right) is gone from both
   driving screens. It was display only: carrotNavi.laneCurrent is still received and

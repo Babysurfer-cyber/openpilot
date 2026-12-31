@@ -32,6 +32,7 @@ REMOTE_ICON_W, REMOTE_ICON_H = 26, 36  # bluetooth.png is twice this size
 # panel are placed from the panel, so they move with it.
 LOWER_TPMS_DROP = 12
 SPEED_PANEL_DROP = 6
+APPLY_SOURCE_WIDTH = 142
 
 
 @dataclass(frozen=True)
@@ -660,7 +661,8 @@ class HudRenderer(Widget):
       if carrot_man_alive:
         snap.active_carrot = int(cm.activeCarrot)
         snap.apply_speed = float(cm.desiredSpeed)
-        snap.apply_source = str(cm.desiredSource or "")
+        # Display only: carrotMan keeps the names as they are, other code compares them.
+        snap.apply_source = str(cm.desiredSource or "").upper()
         snap.n_road_limit = int(cm.nRoadLimitSpeed)
         snap.n_go_pos_dist = int(cm.nGoPosDist)
         snap.traffic_state_carrot = int(cm.trafficState)
@@ -729,7 +731,9 @@ class HudRenderer(Widget):
     if snap.apply_source:
       apply_speed = snap.apply_speed if ui_state.is_metric else snap.apply_speed * KM_TO_MILE + 0.5
       self._text(str(int(apply_speed)), bx + 190, by + 30, 60, MSXY.GREY, border=0.0)
-      self._text(snap.apply_source, bx + 190, by + 30 - 60, 35, MSXY.GREY, border=0.0)
+      # A long name (SECTION) shrinks to stay between the set speed and the traffic light.
+      width = max(measure_text_cached(self._font_display, snap.apply_source, 35).x, 1.0)
+      self._text(snap.apply_source, bx + 190, by + 30 - 60, 35 * min(1.0, APPLY_SOURCE_WIDTH / width), MSXY.GREY, border=0.0)
 
   def _driving_mode_badge(self, mode: int) -> tuple[str, rl.Color, rl.Color]:
     atc_warning_color = atc_mode_background_yellow(self._atc_enabled)

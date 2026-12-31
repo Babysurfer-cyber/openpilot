@@ -297,8 +297,14 @@ def test_panel_snapshot_uses_xspdtype_and_msxy_carrot_man_defaults(hud_module):
   snap = renderer._read_panel_snapshot()
   # The camera kind is carrotMan.xSpdType (there is no xSignType field).
   assert (snap.x_spd_limit, snap.x_spd_type, snap.active_carrot) == (80, 1, 2)
-  assert (snap.apply_speed, snap.apply_source, snap.n_road_limit, snap.traffic_state_carrot) == (72, "cam", 90, 2)
+  assert (snap.apply_speed, snap.apply_source, snap.n_road_limit, snap.traffic_state_carrot) == (72, "CAM", 90, 2)
   assert snap.wifi
+
+  # every source is shown in capitals, and carrotMan itself keeps its names
+  for name in ("atc", "atc2", "route", "road", "turn", "bump", "section", "police", "waze", "HDA", "VTRUN", "MODEL"):
+    carrot_man.desiredSource = name
+    assert renderer._read_panel_snapshot().apply_source == name.upper()
+    assert carrot_man.desiredSource == name
 
   # apply source is only shown below the cruise speed
   carrot_man.desiredSpeed = 100
@@ -966,6 +972,13 @@ def test_speed_panel_cruise_and_apply_speed(panel):
   value, source = panel.text("72"), panel.text("cam")
   assert (value.x, value.y, value.size, value.color) == (330, 880, 60, module.MSXY.GREY)
   assert (source.x, source.y, source.size, source.color) == (330, 820, 35, module.MSXY.GREY)
+
+  # a name longer than its place shrinks instead of covering the set speed and the traffic light
+  panel.clear()
+  r._draw_carrot_speed_panel(140, 850, module.PanelSnapshot(apply_speed=72, apply_source="SECTION"))
+  source = panel.text("SECTION")
+  assert (source.x, source.y) == (330, 820)
+  assert source.size < 35 and len("SECTION") * source.size <= module.APPLY_SOURCE_WIDTH
 
   panel.clear()
   r._blink_timer = 8

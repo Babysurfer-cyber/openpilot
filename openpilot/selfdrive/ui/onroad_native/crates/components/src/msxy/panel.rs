@@ -76,7 +76,9 @@ fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
         ui.number(p, &hud.cruise.text, x, y + 142.0, look);
     }
     if let Some((name, speed)) = &hud.source {
-        ui.text(p, name, x + 328.0, y + 72.0, Look::text(34.0, AMBER).within(130.0).centered().plain());
+        // 긴 이름(SECTION)은 자르지 않고 설정속도와 신호등 사이에 들어가게 줄인다.
+        let size = 34.0 * (118.0 / ui.text_width(name, 34.0, weight::TEXT).max(1.0)).min(1.0);
+        ui.text(p, name, x + 328.0, y + 72.0, Look::text(size, AMBER).centered().plain());
         // 세 자리는 설정속도와 신호등 사이에 들어가게 줄인다.
         let size = 66.0 * (114.0 / ui.number_width(speed, 66.0, weight::VALUE).max(1.0)).min(1.0);
         ui.number(p, speed, x + 328.0, y + 142.0, Look::value(size, AMBER).centered().plain());
