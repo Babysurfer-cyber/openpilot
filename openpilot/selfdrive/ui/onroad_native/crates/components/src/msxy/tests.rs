@@ -22,7 +22,6 @@ fn driving() -> UiSnapshot {
         mode: Mode { kind: 5, text: "AUTO".into(), ..Mode::default() },
         bar: Some(bar),
         turn: Some(turn),
-        lanes: vec![(1, 2); 3],
         device: vec![("VOLT".into(), "13.8V".into(), false); 4],
         ..Hud::waiting()
     });
@@ -98,23 +97,11 @@ fn the_lane_setting_is_followed() {
     assert_eq!(count(&mut now, 1), count(&mut now, 2));
 }
 
-/// 경고 카드가 덮을 자리면 차로 안내가 비키고, 그 자리의 상태 줄이 돌아온다.
-#[test]
-fn a_card_takes_the_place_of_the_lanes() {
-    let mut now = driving();
-    let quiet = compose(&now, only(Layer::Hud));
-    now.drive.alert =
-        Some(Alert { text1: "핸들을 잡으세요".into(), size: AlertSize::Full, ..Alert::default() });
-    let alerted = compose(&now, only(Layer::Hud));
-    assert!(alerted.icon_parts.len() < quiet.icon_parts.len());
-    assert!(alerted.glyphs.len() > quiet.glyphs.len() - 3);
-}
-
 /// 오른쪽 정보는 왼쪽 판만큼 화면 끝에 붙고 넘치지 않는다.
 #[test]
 fn the_right_side_keeps_its_margin() {
     let now = change(|hud| {
-        (hud.lanes, hud.turn, hud.bar) = (Vec::new(), None, None);
+        (hud.turn, hud.bar) = (None, None);
         let values = core::array::from_fn(|_| "36".into());
         hud.tires = Some(Tires { place: 3, values, ..Tires::default() });
     });
@@ -122,6 +109,22 @@ fn the_right_side_keeps_its_margin() {
     let farthest = scene.glyphs.iter().map(|glyph| glyph.x).fold(0.0, f32::max);
     // 마지막 숫자의 왼쪽 끝이다. 42 px 숫자 한 자의 폭은 27 px 쯤이다.
     assert!((2105.0..=2120.0).contains(&farthest), "{farthest}");
+}
+
+/// 녹화 중이면 차 그림 위에 REC 가 뜨고 다른 글자와 겹치지 않는다.
+#[test]
+fn recording_is_told_above_the_car() {
+    let mut now = change(|hud| {
+        let values = core::array::from_fn(|_| "36".into());
+        hud.tires = Some(Tires { place: 3, values, ..Tires::default() });
+    });
+    let quiet = compose(&now, only(Layer::Hud)).glyphs.len();
+    now.recording = true;
+    let scene = compose(&now, only(Layer::Hud));
+    assert_eq!(scene.glyphs.len(), quiet + 3);
+    now.hud.as_mut().unwrap().tires.as_mut().unwrap().place = 1;
+    let without_car = compose(&now, only(Layer::Hud)).glyphs.len();
+    assert_eq!(without_car, quiet - 8, "차 그림이 없으면 표시도 없다");
 }
 
 /// 감속해도 길과 차선의 색이 그대로다.
@@ -232,6 +235,25 @@ fn the_set_speed_grows_in_its_place() {
         // 숫자는 모두 같은 폭이라 마지막 숫자의 끝은 한 자리 폭 뒤다.
         let digit = (popped.2 - popped.1) / (text.len() - 1) as f32;
         assert!(popped.1 > 20.0 && popped.2 + digit < source.1 + 6.0, "{text}: {popped:?} {source:?}");
+    }
+}
+
+/// 속도를 줄이는 까닭은 가장 긴 이름도 잘리지 않고 설정속도와 신호등 사이에 들어간다.
+#[test]
+fn the_reason_of_the_slowdown_is_shown_whole() {
+    let name = |text: &str| {
+        let now = change(|hud| {
+            *hud = Hud { live: true, ..Hud::waiting() };
+            hud.source = Some((text.into(), "45".into()));
+        });
+        let glyphs = compose(&now, only(Layer::Hud)).glyphs;
+        let row = |x: f32, y: f32| (285.0..420.0).contains(&x) && (770.0..840.0).contains(&y);
+        glyphs.iter().filter(|glyph| row(glyph.x, glyph.y)).map(|glyph| glyph.x).collect::<Vec<_>>()
+    };
+    for text in [
+        "ATC", "ATC2", "ROUTE", "ROAD", "TURN", "BUMP", "SECTION", "POLICE", "WAZE", "RAMP", "VTRUN", "MODEL",
+    ] {
+        assert_eq!(name(text).len(), text.len(), "{text}: {:?}", name(text));
     }
 }
 

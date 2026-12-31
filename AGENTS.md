@@ -55,7 +55,7 @@
   lights, as on the current screen.
 
 - 2026-12-27: Owner requests for the modern driving screen only: the information
-  at the right (wheel, device state, tyres, lane guidance) ends 20 px from the edge,
+  at the right (wheel, device state, tyres) ends 20 px from the edge,
   as the panels at the left do (msxy RIGHT). The lead box is a 4:3 rectangle, lower than carrot-wip's,
   and shines (chosen from three drawings): a thicker, brighter frame with light that
   spreads outward. 2026-12-28: it does so at every distance, for camera and radar
@@ -69,6 +69,28 @@
   at every distance (no colour fill). Source colours, digits and danger colours keep
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
+
+- 2026-12-31: Owner request: the reason of a slowdown in the lower left speed panel
+  (ATC, ROUTE, SECTION, ...) is written in capital letters on both driving screens. A
+  name too long for its place shrinks, it is not cut. Display only, in
+  hud_renderer.py: carrotMan.desiredSource keeps its names ("atc", "route"), because
+  cruise.py, carrot_functions.py and auto_overtake.py compare them.
+
+- 2026-12-31: Owner request: the lane guidance of the navigation app (the box with one
+  arrow per lane and "-/N", above the car icon at the lower right) is gone from both
+  driving screens. It was display only: carrotNavi.laneCurrent is still received and
+  logged, and the lane guide of Carrot Web stays. Don't bring it back to the device with
+  a carrot-wip sync.
+
+- 2026-12-30: Owner request: a tap on the car icon at the lower right of the driving
+  screen starts and stops the screen recording, on both screens. It toggles
+  ScreenRecord like the web's Record button (layouts/main.py _toggle_screen_record),
+  so both show the same state. The button covers the icon with its tire pressures
+  (250 x 250 px in the corner; onroad_touch.py, onroad_native screen/touch.rs) and is
+  there only while ShowTpms shows the icon (2 or 3); otherwise the place is road and
+  opens the sidebar. Red dot and REC above the icon tell that the recorder runs. A
+  second tap within 1 s is ignored. Taps there don't count for the restart by four
+  quick taps.
 
 - 2026-12-30: Owner decision for the modern driving screen: a car that cuts in gets
   yellow corners around it and ripples of light that spread from its foot over the

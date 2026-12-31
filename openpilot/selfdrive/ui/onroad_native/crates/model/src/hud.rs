@@ -42,8 +42,6 @@ pub struct Hud {
     /// 순정 내비의 다음 회전
     pub turn: Option<Turn>,
     pub event: Option<TrafficEvent>,
-    /// 차로마다 화살표 비트와 0 닫힘 · 1 갈 수 있음 · 2 추천
-    pub lanes: Vec<(u8, u8)>,
     pub icons: Vec<(CenterIcon, i32)>,
     pub boxes: Option<SignalBoxes>,
     pub carrot_cruise: bool,
@@ -137,6 +135,13 @@ pub struct Tires {
     pub low: [bool; 4],
     /// 문이 열려 있고 지금 깜박여 보일 차례다
     pub door: bool,
+}
+
+impl Tires {
+    /// 오른쪽 아래에 차 그림이 있다.
+    pub fn has_car(&self) -> bool {
+        matches!(self.place, 2 | 3)
+    }
 }
 
 /// 숫자와 단위.

@@ -161,6 +161,7 @@ pub unsafe extern "C" fn carrot_onroad_wait_event(
             Event::Experimental => (5, 0),
             Event::DeviceInfo => (7, 0),
             Event::DriverView => (8, 0),
+            Event::Record => (9, 0),
         };
         // SAFETY: NULL 이 아니고 쓸 수 있는 자리다.
         unsafe { out.write(EventOut { kind, value }) };

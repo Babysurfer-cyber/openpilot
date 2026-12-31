@@ -25,6 +25,8 @@ pub enum Event {
     DeviceInfo,
     /// 운전자 카메라를 미리 본다
     DriverView,
+    /// 화면 녹화를 켜거나 끈다
+    Record,
 }
 
 /// 그리는 스레드에 바라는 것.

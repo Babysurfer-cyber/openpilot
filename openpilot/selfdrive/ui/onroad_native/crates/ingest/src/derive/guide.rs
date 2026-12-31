@@ -129,7 +129,6 @@ fn speed_override(out: &mut Option<SpeedOverride>, frame: &Frame, external: bool
     }
 }
 
-/// `onroad/hud_renderer.py` `_get_lane_info_hud_data`
 pub(crate) fn lanes(out: &mut Option<LaneGuide>, frame: &Frame) {
     let navi = &frame.msg.navi;
     let shown = navi.connected

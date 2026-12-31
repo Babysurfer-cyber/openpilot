@@ -308,6 +308,7 @@ fn touch(screen: &mut Screen, output: &mut Output, feed: &mut Feed, desk: &Desk)
             Some(Action::Experimental) => desk.send(Event::Experimental),
             Some(Action::DeviceInfo) => desk.send(Event::DeviceInfo),
             Some(Action::DriverView) => desk.send(Event::DriverView),
+            Some(Action::Record) => desk.send(Event::Record),
             Some(Action::Tapped) => desk.send(Event::Touched),
             Some(Action::Impact(feedback)) => feed.reply(feedback),
         }

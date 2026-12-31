@@ -1,4 +1,4 @@
-//! 녹화 표시. 빨간 점과 REC. 점은 늘 켜져 있고 둘레의 빛만 천천히 숨 쉰다. 시각과 시동 대기가 함께 쓴다.
+//! 녹화 표시. 빨간 점과 REC. 점은 늘 켜져 있고 둘레의 빛만 천천히 숨 쉰다. 시각, 시동 대기, 이 브랜치의 차 그림이 함께 쓴다.
 
 use core::f64::consts::TAU;
 
@@ -20,13 +20,23 @@ pub(crate) fn width(ui: &Ui<'_>) -> f32 {
 
 /// `at`은 왼쪽 끝과 글자 밑줄이다. `still`이면 빛도 가만히 있다.
 pub(crate) fn draw(ui: &Ui<'_>, at: Point, still: bool, p: &mut Painter<'_>) {
+    draw_sized(ui, at, 1.0, still, p);
+}
+
+/// 크기가 `k`배인 표시를 `x` 가운데에 그린다. `y`는 글자 밑줄이다.
+pub(crate) fn draw_centered(ui: &Ui<'_>, [x, y]: [f32; 2], k: f32, p: &mut Painter<'_>) {
+    draw_sized(ui, Point::new(x - width(ui) * k / 2.0, y), k, false, p);
+}
+
+fn draw_sized(ui: &Ui<'_>, at: Point, k: f32, still: bool, p: &mut Painter<'_>) {
     let t = clock::get(ui.device);
-    let center = Point::new(at.x + t.dot, at.y - t.rec_size * MIDDLE);
-    let reach = t.dot * t.glow_scale;
+    let (dot, size) = (t.dot * k, t.rec_size * k);
+    let center = Point::new(at.x + dot, at.y - size * MIDDLE);
+    let reach = dot * t.glow_scale;
     p.glow(center, reach, reach, t.recording, if still { t.glow_max } else { glow(ui.time, t) });
-    p.fill_circle(center, t.dot + ui.outline_width(t.rec_size), ui.outline_color(outline::ALPHA));
-    p.fill_circle(center, t.dot, t.recording);
-    ui.text(p, WORD, at.x + t.dot * 2.0 + t.dot_gap, at.y, Look::value(t.rec_size, t.rec_ink));
+    p.fill_circle(center, dot + ui.outline_width(size), ui.outline_color(outline::ALPHA));
+    p.fill_circle(center, dot, t.recording);
+    ui.text(p, WORD, at.x + dot * 2.0 + t.dot_gap * k, at.y, Look::value(size, t.rec_ink));
 }
 
 /// 지금 둘레 빛의 세기. 꺼지는 때가 없다.

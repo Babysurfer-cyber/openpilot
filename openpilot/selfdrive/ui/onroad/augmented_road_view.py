@@ -72,6 +72,7 @@ class AugmentedRoadView(CameraView):
     self._plot_mode_next_t = 0.0
     self._border_bars = BorderBarFilter()
     self._rapid_taps = RapidTapCounter()
+    self._record_callback = None
     self._border_params = TimedSnapshotCache(
       BorderParamSnapshot(),
       lambda: read_border_params(ui_state.params),
@@ -183,6 +184,9 @@ class AugmentedRoadView(CameraView):
   def set_driver_camera_callback(self, callback) -> None:
     self._hud_renderer.set_driver_camera_callback(callback)
 
+  def set_record_callback(self, callback) -> None:
+    self._record_callback = callback
+
   def current_alert(self):
     return self.alert_renderer.get_alert(ui_state.sm)
 
@@ -190,12 +194,16 @@ class AugmentedRoadView(CameraView):
     # ms-xy OnroadWindow::mousePressEvent tap regions.
     if self._hud_renderer.user_interacting():
       return
-    region = touch_region(mouse_pos.x, mouse_pos.y, self._rect)
+    region = touch_region(mouse_pos.x, mouse_pos.y, self._rect, self._hud_renderer.car_icon_shown())
     if region == TouchRegion.DEVICE_INFO:
       params = ui_state.params
       params.put_int_nonblocking("ShowDeviceState", next_device_state(params.get_int("ShowDeviceState")))
       return
     if region == TouchRegion.INDICATOR:
+      return
+    if region == TouchRegion.CAR:
+      if self._record_callback is not None:
+        self._record_callback()
       return
     if self._rapid_taps.tap(time.monotonic()):
       # ms-xy SoftRestartTriggered; this tree restarts onroad processes with OnroadCycleRequested.

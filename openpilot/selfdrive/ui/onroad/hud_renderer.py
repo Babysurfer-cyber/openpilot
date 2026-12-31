@@ -32,6 +32,7 @@ REMOTE_ICON_W, REMOTE_ICON_H = 26, 36  # bluetooth.png is twice this size
 # panel are placed from the panel, so they move with it.
 LOWER_TPMS_DROP = 12
 SPEED_PANEL_DROP = 6
+APPLY_SOURCE_WIDTH = 142
 
 
 @dataclass(frozen=True)
@@ -114,18 +115,6 @@ VEHICLE_ROUTE_HOLD_S = 10.0
 
 
 APN_OFF, APN_APP, APN_ON, APN_ROUTE = 0, 1, 2, 3  # none / "APM" / white "APN" / blue "APN"
-LANE_CLOSED, LANE_AVAILABLE, LANE_RECOMMENDED = 0, 1, 2
-
-
-def lane_cell(turn_info: list[int], available: list[int], etc_info: list[int], idx: int) -> tuple[int | None, int]:
-  """Arrow bits and class (closed or unknown / available / recommended) of one lane of the lane information HUD."""
-  avail_val = available[idx] if idx < len(available) else 0
-  turn_code = turn_info[idx] if idx < len(turn_info) else None
-  etc_val = etc_info[idx] if idx < len(etc_info) else 0
-  # Availability carries direction bits; recommendation is a separate flag.
-  if turn_code is None or not 0 < turn_code <= 0x3f or not 0 < avail_val <= 0x3f or avail_val & ~turn_code:
-    return turn_code, LANE_CLOSED
-  return turn_code, LANE_RECOMMENDED if 0 <= etc_val <= 0xff and etc_val & 0x80 else LANE_AVAILABLE
 
 
 @dataclass
@@ -451,7 +440,6 @@ class HudRenderer(Widget):
     # ms-xy draws the navigation HUD after TPMS, whether or not cruise is available.
     self._turn_info.draw(self, rect, ui_state.is_metric, self._korean)
     self._traffic_event.draw(self, rect, self._turn_info.frame.traffic_event_anchor, self._korean, ui_state.is_metric)
-    self._draw_lane_info_hud(rect)
     self._draw_reverse_dim(rect)
 
   @property
@@ -673,7 +661,8 @@ class HudRenderer(Widget):
       if carrot_man_alive:
         snap.active_carrot = int(cm.activeCarrot)
         snap.apply_speed = float(cm.desiredSpeed)
-        snap.apply_source = str(cm.desiredSource or "")
+        # Display only: carrotMan keeps the names as they are, other code compares them.
+        snap.apply_source = str(cm.desiredSource or "").upper()
         snap.n_road_limit = int(cm.nRoadLimitSpeed)
         snap.n_go_pos_dist = int(cm.nGoPosDist)
         snap.traffic_state_carrot = int(cm.trafficState)
@@ -742,7 +731,9 @@ class HudRenderer(Widget):
     if snap.apply_source:
       apply_speed = snap.apply_speed if ui_state.is_metric else snap.apply_speed * KM_TO_MILE + 0.5
       self._text(str(int(apply_speed)), bx + 190, by + 30, 60, MSXY.GREY, border=0.0)
-      self._text(snap.apply_source, bx + 190, by + 30 - 60, 35, MSXY.GREY, border=0.0)
+      # A long name (SECTION) shrinks to stay between the set speed and the traffic light.
+      width = max(measure_text_cached(self._font_display, snap.apply_source, 35).x, 1.0)
+      self._text(snap.apply_source, bx + 190, by + 30 - 60, 35 * min(1.0, APPLY_SOURCE_WIDTH / width), MSXY.GREY, border=0.0)
 
   def _driving_mode_badge(self, mode: int) -> tuple[str, rl.Color, rl.Color]:
     atc_warning_color = atc_mode_background_yellow(self._atc_enabled)
@@ -1038,6 +1029,9 @@ class HudRenderer(Widget):
       return '  -'
     return f'{round(tpms):.0f}'
 
+  def car_icon_shown(self) -> bool:
+    return self._show_tpms in (2, 3)
+
   def _draw_tpms(self, rect: rl.Rectangle) -> None:
     if self._show_tpms not in (1, 2, 3):
       return
@@ -1058,7 +1052,7 @@ class HudRenderer(Widget):
 
     if self._show_tpms in (1, 3):
       self._draw_tpms_values(bx, rect.y + 130, dw, fl, fr, rl_v, rr)
-    if self._show_tpms in (2, 3):
+    if self.car_icon_shown():
       by = rect.y + rect.height - 280 / 2 + 15 + LOWER_TPMS_DROP
       # ms-xy: car icon in the middle of the lower TPMS; a door-open icon blinks red 0.5 s / white 0.5 s,
       # restarting in red each time a door opens.
@@ -1067,6 +1061,10 @@ class HudRenderer(Widget):
       self._draw_texture_rect(self._ic_car_door_open if show_red_door_icon else self._ic_car,
                               bx - car_size // 2, by - car_size // 2 - 5, car_size, car_size)
       self._draw_tpms_values(bx, by, dw, fl, fr, rl_v, rr)
+      if gui_app.is_recording():  # the car icon is the record button (onroad_touch.py)
+        rl.draw_circle(int(bx - 43), int(by - 121), 12, rl.BLACK)
+        rl.draw_circle(int(bx - 43), int(by - 121), 9, MSXY.RED)
+        self._text("REC", bx + 16, by - 106, 36, rl.WHITE)
 
   def _door_blink_on(self) -> bool:
     return math.fmod(time.monotonic() - self._door_open_start, 1.0) < 0.5
@@ -1079,164 +1077,6 @@ class HudRenderer(Widget):
     self._text(self._get_tpms_text(fr), bx + dw, by - 55, 40, self._get_tpms_color(fr))
     self._text(self._get_tpms_text(rl_v), bx - dw, by + 70, 40, self._get_tpms_color(rl_v))
     self._text(self._get_tpms_text(rr), bx + dw, by + 70, 40, self._get_tpms_color(rr))
-
-  def _get_lane_info_hud_data(self) -> dict | None:
-    try:
-      sm = ui_state.sm
-      navi = sm["carrotNavi"]
-      if not bool(navi.connected):
-        return None
-      lane = navi.laneCurrent
-      if not bool(lane.meta.present) or not bool(lane.visible):
-        return None
-      # Item timestamps need not advance for on-change delivery. Check the
-      # publisher heartbeat instead, and honor explicit clears/disconnects.
-      recv_time = float(sm.recv_time["carrotNavi"])
-      age = time.monotonic() - recv_time
-      if not math.isfinite(recv_time) or recv_time <= 0 or not 0 <= age <= 5.0:
-        return None
-      if hasattr(sm, "valid") and not sm.valid.get("carrotNavi", False):
-        return None
-
-      count = int(lane.count)
-      if not 1 <= count <= 16 or any(len(values) > count for values in (lane.turnInfo, lane.available, lane.etcInfo)):
-        return None
-      turn_info = [int(v) for v in lane.turnInfo]
-      available = [int(v) for v in lane.available]
-      etc_info = [int(v) for v in lane.etcInfo]
-    except Exception:
-      return None
-
-    return {
-      "count": count,
-      "turn_info": turn_info,
-      "available": available,
-      "etc_info": etc_info,
-    }
-
-  def _draw_lane_arrow(self, turn_code: int | None, cx: float, cy: float, size: float, color: rl.Color) -> None:
-    # TMAP laneTurnInfo flags, not nTBTTurnType maneuver codes:
-    # https://tmapapi.tmapmobility.com/main.html#androidEDCSDK/docs/androidDoc.RGData_laneInfo
-    half = size * 0.34
-    stroke = max(2.5, size * 0.10)
-    head = max(5.0, size * 0.24)
-    if turn_code is None or not 0 < turn_code <= 0x3f:
-      rl.draw_line_ex(rl.Vector2(cx - half * 0.55, cy), rl.Vector2(cx + half * 0.55, cy), stroke, color)
-      return
-
-    paths = (
-      (0x01, ((.45, 1), (.45, -.45), (-.45, -.45), (-.45, .55))),  # U-turn
-      (0x02, ((0, 1), (0, -.15), (-1, -.15))),  # Left turn
-      (0x04, ((0, 1), (0, 0), (-1, -1))),  # Toward left
-      (0x08, ((0, 1), (0, -1))),  # Straight
-      (0x10, ((0, 1), (0, 0), (1, -1))),  # Toward right
-      (0x20, ((0, 1), (0, -.15), (1, -.15))),  # Right turn
-    )
-    for bit, points in paths:
-      if not turn_code & bit:
-        continue
-      vertices = [rl.Vector2(cx + x * half, cy + y * half) for x, y in points]
-      previous, tip = vertices[-2:]
-      dx, dy = tip.x - previous.x, tip.y - previous.y
-      length = math.hypot(dx, dy)
-      ux, uy = dx / length, dy / length
-      base = rl.Vector2(tip.x - ux * head, tip.y - uy * head)
-      vertices[-1] = base
-      for a, b in zip(vertices, vertices[1:]):
-        rl.draw_line_ex(a, b, stroke, color)
-      # Counter-clockwise in screen coordinates, including the down-facing U-turn.
-      rl.draw_triangle(tip,
-                       rl.Vector2(base.x + uy * head * .55, base.y - ux * head * .55),
-                       rl.Vector2(base.x - uy * head * .55, base.y + ux * head * .55), color)
-
-  def _draw_lane_info_hud(self, rect: rl.Rectangle) -> None:
-    if rect.width < 1200:
-      return
-
-    lane_info = self._get_lane_info_hud_data()
-    if lane_info is None:
-      return
-
-    panel_w = min(790, rect.width - 515)
-    panel_h = 104
-    panel_x = int(rect.x + rect.width - panel_w - 10)
-    # Above the lower HUD/TPMS band; the navigation HUD is at the top left (ms-xy).
-    lower_top = rect.y + rect.height - 230
-    panel_y = int(lower_top - 12 - panel_h)
-    if panel_y < rect.y + UI_CONFIG.header_height:
-      return
-
-    self._draw_round_box(
-      panel_x,
-      panel_y,
-      panel_w,
-      panel_h,
-      rl.Color(0, 0, 0, 120),
-      line_color=rl.WHITE,
-      roundness=20.0 / panel_h,
-      segments=10,
-      line_thickness=2,
-    )
-
-    count = lane_info["count"]
-    turn_info = lane_info["turn_info"]
-    available = lane_info["available"]
-    etc_info = lane_info["etc_info"]
-
-    lanes_area_x = panel_x + 16
-    lanes_area_w = panel_w - 150
-    gap = 8.0
-    cell_w = min(68.0, (lanes_area_w - gap * (count - 1)) / count)
-    cell_h = 78.0
-    total_w = cell_w * count + gap * (count - 1)
-    start_x = lanes_area_x + (lanes_area_w - total_w) * 0.5
-    cell_y = panel_y + (panel_h - cell_h) * 0.5
-
-    for idx in range(count):
-      turn_code, lane_class = lane_cell(turn_info, available, etc_info, idx)
-      if lane_class == LANE_RECOMMENDED:
-        fill = rl.Color(125, 225, 145, 195)  # Recommended lane
-        outline = rl.Color(90, 230, 120, 240)
-        arrow_color = rl.WHITE
-      elif lane_class == LANE_AVAILABLE:
-        fill = rl.Color(95, 185, 255, 185)  # Available lane
-        outline = rl.Color(135, 210, 255, 240)
-        arrow_color = rl.WHITE
-      else:
-        fill = rl.Color(105, 112, 125, 165)  # Unavailable or unknown
-        outline = rl.Color(150, 158, 170, 200)
-        arrow_color = rl.Color(210, 215, 225, 180)
-
-      cell_x = start_x + idx * (cell_w + gap)
-      self._draw_round_box(
-        cell_x,
-        cell_y,
-        cell_w,
-        cell_h,
-        fill,
-        line_color=outline,
-        roundness=12.0 / cell_h,
-        segments=8,
-        line_thickness=2,
-      )
-
-      if turn_code is None:
-        arrow_color = rl.Color(arrow_color.r, arrow_color.g, arrow_color.b, min(arrow_color.a, 140))
-      self._draw_lane_arrow(turn_code, cell_x + cell_w * 0.5, cell_y + cell_h * 0.5, min(cell_w, cell_h) * 0.65, arrow_color)
-
-    # currentLane is copied without a documented index base. Do not guess an
-    # ego-lane highlight or turn a route recommendation into vehicle localization.
-    lane_num_text = f"-/{count}"
-    draw_text_ui_style(
-      lane_num_text,
-      panel_x + panel_w - 74,
-      panel_y + panel_h * 0.5 + 22,
-      42,
-      rl.WHITE,
-      font=self._font_display,
-      border_width=2.0,
-      align="center_bottom",
-    )
 
   def _draw_set_speed_carrot(self, rect: rl.Rectangle) -> None:
     # ms-xy drawHud anchor

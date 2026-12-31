@@ -21,6 +21,8 @@ from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 
 # ms-xy display mode 1 (sidebar shown) falls back to mode 2 (road only) after _display_time_count = 100 UI frames.
 SIDEBAR_ONROAD_SHOW_TIME = 5.0
+# A second tap on the car icon within this time is the same tap, so a bump does not leave a one-second video.
+RECORD_TAP_PAUSE = 1.0
 
 
 class MainState(IntEnum):
@@ -59,6 +61,18 @@ class MainLayout(Widget):
       gui_app.is_recording(),
       lambda: read_screen_record(ui_state.params),
     )
+    self._record_tap_time = -RECORD_TAP_PAUSE
+
+  def _toggle_screen_record(self):
+    # The lower right car icon of the driving screen. Like the web's Record button it sets ScreenRecord;
+    # _handle_carrot_record_cmd starts or stops the recorder in the same frame.
+    now = time.monotonic()
+    if now - self._record_tap_time < RECORD_TAP_PAUSE:
+      return
+    self._record_tap_time = now
+    requested = not gui_app.is_recording()
+    ui_state.params.put_bool_nonblocking("ScreenRecord", requested)
+    self._screen_record_param.store_pending(requested, now)
 
   def _sync_screen_record_state(self, requested: bool) -> bool:
     recording = gui_app.is_recording()
@@ -141,6 +155,7 @@ class MainLayout(Widget):
     self._layouts[MainState.SETTINGS].set_callbacks(on_close=self._set_mode_for_state)
     self._layouts[MainState.ONROAD].set_click_callback(self._on_onroad_clicked)
     self._layouts[MainState.ONROAD].set_driver_camera_callback(self._on_driver_camera_requested)
+    self._layouts[MainState.ONROAD].set_record_callback(self._toggle_screen_record)
     device.add_interactive_timeout_callback(self._set_mode_for_state)
 
   def _update_layout_rects(self):
