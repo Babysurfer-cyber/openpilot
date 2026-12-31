@@ -1,6 +1,6 @@
 use model::hud::{Distance, Mode, RouteBar, SlowObject, Tires, TrafficLight, Turn, TurnIcon};
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
-use scene::{Item, Scene};
+use scene::{Item, Rect, Scene};
 
 use crate::ui::testing::{fonts, ui};
 use crate::{Frame, Layer, Layers, Screen};
@@ -238,6 +238,59 @@ fn the_set_speed_grows_in_its_place() {
     }
 }
 
+/// 차간 단계가 `gaps`로 바뀐 다음 `after`초 뒤의 사각형들. 켜졌는지와 속도 판 안의 자리다.
+fn gap_squares(gaps: &[u8], after: f64) -> Vec<(bool, Rect)> {
+    let (fonts, mut scene) = (fonts(), Scene::default());
+    let mut screen = Screen::new(Device::C3, "ko");
+    for (i, gap) in gaps.iter().enumerate() {
+        let now = change(|hud| hud.gap = *gap);
+        let start = 1.0 + i as f64 * 5.0;
+        let long = if i + 1 == gaps.len() { after } else { 4.95 };
+        for step in 0..=(long / 0.05).round() as usize {
+            let time = start + step as f64 * 0.05;
+            let frame = Frame { snapshot: &now, time, video: None, layers: only(Layer::Hud) };
+            screen.compose(frame, &fonts, &mut scene);
+        }
+    }
+    let shapes =
+        || scene.items.iter().filter_map(|item| if let Item::Shape(it) = item { Some(it) } else { None });
+    // 그림자 다음에 놓인 속도 판
+    let panel = shapes().filter(|it| it.rect.w == 480.0 && it.rect.h == 300.0).nth(1).unwrap().rect;
+    let place = |r: Rect| Rect::new(r.x - panel.x, r.y - panel.y, r.w, r.h);
+    let squares = shapes().map(|it| (it.color.a > 0.5, place(it.rect)));
+    let here = |r: Rect| (380.0..480.0).contains(&r.center().x) && (170.0..300.0).contains(&r.center().y);
+    squares.filter(|(_, rect)| here(*rect)).collect()
+}
+
+/// 차간은 사각형 네 개다. 오른쪽 두 개가 반 칸 높고, 왼쪽 아래부터 단계만큼 켜진다.
+#[test]
+fn the_gap_lights_squares_upwards() {
+    for gap in 0..=4 {
+        let squares = gap_squares(&[gap], 3.0);
+        let lit: Vec<bool> = squares.iter().map(|(lit, _)| *lit).collect();
+        assert_eq!(lit, (0..4).map(|i| i < gap).collect::<Vec<_>>());
+        let [a, b, c, d] = squares.iter().map(|(_, rect)| *rect).collect::<Vec<_>>()[..] else { panic!() };
+        assert!(a.x == c.x && b.x == d.x && a.right() < b.x);
+        for (lower, upper) in [(a, b), (b, c), (c, d)] {
+            assert!((lower.y - upper.y - 21.5).abs() < 0.01, "{lower:?} {upper:?}");
+        }
+        assert!(c.bottom() < a.y && d.bottom() < b.y);
+    }
+}
+
+/// 단계가 바뀐 순간 커졌다가 돌아온다. 옆의 통신 칸과 위의 줄, 판의 끝을 넘지 않는다.
+#[test]
+fn the_gap_grows_when_it_changes() {
+    let widest = |after| gap_squares(&[3, 2], after).iter().map(|(_, rect)| rect.w).fold(0.0, f32::max);
+    assert!((widest(0.0) / 38.0 - 1.17).abs() < 0.01 && widest(0.3) > 40.0);
+    assert_eq!(widest(1.0), 38.0);
+    for (_, r) in gap_squares(&[3, 2], 0.0) {
+        assert!(r.x > 372.0 && r.right() < 480.0 && r.y > 168.0 && r.bottom() < 300.0, "{r:?}");
+    }
+    // 처음 켜졌을 때는 바뀐 것이 아니다.
+    assert_eq!(gap_squares(&[3], 0.0)[0].1.w, 38.0);
+}
+
 /// 속도를 줄이는 까닭은 가장 긴 이름도 잘리지 않고 설정속도와 신호등 사이에 들어간다.
 #[test]
 fn the_reason_of_the_slowdown_is_shown_whole() {
@@ -276,7 +329,7 @@ fn the_limit_sign_names_only_a_camera() {
 
 /// 초당 20번 이어지는 신호 판단과 그때마다 등에 보이는 것. 0 없음 · 1 빨강 · 2 초록
 fn lit(seen: &str) -> String {
-    let (now, fonts, mut signal) = (UiSnapshot::default(), fonts(), super::Signal::default());
+    let (now, fonts, mut signal) = (UiSnapshot::default(), fonts(), super::panel::Signal::default());
     let see = |code| TrafficLight { red: code == '1', green: code == '2', ..TrafficLight::default() };
     let mut shown = |(step, code): (usize, char)| {
         let ui = ui(&now, Device::C3, 1.0 + step as f64 * 0.05, &fonts);
