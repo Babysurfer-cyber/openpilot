@@ -2,6 +2,7 @@ use model::hud::{Distance, Mode, RouteBar, SlowObject, Tires, TrafficLight, Turn
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
 use scene::{Item, Rect, Scene};
 
+use crate::state::DriveState;
 use crate::ui::testing::{fonts, ui};
 use crate::{Frame, Layer, Layers, Screen};
 
@@ -236,6 +237,38 @@ fn the_set_speed_grows_in_its_place() {
         let digit = (popped.2 - popped.1) / (text.len() - 1) as f32;
         assert!(popped.1 > 20.0 && popped.2 + digit < source.1 + 6.0, "{text}: {popped:?} {source:?}");
     }
+}
+
+/// 핸들을 잡아도 설정속도와 차간은 당근색 그대로다. 페달을 밟을 때만 운전자의 색으로 바뀐다.
+#[test]
+fn only_a_pedal_recolours_the_cruise() {
+    let colors = |state, steered, pedal| {
+        let mut now = change(|hud| {
+            *hud = Hud { live: true, gap: 4, ..Hud::waiting() };
+            (hud.cruise.text, hud.cruise.pedal) = ("90".into(), pedal);
+        });
+        (now.drive.engaged, now.drive.state) = (state != ControlState::Disengaged, state);
+        now.car.steering_pressed = steered;
+        let scene = compose(&now, only(Layer::Hud));
+        let number = scene.items.iter().find_map(|item| match item {
+            Item::Text(it) if it.size == 152.0 => Some(it.color),
+            _ => None,
+        });
+        let square = scene.items.iter().find_map(|item| match item {
+            Item::Shape(it) if (it.rect.w, it.rect.h) == (38.0, 35.0) && it.color.a > 0.5 => Some(it.color),
+            _ => None,
+        });
+        [number, square].map(Option::unwrap)
+    };
+    let (own, driver) = (DriveState::Engaged.color(), DriveState::Override.color());
+    assert_eq!(colors(ControlState::Engaged, false, false), [own; 2]);
+    // 핸들만 잡은 동안에는 `selfdriveState`도 overriding이다.
+    assert_eq!(colors(ControlState::Engaged, true, false), [own; 2]);
+    assert_eq!(colors(ControlState::Override, true, false), [own; 2]);
+    assert_eq!(colors(ControlState::Override, false, true), [driver; 2]);
+    assert_eq!(colors(ControlState::Override, true, true), [driver; 2]);
+    // 크루즈가 꺼져 있으면 무엇을 잡아도 흐린 색이다.
+    assert_eq!(colors(ControlState::Disengaged, true, false), [DriveState::Off.color(); 2]);
 }
 
 /// 차간 단계가 `gaps`로 바뀐 다음 `after`초 뒤의 사각형들. 켜졌는지와 속도 판 안의 자리다.

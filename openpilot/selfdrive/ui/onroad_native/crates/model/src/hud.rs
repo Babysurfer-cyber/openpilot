@@ -77,6 +77,8 @@ pub struct Cruise {
     /// 설정속도가 바뀐 순간 커지는 정도
     pub pump: f32,
     pub hidden: bool,
+    /// 운전자가 페달로 속도를 정하는 중. 핸들은 보지 않는다
+    pub pedal: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

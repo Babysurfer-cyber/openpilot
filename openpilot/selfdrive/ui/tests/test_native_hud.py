@@ -102,6 +102,14 @@ def test_arrival_is_a_twelve_hour_clock(hud, monkeypatch):
     assert hud.module.arrival_words(600, False, 0.0) == f'Arrive {english}'
 
 
+@pytest.mark.parametrize('gas, state, expected', [
+  (True, 'overriding', True), (False, 'overriding', False), (False, 'preEnabled', True), (False, 'enabled', False)])
+def test_only_a_pedal_takes_the_cruise_over(hud, gas, state, expected):
+  # `overriding` with the accelerator untouched is the steering wheel.
+  message = log.SelfdriveState.new_message(enabled=True, state=state)
+  assert hud.module.pedal_sets_speed(gas, message.state) is expected
+
+
 def test_traffic_bar_parts_stay_inside_the_bar(hud):
   def segment(start, length, code):
     return NS(start_m=start, length_m=length, code=code)

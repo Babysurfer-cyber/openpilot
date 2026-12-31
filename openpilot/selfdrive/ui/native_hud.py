@@ -53,6 +53,15 @@ def _distance(dist_m: int, is_metric: bool) -> list[str]:
   return format_distance(dist_m, is_metric).split(' ', 1)
 
 
+def pedal_sets_speed(gas_pressed: bool, state) -> bool:
+  """The driver's pedal decides the speed: the accelerator, or the brake held while engaging at a standstill.
+
+  Taking the steering wheel ends up in the same `overriding` state, but the cruise goes on, so the set speed and the
+  gap keep their colour (owner request 2026-12-31).
+  """
+  return bool(gas_pressed) or state == log.SelfdriveState.OpenpilotState.preEnabled
+
+
 def _route_bar(bar: RouteBar | None, is_metric: bool, korean: bool) -> dict | None:
   if bar is None:
     return None
@@ -133,7 +142,8 @@ class NativeHud:
       "korean": hud._korean,
       "speed_tone": hud._speed_tone(snap),
       "cruise": {"text": hud._cruise_text, "pump": round((hud._cruise_size - 110.0) / 7.0),
-                 "hidden": bool(snap.long_active and snap.gas_pressed and hud._blink_timer > 7)},
+                 "hidden": bool(snap.long_active and snap.gas_pressed and hud._blink_timer > 7),
+                 "pedal": pedal_sets_speed(snap.gas_pressed, sm["selfdriveState"].state)},
       "mode": {"kind": snap.driving_mode, "text": hud._driving_mode_badge(snap.driving_mode)[0], "atc": hud._atc_enabled,
                "hidden": hud._auto_text_hidden and snap.driving_mode == 5},
       "gap": max(0, min(hud._get_cruise_gap(), 4)),
