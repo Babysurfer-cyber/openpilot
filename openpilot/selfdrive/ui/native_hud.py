@@ -23,7 +23,7 @@ from openpilot.selfdrive.ui.carrot_param_cache import BorderParamSnapshot, Timed
 from openpilot.selfdrive.ui.onroad import desire_draw
 from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps, corner_texts
 from openpilot.selfdrive.ui.onroad.exp_button import experimental_icon_shown
-from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, KM_TO_MILE, lane_cell
+from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, KM_TO_MILE
 from openpilot.selfdrive.ui.onroad.second_lead import second_lead_slows
 from openpilot.selfdrive.ui.onroad.signal_boxes import frame_boxes
 from openpilot.selfdrive.ui.onroad.slow_object_mark import mark_visible, speed_text
@@ -110,7 +110,7 @@ class NativeHud:
       except Exception:
         pass
     members: list[str] = []
-    for part in (self._panel, self._status, self._navigation, self._lanes, self._signals, self._road, self._border):
+    for part in (self._panel, self._status, self._navigation, self._signals, self._road, self._border):
       try:
         text = json.dumps(part(ui_state.sm, now), ensure_ascii=False, separators=(',', ':'), allow_nan=False)
       except Exception as e:  # one bad value must not take the rest of the screen away
@@ -201,14 +201,7 @@ class NativeHud:
                         "icon": [[p.shape.name, p.paint.name, p.stroke, *p.v] for p in te.icon(event.category)]}
     return out
 
-  # ---- above the panel and lane information ---------------------------------------------------------------------
-
-  def _lanes(self, sm, now: float) -> dict:
-    lane = self._hud._get_lane_info_hud_data()
-    if lane is None:
-      return {}
-    cells = [lane_cell(lane["turn_info"], lane["available"], lane["etc_info"], i) for i in range(lane["count"])]
-    return {"lanes": [[turn or 0, kind] for turn, kind in cells]}
+  # ---- above the panel -----------------------------------------------------------------------------------------
 
   def _signals(self, sm, now: float) -> dict:
     hud, out = self._hud, {}

@@ -55,7 +55,7 @@
   lights, as on the current screen.
 
 - 2026-12-27: Owner requests for the modern driving screen only: the information
-  at the right (wheel, device state, tyres, lane guidance) ends 20 px from the edge,
+  at the right (wheel, device state, tyres) ends 20 px from the edge,
   as the panels at the left do (msxy RIGHT). The lead box is a 4:3 rectangle, lower than carrot-wip's,
   and shines (chosen from three drawings): a thicker, brighter frame with light that
   spreads outward. 2026-12-28: it does so at every distance, for camera and radar
@@ -69,6 +69,12 @@
   at every distance (no colour fill). Source colours, digits and danger colours keep
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
+
+- 2026-12-31: Owner request: the lane guidance of the navigation app (the box with one
+  arrow per lane and "-/N", above the car icon at the lower right) is gone from both
+  driving screens. It was display only: carrotNavi.laneCurrent is still received and
+  logged, and the lane guide of Carrot Web stays. Don't bring it back to the device with
+  a carrot-wip sync.
 
 - 2026-12-30: Owner request: a tap on the car icon at the lower right of the driving
   screen starts and stops the screen recording, on both screens. It toggles

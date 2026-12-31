@@ -22,7 +22,6 @@ fn driving() -> UiSnapshot {
         mode: Mode { kind: 5, text: "AUTO".into(), ..Mode::default() },
         bar: Some(bar),
         turn: Some(turn),
-        lanes: vec![(1, 2); 3],
         device: vec![("VOLT".into(), "13.8V".into(), false); 4],
         ..Hud::waiting()
     });
@@ -98,23 +97,11 @@ fn the_lane_setting_is_followed() {
     assert_eq!(count(&mut now, 1), count(&mut now, 2));
 }
 
-/// 경고 카드가 덮을 자리면 차로 안내가 비키고, 그 자리의 상태 줄이 돌아온다.
-#[test]
-fn a_card_takes_the_place_of_the_lanes() {
-    let mut now = driving();
-    let quiet = compose(&now, only(Layer::Hud));
-    now.drive.alert =
-        Some(Alert { text1: "핸들을 잡으세요".into(), size: AlertSize::Full, ..Alert::default() });
-    let alerted = compose(&now, only(Layer::Hud));
-    assert!(alerted.icon_parts.len() < quiet.icon_parts.len());
-    assert!(alerted.glyphs.len() > quiet.glyphs.len() - 3);
-}
-
 /// 오른쪽 정보는 왼쪽 판만큼 화면 끝에 붙고 넘치지 않는다.
 #[test]
 fn the_right_side_keeps_its_margin() {
     let now = change(|hud| {
-        (hud.lanes, hud.turn, hud.bar) = (Vec::new(), None, None);
+        (hud.turn, hud.bar) = (None, None);
         let values = core::array::from_fn(|_| "36".into());
         hud.tires = Some(Tires { place: 3, values, ..Tires::default() });
     });

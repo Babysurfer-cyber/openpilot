@@ -34,8 +34,7 @@ def hud(monkeypatch):
                 _korean=True)
   snapshot = NS(custom_sr=0.0, branch_model='branch (model)')
   for name, module in {
-    'openpilot.selfdrive.ui.onroad.hud_renderer': NS(HudRenderer=lambda: renderer, KM_TO_MILE=0.621371,
-                                                     lane_cell=lambda turn, available, etc, i: (turn[i], available[i])),
+    'openpilot.selfdrive.ui.onroad.hud_renderer': NS(HudRenderer=lambda: renderer, KM_TO_MILE=0.621371),
     'openpilot.selfdrive.ui.ui_state': NS(ui_state=ui_state),
     'openpilot.selfdrive.ui.carrot_param_cache': NS(BorderParamSnapshot=lambda: snapshot, read_border_params=None,
                                                     TimedSnapshotCache=lambda first, read: NS(refresh=lambda now: first)),
@@ -54,7 +53,7 @@ def hud(monkeypatch):
 
 def only(native, **parts):
   """Replaces every part of the HUD: the named ones give this, the others nothing."""
-  for name in ('_panel', '_status', '_navigation', '_lanes', '_signals', '_road', '_border'):
+  for name in ('_panel', '_status', '_navigation', '_signals', '_road', '_border'):
     give = parts.get(name, dict)
     def part(sm, now, give=give):
       return give()

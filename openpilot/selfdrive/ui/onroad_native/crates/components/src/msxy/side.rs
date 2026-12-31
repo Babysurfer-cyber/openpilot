@@ -2,22 +2,18 @@
 
 use model::Hud;
 use model::hud::Tires;
-use scene::{Painter, Point, Rect};
+use scene::{Painter, Point};
 
 use super::{BOTTOM, EDGE, INK, RED, RIGHT, SUB, marks};
 use crate::state::DriveState;
 use crate::status::recording;
 use crate::{Look, Ui};
 
-/// `lanes`는 차로 안내의 자리다. 그 아래에 깔릴 상태 줄은 뺀다.
-pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, lanes: Option<Rect>, p: &mut Painter<'_>) {
+pub(super) fn draw(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     let x = ui.width() - RIGHT - 100.0;
     draw_wheel(ui, hud, Point::new(x, EDGE + 109.0), p);
     for (i, (name, value, bad)) in hud.device.iter().enumerate() {
         let y = EDGE + 340.0 + i as f32 * 130.0;
-        if lanes.is_some_and(|lanes| y > lanes.y) {
-            continue;
-        }
         ui.text(p, name, x, y - 62.0, Look::text(34.0, SUB).centered());
         ui.text(p, value, x, y - 4.0, Look::value(58.0, if *bad { RED } else { INK }).centered());
     }

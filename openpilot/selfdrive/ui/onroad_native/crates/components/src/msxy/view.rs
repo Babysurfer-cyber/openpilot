@@ -1,11 +1,10 @@
-//! 가운데와 가장자리. 현재속도, 방향 표시, 차로, 깜빡이 상자, 네 귀의 글자.
+//! 가운데와 가장자리. 현재속도, 방향 표시, 깜빡이 상자, 네 귀의 글자.
 
 use model::Hud;
 use model::hud::CenterIcon;
 use scene::{Cap, Painter, Point, Rect};
 
-use super::{AMBER, BLUE, DIM, EDGE, GREEN, INK, RED, RIGHT, SUB, marks, plate};
-use crate::guide::lane_arrow;
+use super::{AMBER, EDGE, GREEN, INK, RED, SUB, marks};
 use crate::tokens::color;
 use crate::{Look, Ui, round};
 
@@ -60,40 +59,6 @@ fn draw_chevrons(p: &mut Painter<'_>, at: Point, side: f32, dx: i32, waits: bool
             });
         }
     }
-}
-
-/// 차로 안내가 놓이는 자리. 없으면 `None`이다.
-pub(super) fn lanes_place(ui: &Ui<'_>, hud: &Hud) -> Option<Rect> {
-    let width = (ui.width() - EDGE * 2.0 - 515.0).min(790.0);
-    let (x, y) = (ui.width() - RIGHT - width, ui.height() - EDGE - 346.0);
-    (!hud.lanes.is_empty() && ui.width() >= 1260.0).then_some(Rect::new(x, y, width, 104.0))
-}
-
-/// 내비 앱의 차로 안내. 초록은 추천, 파랑은 갈 수 있는 차로다.
-pub(super) fn draw_lanes(ui: &Ui<'_>, hud: &Hud, rect: Rect, p: &mut Painter<'_>) {
-    let count = hud.lanes.len() as f32;
-    plate(p, rect, 30.0);
-    let (room, gap, tall) = (rect.w - 150.0, 8.0, 78.0);
-    let cell = ((room - gap * (count - 1.0)) / count).min(68.0);
-    let left = rect.x + 16.0 + (room - cell * count - gap * (count - 1.0)) / 2.0;
-    for (i, &(turn, kind)) in hud.lanes.iter().enumerate() {
-        let (fill, ink) = match kind {
-            2 => (GREEN.alpha(0.88), INK),
-            1 => (BLUE.alpha(0.80), INK),
-            _ => (DIM.alpha(0.34), SUB.alpha(0.70)),
-        };
-        let at = Rect::new(left + i as f32 * (cell + gap), rect.center().y - tall / 2.0, cell, tall);
-        p.fill_rounded(at, 14.0, fill);
-        lane_arrow::draw(p, i32::from(turn), at.center(), cell.min(tall) * 0.78, ink);
-    }
-    let count = format!("-/{}", hud.lanes.len());
-    ui.text(
-        p,
-        &count,
-        rect.right() - 74.0,
-        rect.center().y + 15.0,
-        Look::value(42.0, INK).centered().plain(),
-    );
 }
 
 /// 가장자리. 깜빡이 상자는 실제 등과 같이 켜지고 꺼진다. `onroad/augmented_road_view.py` `_draw_border_carrot`

@@ -66,7 +66,7 @@ impl Parts {
             self.plot.draw(ui, &layout, p);
         }
         if has(Layer::Hud) {
-            msxy::draw(ui, &layout.cards, &mut self.signal, p);
+            msxy::draw(ui, &mut self.signal, p);
         }
         if has(Layer::Alert) {
             safety::alert::draw(ui, &memory.cards, p);
