@@ -16,7 +16,9 @@ from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_
 from openpilot.selfdrive.carrot.radar_motion.nose_in import (
   LowSpeedNoseInDetector,
   NoseInHoldChange,
+  lane_line_offsets,
   lead_positions,
+  merge_cutin_risk,
   merge_lead_two,
   points_from_live_tracks,
 )
@@ -34,8 +36,9 @@ CORNER_RADAR_FLAGS = int(
   | HyundaiExtFlags.CORNER_RADAR_OBJECTS_180
 )
 PRODUCTION_CUT_IN_SENSITIVITY = 3
-NOSE_IN_PARAM = "LowSpeedNoseIn"  # 0 off, 1 shadow (log only), 2 apply (leadTwo)
+NOSE_IN_PARAM = "LowSpeedNoseIn"  # 0 off, 1 shadow (log only), 2 apply (leadTwo), 3 also ease off before the nose is in
 NOSE_IN_APPLY = 2
+NOSE_IN_PREVIEW = 3
 SLOW_OBJECT_PARAM = "SlowObjectAhead"  # 0 off, 1 alert, screen mark and log, 2 also leadTwo
 SLOW_OBJECT_APPLY = 2
 CENTERING_PARAM = "LanelessCentering"  # above 0: watch the lane lines for controlsd
@@ -151,7 +154,9 @@ class DPathRadarD:
     self.radar_state = log.RadarState.new_message()
     self.radar_state_valid = False
     nose_in_mode = _param_int(params, NOSE_IN_PARAM)
-    self.nose_in = LowSpeedNoseInDetector(apply=nose_in_mode >= NOSE_IN_APPLY) if nose_in_mode >= 1 else None
+    self.nose_in = LowSpeedNoseInDetector(
+      apply=nose_in_mode >= NOSE_IN_APPLY, preview=nose_in_mode >= NOSE_IN_PREVIEW,
+    ) if nose_in_mode >= 1 else None
     self.nose_in_log = _log_nose_in
     self.nose_in_apply_log = _log_nose_in_apply
     slow_object_mode = _param_int(params, SLOW_OBJECT_PARAM)
@@ -240,19 +245,26 @@ class DPathRadarD:
     self._update_line_objects(time_s, v_ego, sm, rr)
 
   def _update_nose_in(self, time_s: float, v_ego: float, sm: messaging.SubMaster, rr: car.RadarData, output: Any) -> None:
-    """Log low-speed nose-ins; in apply mode publish a held nose as leadTwo."""
+    """Log low-speed nose-ins; in apply mode publish a held nose as leadTwo, in preview mode one about to come in as a risk."""
     if self.nose_in is None:
       return
     try:
       lead_one = output.lead_one if output.lead_one and output.lead_one.get("status", True) else None
+      car_state, preview = sm["carState"], {}
+      if self.nose_in.preview:
+        preview = {
+          "lane_lines": lane_line_offsets(sm["modelV2"]),
+          "blinkers": (bool(car_state.leftBlinker), bool(car_state.rightBlinker)),
+        }
       events = self.nose_in.update(
         time_s=time_s,
         v_ego=v_ego,
-        steering_deg=float(sm["carState"].steeringAngleDeg),
+        steering_deg=float(car_state.steeringAngleDeg),
         points=points_from_live_tracks(rr.points),
         lead_one_d=float(lead_one["dRel"]) if lead_one is not None else None,
         recognised_positions=lead_positions((output.lead_one, output.lead_two, *output.leads_cutin)),
         vision=vision_lead_from_model(sm["modelV2"]),
+        **preview,
       )
       for event in events:
         self.nose_in_log(event.log_fields())
@@ -260,6 +272,9 @@ class DPathRadarD:
       lead_two = merge_lead_two(self.nose_in.lead, output.lead_one, output.lead_two)
       if self.nose_in.apply and lead_two is not None and lead_two is self.nose_in.lead:
         self.radar_state.leadTwo = {**empty_lead(), **lead_two}
+      risk = merge_cutin_risk(self.nose_in.preview_lead, output.lead_cutin_risk)
+      if risk is not None and risk is self.nose_in.preview_lead:
+        self.radar_state.leadCutInRisk = {**empty_lead(), **risk}
     except Exception:
       # The detector must never interrupt the radar: drop it and keep the controller's leads.
       self.nose_in = None

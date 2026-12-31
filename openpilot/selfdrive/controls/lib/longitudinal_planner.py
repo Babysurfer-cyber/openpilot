@@ -14,6 +14,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import DANGER_ZONE_COST, LongitudinalMpc, N, blended_follow_danger_cost
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.cutin_predecel import (
+  NoseInEase,
   apply_cutin_predecel_accel_limit,
   get_cutin_predecel_accel_limit,
 )
@@ -65,6 +66,7 @@ class LongitudinalPlanner:
     self._signal_prepare_time = None
     self._signal_prepare_previous = None
     self.signal_prepare_active = False
+    self.nose_in_ease = NoseInEase()
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -417,12 +419,23 @@ class LongitudinalPlanner:
     #  accel_clip[idx] = np.clip(accel_clip[idx], self.prev_accel_clip[idx] - 0.05, self.prev_accel_clip[idx] + 0.05)
     #self.output_a_target = np.clip(output_a_target, accel_clip[0], accel_clip[1])
     #self.prev_accel_clip = accel_clip
+    previous_a_target = self.output_a_target
     self.output_a_target = output_a_target
     self.output_v_target_now = output_v_target_now
     self.output_j_target_now = self.j_desired_trajectory[0]
 
+    self.apply_nose_in_ease(sm['radarState'], v_ego, previous_a_target, cutin_predecel_limit is not None)
     self.apply_signal_stop_prepare(sm, carrot, reset_state)
     self.apply_signal_start_guard(carrot, v_ego)
+
+  def apply_nose_in_ease(self, radar_state, v_ego, previous, active):
+    """A car beside us is about to come in (LowSpeedNoseIn 3): ease off before it is a lead."""
+    eased = self.nose_in_ease.apply(self.output_a_target, previous, self.dt, radar_state, active)
+    if eased < self.output_a_target:
+      self.output_a_target = eased
+      self.output_v_target_now = min(self.output_v_target_now, max(0.0, v_ego + eased * self.dt))
+      self.output_j_target_now = min(self.output_j_target_now, (eased - previous) / self.dt)
+      self.a_desired = min(self.a_desired, eased)
 
   def apply_signal_stop_prepare(self, sm, carrot, reset_state, now=None):
     from openpilot.selfdrive.carrot.signal_stop_prepare import prepare_lead_blocked

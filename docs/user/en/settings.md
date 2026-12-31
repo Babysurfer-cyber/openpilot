@@ -544,12 +544,21 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `VehicleNaviRouteCurveReserve` | Stock navi curve response reserve | 0 | 0~1 (±1) |
 |  | `VehicleNaviAtcReserve` | Stock navi ATC response reserve | 0 | 0~1 (±1) |
 |  | `AutoModeOption` | Auto mode option | 1 | 1~3 (±1) |
-|  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~2 (±1) |
+|  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~3 (±1) |
 |  | `SlowObjectAhead` | Slow object in my lane | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | Predictive acceleration limit | 0 | 0~3 (±1) |
 |  | `LaneChangeStrength` | Lane Change Strength | 100 | 100~150 (±5) |
 |  | `LanelessCentering` | Lane Centering | 0 | 0~200 (±10) |
 |  | `LanelessCenteringAuto` | Lane Centering: Automatic Strength | 1 | 0~1 (±1) |
+
+### `LowSpeedNoseIn` — low-speed nose-in detection
+
+Notices a car beside us that pushes only its front into our lane in slow traffic earlier than the existing cut-in recognition. `0` is off, `1` only logs, `2` applies it and `3` also eases off early.
+
+- With `2`, a car whose front is within 1.5 m of our centre line counts as the second lead: we slow down or stay stopped.
+- With `3`, in addition, when a car keeps moving in so that it would cross our lane line within a second, we stop accelerating and, while the gap is short, slow down gently, by at most 0.5 m/s². When it does come in we slow down as with `2`; when it does not, this ends at once.
+- The early easing of `3` works only at or below 20 km/h, and not while our blinker is on for that side or while you press the accelerator.
+- It can also take a little speed off for a car that does not come in. Checked on logs and in simulation only, not on the car.
 
 ### `VehicleNaviAtcReserve` — stock navi ATC response reserve
 

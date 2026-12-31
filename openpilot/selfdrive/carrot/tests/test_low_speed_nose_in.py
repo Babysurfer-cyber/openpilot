@@ -15,11 +15,14 @@ from openpilot.selfdrive.carrot.radar_motion.nose_in import (
   FRONT,
   LowSpeedNoseInDetector,
   NoseInPoint,
+  lane_line_offsets,
   lead_positions,
+  merge_cutin_risk,
   merge_lead_two,
   points_from_live_tracks,
 )
 from openpilot.selfdrive.carrot.radar_motion.primary import VisionLead
+from openpilot.selfdrive.controls.lib.cutin_predecel import NOSE_IN_SCORE
 
 DT = 0.05
 KPH = 1 / 3.6
@@ -362,6 +365,180 @@ def test_merge_lead_two(lead_one, lead_two, expected):
   assert merge_lead_two(None, lead_one, lead_two) is lead_two
 
 
+# Preview (setting 3): a car beside us that moves in steadily, before its nose is in our lane.
+
+PREVIEW_V = 15 * KPH
+
+
+def beside_scene(*, rate=0.4, y_start=2.3, side=1.0, stop_at=None, back_at=None, duration_s=3.0, d=3.5,
+                 v_ego=PREVIEW_V, v_rel=-0.4, lead_d=10.0, steering=0.0, track_id=50, body=False, noise=0.0):
+  """A front track beside us that comes in at a steady rate, and may stop (or go back out) at a lateral position."""
+  y, back = y_start, False
+  for k in range(int(round(duration_s / DT)) + 1):
+    points = [NoseInPoint(FRONT, track_id, d, side * (y + noise * (-1) ** k), v_rel)]
+    if body:
+      points.append(NoseInPoint(CORNER, 5924, d - 2.0, side * 2.6, v_rel))
+    yield 100.0 + k * DT, {"v_ego": v_ego, "steering_deg": steering, "points": tuple(points), "lead_one_d": lead_d}
+    back = back or (back_at is not None and y <= back_at)
+    if back:
+      y += rate * DT
+    elif stop_at is None or y > stop_at:
+      y -= rate * DT
+
+
+def watch(scene, detector=None, **update_kwargs):
+  """The changes of the preview with the time since the start, and the lateral position it started at."""
+  detector = detector or LowSpeedNoseInDetector(preview=True)
+  changes = []
+  for t, kwargs in scene:
+    detector.update(t, **{**kwargs, **update_kwargs})
+    changes += [(round(t - 100.0, 2), c) for c in detector.hold_changes]
+    assert detector.preview_lead is None or detector.lead is None
+  return detector, changes
+
+
+def test_preview_sees_a_car_about_a_second_before_it_crosses_our_line():
+  detector, changes = watch(beside_scene())
+  t, start = changes[0]
+  assert (start.kind, start.track_id, start.reason) == ("preview_start", 50, "coming in")
+  crossing = (2.3 - N.LINE_DEFAULT_OFFSET_M) / 0.4
+  assert crossing - N.PREVIEW_HORIZON_S <= t <= crossing
+  assert abs(start.y_rel) > N.LINE_DEFAULT_OFFSET_M
+  assert LowSpeedNoseInDetector(preview=True).apply  # step 3 contains step 2
+
+
+def test_preview_lead_describes_the_car_and_is_no_lead():
+  scene = list(beside_scene(duration_s=1.3))
+  detector, changes = watch(scene)
+  assert [c.kind for _, c in changes] == ["preview_start"] and detector.lead is None
+  lead = detector.preview_lead
+  assert lead["score"] == NOSE_IN_SCORE and lead["status"] and lead["radar"] and lead["radarTrackId"] == 50
+  assert (lead["dRel"], lead["vRel"]) == (3.5, -0.4) and lead["vLead"] == pytest.approx(PREVIEW_V - 0.4)
+  # The log and the closest approach stay as in the other steps.
+  assert run(scene) == run(scene, LowSpeedNoseInDetector(preview=True)) == []
+
+
+def test_preview_hands_over_to_the_apply_rule():
+  scene = list(beside_scene(body=True))
+  detector, changes = watch(scene)
+  kinds = [(c.kind, c.reason) for _, c in changes]
+  assert kinds == [("preview_start", "coming in"), ("start", "nose in"), ("preview_end", "nose in")]
+  assert changes[1][0] == changes[2][0] and detector.preview_lead is None and detector.lead is not None
+  # Step 2 holds the same car from the same moment.
+  _, apply_changes = watch(scene, LowSpeedNoseInDetector(apply=True))
+  assert [(t, c.kind) for t, c in apply_changes] == [(changes[1][0], "start")]
+  assert changes[1][0] - changes[0][0] > 0.5
+
+
+@pytest.mark.parametrize("scene", (
+  {"rate": 0.1},                          # hardly moves in
+  {"stop_at": 2.15},                      # stops well outside our line
+  {"y_start": 3.4, "duration_s": 1.5},    # still far beside us
+  {"noise": 0.25},                        # jumps about: no steady motion
+  {"y_start": 0.9, "rate": 0.3},          # already in the middle of our lane: crossing, not coming in
+  {"v_ego": 25 * KPH},
+  {"steering": 45.0},
+  {"lead_d": 4.5},                        # the lead itself, or right behind it
+  {"d": 8.5},
+  {"v_ego": 3.0, "v_rel": -2.8, "d": 7.9},  # hardly moves along the road
+  {"v_rel": -2.5},                        # we are past it soon
+))
+def test_preview_leaves_out(scene):
+  assert watch(beside_scene(**scene))[1] == []
+
+
+def test_preview_leaves_out_our_own_lane_change_and_known_leads():
+  assert watch(beside_scene(side=1.0), blinkers=(True, False))[1] == []
+  assert watch(beside_scene(side=-1.0), blinkers=(False, True))[1] == []
+  assert watch(beside_scene(side=-1.0), blinkers=(True, False))[1] != []
+  assert watch(beside_scene(), recognised_positions=((3.0, 1.6),))[1] == []
+
+
+def test_preview_uses_our_lane_line_on_that_side():
+  narrow = 1.4
+  usual = watch(beside_scene())[1][0][0]
+  assert watch(beside_scene(), lane_lines=(narrow, 1.7))[1][0][0] > usual
+  assert watch(beside_scene(), lane_lines=(1.7, narrow))[1][0][0] == usual
+
+
+@pytest.mark.parametrize("scene, reason", (
+  ({"stop_at": 1.9}, "stopped coming in"),
+  ({"back_at": 1.95, "rate": 0.5}, "moved back out"),
+  ({"stop_at": 1.55, "duration_s": 6.0}, "time out"),  # over our line, but not in: no other rule takes it
+))
+def test_preview_ends_when_the_car_does_not_come_in(scene, reason):
+  detector, changes = watch(beside_scene(**{"duration_s": 5.0, **scene}))
+  assert [c.kind for _, c in changes] == ["preview_start", "preview_end"]
+  assert changes[1][1].reason == reason and detector.preview_lead is None
+  assert changes[1][1].held_s <= N.PREVIEW_MAX_S + DT + 1e-6
+
+
+@pytest.mark.parametrize("change, reason", (
+  ({"points": ()}, "track lost"),
+  ({"blinkers": (True, False)}, "own blinker"),
+  ({"v_ego": 31 * KPH}, "ego speed"),
+  ({"points": (NoseInPoint(FRONT, 50, 0.4, 1.7, -0.4),)}, "alongside"),
+))
+def test_preview_ends_on(change, reason):
+  detector, _ = watch(beside_scene(duration_s=1.3))
+  assert detector.preview_lead is not None
+  *_, (t, last) = beside_scene(duration_s=1.3)
+  d_steps = (3.0, 2.0, 1.0) if reason == "alongside" else ()
+  for d in d_steps:
+    t += DT
+    detector.update(t, **{**last, "points": (NoseInPoint(FRONT, 50, d, 1.75, -0.4),)})
+  for _ in range(10):
+    t += DT
+    detector.update(t, **{**last, **change})
+    if detector.preview_lead is None:
+      break
+  assert [(c.kind, c.reason) for c in detector.hold_changes] == [("preview_end", reason)]
+
+
+def test_preview_follows_a_track_the_radar_creates_anew():
+  detector, _ = watch(beside_scene(duration_s=1.3))
+  *_, (t, last) = beside_scene(duration_s=1.3)
+  y = last["points"][0].y_rel
+  detector.update(t + DT, **{**last, "points": (NoseInPoint(FRONT, 77, 3.4, y - 0.05, -0.3),)})
+  assert detector.preview_lead["radarTrackId"] == 77 and detector.hold_changes == []
+
+
+def test_preview_sees_the_same_track_again_only_after_a_while():
+  detector, changes = watch(beside_scene(stop_at=1.9))
+  assert [c.kind for _, c in changes] == ["preview_start", "preview_end"]
+  *_, (t, last) = beside_scene(stop_at=1.9)
+  y = last["points"][0].y_rel
+  for k in range(1, 20):
+    detector.update(t + k * DT, **{**last, "points": (NoseInPoint(FRONT, 50, 3.5, y - 0.02 * k, -0.4),)})
+    assert detector.preview_lead is None
+
+
+def test_preview_reset_reports_its_end():
+  detector, _ = watch(beside_scene(duration_s=1.3))
+  ended = detector.reset()
+  assert (ended.kind, ended.reason) == ("preview_end", "reset") and detector.preview_lead is None
+
+
+def test_merge_cutin_risk_takes_the_one_we_reach_first():
+  nose = {"status": True, "dRel": 3.0, "vRel": -0.5}
+  assert merge_cutin_risk(None, None) is None
+  assert merge_cutin_risk(nose, None) is nose
+  near, far = {"status": True, "dRel": 6.0, "vRel": -3.0}, {"status": True, "dRel": 20.0, "vRel": -1.0}
+  assert merge_cutin_risk(None, near) is near
+  assert merge_cutin_risk(nose, near) is near and merge_cutin_risk(nose, far) is nose
+  assert merge_cutin_risk(nose, {**near, "status": False}) is nose
+
+
+def test_lane_line_offsets():
+  def model(left, right, probabilities=(0.0, 0.9, 0.9, 0.0)):
+    return NS(laneLines=[NS(y=[-5.0]), NS(y=[left]), NS(y=[right]), NS(y=[5.0])], laneLineProbs=list(probabilities))
+
+  assert lane_line_offsets(model(-1.6, 1.8)) == (1.6, 1.8)
+  assert lane_line_offsets(model(-1.6, 1.8, (0.0, 0.9, 0.3, 0.0))) == (1.6, N.LINE_DEFAULT_OFFSET_M)
+  assert lane_line_offsets(model(-2.4, 2.9)) == (N.LINE_MAX_USED_OFFSET_M, N.LINE_DEFAULT_OFFSET_M)
+  assert lane_line_offsets(NS()) == (N.LINE_DEFAULT_OFFSET_M,) * 2
+
+
 # DPathRadarD hook
 
 class FakeSm(dict):
@@ -397,12 +574,12 @@ def make_radar(monkeypatch, mode):
   return runtime.DPathRadarD(car_params())
 
 
-def drive(radar, apply_logged=None):
+def drive(radar, apply_logged=None, scene=None):
   logged, states = [], []
   radar.nose_in_log = logged.append
   radar.nose_in_apply_log = (apply_logged if apply_logged is not None else []).append
-  v_ego = 5 * KPH
-  for t, kwargs in nose_scene(v_ego=v_ego, duration_s=2.0):
+  for t, kwargs in scene or nose_scene(v_ego=5 * KPH, duration_s=2.0):
+    v_ego = kwargs["v_ego"]
     points = [dict(trackId=10, radarSource="frontRadar", dRel=8.0, yRel=0.0, vRel=0.0, vLead=v_ego, measured=True, trackState=2)]
     for p in kwargs["points"]:
       points.append(dict(trackId=p.track_id, radarSource="frontRadar" if p.sensor == FRONT else "corner180",
@@ -456,6 +633,29 @@ def test_apply_mode_publishes_the_held_nose_as_lead_two(monkeypatch):
   assert changed > 0
 
 
+def test_preview_mode_publishes_only_a_risk_before_the_nose_is_in(monkeypatch):
+  apply, preview = make_radar(monkeypatch, 2), make_radar(monkeypatch, 3)
+  assert not apply.nose_in.preview and preview.nose_in.preview and preview.nose_in.apply
+  scene = list(beside_scene(body=True, duration_s=2.6))
+  logged, applied = [], []
+  _, apply_states = drive(apply, logged, scene)
+  _, preview_states = drive(preview, applied, scene)
+  assert [fields["kind"] for fields in logged] == ["start"]
+  assert [fields["kind"] for fields in applied] == ["preview_start", "start", "preview_end"]
+  eased = 0
+  for before, after in zip(apply_states, preview_states, strict=True):
+    with log.RadarState.from_bytes(before) as b, log.RadarState.from_bytes(after) as a:
+      a, b = a.to_dict(), b.to_dict()
+      risk = a.pop("leadCutInRisk")
+      assert not b.pop("leadCutInRisk")["status"]
+      assert a == b
+      if risk["status"]:
+        eased += 1
+        assert risk["score"] == NOSE_IN_SCORE and risk["radarTrackId"] == 50
+        assert not b["leadTwo"]["status"]
+  assert eased >= 0.5 / DT
+
+
 def test_apply_mode_failure_falls_back_to_the_controller_leads(monkeypatch):
   plain, broken = make_radar(monkeypatch, 0), make_radar(monkeypatch, 2)
 
@@ -489,4 +689,4 @@ def test_param_is_registered_in_shadow_by_default():
   assert '{"LowSpeedNoseIn", {PERSISTENT, INT, "1"}}' in keys
   items = {item["name"]: item for item in json.loads((repo / "selfdrive/carrot_settings.json").read_text(encoding="utf-8"))["params"]}
   item = items["LowSpeedNoseIn"]
-  assert item["group"] == "wip" and (item["min"], item["max"], item["default"]) == (0, 2, 1)
+  assert item["group"] == "wip" and (item["min"], item["max"], item["default"]) == (0, 3, 1)
