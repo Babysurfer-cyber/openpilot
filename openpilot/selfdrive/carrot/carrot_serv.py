@@ -41,6 +41,7 @@ CARROT_NAVI_DESTINATION_HOLD_S = 10.0
 NAVI_OWNER_TRAFFIC_PERIOD_S = 0.5
 # The fully latched lever's "turn" deceleration is cancelled by the accelerator held this long after the latch.
 MANUAL_TURN_GAS_CANCEL_S = 1.0
+STOCK_BUMP_FILE = "/dev/shm/speed_bump_dist"  # written by opendbc hyundai/carstate.py
 
 # Legacy app frames (CarrotServ.update) and Waze datagrams (update_kisa) are plain JSON/text from the local network.
 # A value that does not fit its carrotMan field is stored and then fails every publish, so carrotMan stops for the
@@ -314,6 +315,7 @@ class CarrotServ:
     self.atcRouteGeometrySpeed = False
     self.atc_route_path = ((), ())
     self.gas_override_speed = 0
+    self.stock_bump_dist = 0.0
     self.model_decel = ModelDecel()
     self.gas_pressed_state = False
     self.source_last = "none"
@@ -1596,6 +1598,23 @@ class CarrotServ:
       self.active_count = self.active_sdi_count = 0
     return self.carrot_navi_has_control
 
+  def _stock_bump_distance(self):
+    """Distance (m) to the next bump of the stock navigation, 0 for none.
+
+    carstate empties and rewrites the file 100 times a second, so a read can find it empty. The last distance stands in
+    for one such update: the bump and its deceleration must not vanish for a moment.
+    """
+    last, self.stock_bump_dist = self.stock_bump_dist, 0.0
+    try:
+      with open(STOCK_BUMP_FILE) as f:
+        text = f.read().strip()
+      if not text:
+        return last
+      self.stock_bump_dist = float(text)
+    except (OSError, ValueError):
+      pass
+    return self.stock_bump_dist
+
   def update_navi(self, remote_ip, sm, pm, vturn_speed, coords, distances, route_speed, gps_service, *, navi_sample=None):
 
     self.debugText = ""
@@ -1788,6 +1807,7 @@ class CarrotServ:
       final_xSpdDist = 0
       final_xSpdType = -1
     # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+    sdi_type = final_xSpdType  # names sdi_speed below; a bump may take over the published event
 
     ### TBT 속도제어
     category, category_valid, category_time = self.signal_road_category
@@ -1817,13 +1837,7 @@ class CarrotServ:
 
     # ▼▼▼ [2/3] RAM 디스크에서 방지턱 거리 읽어와서 속도 계산 ▼▼▼
     if getattr(self, 'vehicleNaviCanControl', False) and self.autoNaviSpeedCtrlMode >= 2:
-      bump_dist = 0.0
-      try:
-        with open("/dev/shm/speed_bump_dist") as f:
-          bump_dist = float(f.read().strip())
-      except Exception:
-        pass
-
+      bump_dist = self._stock_bump_distance()
       if bump_dist > 0:
         bump_offset = 30.0 + v_ego * 2.2
         fake_bump_dist = max(0.0, bump_dist - bump_offset)
@@ -1836,10 +1850,13 @@ class CarrotServ:
                                                           target_bump_speed,
                                                           self.autoNaviSpeedBumpTime,
                                                           bump_decel_rate)
-        self.active_carrot = 5
-        final_xSpdType = 22
-        final_xSpdLimit = target_bump_speed
-        final_xSpdDist = fake_bump_dist
+        # The stock navigation announces a bump up to 2 km ahead: a camera before it stays the published event, and
+        # so does a section the car is in (4).
+        if sdi_type < 0 or (sdi_type != 4 and bump_dist < final_xSpdDist):
+          self.active_carrot = 5
+          final_xSpdType = 22
+          final_xSpdLimit = target_bump_speed
+          final_xSpdDist = fake_bump_dist
 
     atc_mode = self._atc_mode()
     if atc_mode not in [2, 3]:
@@ -1991,13 +2008,13 @@ class CarrotServ:
         "HDA"
         if hda_active
         else "bump"
-        if final_xSpdType == 22
+        if sdi_type == 22
         else "section"
-        if final_xSpdType == 4
+        if sdi_type == 4
         else "police"
-        if final_xSpdType == 100
+        if sdi_type == 100
         else "waze"
-        if final_xSpdType == 101
+        if sdi_type == 101
         else "CAM",
       ),
       (vehicle_bump_speed, "bump"),
