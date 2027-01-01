@@ -307,6 +307,8 @@ Kia PV5는 순정 내비의 같은 단속 상태·제한속도가 계속 수신�
 
 관련 설정은 `AutoNaviSpeedBumpTime`, `AutoNaviSpeedBumpSpeed`, `AutoNaviSpeedBumpEndDistance`입니다. 방지턱 감속은 `AutoNaviSpeedCtrlMode >= 2`이고, 내비가 방지턱 종류와 거리를 제공하며, 코드가 고속도로가 아닌 도로 범주로 판단할 때 사용합니다. 차량 순정 내비 CAN 방지턱은 `VehicleNaviCanControl`의 경로 조건도 만족해야 합니다. 감속 중지 요청(`VehicleNaviDecelCancel` + `VehicleNaviDecelCancelBump`)을 켜면 방지턱으로 감속하는 동안 `+`나 악셀톡으로 가장 가까운 방지턱의 감속을 중지할 수 있습니다.
 
+차량 순정 내비는 방지턱을 최대 2km 앞에서 알려 줍니다. 그보다 가까운 카메라가 있으면 화면의 카메라 표시와 거리는 그대로 두고, 카메라를 지나거나 방지턱이 더 가까울 때 방지턱으로 바꿉니다. 구간단속 중에는 구간단속 표시를 유지합니다. 속도 패널의 감속 이유(`CAM`, `BUMP` 등)는 실제로 속도를 낮추는 항목의 이름입니다.
+
 ### `AutoNaviSpeedBumpSpeed`
 
 방지턱의 목표 통과 속도입니다. 저장값을 km/h로 그대로 사용합니다.

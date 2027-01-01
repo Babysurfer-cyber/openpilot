@@ -70,6 +70,12 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2027-01-01: Owner request: a slowdown is named after what lowers the speed. The stock
+  navigation announces a bump up to 2 km ahead; a camera before it (or a section the car is in)
+  stays the event carrotMan publishes (xSpdType, xSpdDist, xSpdLimit, activeCarrot), and a
+  camera slowdown is never called "bump" (carrot_serv.py). The speeds of cameras and bumps are
+  unchanged. Auto Mode therefore sees the stock camera (HDA, xSpdType 1) behind which a bump
+  lies and matches the set speed before the camera, as it does without a bump.
 - 2026-12-31: Owner request: the gap in the lower left speed panel is four squares in two
   rows, the right column half a step higher, on both driving screens (the owner's own
   sketch, instead of the bars and of a car icon). They light up from the lower left, one

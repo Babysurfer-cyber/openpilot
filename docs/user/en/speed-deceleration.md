@@ -265,6 +265,8 @@ For `-1`, a non-negative offset selects limit + offset; a negative offset select
 
 Speed-bump control uses `AutoNaviSpeedBumpTime`, `AutoNaviSpeedBumpSpeed`, and `AutoNaviSpeedBumpEndDistance`. It requires `AutoNaviSpeedCtrlMode >= 2`, a bump event and distance, and a road category that the code does not treat as highway. A stock-navigation CAN bump must also satisfy the route condition selected by `VehicleNaviCanControl`. With the deceleration cancel request on (`VehicleNaviDecelCancel` + `VehicleNaviDecelCancelBump`), `+` or a gas tap during a bump deceleration cancels the nearest bump.
 
+Stock navigation announces a bump up to 2 km ahead. A camera before it keeps its place and distance on the screen; the bump takes over once the camera is passed or when the bump is nearer. A speed section stays shown while the car is in it. The slowdown reason in the speed panel (`CAM`, `BUMP`, ...) names the item that actually lowers the speed.
+
 ### `AutoNaviSpeedBumpSpeed`
 
 This is the crossing target in km/h. Raise it to cross faster and lower it to cross more slowly. Vehicle height, suspension, and bump shape matter; an unrecognized bump is unaffected.
