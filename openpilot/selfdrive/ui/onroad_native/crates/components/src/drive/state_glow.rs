@@ -1,13 +1,14 @@
 //! C3 가장자리 빛. 위는 조향, 아래는 크루즈이고 켜져 있는 동안 당근색으로 빛난다.
-//! 이 브랜치의 화면에서는 아래 빛이 감속도 보여준다. 세게 줄일수록 가운데부터 붉어지고, 가장 셀 때는 깜빡인다.
+//! 이 브랜치의 화면에서는 아래 빛이 감속도 보여준다. 세게 줄일수록 붉은빛이 가운데에서 양끝으로 나아가고,
+//! 가장 셀 때는 깜빡인다.
 
 use core::f32::consts::PI;
 
-use scene::{Painter, Point};
+use scene::{Painter, Point, Ribbon};
 
 use crate::state::{DriveState, cruise_state, steer_state};
 use crate::tokens::{color, motion, state_glow};
-use crate::{Phase, Shown, Ui, ease_out, lerp};
+use crate::{Phase, Shown, Ui, ease_out};
 
 /// 당근색과 아이보리의 밝기를 따로 따라가게 해 상태가 바뀔 때 섞이며 넘어간다.
 #[derive(Clone, Copy, Debug, Default)]
@@ -92,6 +93,53 @@ impl Brake {
     }
 }
 
+/// 가운데에서 양끝으로 나아가는 붉은빛. 자리는 가운데 0, 화면 끝 1 이다.
+#[derive(Clone, Copy, Debug)]
+struct Red {
+    /// 붉은빛이 닿은 자리. 끝까지 진해지도록 1 을 넘어간다
+    front: f32,
+    light: f32,
+}
+
+impl Red {
+    /// 앞머리가 옅어지는 폭
+    const SOFT: f32 = 0.35;
+    /// 띠를 나누는 자리. 앞머리와 위로 사라지는 빛이 매끄럽게 보일 만큼이다
+    const ROWS: usize = 65;
+    const COLUMNS: [f32; 9] = [0.0, 0.3, 0.5, 0.65, 0.76, 0.84, 0.9, 0.95, 1.0];
+
+    fn new(heat: Heat) -> Self {
+        Self { front: heat.share * (1.0 + Self::SOFT), light: heat.light }
+    }
+
+    /// 그 자리에 붉은빛이 찬 정도.
+    fn at(&self, across: f32) -> f32 {
+        let k = ((self.front - across) / Self::SOFT).clamp(0.0, 1.0);
+        k * k * (3.0 - 2.0 * k)
+    }
+
+    /// 아래 끝에서 `up`만큼 떨어진 곳의 진하기. 켜져 있던 빛을 덮도록 조금 더 진하다.
+    fn rise(up: f32) -> f32 {
+        let t = state_glow::C3;
+        let fall = |reach: f32| (1.0 - (up / reach).powi(2)).max(0.0).powi(2);
+        1.0 - (1.0 - t.rim_alpha * 1.15 * fall(t.rim_y * 1.15)) * (1.0 - t.wide_alpha * 1.2 * fall(t.wide_y))
+    }
+
+    fn draw(self, ui: &Ui<'_>, y: f32, p: &mut Painter<'_>) {
+        let (high, half) = (state_glow::C3.wide_y, ui.width() / 2.0);
+        let rows: [[Point; 2]; Self::ROWS] = core::array::from_fn(|i| {
+            let x = ui.width() * i as f32 / (Self::ROWS - 1) as f32;
+            [Point::new(x, y - high), Point::new(x, y)]
+        });
+        let rise = Self::COLUMNS.map(|u| Self::rise((1.0 - u) * high) * self.light);
+        let ribbon = Ribbon::new(&rows).columns(&Self::COLUMNS).sides(false, false).ends(false, false);
+        p.ribbon(ribbon, |at| {
+            let across = (at.point.x - half).abs() / half;
+            color::status::DANGER.alpha(self.at(across) * rise[at.column])
+        });
+    }
+}
+
 #[derive(Debug, Default)]
 struct EdgeGlow {
     levels: Levels,
@@ -111,17 +159,13 @@ impl EdgeGlow {
         };
         let levels = [(t.on, self.levels.on), (t.override_, self.levels.taken_over * t.override_strength)];
         for (color, level) in levels.into_iter().filter(|(_, level)| *level >= 0.01) {
-            let (color, level) =
-                (color.mix(color::status::DANGER, heat.share * heat.share), level * heat.light);
+            let level = level * heat.light;
             p.glow(center, width * t.wide_x * wide, t.wide_y, color, t.wide_alpha * level);
             p.glow(center, width * t.rim_x * wide, t.rim_y, color, t.rim_alpha * level);
         }
         if heat.share > 0.0 {
-            // 가운데에서 번져 나가며 덮으므로 양끝으로 갈수록 켜져 있던 색으로 이어진다.
-            let (red, level) = (color::status::DANGER, ease_out(heat.share) * heat.light);
-            let spread = width * lerp(0.35, 1.0, heat.share);
-            p.glow(center, spread * t.wide_x, t.wide_y, red, t.wide_alpha * level);
-            p.glow(center, spread * t.rim_x, t.rim_y, red, t.rim_alpha * level);
+            // 아직 닿지 않은 양쪽에는 켜져 있던 색이 그대로 남는다.
+            Red::new(heat).draw(ui, y, p);
         }
         self.draw_flow(ui, center, shown, p);
     }
@@ -193,6 +237,20 @@ mod tests {
             steps.is_sorted_by(|a, b| a < b) && steps[0] > 0.0 && steps[3] < 1.0 && steps[4] == 1.0,
             "{steps:?}"
         );
+    }
+
+    #[test]
+    fn red_advances_from_the_middle_to_the_edges() {
+        let red = |decel, across| Red::new(Brake::default().follow(0.0, decel, false)).at(across);
+        // 약하게 줄이면 가운데에만 있고, 셀수록 밖으로 나아가 가장 셀 때 양끝까지 찬다.
+        assert!(red(1.0, 0.0) > 0.7 && red(1.0, 0.35) == 0.0);
+        assert!(red(2.0, 0.3) == 1.0 && red(2.0, 0.8) == 0.0);
+        assert!(red(2.8, 0.6) == 1.0 && red(2.8, 1.0) < 0.3);
+        assert_eq!(red(3.5, 1.0), 1.0);
+        for across in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let steps = [0.3, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5].map(|decel| red(decel, across));
+            assert!(steps.is_sorted() && steps[0] == 0.0, "{across}: {steps:?}");
+        }
     }
 
     #[test]
