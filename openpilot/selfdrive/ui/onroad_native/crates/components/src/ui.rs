@@ -102,6 +102,13 @@ impl<'a> Ui<'a> {
         Self { language, ..self }
     }
 
+    /// 길과 설정속도, 차간, 화면 아래 빛의 색을 정하는 상태. 핸들을 잡아도 크루즈는 그대로 달리므로, 이 브랜치의
+    /// 화면에서는 페달을 밟을 때만 운전자가 개입한 것으로 본다. 핸들을 잡은 것은 화면 위의 빛이 보여준다.
+    pub(crate) fn cruise_drive(&self, state: DriveState) -> DriveState {
+        let steered = self.now.hud.as_ref().is_some_and(|hud| !hud.cruise.pedal);
+        if steered && state == DriveState::Override { DriveState::Engaged } else { state }
+    }
+
     pub fn is_c3(&self) -> bool {
         self.device == Device::C3
     }

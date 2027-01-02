@@ -136,6 +136,15 @@ class TestSoundd:
         assert sound.getframerate() == 48000
         assert abs(sound.getnframes() / sound.getframerate() - duration) < 0.001
 
+  def test_torque_tap_stays_where_the_speaker_is_loud(self):
+    with wave.open(os.path.join(BASEDIR, 'openpilot/selfdrive/assets/sounds_eng/torque_tap.wav'), 'rb') as wavefile:
+      rate = wavefile.getframerate()
+      samples = np.frombuffer(wavefile.readframes(wavefile.getnframes()), dtype=np.int16) / 2**15
+    power = np.abs(np.fft.rfft(samples)) ** 2
+    assert power[np.fft.rfftfreq(len(samples), 1 / rate) >= 600].sum() > 0.95 * power.sum()
+    first, second = samples[:len(samples) // 2], samples[len(samples) // 2:]
+    assert min(np.abs(first).max(), np.abs(second).max()) > 0.7
+
   def test_ready_chime_plays_once_and_warning_interrupts_it(self):
     soundd = Soundd.__new__(Soundd)
     soundd.current_alert = AudibleAlert.none

@@ -21,7 +21,7 @@ from openpilot.selfdrive.ui.carrot_hud import traffic_event_hud as te
 from openpilot.selfdrive.ui.carrot_hud.atc_icon import blinker_pulse
 from openpilot.selfdrive.ui.carrot_param_cache import BorderParamSnapshot, TimedSnapshotCache, read_border_params
 from openpilot.selfdrive.ui.onroad import desire_draw
-from openpilot.selfdrive.ui.onroad.border_hud import BorderBarFilter, border_lamps, corner_texts
+from openpilot.selfdrive.ui.onroad.border_hud import DECEL_BAR_FULL, BorderBarFilter, border_lamps, corner_texts
 from openpilot.selfdrive.ui.onroad.exp_button import experimental_icon_shown
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, KM_TO_MILE
 from openpilot.selfdrive.ui.onroad.second_lead import second_lead_slows
@@ -280,6 +280,7 @@ class NativeHud:
     held = bool(car_state.leftBlinker), bool(car_state.rightBlinker)
     bars = self._bars.update(float(car_state.aEgo), float(car_state.steeringAngleDeg), float(SCREEN_W))
     return {"lamps": [2 if on else 1 if waiting else 0 for on, waiting in zip(lit, held, strict=True)],
-            "decel": bars.decel_width if bars.decel_x is not None else 0,
+            # Deceleration in m/s2, smoothed like the bar of the current screen: the light at the bottom turns red.
+            "decel": round(bars.decel_width * DECEL_BAR_FULL / SCREEN_W, 2) if bars.decel_x is not None else 0,
             # The bottom corners stay empty.
             "corners": [*corner_texts(sm, self._border_params.refresh(now)), "", ""]}

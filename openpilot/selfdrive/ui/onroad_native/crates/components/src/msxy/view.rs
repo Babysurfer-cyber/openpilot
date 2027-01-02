@@ -64,16 +64,7 @@ fn draw_chevrons(p: &mut Painter<'_>, at: Point, side: f32, dx: i32, waits: bool
 /// 가장자리. 깜빡이 상자는 실제 등과 같이 켜지고 꺼진다. `onroad/augmented_road_view.py` `_draw_border_carrot`
 pub(super) fn draw_border(ui: &Ui<'_>, hud: &Hud, p: &mut Painter<'_>) {
     const TALL: f32 = 200.0;
-    /// 감속 막대의 굵기
-    const THICK: f32 = 14.0;
     let (width, height) = (ui.width(), ui.height());
-    let k = width / crate::size(ui.device).0;
-    if hud.decel > 0.0 {
-        let wide = hud.decel * k;
-        p.glow(Point::new(width / 2.0, height), wide * 0.6, 60.0, RED, 0.30);
-        let bar = Rect::new((width - wide) / 2.0, height - THICK, wide, THICK);
-        p.fill_rounded(bar, THICK / 2.0, RED);
-    }
     for (x, lamp) in [(0.0, hud.lamps[0]), (width - EDGE, hud.lamps[1])] {
         let rect = Rect::new(x, (height - TALL) / 2.0, EDGE, TALL);
         match lamp {

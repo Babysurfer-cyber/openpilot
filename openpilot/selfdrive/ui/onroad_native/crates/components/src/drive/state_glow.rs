@@ -1,12 +1,13 @@
 //! C3 가장자리 빛. 위는 조향, 아래는 크루즈이고 켜져 있는 동안 당근색으로 빛난다.
+//! 이 브랜치의 화면에서는 아래 빛이 감속도 보여준다. 세게 줄일수록 가운데부터 붉어지고, 가장 셀 때는 깜빡인다.
 
 use core::f32::consts::PI;
 
 use scene::{Painter, Point};
 
 use crate::state::{DriveState, cruise_state, steer_state};
-use crate::tokens::{motion, state_glow};
-use crate::{Phase, Shown, Ui, ease_out};
+use crate::tokens::{color, motion, state_glow};
+use crate::{Phase, Shown, Ui, ease_out, lerp};
 
 /// 당근색과 아이보리의 밝기를 따로 따라가게 해 상태가 바뀔 때 섞이며 넘어간다.
 #[derive(Clone, Copy, Debug, Default)]
@@ -42,6 +43,55 @@ fn approach(value: f32, goal: f32, dt: f32) -> f32 {
     value + (goal - value) * (1.0 - (-dt.max(0.0) / pace).exp())
 }
 
+/// 감속에 따라 드는 붉은빛.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Heat {
+    /// 붉은 정도 0 ~ 1
+    share: f32,
+    /// 빛 전체의 밝기. 깜빡이며 어두운 동안만 1 보다 작다
+    light: f32,
+}
+
+impl Heat {
+    const NONE: Self = Self { share: 0.0, light: 1.0 };
+}
+
+/// 감속도에서 [`Heat`]를 정한다.
+#[derive(Debug, Default)]
+struct Brake {
+    /// 깜빡이기 시작한 시각
+    hard_since: Option<f64>,
+}
+
+impl Brake {
+    /// 이보다 약하면 발을 뗀 정도라 색을 바꾸지 않는다(m/s²)
+    const FROM: f32 = 0.3;
+    /// 다 붉어지고 깜빡이기 시작하는 감속도. 크루즈는 4.0 까지 요구한다
+    const FULL: f32 = 3.5;
+    /// 깜빡임을 멈추는 감속도
+    const RELEASE: f32 = 3.0;
+    /// 1초에 깜빡이는 횟수. 차의 급제동 경고등과 같다
+    const BLINK: f64 = 4.0;
+    /// 깜빡이며 어두운 동안 남는 밝기
+    const DARK: f32 = 0.12;
+
+    fn follow(&mut self, time: f64, decel: f32, calm: bool) -> Heat {
+        let hard = decel >= if self.hard_since.is_some() { Self::RELEASE } else { Self::FULL };
+        self.hard_since = hard.then(|| self.hard_since.filter(|since| *since <= time).unwrap_or(time));
+        let dark = self
+            .hard_since
+            .is_some_and(|since| !calm && ((time - since) * Self::BLINK + 0.01).fract() > 0.55);
+        Heat {
+            share: if hard {
+                1.0
+            } else {
+                ((decel - Self::FROM) / (Self::FULL - Self::FROM)).clamp(0.0, 1.0)
+            },
+            light: if dark { Self::DARK } else { 1.0 },
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct EdgeGlow {
     levels: Levels,
@@ -49,7 +99,7 @@ struct EdgeGlow {
 }
 
 impl EdgeGlow {
-    fn draw(&mut self, ui: &Ui<'_>, y: f32, state: DriveState, p: &mut Painter<'_>) {
+    fn draw(&mut self, ui: &Ui<'_>, y: f32, state: DriveState, heat: Heat, p: &mut Painter<'_>) {
         let t = state_glow::C3;
         self.levels.follow(ui.time, state);
         let shown = self.phase.follow(ui, state != DriveState::Off);
@@ -61,8 +111,17 @@ impl EdgeGlow {
         };
         let levels = [(t.on, self.levels.on), (t.override_, self.levels.taken_over * t.override_strength)];
         for (color, level) in levels.into_iter().filter(|(_, level)| *level >= 0.01) {
+            let (color, level) =
+                (color.mix(color::status::DANGER, heat.share * heat.share), level * heat.light);
             p.glow(center, width * t.wide_x * wide, t.wide_y, color, t.wide_alpha * level);
             p.glow(center, width * t.rim_x * wide, t.rim_y, color, t.rim_alpha * level);
+        }
+        if heat.share > 0.0 {
+            // 가운데에서 번져 나가며 덮으므로 양끝으로 갈수록 켜져 있던 색으로 이어진다.
+            let (red, level) = (color::status::DANGER, ease_out(heat.share) * heat.light);
+            let spread = width * lerp(0.35, 1.0, heat.share);
+            p.glow(center, spread * t.wide_x, t.wide_y, red, t.wide_alpha * level);
+            p.glow(center, spread * t.rim_x, t.rim_y, red, t.rim_alpha * level);
         }
         self.draw_flow(ui, center, shown, p);
     }
@@ -90,12 +149,15 @@ impl EdgeGlow {
 pub struct StateGlow {
     steer: EdgeGlow,
     cruise: EdgeGlow,
+    brake: Brake,
 }
 
 impl StateGlow {
     pub fn draw(&mut self, ui: &Ui<'_>, p: &mut Painter<'_>) {
-        self.steer.draw(ui, 0.0, steer_state(ui.now), p);
-        self.cruise.draw(ui, ui.height(), cruise_state(ui.now), p);
+        self.steer.draw(ui, 0.0, steer_state(ui.now), Heat::NONE, p);
+        let decel = ui.now.hud.as_ref().map_or(0.0, |hud| hud.decel);
+        let heat = self.brake.follow(ui.time, decel, ui.calm);
+        self.cruise.draw(ui, ui.height(), ui.cruise_drive(cruise_state(ui.now)), heat, p);
     }
 }
 
@@ -120,5 +182,38 @@ mod tests {
         levels.follow(0.0, DriveState::Engaged);
         levels.follow(3.0, DriveState::Off);
         assert_eq!((levels.on, levels.lit), (0.0, DriveState::Off));
+    }
+
+    #[test]
+    fn harder_braking_reddens_more() {
+        let share = |decel| Brake::default().follow(0.0, decel, false).share;
+        assert_eq!([0.0, 0.3].map(share), [0.0; 2]);
+        let steps = [0.6, 1.0, 2.0, 3.0, 3.5].map(share);
+        assert!(
+            steps.is_sorted_by(|a, b| a < b) && steps[0] > 0.0 && steps[3] < 1.0 && steps[4] == 1.0,
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn only_the_hardest_braking_blinks() {
+        // 20 Hz 로 그린 한 줄. 밝으면 `#`
+        let mut brake = Brake::default();
+        let mut row = |from: u32, decel, calm| {
+            (from..from + 10)
+                .map(|i| brake.follow(f64::from(i) * 0.05, decel, calm))
+                .map(|heat| if heat.light < 1.0 { '.' } else { '#' })
+                .collect::<String>()
+        };
+        assert_eq!(row(0, 3.4, false), "##########");
+        assert_eq!(row(10, 3.6, false), "###..###..");
+        // 한 번 깜빡이면 조금 약해져도 이어지고, 그보다 약해지면 그친다.
+        assert_eq!(row(20, 3.1, false), "###..###..");
+        assert_eq!(row(30, 2.9, false), "##########");
+        assert_eq!(row(40, 3.1, false), "##########");
+        // 화면을 덮는 경고가 떠 있으면 깜빡이지 않는다.
+        assert_eq!(row(50, 3.9, true), "##########");
+        // 시각이 되돌아가도 다시 센다.
+        assert_eq!(row(7, 3.9, false), "###..###..");
     }
 }
