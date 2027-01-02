@@ -14,7 +14,8 @@ CRUISE_PATH = Path(__file__).resolve().parents[2] / "car" / "cruise.py"
 
 
 HELPER_METHODS = ("_update_auto_mode_target", "_hda_camera_decel_complete",
-                  "_auto_camera_log", "_update_auto_camera_hold_reason", "_auto_pure_source")
+                  "_auto_camera_log", "_update_auto_camera_hold_reason", "_auto_pure_source",
+                  "_auto_on_ramp")
 
 
 class CloudlogRecorder:

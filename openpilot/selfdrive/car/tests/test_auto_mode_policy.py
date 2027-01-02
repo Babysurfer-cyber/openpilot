@@ -1389,3 +1389,99 @@ def test_limit_display_does_not_depend_on_the_auto_mode_option():
   display = (hyundai / 'speed_limit_display.py').read_text(encoding='utf-8')
   assert 'snap.display_limit = float(cs.speedLimitDisplay)' in ui
   assert all('AutoModeOption' not in text for text in (ui, carstate, display))
+
+
+# --- AutoModeOption 4: every road limit from 4A3, and nothing changes on an IC/JC ramp ---
+
+class Road:
+  """Auto Mode with option 4 on a 100 km/h motorway at set speed 110; the 4BE limit is a wrong one all the time."""
+
+  def __init__(self, drive, option=4, speed=110.):
+    self.drive, self.helper, self.state, self.now = drive, drive.helper, drive.state, 1.
+    set_option(drive, option)
+    configure(drive, speed=speed, pure=100., mixed=30., prior=100.)
+    assert self.on(1, 100., 1.) == speed
+
+  def on(self, link_class, limit, seconds):
+    """Drive on a road of this class and 4A3 limit; returns the set speed."""
+    self.state.navLinkClass, self.state.navSpeedLimit = link_class, limit
+    for _ in range(round(seconds * 100)):
+      self.now += .01
+      speed = step(self.drive, self.now)
+    return speed
+
+  def press(self, button='accelCruise'):
+    self.now += .02
+    return tap(self.drive, self.now, button)
+
+
+@pytest.mark.parametrize('link_class', (2, 3))
+def test_option_4_leaves_the_set_speed_on_a_ramp_to_the_next_motorway(auto_drive, link_class):
+  road = Road(auto_drive)
+  assert road.on(link_class, 40., 5.) == 110.
+  assert road.on(1, 100., 5.) == 110.
+  assert road.on(1, 80., 1.) == 95.  # a limit change on the motorway: the rule of the other options
+
+
+@pytest.mark.parametrize(('link_class', 'before', 'limit', 'after'), ((1, 110., 80., 95.), (0, 60., 100., 110.)))
+def test_option_4_follows_the_limit_of_the_road_after_the_ramp(auto_drive, link_class, before, limit, after):
+  road = Road(auto_drive, speed=before)
+  road.on(link_class, 0. if link_class == 0 else 100., 2.)  # also where the last known limit was the same 100
+  assert road.on(2, 40., 5.) == before
+  assert road.on(1, limit, .02) == after
+  assert road.on(1, limit, 3.) == after
+
+
+@pytest.mark.parametrize(('option', 'expected'), ((2, 75.), (4, 110.)))
+def test_a_road_without_a_limit_after_the_ramp_keeps_the_set_speed(auto_drive, option, expected):
+  # Also right at the end of the ramp, where a known limit is otherwise remembered for a second.
+  road = Road(auto_drive, option)
+  assert road.on(2, 40., 5.) == expected
+  assert road.on(0, 0., .02) == expected
+  assert road.on(0, 0., 5.) == expected
+
+
+def test_option_4_keeps_a_speed_chosen_on_the_ramp_until_the_next_limit(auto_drive):
+  road = Road(auto_drive, speed=90.)
+  offset = road.helper.auto_speed_offset
+  road.on(2, 40., 3.)
+  assert road.press('decelCruise') == 89. and road.helper.auto_speed_offset == offset
+  assert road.on(2, 40., 3.) == 89. and road.on(0, 0., 3.) == 89.
+  assert road.on(1, 100., .1) == 110.  # the same limit as before the ramp, but the press was no answer to it
+
+
+def test_option_4_engaged_on_the_ramp_waits_for_the_next_road(auto_drive):
+  road = Road(auto_drive, speed=60.)
+  road.helper._reset_auto_mode_session()
+  assert road.on(2, 40., 3.) == 60.
+  assert road.on(1, 100., .1) == 110.
+
+
+def test_option_4_camera_on_the_ramp_changes_nothing(auto_drive):
+  # Set speed 90 on a 100 road: the speed the driver keeps there; a camera passed on the ramp must not resync it.
+  road = Road(auto_drive, speed=90.)
+  road.on(2, 40., 1.)
+  road.state.mapSource = 2
+  assert road.on(2, 40., 3.) == 90.
+  road.state.mapSource = 0
+  assert road.on(2, 40., 3.) == 90.
+  assert road.on(1, 100., 3.) == 90.
+
+
+def test_option_4_ignores_the_mixed_limit_on_an_unclassified_road(auto_drive):
+  # The stock navigation announces 30-60 for a few seconds (4BE); options 1 and 3 lower the set speed for good.
+  for option, expected in ((1, 60.), (2, 70.), (4, 70.)):
+    road = Road(auto_drive, option, speed=70.)
+    road.helper.auto_source_high = False
+    road.on(0, 0., 2.)
+    road.state.speedLimit = 50.
+    road.on(0, 0., 3.)
+    road.state.speedLimit = 0.
+    assert road.on(0, 0., 3.) == expected
+
+
+def test_option_4_does_not_return_from_congestion_on_a_ramp(auto_drive):
+  road = Road(auto_drive)
+  assert road.helper._route_clear_target(road.state) == 110.
+  road.state.navLinkClass = 2
+  assert road.helper._route_clear_target(road.state) is None

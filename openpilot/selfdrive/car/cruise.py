@@ -290,6 +290,7 @@ class VCruiseCarrot:
     self.auto_speed_offset = 10.0
     self._auto_mode_active_last = False
     self.auto_mode_option = 1  # AutoModeOption: mode-5 road limit source, see _auto_pure_source
+    self._auto_from_motorway = False  # the last road that was no IC/JC ramp was a motorway (option 4)
     self._reset_auto_mode_session()
 
     self._atc_toggle_enabled = self.params.get_bool("AutoTurnControlEnabled")
@@ -1215,14 +1216,19 @@ class VCruiseCarrot:
 
     AutoModeOption 1 (as before): 4A3 on the mainline, the mixed limit on IC/JC and the driver's reference
     (auto_source_high) on unclassified roads. 2: 4A3 on every road. 3: as 1, but IC/JC use 4A3 too.
+    4: as 2, but nothing changes on an IC/JC ramp (_auto_on_ramp).
     The on-screen LIMIT does not depend on this: it shows the carstate limit mixed from 4A3 and 4BE.
     """
     option = getattr(self, "auto_mode_option", 1)
-    if option == 2 or link_class == 1 or (option == 3 and link_class in (2, 3)):
+    if option in (2, 4) or link_class == 1 or (option == 3 and link_class in (2, 3)):
       return True
     if link_class in (2, 3):
       return False
     return self.auto_source_high
+
+  def _auto_on_ramp(self, CS):
+    """AutoModeOption 4: on an IC/JC ramp Auto Mode leaves the set speed alone."""
+    return getattr(self, "auto_mode_option", 1) == 4 and CS.navLinkClass in (2, 3)
 
   def _route_clear_target(self, CS):
     """Fresh posted limit + saved mode-5 offset, only when return is safe.
@@ -1235,7 +1241,7 @@ class VCruiseCarrot:
         or CS.gasPressed or self.carrot_cruise_active or self.camera_pending
         or self.auto_sync_speed is not None
         or self._carrot_restore_deferred_target is not None
-        or CS.mapSource == 2
+        or CS.mapSource == 2 or self._auto_on_ramp(CS)
         or (getattr(CS, "navSectionValid", False) and getattr(CS, "navSectionActive", False))
         or (CS.navTollExist == 1 and CS.navLinkClass == 1)):
       return None
@@ -1482,9 +1488,10 @@ class VCruiseCarrot:
     # For unknown road classes, retain the driver's reference rather than
     # reclassifying the road from this function's own output. A right lane
     # change alone is not proof that the vehicle has taken an exit.
-    # AutoModeOption 2 (every road) and 3 (IC/JC too) take the limit from 4A3:
+    # AutoModeOption 2 and 4 (every road) and 3 (IC/JC too) take the limit from 4A3:
     # without a 4A3 limit the set speed is left alone rather than taken from 4BE.
     use_pure = bool(self._auto_pure_source(CS.navLinkClass))
+    on_ramp = self._auto_on_ramp(CS)
     target_raw_limit = (speed_limit_pure if use_pure else
                         self._auto_road_limit(CS.speedLimit) if getattr(CS, 'speedLimitDataValid', False) else 0.0)
 
@@ -1552,7 +1559,7 @@ class VCruiseCarrot:
       # unconfirmed section exit to infer a fixed-camera pass.
       if (use_pure and observed_pure_limit > 0
           and not getattr(self, "auto_camera_section_seen", False)
-          and not camera_was_overridden and not manual_speed_change):
+          and not camera_was_overridden and not manual_speed_change and not on_ramp):
         self.auto_mode_needs_sync = True
         self._add_log(f"Auto 4A3 fixed camera cleared: resync {observed_pure_limit:g} km/h")
       # Keep the pending marker across zero/unknown 4A3 speed values;
@@ -1561,6 +1568,20 @@ class VCruiseCarrot:
         self.auto_camera_seen = False
         self.auto_camera_section_seen = False
         self.auto_camera_hold_reason = None
+
+    if not on_ramp:
+      self._auto_from_motorway = CS.navLinkClass == 1
+    else:
+      # AutoModeOption 4: no limit for the rules below, so the set speed stays; the ramp's limit is not
+      # remembered for the road after it either.
+      target_raw_limit = 0.0
+      self.memorized_nav_limit = 0
+      self.nav_limit_timer = 0
+      if self.auto_baseline_pending or not self._auto_from_motorway:
+        # Between two motorways with the same limit the set speed stays as it was. After an ordinary road, or a
+        # press on the ramp, the next 4A3 limit is a new one even if it equals the last known one.
+        self.auto_prev_limit = 0
+        self.auto_baseline_pending = False
 
     if self.auto_baseline_pending and target_raw_limit > 0:
       self.auto_prev_limit = target_raw_limit

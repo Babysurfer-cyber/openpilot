@@ -76,6 +76,11 @@
   driving screens, one chime, 5 s, then 30 s without a question). It never lowers the set speed, so
   the range is 0 to 120. Auto Mode's own speed changes stay as before, without a question; an
   approved speed is not saved as its offset and stays until the road limit changes.
+- 2027-01-02: Owner request: `AutoModeOption` 4 takes the limit from 4A3 only, as option 2, and Auto
+  Mode leaves the set speed alone on exits (IC/JC, `navLinkClass` 2 and 3). After the ramp the next 4A3
+  limit counts again; on a road without one the set speed stays as it was before the ramp. Curve, turn,
+  camera and lead slowdowns and the congestion caps are not part of this option. Options 1 to 3 and the
+  default 1 are unchanged.
 - 2027-01-01: Owner request: a slowdown is named after what lowers the speed. The stock
   navigation announces a bump up to 2 km ahead; a camera before it (or a section the car is in)
   stays the event carrotMan publishes (xSpdType, xSpdDist, xSpdLimit, activeCarrot), and a

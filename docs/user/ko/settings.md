@@ -549,7 +549,7 @@ wip 메뉴의 항목은 시험 중인 기능입니다. 모두 기본값으로 �
 |  | `VehicleNaviRouteCurveTime` | 순정내비 곡선 목표속도 도달시간 | 2 | 0~10 (±1) |
 |  | `VehicleNaviRouteCurveReserve` | 순정내비 곡선 감속 반응 보정 | 0 | 0~1 (±1) |
 |  | `VehicleNaviAtcReserve` | 순정내비 ATC 감속 반응 보정 | 0 | 0~1 (±1) |
-|  | `AutoModeOption` | 오토모드 설정 | 1 | 1~3 (±1) |
+|  | `AutoModeOption` | 오토모드 설정 | 1 | 1~4 (±1) |
 |  | `LowSpeedNoseIn` | 저속 코 들이밀기 감지 | 1 | 0~3 (±1) |
 |  | `SlowObjectAhead` | 내 차로의 느린 물체 감지 | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | 전방 예측 가속 억제 | 0 | 0~3 (±1) |
