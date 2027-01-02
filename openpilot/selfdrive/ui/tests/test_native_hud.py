@@ -157,6 +157,18 @@ def test_lamps_mirror_the_vehicle(hud, monkeypatch):
   assert hud.make()._border(Messages(dead=('carState',), carState=state), 0.0) == {}
 
 
+def test_deceleration_goes_out_in_metres_per_second_squared(hud, monkeypatch):
+  monkeypatch.setattr(hud.module, 'border_lamps', lambda state, valid, pulse: (False, False))
+  monkeypatch.setattr(hud.module, 'corner_texts', lambda sm, params: ('', ''))
+
+  def decel(a_ego):
+    native = hud.make()
+    state = NS(leftBlinker=False, rightBlinker=False, aEgo=a_ego, steeringAngleDeg=0.0)
+    return [native._border(Messages(carState=state), 0.0)['decel'] for _ in range(12)][-1]
+  assert decel(-2.0) == pytest.approx(2.0, abs=0.01) and decel(-3.5) == pytest.approx(3.5, abs=0.01)
+  assert decel(1.5) == 0 and decel(0.0) == 0
+
+
 def test_every_key_is_known_to_the_reader(hud):
   source = (UI_DIR / 'native_hud.py').read_text(encoding='utf-8')
   # Keys are the strings before a colon and the ones assigned with ["..."].

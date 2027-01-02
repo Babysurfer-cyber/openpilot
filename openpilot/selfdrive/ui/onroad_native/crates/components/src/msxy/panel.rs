@@ -92,7 +92,7 @@ impl Gap {
     }
 
     fn draw(&mut self, ui: &Ui<'_>, hud: &Hud, at: Point, p: &mut Painter<'_>) {
-        let (gap, color) = (hud.gap, ui.cruise_drive().color());
+        let (gap, color) = (hud.gap, ui.cruise_drive(ui.drive).color());
         let k = lerp(1.0, POP, self.changed.follow(ui, (gap > 0).then_some(gap)));
         for (i, level) in (0..).zip(&mut self.levels) {
             let (cell, lit) = (Self::cell(at, i, k), level.follow(ui, i < gap).k);
@@ -113,7 +113,8 @@ fn draw_set_speed(ui: &Ui<'_>, hud: &Hud, x: f32, y: f32, p: &mut Painter<'_>) {
         // 바뀐 순간 두 자리도 세 자리도 같은 비율로 커진다. 옆의 속도 제한 까닭을 덮지 않게 왼쪽으로 더 커진다.
         let pop = (1.0 + hud.cruise.pump * 7.0 / 110.0).min(POP);
         let x = x + 142.0 - (pop - 1.0) * 35.0;
-        let look = Look::value(size * pop, ui.cruise_drive().color()).tracking(-3.0).centered().plain();
+        let look =
+            Look::value(size * pop, ui.cruise_drive(ui.drive).color()).tracking(-3.0).centered().plain();
         ui.number(p, &hud.cruise.text, x, y + 142.0, look);
     }
     // 올리자는 물음은 초록, 줄이는 까닭은 노랑. 둘은 함께 오지 않는다.

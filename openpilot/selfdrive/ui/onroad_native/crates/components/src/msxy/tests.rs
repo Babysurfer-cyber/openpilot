@@ -1,6 +1,6 @@
 use model::hud::{Distance, Mode, Record, RouteBar, SlowObject, Tires, TrafficLight, Turn, TurnIcon};
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
-use scene::{Item, Rect, Scene};
+use scene::{Item, Rect, Rgba, Scene};
 
 use super::{AMBER, GREEN};
 use crate::state::DriveState;
@@ -303,6 +303,46 @@ fn only_a_pedal_recolours_the_road() {
     assert!(own == road(ControlState::Override, true, false));
     let driver = road(ControlState::Override, false, true);
     assert!(own != driver && driver == road(ControlState::Override, true, true));
+}
+
+/// 화면 아래 빛들. 색과 진하기, 넓은 순서다.
+fn bottom_light(state: ControlState, steered: bool, pedal: bool, decel: f32) -> Vec<Rgba> {
+    let mut now = change(|hud| (hud.cruise.pedal, hud.decel) = (pedal, decel));
+    (now.drive.engaged, now.drive.state) = (state != ControlState::Disengaged, state);
+    (now.car.steering_pressed, now.drive.lat_active) = (steered, now.drive.engaged);
+    let scene = compose(&now, only(Layer::StateGlow));
+    let glow = |item: &Item| match item {
+        Item::Glow(it) if it.center.y > 1000.0 => Some(it.color),
+        _ => None,
+    };
+    scene.items.iter().filter_map(glow).collect()
+}
+
+/// 아래 빛도 길처럼 페달에만 운전자의 색으로 바뀐다.
+#[test]
+fn the_wheel_leaves_the_bottom_light_alone() {
+    let own = bottom_light(ControlState::Engaged, false, false, 0.0);
+    assert_eq!(own.len(), 2);
+    assert_eq!(own, bottom_light(ControlState::Engaged, true, false, 0.0));
+    assert_eq!(own, bottom_light(ControlState::Override, true, false, 0.0));
+    assert_ne!(own, bottom_light(ControlState::Override, false, true, 0.0));
+    assert!(bottom_light(ControlState::Disengaged, true, false, 0.0).is_empty());
+}
+
+/// 줄이는 만큼 당근색 위로 붉은빛이 번진다. 막대는 없다.
+#[test]
+fn braking_reddens_the_bottom_light() {
+    let light = |decel| bottom_light(ControlState::Engaged, false, false, decel);
+    let (calm, soft, firm) = (light(0.0), light(1.0), light(3.0));
+    // 붉은빛 둘이 켜져 있던 빛 둘을 덮는다.
+    assert_eq!([calm.len(), soft.len(), firm.len()], [2, 4, 4]);
+    assert!(soft[2].a < firm[2].a && soft[2].r > soft[2].g * 3.0);
+    // 바탕의 당근색도 세게 줄일수록 붉어진다.
+    assert!(calm[0].g > soft[0].g && soft[0].g > firm[0].g);
+    // 크루즈가 꺼져 있어도 붉은빛은 예전 막대처럼 감속을 보여준다.
+    assert_eq!(bottom_light(ControlState::Disengaged, false, false, 2.0).len(), 2);
+    let hud = change(|hud| hud.decel = 2.0);
+    assert_eq!(drawn(&hud, only(Layer::Hud)), drawn(&driving(), only(Layer::Hud)));
 }
 
 /// 차간 단계가 `gaps`로 바뀐 다음 `after`초 뒤의 사각형들. 켜졌는지와 속도 판 안의 자리다.

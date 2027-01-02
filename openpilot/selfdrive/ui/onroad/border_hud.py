@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 STEER_MARKER_HALF = 50
 DECEL_BAR_MIN_WIDTH = 1.0
+DECEL_BAR_FULL = 4.0  # m/s2 at which the bar fills the width
 
 
 def border_lamps(car_state, live: bool, pulse: bool) -> tuple[bool, bool]:
@@ -65,7 +66,7 @@ class BorderBarFilter:
     # A non-finite sample keeps the previous filter state (int() of NaN would break the frame).
     if math.isfinite(a_ego):
       # The bar grows only while decelerating and is always red.
-      target = width * abs(a_ego) / 4.0 if a_ego < 0.0 else 0.0
+      target = width * abs(a_ego) / DECEL_BAR_FULL if a_ego < 0.0 else 0.0
       self.a_ego_width = self.a_ego_width * 0.5 + target * 0.5
     decel_x = None
     decel_width = int(self.a_ego_width)

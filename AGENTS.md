@@ -99,8 +99,13 @@
   accelerator (the number blinks as before) or the brake held while engaging at a standstill
   (preEnabled). Steering and accelerator share the selfdriveState `overriding`, so native_hud.py
   pedal_sets_speed tells them apart. 2027-01-02: the path, and the lane lines that share its
-  colour, follow the same rule (ui.rs cruise_drive); the lights at the top and bottom still
-  show a taken steering wheel. Do not undo it with a carrot-wip sync.
+  colour, and the orange light at the bottom follow the same rule (ui.rs cruise_drive); only
+  the light at the top still shows a taken steering wheel. Do not undo it with a carrot-wip sync.
+- 2027-01-02: Owner request: on the modern screen a deceleration is shown by the light at the
+  bottom instead of a red bar: red spreads over the orange from the middle, more the harder the
+  car slows down (0.3 to 3.5 m/s2), and at 3.5 m/s2 the light blinks fast (4 Hz, until it is
+  below 3.0). It shows with cruise off too, as the bar did. The current (raylib) screen keeps
+  its bar.
 - 2026-12-31: Owner request: LowSpeedNoseIn has a step 3, "ease off early" (0-2 are
   unchanged, the default stays 1). At or below 20 km/h a car beside us that moves in
   steadily and would cross our lane line within 1 s is published as

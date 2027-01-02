@@ -58,7 +58,7 @@ pub struct Hud {
     pub lane_info: i32,
     /// 옆 깜빡이. 0 꺼짐 · 1 켜졌지만 지금은 어두움 · 2 밝음
     pub lamps: [u8; 2],
-    /// 감속 막대의 폭(px)
+    /// 감속도(m/s²). 감속하지 않으면 0
     pub decel: f32,
     /// 왼쪽 위 · 오른쪽 위 · 왼쪽 아래 · 오른쪽 아래
     pub corners: [String; 4],
