@@ -101,6 +101,13 @@
   pedal_sets_speed tells them apart. 2027-01-02: the path, and the lane lines that share its
   colour, and the orange light at the bottom follow the same rule (ui.rs cruise_drive); only
   the light at the top still shows a taken steering wheel. Do not undo it with a carrot-wip sync.
+- 2027-01-02: Owner request: when the device turns off while driving, the stock cruise takes over
+  with gap 3, whatever gap openpilot had (a gap that follows openpilot's was offered and turned
+  down). Nothing can be sent at the drop-out, so CameraGapSync (hyundaicanfd.py) brings the camera
+  to STOCK_HANDOVER_GAP while openpilot cruises. The EV6 stock SCC was "based on driving style"
+  (DISTANCE_SETTING 14, a distance of its own): the sync holds GAP toward the camera until it
+  leaves that mode (1.1 s) and then steps to 3. The driver's GAP presses no longer reach the
+  camera: they would move its gap, and a long one (driving mode) switches the style on again.
 - 2027-01-02: Owner request: on the modern screen a deceleration is shown by the light at the
   bottom instead of a red bar: red advances from the middle to both edges, further the harder
   the car slows down (0.3 to 3.5 m/s2), and the sides it has not reached stay orange. At
