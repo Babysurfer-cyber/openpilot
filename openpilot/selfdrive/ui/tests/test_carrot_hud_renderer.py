@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openpilot.cereal import car
 from openpilot.selfdrive.ui.onroad.device_info import DeviceNotice, LowVoltage
 
 HUD_RENDERER_PATH = Path(__file__).parents[1] / "onroad" / "hud_renderer.py"
@@ -310,6 +311,11 @@ def test_panel_snapshot_uses_xspdtype_and_msxy_carrot_man_defaults(hud_module):
   # apply source is only shown below the cruise speed
   carrot_man.desiredSpeed = 100
   assert renderer._read_panel_snapshot().apply_source == ""
+
+  # the set speed the model offers comes from the car side, where RES + takes it
+  sm["carState"] = car.CarState.new_message(modelSpeedRequest=65.0)
+  assert renderer._read_panel_snapshot().offer_speed == 65.0
+  del sm["carState"]
 
   # ms-xy defaults while carrotMan is not alive: no source, LIMIT 30, no destination
   SM.alive = {"carrotMan": False, "deviceState": False}
@@ -1010,6 +1016,14 @@ def test_speed_panel_cruise_and_apply_speed(panel):
   source = panel.text("SECTION")
   assert (source.x, source.y) == (330, 820)
   assert source.size < 35 and len("SECTION") * source.size <= module.APPLY_SOURCE_WIDTH
+
+  # the model's offer and the button that takes it stand in the same place
+  panel.clear()
+  r._draw_carrot_speed_panel(140, 850, module.PanelSnapshot(offer_speed=115.0))
+  value, button = panel.text("115"), panel.text("RES +")
+  assert (value.x, value.y, value.size, value.color) == (330, 880, 60, module.MSXY.GREEN)
+  assert (button.x, button.y, button.size, button.color) == (330, 820, 35, module.MSXY.GREEN)
+  assert r._speed_offer(module.PanelSnapshot()) is None
 
   panel.clear()
   r._blink_timer = 8

@@ -6,6 +6,7 @@ from openpilot.cereal import car, log
 from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.can_cruise_recovery import CanErrorCruiseRecovery
+from openpilot.selfdrive.car.model_speed_request import ModelSpeedRequest
 from openpilot.selfdrive.carrot.bluetooth.model import BLUETOOTH_CANCEL, CommandReader, REMOTE_BUTTONS
 from openpilot.selfdrive.carrot.navi_congestion_cruise import NaviCongestionCruiseCap
 from openpilot.selfdrive.carrot.route_congestion_cruise import LeadRecognition
@@ -267,6 +268,7 @@ class VCruiseCarrot:
     self.v_rel = 0
     self.v_lead_kph = 0
     self.model_v_kph = 0
+    self.model_speed_request = ModelSpeedRequest()
 
     self._log_timer = 0
     self._log_timeout = int(3/0.01)
@@ -513,9 +515,43 @@ class VCruiseCarrot:
             self._add_log(f"Auto target change: {self.v_cruise_kph_last:g} -> {applied_speed:g} km/h")
           self._auto_mode_chime()
 
+    self._update_model_speed_request(CS, CC, sm)
     self._update_can_cruise_recovery(CS, CC, sm, driver_command=recovery_user_command or self._bluetooth_command is not None)
     self.cruise_state_available_last = CS.cruiseState.available
     self.enabled_last = CC.enabled
+
+  def _model_speed_limit(self, CS):
+    """The road limit an offer may reach (+10 %): in Auto Mode the one its set speed follows, otherwise the live one."""
+    if self.current_driving_mode == 5 and CS.navDataValid and self._auto_pure_source(CS.navLinkClass):
+      limit = self._auto_road_limit(CS.navSpeedLimit)
+      if limit > 0:
+        return limit
+    # carrot-wip 5d3f83bd2/8ab916ca7: only a live road limit counts, 0 when it may be stale.
+    return self._speed_up_limit
+
+  def _update_model_speed_request(self, CS, CC, sm):
+    """ApplyModelSpeed never changes the set speed by itself: it offers a higher one, and RES + takes it."""
+    wanted = 0.0
+    # Only while RES + would otherwise be the plain step up: then one press has one meaning.
+    if (self.applyModelSpeed > 0.0 and not self._pause_auto_speed_up
+        and CC.enabled and CS.cruiseState.available and CS.canValid
+        and sm.alive['drivingModelData'] and CS.gearShifter == GearShifter.drive
+        and not CS.standstill and not CS.cruiseState.standstill
+        and not CS.gasPressed and not CS.brakePressed and not CS.regenBraking
+        and not self._cruise_cancel_state and self._activate_cruise >= 0 and not self._cruise_ready
+        and not self._paddle_decel_active and not self.carrot_cruise_active and self._soft_hold_active == 0
+        and self._v_cruise_kph_at_brake <= self.v_cruise_kph
+        and not (self.CP.pcmCruise and self.speed_from_pcm == 1)
+        # Not against an announced camera, a speed section, or what Auto Mode holds down on purpose.
+        and CS.mapSource != 2 and not (CS.navSectionValid and CS.navSectionActive)
+        and not self.camera_pending and self.auto_sync_speed is None and self._carrot_restore_deferred_target is None
+        and self.route_congestion_cap.automatic_cap_kph is None):
+      # Never above what a camera, a curve or the navigation allows right now.
+      wanted = min(self.model_v_kph * self.applyModelSpeed, self._model_speed_limit(CS) * 1.1,
+                   self.desiredSpeed, self._cruise_speed_max)
+    if self.model_speed_request.update(float(wanted), float(self.v_cruise_kph), button_held=self.button_cnt > 0):
+      self._add_log(f"Model speed {self.model_speed_request.offer_kph:g} km/h: RES +")
+      self._auto_mode_chime()
 
   def _update_can_cruise_recovery(self, CS, CC, sm, driver_command=False):
     now_s = time.monotonic()
@@ -757,6 +793,7 @@ class VCruiseCarrot:
     automatic_carrot_restore_target = None
     lfa_carrot_restored = False
     carrot_restore_button = False
+    model_speed_taken = False
 
     v_cruise_kph, button_type, long_pressed = self._carrot_command(v_cruise_kph, button_type, long_pressed)
 
@@ -835,6 +872,10 @@ class VCruiseCarrot:
             if road_limit_kph > 1.0:
               v_cruise_kph = max(v_cruise_kph, road_limit_kph)
 
+        elif physical_speed_button and (offer := self.model_speed_request.take()):
+          v_cruise_kph = offer
+          model_speed_taken = True
+          self._add_log(f"Model speed {offer:g} km/h approved")
         elif self._cruise_button_mode in [0, 1]:
           v_cruise_kph = button_kph
         else:
@@ -1067,9 +1108,10 @@ class VCruiseCarrot:
       # A Carrot return via '+', LFA, remote GO or gas restores a backup.
       # An explicit remote SPEED command still chooses a new setpoint.
       auto_returning = automatic_carrot_restore_target is not None
-      real_speed_choice = physical_speed_button and not carrot_restore_button
+      # An approved model speed is the driver's choice for this road only: it teaches no offset.
+      real_speed_choice = physical_speed_button and not carrot_restore_button and not model_speed_taken
       remote_speed_choice = remote_speed_command and not (carrot_restore_button and self.carrot_cmd == "CRUISE")
-      self._auto_mode_manual_speed_change = (real_speed_choice or remote_speed_choice
+      self._auto_mode_manual_speed_change = (real_speed_choice or remote_speed_choice or model_speed_taken
                                              or (pedal_speed_change and not auto_returning))
       automatic_target = self._update_auto_mode(
         CS, CC, v_cruise_kph, physical_speed_button=real_speed_choice,
@@ -1619,17 +1661,6 @@ class VCruiseCarrot:
       return v_cruise_kph
     #if self._pause_auto_speed_up:
     #  return v_cruise_kph
-    if not self._pause_auto_speed_up and self.applyModelSpeed != 0.0:
-      model_kph = self.model_v_kph * abs(self.applyModelSpeed)
-      # carrot-wip 5d3f83bd2/8ab916ca7: the model speed-up raises the cruise only up to a live road limit.
-      limit = self.nRoadLimitSpeed if self.applyModelSpeed < 0.0 else self._speed_up_limit
-      apply_speed = min(model_kph, limit * 1.1)
-
-      if self.applyModelSpeed < 0.0:  # model only lowers the cruise: unchanged
-        v_cruise_kph = min(model_kph, apply_speed)
-      elif self._speed_up_limit and v_cruise_kph < apply_speed:  # never raise to a stale limit
-        v_cruise_kph = apply_speed
-
     road_limit_kph = self.nRoadLimitSpeed * self.autoSpeedUptoRoadSpeedLimit
     if road_limit_kph < 1.0:
       return v_cruise_kph

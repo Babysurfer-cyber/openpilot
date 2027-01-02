@@ -132,6 +132,7 @@ class PanelSnapshot:
   v_cruise: float = 0.0
   apply_speed: float = 250.0
   apply_source: str = ""
+  offer_speed: float = 0.0  # km/h, ApplyModelSpeed asks for RES +
   cruise_target: float = 0.0
   driving_mode: int = 1
   active_carrot: int = 0
@@ -656,6 +657,7 @@ class HudRenderer(Widget):
       snap.display_limit = float(cs.speedLimitDisplay)
       snap.display_limit_camera = bool(cs.speedLimitDisplayCamera)
       snap.door_open = bool(cs.doorOpenAny)
+      snap.offer_speed = float(cs.modelSpeedRequest)
     except Exception:
       pass
     try:
@@ -742,6 +744,13 @@ class HudRenderer(Widget):
     self._text(str(current_speed_int), center_x, top_y, 160, speed_color, border=0.0)
     self._text("km/h" if ui_state.is_metric else "mph", center_x, top_y + 45, 40, speed_color, border=0.0)
 
+  @staticmethod
+  def _speed_offer(snap: PanelSnapshot) -> tuple[str, str] | None:
+    """The button that takes the set speed the model offers (car/model_speed_request.py), and that speed."""
+    if snap.offer_speed <= 0:
+      return None
+    return "RES +", str(int(snap.offer_speed if ui_state.is_metric else snap.offer_speed * KM_TO_MILE + 0.5))
+
   def _draw_carrot_speed_panel(self, bx: int, by: int, snap: PanelSnapshot):
     self._draw_texture_rect(self._txt_speed_bg, bx - 100, by - 60, 350, 150)
 
@@ -750,8 +759,13 @@ class HudRenderer(Widget):
       cruise_color = rl.Color(255, 255, 255, 0)
     self._text(self._cruise_text, bx, by + 50, self._cruise_size, cruise_color, border=0.0)
 
+    # The offered set speed takes the place beside it; an offer never comes while something holds the speed down.
+    if offer := self._speed_offer(snap):
+      name, value = offer
+      self._text(value, bx + 190, by + 30, 60, MSXY.GREEN, border=0.0)
+      self._text(name, bx + 190, by + 30 - 60, 35, MSXY.GREEN, border=0.0)
     # apply speed: grey value and its source while the navigation/limit decides the speed; eco is not drawn.
-    if snap.apply_source:
+    elif snap.apply_source:
       apply_speed = snap.apply_speed if ui_state.is_metric else snap.apply_speed * KM_TO_MILE + 0.5
       self._text(str(int(apply_speed)), bx + 190, by + 30, 60, MSXY.GREY, border=0.0)
       # A long name (SECTION) shrinks to stay between the set speed and the traffic light.

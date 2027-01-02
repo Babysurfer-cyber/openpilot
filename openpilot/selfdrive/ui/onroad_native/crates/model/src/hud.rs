@@ -17,6 +17,8 @@ pub struct Hud {
     pub cruise: Cruise,
     /// 설정속도보다 낮은 목표속도를 정한 것과 그 속도
     pub source: Option<(String, String)>,
+    /// 모델이 올리자고 하는 설정속도. 받아들이는 단추와 그 속도
+    pub offer: Option<(String, String)>,
     pub mode: Mode,
     /// 이어진 블루투스 리모컨
     pub remote: Option<Remote>,

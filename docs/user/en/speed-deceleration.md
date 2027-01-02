@@ -339,7 +339,7 @@ This floor applies to vision-curve and route-turn candidates. For vision curves,
 In mode 2, route-turn speed enters only when turn distance is roughly between -500 m and +500 m. Mode 3 can cause unexpected slowing when route data is inaccurate.
 
 > [!IMPORTANT]
-> Mode `0` does not disable every model-derived speed function. `ApplyModelSpeed` changes cruise set speed separately.
+> Mode `0` does not disable every model-derived speed function. `ApplyModelSpeed` offers a higher cruise set speed separately.
 
 ### `MapTurnSpeedFactor`
 
@@ -357,19 +357,38 @@ Once the curve is behind the vehicle on a straight, its old limit is not retaine
 
 ### `ApplyModelSpeed`
 
-This is not curve-only. It applies the driving model's `desiredVelocity` to cruise set speed:
+This is not curve-only. When the driving model's `desiredVelocity` (the highest speed it predicts within 10 seconds) times the ratio is above the cruise set speed, it asks whether to raise the set speed. It never changes or lowers the set speed by itself:
 
-    applied model speed = desiredVelocity × abs(setting) / 100
-    effective ceiling = min(applied model speed, road limit × 110%)
+    applied model speed = desiredVelocity × setting / 100
+    offered speed = min(applied model speed, road limit × 110%), rounded down to 5 km/h
 
 | Value | Current behavior |
 |---:|---|
 | `0` | Disabled |
-| Positive | Raise set speed to the ceiling only when currently below it |
-| Negative | Directly overwrite set speed with the calculated ceiling |
+| `1`–`120` | Ask when the offered speed is at least 5 km/h above the set speed; raise it once approved |
 
-> [!WARNING]
-> A negative value is a strong continuous overwrite, not a “deceleration only” switch. Without a valid road limit, the ceiling can become zero. Leave it at `0` unless you fully understand the input path and behavior.
+The model's prediction follows the current speed and is usually a little below the set speed while the car drives at it. Questions are therefore rare at 100 and more frequent at 110–120.
+
+It works in Auto Mode (driving mode 5) too:
+
+- The limit is the one Auto Mode sets its speed by (4A3); without it, the road limit of the other modes counts.
+- An approved speed stays until the limit changes; Auto Mode then follows the limit as before. An approval is not saved as the Auto Mode offset.
+- There is no offer while the set speed is held down for a congested or slow section.
+- The automatic speed changes of Auto Mode need no approval, as before.
+
+#### Approving with RES +
+
+This is how the approval works:
+
+1. When the applied model speed has been at least 5 km/h above the set speed for 1 second, one chime sounds and the lower-left speed panel shows `RES +` and the offered speed (in 5 km/h steps) in green beside the set speed.
+2. A short press of `RES/+` within 5 seconds sets the offered speed. The `+` of a Bluetooth remote does the same.
+3. Without a press the offer goes away and the set speed stays. There is no new offer for 30 seconds.
+
+- An offer never exceeds 110% of the road limit or the current slowdown target of a camera, curve or the navigation. There is none without a valid road limit or while the stock navigation announces a camera or a section enforcement zone.
+- `SET/-`, the accelerator or brake pedal, a new slowdown target, or a model that no longer wants the speed ends the offer at once.
+- There is no offer while `+` means something else, such as restoring the speed from before braking or leaving Carrot Cruise.
+- A long press of `+` still raises by 30 km/h steps, with or without an offer.
+- There is no offer while automatic speed increases are paused by the minus button or the brake. `+`, the accelerator or a stop ends the pause.
 
 ### Model longitudinal deceleration ratio (trial) `ModelDecelRatio`
 
@@ -400,7 +419,7 @@ At 60 km/h with a -2 m/s² request, the projected speed is about 42 km/h.
 
 ### Suggested tuning order
 
-For isolated tuning, start with mode 1 and `ApplyModelSpeed=0`; adjust the curve factor, then the floor, and then check route-turn control. Test `ApplyModelSpeed` separately because it changes cruise set speed.
+For isolated tuning, start with mode 1 and `ApplyModelSpeed=0`; adjust the curve factor, then the floor, and then check route-turn control. Test `ApplyModelSpeed` separately because it offers a higher cruise set speed.
 
 <a id="traffic-light"></a>
 ## 5. Traffic-light detection

@@ -276,7 +276,7 @@ ms-xy1.0의 `carrot_settings.json`에는 **201개 파라미터**가 있으며 �
 |  | `TurnSpeedControlMode` | 턴속도제어방법 | 1 | 0~3 (±1) |
 |  | `MapTurnSpeedFactor` | 경로턴속도반영비율 | 100 | 50~300 (±10) |
 |  | `ModelTurnSpeedFactor` | 모델 턴속도 반영시간(0)x0.1초 | 0 | 0~80 (±10) |
-|  | `ApplyModelSpeed` | 모델 주행속도 적용 비율 | 0 | -120~120 (±1) |
+|  | `ApplyModelSpeed` | 모델 주행속도 적용 비율 | 0 | 0~120 (±1) |
 | [신호감지](speed-deceleration.md#traffic-light) | `TrafficLightDetectMode` | 신호감지 기능 | 2 | 0~2 (±1) |
 |  | `SignalAssistMode` | 신호보조 모드 | 0 | 0~4 (±1) |
 |  | `LeadBrakeLights` | 앞차 브레이크등 관찰 | 0 | 0~1 (±1) |

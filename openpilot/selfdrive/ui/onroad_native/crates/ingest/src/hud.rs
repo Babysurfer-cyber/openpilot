@@ -54,7 +54,7 @@ pub fn read(text: &[u8]) -> Result<HudReading, HudError> {
         )*};
     }
     items! {
-        metric, korean, speed_tone, cruise, source, mode, remote, gap, light, apn, wifi, limit, naver,
+        metric, korean, speed_tone, cruise, source, offer, mode, remote, gap, light, apn, wifi, limit, naver,
         overtake, wheel, device, tires, record, route, bar, turn, event, icons, boxes, carrot_cruise, vision_lead,
         second_lead_decides, slow, lane_info, lamps, decel, corners, debug, reverse, online,
     }
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_text_becomes_values() {
-        let text = r#"{"speed_tone":2,"cruise":{"text":"90","pump":3,"hidden":false,"pedal":true},"source":["atc","45"],
+        let text = r#"{"speed_tone":2,"cruise":{"text":"90","pump":3,"hidden":false,"pedal":true},"source":["atc","45"],"offer":["RES +","65"],
             "remote":{"battery":null},"apn":3,"limit":{"camera":true,"value":80},"someday":[1,2],
             "overtake":["OVERTAKE",1],"wheel":{"on":true,"angle":-12.5},"device":[["CPU","60 C",false]],
             "turn":{"icon":"lane_change_r","shown":true,"alpha":0.35,"distance":["1.2","km"]},
@@ -272,6 +272,7 @@ mod tests {
         assert_eq!(refused, 0);
         assert_eq!((hud.speed_tone, hud.cruise.text.as_str(), hud.cruise.pedal, hud.apn), (2, "90", true, 3));
         assert_eq!(hud.source, Some(("atc".into(), "45".into())));
+        assert_eq!(hud.offer, Some(("RES +".into(), "65".into())));
         assert_eq!(hud.remote.map(|remote| remote.battery), Some(None));
         assert_eq!(hud.turn.as_ref().map(|turn| turn.icon), Some(TurnIcon::LaneChangeR));
         assert_eq!(hud.bar.as_ref().map(|bar| bar.parts.as_slice()), Some([(0.0, 0.5, 3)].as_slice()));

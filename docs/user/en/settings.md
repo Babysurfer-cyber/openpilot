@@ -276,7 +276,7 @@ Disabling turns off this NNFF option without changing the separate `NNFFLite` va
 |  | `TurnSpeedControlMode` | TurnSpeedControlMode | 1 | 0~3 (±1) |
 |  | `MapTurnSpeedFactor` | MapTurnSpeedFactor | 100 | 50~300 (±10) |
 |  | `ModelTurnSpeedFactor` | Model Turn Speed Time(0)x0.1s | 0 | 0~80 (±10) |
-|  | `ApplyModelSpeed` | Model Speed Apply Ratio | 0 | -120~120 (±1) |
+|  | `ApplyModelSpeed` | Model Speed Apply Ratio | 0 | 0~120 (±1) |
 | [Traffic Light](speed-deceleration.md#traffic-light) | `TrafficLightDetectMode` | TrafficLightDetectMode | 2 | 0~2 (±1) |
 |  | `SignalAssistMode` | Signal Assistance Mode | 0 | 0~4 (±1) |
 |  | `LeadBrakeLights` | Lead Brake Lamp Observation | 0 | 0~1 (±1) |

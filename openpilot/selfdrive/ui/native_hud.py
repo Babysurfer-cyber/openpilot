@@ -157,7 +157,9 @@ class NativeHud:
       "limit": {"camera": camera, "value": limit},
       "wheel": {"on": bool(snap.lat_active or snap.lat_enabled or snap.long_active)},
     }
-    if snap.apply_source:
+    if offer := hud._speed_offer(snap):
+      out["offer"] = list(offer)
+    elif snap.apply_source:
       speed = snap.apply_speed if ui_state.is_metric else snap.apply_speed * KM_TO_MILE + 0.5
       out["source"] = [snap.apply_source, str(int(speed))]
     if hud._remote_battery.connected:

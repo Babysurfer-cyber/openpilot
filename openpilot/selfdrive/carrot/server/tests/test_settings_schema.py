@@ -701,7 +701,7 @@ def test_every_declared_risk_is_one_the_ui_knows(params):
 
 
 def test_the_incident_parameter_is_flagged_risky(params):
-  # ApplyModelSpeed at -1 pins cruise to 5 km/h — the parameter this whole
+  # ApplyModelSpeed at -1 pinned cruise to 5 km/h — the parameter this whole
   # effort started from. It stays marked so its warning badge shows.
   by_name = {p["name"]: p for p in params}
   assert by_name["ApplyModelSpeed"].get("risk") == "high"
@@ -711,7 +711,8 @@ def test_declared_numeric_bounds_stay_intact(params):
   """The migration rewrote the whole file, so the values it did not touch
   have to be exactly what they were."""
   by_name = {p["name"]: p for p in params}
-  assert (by_name["ApplyModelSpeed"]["min"], by_name["ApplyModelSpeed"]["max"]) == (-120, 120)
+  # Owner request 2027-01-02: it only offers a higher set speed, so there are no negative values.
+  assert (by_name["ApplyModelSpeed"]["min"], by_name["ApplyModelSpeed"]["max"]) == (0, 120)
   assert by_name["ApplyModelSpeed"]["default"] == 0
   assert by_name["TFollowDecelBoost"]["unit"] == 10
 
