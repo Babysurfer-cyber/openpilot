@@ -329,18 +329,26 @@ fn the_wheel_leaves_the_bottom_light_alone() {
     assert!(bottom_light(ControlState::Disengaged, true, false, 0.0).is_empty());
 }
 
-/// 줄이는 만큼 당근색 위로 붉은빛이 번진다. 막대는 없다.
+/// 줄이는 만큼 붉은빛이 가운데에서 양끝으로 나아가고, 양쪽의 당근색은 그대로 남는다. 막대는 없다.
 #[test]
-fn braking_reddens_the_bottom_light() {
-    let light = |decel| bottom_light(ControlState::Engaged, false, false, decel);
-    let (calm, soft, firm) = (light(0.0), light(1.0), light(3.0));
-    // 붉은빛 둘이 켜져 있던 빛 둘을 덮는다.
-    assert_eq!([calm.len(), soft.len(), firm.len()], [2, 4, 4]);
-    assert!(soft[2].a < firm[2].a && soft[2].r > soft[2].g * 3.0);
-    // 바탕의 당근색도 세게 줄일수록 붉어진다.
-    assert!(calm[0].g > soft[0].g && soft[0].g > firm[0].g);
+fn braking_spreads_red_from_the_middle() {
+    let red = |state, decel| {
+        let mut now = change(|hud| hud.decel = decel);
+        (now.drive.engaged, now.drive.state) = (state != ControlState::Disengaged, state);
+        let scene = compose(&now, only(Layer::StateGlow));
+        // 붉은 자리의 왼쪽 끝과 오른쪽 끝
+        let xs = scene.vertices.iter().filter(|it| it.color[3] > 6000).map(|it| it.x);
+        xs.fold(None, |ends: Option<(f32, f32)>, x| Some(ends.map_or((x, x), |(a, b)| (a.min(x), b.max(x)))))
+    };
+    let wide = |decel| red(ControlState::Engaged, decel).map_or(0.0, |(left, right)| right - left);
+    let steps = [0.0, 1.0, 2.0, 3.0].map(wide);
+    assert!(steps[0] == 0.0 && steps.is_sorted_by(|a, b| a < b), "{steps:?}");
+    let (left, right) = red(ControlState::Engaged, 2.0).unwrap();
+    assert!((left + right - 2160.0).abs() < 1.0 && left > 200.0, "{left} {right}");
+    let own = bottom_light(ControlState::Engaged, false, false, 0.0);
+    assert_eq!(own, bottom_light(ControlState::Engaged, false, false, 2.0));
     // 크루즈가 꺼져 있어도 붉은빛은 예전 막대처럼 감속을 보여준다.
-    assert_eq!(bottom_light(ControlState::Disengaged, false, false, 2.0).len(), 2);
+    assert_eq!(red(ControlState::Disengaged, 2.0), Some((left, right)));
     let hud = change(|hud| hud.decel = 2.0);
     assert_eq!(drawn(&hud, only(Layer::Hud)), drawn(&driving(), only(Layer::Hud)));
 }
