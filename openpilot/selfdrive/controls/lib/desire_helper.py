@@ -25,7 +25,8 @@ from openpilot.selfdrive.controls.lib.desire_lib.atc_request import (NO_ITEM, Ca
 from openpilot.selfdrive.controls.lib.desire_lib.atc_earlier_exit import earlier_exit_hold
 from openpilot.selfdrive.controls.lib.desire_lib.atc_lamp import AtcLampConfirm
 from openpilot.selfdrive.controls.lib.desire_lib.atc_admission import (
-  AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear, right_time_gap_clear)
+  AtcRightAdmission, admission_applies, is_solid, line_undecided, right_admission_clear, right_front_clear,
+  right_time_gap_clear)
 from openpilot.selfdrive.controls.lib.desire_lib.atc_pre_lane import (ATC_PRE_LANE_CANCEL_TRAVEL_M, AtcPreLaneSignal,
                                                                      effective_atc_type, pre_lane_direction)
 from openpilot.selfdrive.controls.lib.desire_lib.lane_crossing import LaneChangeCrossing
@@ -1343,10 +1344,14 @@ class DesireHelper:
                   and side_bsd_data_valid(carstate, side.name, car_state_fresh=bsd_car_state_fresh)):
                 self.torque_start_ready = True
               # Sound only. A right ATC toward a lane that was there all along has no torque-free trigger (a new lane,
-              # solid to dashed, a cleared obstacle), so it waits for torque unless one of them has armed the start.
+              # solid to dashed, a cleared obstacle), so it waits for torque. A start armed by one of them comes by itself
+              # before the sound is due, or once the car ahead in the target lane gives way. If it does not, its line
+              # cannot be confirmed (yellow dashed, no reading) and only torque starts it.
+              waits_for_car_ahead = ((self.atc_right_admission.armed or self.atc_lamp_armed)
+                                     and not (radar_state_fresh and right_front_clear(radarState)
+                                              and right_time_gap_clear(radarState, v_ego)))
               atc_right_waits = (atc_lamp_gate and blinker_state == BLINKER_RIGHT and self.atc_type in ("fork right", "atc right")
-                                 and not pre_lane_right and not atc_turn_lane_change_held
-                                 and not self.atc_right_admission.armed and not self.atc_lamp_armed)
+                                 and not pre_lane_right and not atc_turn_lane_change_held and not waits_for_car_ahead)
               # LaneLineCheck 2: the driver's own request waits for torque until an undecided line is reported dashed.
               driver_line_waits = driver_enabled and solid_line_blocked and not atc_line_release
               torque_only = ((atc_right_waits or driver_line_waits) and not torque_applied and not bsd_active

@@ -59,6 +59,45 @@ def test_no_cue_when_the_dashed_line_starts_the_change_by_itself(monkeypatch, un
   pytest.fail("the known dashed line did not start the change")
 
 
+@pytest.mark.parametrize('kind', ('atc right', 'fork right'))
+@pytest.mark.parametrize('line', (YELLOW_DASHED, 25))
+def test_an_armed_start_held_by_the_line_asks_for_torque(monkeypatch, kind, line):
+  rig = Rig(monkeypatch, initial_line=SOLID)
+  rig.carrot.atcType = kind
+  assert cue_frames(rig, 1.) == []   # a solid line stays silent
+  rig.solid(line)   # solid -> dashed arms the start, which a yellow line never confirms
+  cues = cue_frames(rig, 6.)
+  assert rig.helper.atc_right_admission.armed and rig.helper.lane_change_state == LCS.preLaneChange
+  assert TORQUE_ONLY_CUE_FRAMES <= cues[0] <= TORQUE_ONLY_CUE_FRAMES + 3
+  assert cues == list(range(cues[0], frames(6.) + 1))
+  assert rig.frames_to_start(1., torque=1) is not None
+
+
+def test_a_wait_without_an_armed_start_asks_with_a_car_ahead_too(monkeypatch):
+  rig = Rig(monkeypatch, initial_line=WHITE_DASHED)   # nothing but torque starts this one, whatever the car does
+  rig.state.vEgo = 30.
+  rig.front(12.)
+  rig.carrot.atcType = 'atc right'
+  assert cue_frames(rig, 2.)
+
+
+@pytest.mark.parametrize('distance,v_rel', ((12., 0.), (40., -12.)), ids=('too close', 'closing in'))
+def test_no_cue_while_an_armed_start_waits_for_the_car_ahead(monkeypatch, distance, v_rel):
+  rig = Rig(monkeypatch, initial_line=SOLID)
+  rig.state.vEgo = 30.
+  rig.front(distance, v_rel)
+  rig.atc()
+  dashed(rig)
+  assert cue_frames(rig, 3.) == [] and rig.helper.lane_change_state == LCS.preLaneChange
+  rig.clear_front()
+  assert rig.frames_to_start(1.) is not None   # by itself
+  rig = Rig(monkeypatch, initial_line=SOLID)
+  rig.atc()
+  rig.radar_fresh = False   # an unknown road ahead is no reason to ask either
+  dashed(rig)
+  assert cue_frames(rig, 3.) == []
+
+
 def test_no_cue_while_the_right_change_cannot_start(monkeypatch):
   rig = Rig(monkeypatch, initial_line=WHITE_DASHED)
   rig.blindspot()
