@@ -44,10 +44,10 @@ def test_target_outside_the_stock_range_is_left_alone():
 GAP_PRESS = 112  # inside the 10 < frame % 100 <= 16 window (one press per second)
 
 
-def test_gap_presses_until_the_camera_matches_openpilot():
+def test_gap_presses_until_the_camera_matches_the_target():
   from opendbc.car.hyundai.hyundaicanfd import CameraGapSync
   s = CameraGapSync()
-  assert s.button(1, 4, GAP_PRESS) == 3  # GAP_DIST: 11-08/09 logs had openpilot 1 with the camera at 4
+  assert s.button(1, 4, GAP_PRESS) == 3  # GAP_DIST
   assert s.button(1, 4, GAP_PRESS + 50) == 0  # outside the window
   assert s.button(1, 1, GAP_PRESS + 100) == 0
   assert s.button(1, 0, GAP_PRESS) == 0  # camera gap unknown
@@ -89,7 +89,7 @@ def _run(sync, camera, target, frames, gate=lambda frame: True):
 
 def test_gap_sync_leaves_the_driving_style_and_then_matches():
   from opendbc.car.hyundai.hyundaicanfd import CameraGapSync
-  # ms-xy1.0 drives e4b-e88: openpilot at 3 or 4, the camera at 14 (driving style) all the way
+  # ms-xy1.0 drives e4b-e88: the camera at 14 (driving style) all the way
   for target in (1, 2, 3, 4):
     for leaves_to in (3, 4):
       camera = StyleCamera(14, leaves_to)
@@ -128,17 +128,8 @@ def test_the_hold_gives_up_when_the_camera_stays_in_the_driving_style():
 def test_the_set_speed_waits_while_gap_is_held():
   from opendbc.car.hyundai.hyundaicanfd import CameraSync
   s = CameraSync()
-  assert s.button(_cs(vset=90, gap=14), _hud(3), 300) == 3
-  assert all(s.button(_cs(vset=80, gap=14), _hud(3), frame) == 3 for frame in range(302, 400, 2))
-
-
-def test_the_camera_sees_a_long_driver_gap_press_as_a_short_one():
-  from opendbc.car.hyundai.hyundaicanfd import CameraSync
-  s = CameraSync()
-  seen = [s.driver_button(3, frame) for frame in range(0, 200, 2)]
-  assert seen == [3] * 25 + [0] * 75  # 0.5 s, far below the 1.1 s that switches the driving style
-  assert s.driver_button(0, 200) == 0 and s.driver_button(3, 202) == 3
-  assert [s.driver_button(button, 300) for button in (1, 2, 4)] == [1, 2, 4]
+  assert s.button(_cs(vset=90, gap=14), 300) == 3
+  assert all(s.button(_cs(vset=80, gap=14), frame) == 3 for frame in range(302, 400, 2))
 
 
 def test_jump_guard_waits_while_faster_than_the_camera():
@@ -167,36 +158,32 @@ def _cs(acc_mode=1, vset=80, gap=2, kph=80., set_kph=90.):
                          out=SimpleNamespace(vEgo=kph / 3.6, vEgoCluster=kph / 3.6, vCruiseCluster=set_kph))
 
 
-def _hud(bars=3, shown_kph=90.):
-  return SimpleNamespace(setSpeed=shown_kph / 3.6, leadDistanceBars=bars)
-
-
 def test_sync_runs_only_while_the_stock_scc_plainly_cruises():
   from opendbc.car.hyundai.hyundaicanfd import CameraSync
-  assert CameraSync().button(_cs(), _hud(), PRESS) == 1
-  assert CameraSync().button(_cs(acc_mode=2), _hud(), PRESS) == 0  # gas override: a press sets VSetDis to the speed
-  assert CameraSync().button(_cs(acc_mode=3), _hud(), PRESS) == 0
-  assert CameraSync().button(_cs(vset=255), _hud(), PRESS) == 0    # MAIN off
-  assert CameraSync().button(_cs(set_kph=255), _hud(), PRESS) == 0  # no cruise set speed
-  assert CameraSync().button(_cs(kph=2.), _hud(), PRESS) == 0      # standstill: + would resume from hold
+  assert CameraSync().button(_cs(), PRESS) == 1
+  assert CameraSync().button(_cs(acc_mode=2), PRESS) == 0  # gas override: a press sets VSetDis to the speed
+  assert CameraSync().button(_cs(acc_mode=3), PRESS) == 0
+  assert CameraSync().button(_cs(vset=255), PRESS) == 0    # MAIN off
+  assert CameraSync().button(_cs(set_kph=255), PRESS) == 0  # no cruise set speed
+  assert CameraSync().button(_cs(kph=2.), PRESS) == 0      # standstill: + would resume from hold
   cs = _cs()
   cs.scc_control = None
-  assert CameraSync().button(cs, _hud(), PRESS) == 0
+  assert CameraSync().button(cs, PRESS) == 0
 
 
 def test_target_is_the_cruise_set_speed_not_the_displayed_speed():
   from opendbc.car.hyundai.hyundaicanfd import CameraSync
-  # at a red light hudControl.setSpeed follows the plan down; the camera keeps the driver's 80
-  assert CameraSync().button(_cs(vset=80, gap=3, set_kph=80, kph=60), _hud(bars=3, shown_kph=30), PRESS) == 0
+  # at a red light the displayed speed follows the plan down; the camera keeps the driver's 80
+  assert CameraSync().button(_cs(vset=80, gap=3, set_kph=80, kph=60), PRESS) == 0
 
 
 def test_driver_press_holds_the_sync_for_a_second():
   from opendbc.car.hyundai.hyundaicanfd import SYNC_DRIVER_HOLD_FRAMES, CameraSync
   s = CameraSync()
   s.note_driver(PRESS, True)
-  assert s.button(_cs(), _hud(), PRESS + 2 * 30) == 0       # 0.6 s later: still waiting
+  assert s.button(_cs(), PRESS + 2 * 30) == 0       # 0.6 s later: still waiting
   s.note_driver(PRESS + 2 * 30, False)
-  assert s.button(_cs(), _hud(), PRESS + 4 * 30) == 1       # 1.2 s later: sync again
+  assert s.button(_cs(), PRESS + 4 * 30) == 1       # 1.2 s later: sync again
   assert PRESS + 4 * 30 - PRESS > SYNC_DRIVER_HOLD_FRAMES
 
 
@@ -204,26 +191,27 @@ def test_gap_waits_until_the_set_speed_is_done():
   from opendbc.car.hyundai.hyundaicanfd import CameraSync
   s = CameraSync()
   assert GAP_PRESS % 30 > 16  # a frame where the speed sync has no press of its own
-  assert s.button(_cs(vset=80, gap=2), _hud(3), GAP_PRESS) == 0   # speed still busy
-  assert s.button(_cs(vset=90, gap=2), _hud(3), GAP_PRESS) == 3   # now the gap
+  assert s.button(_cs(vset=80, gap=2), GAP_PRESS) == 0   # speed still busy
+  assert s.button(_cs(vset=90, gap=2), GAP_PRESS) == 3   # now the gap
   # waiting on the jump guard also holds the gap back
-  assert CameraSync().button(_cs(vset=80, gap=2, kph=100), _hud(3), GAP_PRESS) == 0
+  assert CameraSync().button(_cs(vset=80, gap=2, kph=100), GAP_PRESS) == 0
 
 
 def test_a_different_button_waits_for_a_release():
   from opendbc.car.hyundai.hyundaicanfd import SYNC_SWITCH_FRAMES, CameraSync
   s = CameraSync()
-  assert [s.button(_cs(vset=90, gap=2), _hud(3), f) for f in (312, 314, 316)] == [3, 3, 3]  # one GAP press (60 ms)
-  assert s.button(_cs(vset=91, gap=2), _hud(3), 342) == 0          # - inside SYNC_SWITCH_FRAMES after it: not yet
+  assert [s.button(_cs(vset=90, gap=2), f) for f in (312, 314, 316)] == [3, 3, 3]  # one GAP press (60 ms)
+  assert s.button(_cs(vset=91, gap=2), 342) == 0          # - inside SYNC_SWITCH_FRAMES after it: not yet
   assert 372 - 316 > SYNC_SWITCH_FRAMES
-  assert s.button(_cs(vset=91, gap=2), _hud(3), 372) == 2          # next speed window: -
+  assert s.button(_cs(vset=91, gap=2), 372) == 2          # next speed window: -
   s = CameraSync()
-  assert s.button(_cs(vset=89, gap=2), _hud(3), 312) == 1          # +
-  assert s.button(_cs(vset=90, gap=2), _hud(3), 314) == 0          # GAP right after +: not yet
-  assert s.button(_cs(vset=90, gap=2), _hud(3), 412) == 3          # next gap window
+  assert s.button(_cs(vset=89, gap=2), 312) == 1          # +
+  assert s.button(_cs(vset=90, gap=2), 314) == 0          # GAP right after +: not yet
+  assert s.button(_cs(vset=90, gap=2), 412) == 3          # next gap window
 
 
-def test_create_ccnc_messages_notes_every_driver_press(monkeypatch):
+def _buttons_to_camera(monkeypatch, bars=3, gap=2):
+  """button_at(frame, pressed): the CRUISE_BUTTONS create_ccnc_messages sends to the camera; plus the cs and cc used."""
   from opendbc.car import structs
   from opendbc.car.hyundai import hyundaicanfd
   from opendbc.car.hyundai.values import HyundaiFlags
@@ -235,9 +223,9 @@ def test_create_ccnc_messages_notes_every_driver_press(monkeypatch):
   cs = SimpleNamespace(out=structs.CarState(vEgo=22., vEgoCluster=22., vCruiseCluster=80., canValid=True, gearShifter="drive"),
                        MD=None, lfahda_cluster=None, cruise_btns_msg_canfd="CRUISE_BUTTONS", MainMode_ACC=True, ACCMode=1,
                        adrv_0x1ea=None, adrv_0x161=None, adrv_0x200=None, ccnc_0x162=None, is_metric=True,
-                       scc_control={"InfoDisplay": 0, "VSetDis": 80, "DISTANCE_SETTING": 2})
+                       scc_control={"InfoDisplay": 0, "VSetDis": 80, "DISTANCE_SETTING": gap})
   cc = structs.CarControl(enabled=True)
-  cc.hudControl.leadDistanceBars = 3
+  cc.hudControl.leadDistanceBars = bars
 
   def button_at(frame, pressed=0):
     sent.clear()
@@ -245,13 +233,45 @@ def test_create_ccnc_messages_notes_every_driver_press(monkeypatch):
     hyundaicanfd.create_ccnc_messages(SimpleNamespace(flags=HyundaiFlags.CAMERA_SCC, openpilotLongitudinalControl=True),
                                       packer, SimpleNamespace(ECAN=0, CAM=2), frame, cc, cs, cc.hudControl, 0, 0, 0,
                                       False, 0, False, 0, cruise_buttons_msg=buttons)
+    assert buttons["CRUISE_BUTTONS"] == pressed  # the message openpilot itself reads is not touched
     return [v["CRUISE_BUTTONS"] for name, v in sent if name == "CRUISE_BUTTONS"][0]
 
-  assert button_at(22, pressed=3) == 3  # the driver's own GAP goes through unchanged
+  return button_at, cs, cc
+
+
+def test_create_ccnc_messages_notes_every_driver_press(monkeypatch):
+  button_at, _, _ = _buttons_to_camera(monkeypatch)
+  assert button_at(22, pressed=3) == 0  # the driver's own GAP is for openpilot only
   assert button_at(112) == 0            # 0.9 s later: the gap sync still waits
-  assert button_at(212) == 3            # over 1 s: the sync presses GAP (camera 2 -> openpilot 3)
-  assert button_at(700, pressed=3) == 3
-  assert button_at(760, pressed=3) == 0  # the driver still holds GAP (driving mode): over for the camera
+  assert button_at(212) == 3            # over 1 s: the sync presses GAP (camera 2 -> 3)
+
+
+def test_the_drivers_gap_button_never_reaches_the_camera(monkeypatch):
+  button_at, _, cc = _buttons_to_camera(monkeypatch, gap=3)
+  for enabled in (True, False):
+    cc.enabled = enabled
+    assert all(button_at(frame, pressed=3) == 0 for frame in range(1000, 1200, 2))  # a long press: driving mode
+    assert [button_at(1300, pressed=button) for button in (1, 2, 4)] == [1, 2, 4]
+
+
+def test_the_camera_ends_at_gap_3_whatever_gap_openpilot_has(monkeypatch):
+  for bars in (1, 2, 3, 4):
+    for start in (1, 2, 3, 4, 14):
+      button_at, cs, cc = _buttons_to_camera(monkeypatch, bars=bars, gap=start)
+      camera = StyleCamera(start, leaves_to=4)
+      moves = []
+      for frame in range(0, 3000, 2):
+        # the driver steps openpilot's gap at 12 s and holds GAP for the driving mode at 20 s
+        pressed = 3 if 1200 <= frame < 1210 or 2000 <= frame < 2150 else 0
+        if frame == 1210:
+          cc.hudControl.leadDistanceBars = bars % 4 + 1
+        before = camera.gap
+        camera.rx(button_at(frame, pressed), frame)
+        cs.scc_control["DISTANCE_SETTING"] = camera.gap
+        if camera.gap != before:
+          moves.append(frame)
+      assert camera.gap == 3
+      assert all(frame < 1000 for frame in moves)  # once there it stays, through both driver presses
 
 
 def test_create_ccnc_messages_sends_no_sync_press_while_auto_hold_holds(monkeypatch):

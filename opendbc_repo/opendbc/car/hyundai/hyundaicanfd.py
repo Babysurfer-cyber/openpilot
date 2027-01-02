@@ -1037,20 +1037,24 @@ class CameraSetSpeedSync:
     return 1 if direction > 0 else 2  # Buttons.RES_ACCEL (+) / Buttons.SET_DECEL (-)
 
 
-class CameraGapSync:
-  """Keep the camera's stock SCC gap (SCC_CONTROL DISTANCE_SETTING) equal to openpilot's leadDistanceBars.
+# The gap the stock SCC takes over with when the device drops out (owner's choice), whatever gap openpilot drives with.
+STOCK_HANDOVER_GAP = 3
 
-  Purpose: the same drop-out hand-over as CameraSetSpeedSync. Driver GAP presses reach both, yet the two drifted one
-  step apart on the Ioniq 5 PE (11-08/09 logs: camera = bars - 1, openpilot 1 <-> camera 4), so a drop-out handed stock
-  SCC another gap. The stock gap cycles 1 -> 2 -> 3 -> 4 -> 1 per press, so GAP is pressed until it matches.
+
+class CameraGapSync:
+  """Bring the camera's stock SCC gap (SCC_CONTROL DISTANCE_SETTING) to the target gap (STOCK_HANDOVER_GAP) and keep it.
+
+  Purpose: the same drop-out hand-over as CameraSetSpeedSync. Nothing can be sent once the device is gone, so the gap is
+  set while openpilot still cruises. The stock gap cycles 1 -> 2 -> 3 -> 4 -> 1 per press, so GAP is pressed until it
+  matches. The driver's own GAP presses are for openpilot only and do not reach the camera (create_ccnc_messages).
 
   Rules: only 1..4 on both sides are valid; one press per second (frame % 100 window) so the camera's new gap is read
   back before the next press; at most MAX_PRESSES (two full cycles) per target, after which a camera that does not
-  follow is left alone instead of getting a press every second for the whole drive. A new target clears the count.
+  follow is left alone instead of getting a press every second for the whole drive. Reaching the target clears the count.
   Runs only when the set speed sync is not busy (see CameraSync).
 
   Driving style: while the stock SCC is "based on driving style" its gap reads 14 and it keeps a distance of its own,
-  whatever openpilot has (most EV6 drives e3a-e88: 14 with TauGapSet 2, and after a drop-out the driver got gap 2).
+  not that of a gap 1-4 (most EV6 drives e3a-e88: 14 with TauGapSet 2, and after a drop-out the driver got gap 2).
   Holding GAP switches that mode on and off; the EV6 camera did it 1.10 s and 1.11 s into the press, while it was still
   held (dd2 segments 5 and 13). So GAP is held until the camera leaves 14, then the short presses take over."""
   MAX_PRESSES = 8  # two full cycles; beyond that the camera is not following, so stop for this target
@@ -1100,13 +1104,9 @@ class CameraGapSync:
     return 3  # Buttons.GAP_DIST
 
 
-# The camera gets the driver's own +/-/GAP press first; openpilot's set speed / bars follow up to ~60 ms later, so a sync
-# press in between is one extra step. A long GAP press (driving mode) or CruiseGapLevels 2/3 change openpilot's bars
-# without the camera following one-to-one. Syncing resumes only after 1 s without any driver button press.
+# The camera gets the driver's own +/- press first; openpilot's set speed follows up to ~60 ms later, so a sync press in
+# between is one extra step. Syncing resumes only after 1 s without any driver button press.
 SYNC_DRIVER_HOLD_FRAMES = 100
-# A long GAP press switches openpilot's driving mode, but the camera's stock SCC would switch to its driving style with
-# it (CameraGapSync). The camera gets only the first 0.5 s of the press, which it takes as a short one.
-GAP_FORWARD_FRAMES = 50
 # A different sync button (GAP after +/-, or +/- after GAP) starts only 0.3 s after the last sync press. The camera reads
 # a press on release (its gap changed 83-90 ms after release on the Ioniq 5 PE), so two different buttons back to back
 # without a released frame could merge or drop one.
@@ -1118,7 +1118,7 @@ class CameraSync:
 
   Used only from the engaged branch of create_ccnc_messages after the keep-alive branches, i.e. while the camera's stock
   SCC already cruises. Every gate below only removes presses; none adds one. When a gate is not met the frame carries
-  the driver's own buttons unchanged.
+  the driver's own buttons (without GAP).
     - no driver button press in the last SYNC_DRIVER_HOLD_FRAMES (note_driver is called on every button frame).
     - CS.ACCMode == 1 only (the camera's stock SCC state): 2 = gas override, where a press sets VSetDis to the current
       speed; 3 = not a plain active state, so it is not touched; 0/4 are handled by the keep-alive branch before.
@@ -1130,23 +1130,13 @@ class CameraSync:
   def __init__(self):
     self.speed, self.gap = CameraSetSpeedSync(), CameraGapSync()
     self.driver_frame = -SYNC_DRIVER_HOLD_FRAMES - 1
-    self.gap_press_frame = None
     self.last_button, self.last_frame = 0, -SYNC_SWITCH_FRAMES - 1
 
   def note_driver(self, frame, driver_pressed):
     if driver_pressed:
       self.driver_frame = frame
 
-  def driver_button(self, button, frame):
-    """The driver's CRUISE_BUTTONS as the camera may see it: a GAP press ends after GAP_FORWARD_FRAMES."""
-    if button != 3:  # Buttons.GAP_DIST
-      self.gap_press_frame = None
-      return button
-    if self.gap_press_frame is None:
-      self.gap_press_frame = frame
-    return button if frame - self.gap_press_frame < GAP_FORWARD_FRAMES else 0
-
-  def button(self, CS, hud_control, frame):
+  def button(self, CS, frame):
     scc = CS.scc_control
     set_kph = CS.out.vCruiseCluster
     if (scc is None or frame - self.driver_frame <= SYNC_DRIVER_HOLD_FRAMES or CS.ACCMode != 1 or
@@ -1160,7 +1150,7 @@ class CameraSync:
         return self._sent(button, frame)
     if recent and self.last_button in (1, 2):
       return 0
-    return self._sent(self.gap.button(hud_control.leadDistanceBars, scc["DISTANCE_SETTING"], frame), frame)
+    return self._sent(self.gap.button(STOCK_HANDOVER_GAP, scc["DISTANCE_SETTING"], frame), frame)
 
   def _sent(self, button, frame):
     if button:
@@ -1210,8 +1200,10 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
                           or values.get("ADAPTIVE_CRUISE_MAIN_BTN", 0) != 0
                           or values.get("NORMAL_CRUISE_MAIN_BTN", 0) != 0)
         create_ccnc_messages._camera_sync.note_driver(frame, driver_pressed)
-        if "CRUISE_BUTTONS" in values:
-          values["CRUISE_BUTTONS"] = create_ccnc_messages._camera_sync.driver_button(values["CRUISE_BUTTONS"], frame)
+        # The driver's GAP sets openpilot's gap (short) or driving mode (long). On the camera's stock SCC it would change
+        # the hand-over gap, and a long press would switch its driving style on (CameraGapSync).
+        if values.get("CRUISE_BUTTONS", 0) == 3:  # Buttons.GAP_DIST
+          values["CRUISE_BUTTONS"] = 0
 
         # ▼▼▼ [유지] 운전자가 누른 LFA 버튼 신호를 차량이 모르게 0으로 숨김 (코너 레이더 리셋 방지) ▼▼▼
         if "LFA_BTN" in values and values["LFA_BTN"] == 1:
@@ -1235,9 +1227,9 @@ def create_ccnc_messages(CP, packer, CAN, frame, CC, CS, hud_control,
           elif CC.enabled and CS.scc_control is not None and CS.scc_control["InfoDisplay"] == 4:
             if 10 < frame % 30 <= 16 and not stopping:
               values["CRUISE_BUTTONS"] = 2
-          # Camera SCC set speed / gap sync: the camera's stock VSetDis and gap follow openpilot's, so a device
-          # drop-out hands the car the same speed and gap (CameraSync).
-          elif CC.enabled and (sync_button := create_ccnc_messages._camera_sync.button(CS, hud_control, frame)):
+          # Camera SCC set speed / gap sync: the camera's stock VSetDis follows openpilot's and its gap stays at
+          # STOCK_HANDOVER_GAP, so a device drop-out hands the car the same speed and that gap (CameraSync).
+          elif CC.enabled and (sync_button := create_ccnc_messages._camera_sync.button(CS, frame)):
             values["CRUISE_BUTTONS"] = sync_button
           # 아래 주석처리, 고속도로 크루즈시 옆두부 10초 주기로 꺼졌다 켜짐
           #else:
