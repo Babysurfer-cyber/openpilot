@@ -182,11 +182,13 @@ def test_a_long_press_keeps_its_meaning(integrated_drive):
   assert ev6.press(seconds=.7) == 90. and ev6.offer == 0.
 
 
-@pytest.mark.parametrize("mode, ratio", [(5, 100.), (3, 0.)])
-def test_auto_mode_and_a_ratio_of_zero_never_ask(integrated_drive, mode, ratio):
+@pytest.mark.parametrize("mode", [3, 5])
+@pytest.mark.parametrize("ratio", [0., -100.])
+def test_zero_is_off_and_nothing_lowers_the_set_speed(integrated_drive, mode, ratio):
   ev6 = Car(integrated_drive, mode, ratio)
-  ev6.run(10.)
-  assert ev6.offer == 0. and not ev6.chimes
+  ev6.run(3.)
+  ev6.model(30.)
+  assert ev6.run(3.) == 60. and ev6.offer == 0. and not ev6.chimes
 
 
 def test_the_offer_stays_below_the_live_limit_and_the_target_speed(integrated_drive):
@@ -252,10 +254,87 @@ def test_a_speed_remembered_from_braking_is_restored_first(integrated_drive):
   assert ev6.offer == 80.
 
 
-def test_a_negative_ratio_lowers_at_once_and_asks_before_it_raises(integrated_drive):
-  ev6 = Car(integrated_drive, ratio=-100.)
-  ev6.model(50.)
-  assert ev6.run(.1) == pytest.approx(50.)
-  ev6.model(80.)
-  assert ev6.run(1.5) == pytest.approx(50.) and ev6.offer == 80.
-  assert ev6.press() == pytest.approx(80.)
+# ---- Auto Mode -----------------------------------------------------------------------------------------------------
+
+def auto_car(drive, limit=80.):
+  """Auto Mode on a motorway with a posted limit; the set speed is the limit, and the other road limit is an old one."""
+  ev6 = Car(drive, mode=5)
+  ev6.helper.route_congestion_cap.release_restriction("test")
+  ev6.state.navDataValid, ev6.state.navLinkClass, ev6.state.navSpeedLimit = True, 1, limit
+  ev6.state.speedLimit = 30.
+  ev6.man.nRoadLimitSpeed = 30
+  ev6.model(0.)
+  ev6.helper.auto_speed_offset = 0.
+  ev6.set(limit)
+  ev6.run(3.)
+  assert ev6.helper.v_cruise_kph == limit and ev6.offer == 0.
+  ev6.chimes.clear()
+  ev6.model(150.)
+  return ev6
+
+
+def test_auto_mode_asks_within_its_own_limit_and_keeps_the_approved_speed(integrated_drive):
+  ev6 = auto_car(integrated_drive)
+  assert ev6.run(1.5) == 80. and ev6.offer == 85. and len(ev6.chimes) == 1  # 110 % of 80, in steps of 5
+  assert ev6.press() == 85.
+  assert ev6.run(10.) == 85. and ev6.offer == 0.
+  assert ev6.helper.auto_speed_offset == 0.  # approved for this road only: not the driver's usual +5
+  ev6.model(0.)
+  ev6.state.navSpeedLimit = 60.
+  ev6.run(.5)
+  followed = float(ev6.helper.v_cruise_kph)
+  ev6.state.navSpeedLimit = 80.
+  ev6.run(.5)
+  assert 60. <= followed < 85. and ev6.helper.v_cruise_kph == 80.  # a new limit: Auto Mode as before
+
+
+def test_auto_mode_keeps_its_speed_without_an_answer(integrated_drive):
+  ev6 = auto_car(integrated_drive)
+  assert ev6.run(20.) == 80. and ev6.offer == 0. and len(ev6.chimes) == 1
+
+
+def test_a_plain_press_in_auto_mode_still_teaches_the_offset(integrated_drive):
+  ev6 = auto_car(integrated_drive)
+  ev6.model(0.)
+  ev6.run(3.)
+  assert ev6.press() == 81. and ev6.helper.auto_speed_offset == 1.
+
+
+def test_an_approved_speed_stays_when_the_limit_appears_later(integrated_drive):
+  ev6 = auto_car(integrated_drive)
+  ev6.state.navSpeedLimit = 0.  # the posted limit is unknown for a while: the live road limit counts
+  ev6.state.speedLimit = ev6.man.nRoadLimitSpeed = 100
+  assert ev6.run(1.5) == 80. and ev6.offer == 110.
+  assert ev6.press() == 110.
+  ev6.state.navSpeedLimit = 90.
+  assert ev6.run(1.) == 110.  # as after the driver's own RES +
+
+
+def camera(ev6):
+  ev6.state.mapSource = 2
+
+
+def section(ev6):
+  ev6.state.navSectionValid = ev6.state.navSectionActive = True
+
+
+def slow_road(ev6):
+  ev6.helper.route_congestion_cap = SimpleNamespace(
+    automatic_cap_kph=90., release_restriction=lambda reason: None, update=lambda target, *args, **kwargs: (target, ""),
+    limit_automatic_increase=lambda requested, previous, **kwargs: requested)
+
+
+@pytest.mark.parametrize("change", [camera, section, slow_road])
+def test_no_offer_against_what_auto_mode_holds_down(integrated_drive, change):
+  ev6 = auto_car(integrated_drive)
+  change(ev6)
+  ev6.run(5.)
+  assert ev6.offer == 0. and not ev6.chimes
+
+
+@pytest.mark.parametrize("change", [camera, section])
+def test_no_offer_before_a_camera_in_the_other_modes(integrated_drive, change):
+  ev6 = Car(integrated_drive)
+  change(ev6)
+  ev6.run(5.)
+  assert ev6.offer == 0. and not ev6.chimes

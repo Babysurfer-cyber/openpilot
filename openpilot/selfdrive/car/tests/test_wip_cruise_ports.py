@@ -161,31 +161,24 @@ def test_only_navigation_or_kisa_make_carrot_road_limit_live(active, external, l
   assert VCruiseCarrot._carrot_road_limit_live(carrot_man) is live
 
 
-@pytest.mark.parametrize("road, live, car_limit, model_speed, wanted", [
-  (30, False, 0, 1.1, 0),    # a stale boot 30 no longer raises the cruise (was 33)
-  (60, False, 0, 1.1, 0),    # a stale 60 on a 30 road no longer raises to 66
-  (60, False, 30, 1.1, 33),  # stock limit fell before carrotMan refreshed
-  (30, False, 60, 1.1, 33),  # no premature increase while waiting for confirmation
-  (40, True, 0, 1.1, 44),    # live navigation / KISA limit: unchanged
-  (40, False, 40, 1.1, 44),  # the car reports a limit this cycle: unchanged
-  (60, False, 0, -1.1, 0),   # a negative value raises by the same rule
+@pytest.mark.parametrize("road, live, car_limit, limit", [
+  (30, False, 0, 0),     # a stale boot 30 no longer raises the cruise
+  (60, False, 0, 0),     # nor does a stale 60 on a 30 road
+  (60, False, 30, 30),   # stock limit fell before carrotMan refreshed
+  (30, False, 60, 30),   # no premature increase while waiting for confirmation
+  (40, True, 0, 40),     # live navigation / KISA limit
+  (40, False, 40, 40),   # the car reports a limit this cycle
 ])
-def test_model_speed_up_wants_only_a_live_limit(road, live, car_limit, model_speed, wanted):
+@pytest.mark.parametrize("model_speed", [1.1, -1.1])
+def test_the_model_speed_only_offers_and_only_up_to_a_live_limit(road, live, car_limit, limit, model_speed):
   helper = make_auto_speed_helper(road)
   helper.applyModelSpeed, helper.model_v_kph = model_speed, 100.
   helper._road_limit_live = live
-  helper._speed_up_limit = helper._live_road_limit(car.CarState(speedLimit=car_limit))
-  # Owner request 2027-01-02: the raise waits for RES + (test_model_speed_request.py).
-  assert helper._auto_speed_up(20) == 20
-  assert helper._model_speed_wanted == pytest.approx(wanted)
-
-
-def test_a_negative_model_speed_still_lowers_the_cruise():
-  helper = make_auto_speed_helper(60)
-  helper.applyModelSpeed, helper._speed_up_limit = -1.1, 0
-  for model_kph, expected in ((100., 66.), (40., 44.)):
-    helper.model_v_kph = model_kph
-    assert helper._auto_speed_up(90) == pytest.approx(expected)
+  CS = car.CarState(speedLimit=car_limit)
+  helper._speed_up_limit = helper._live_road_limit(CS)
+  # Owner request 2027-01-02: a raise waits for RES + (test_model_speed_request.py), and nothing is lowered.
+  assert helper._auto_speed_up(20) == 20 and helper._auto_speed_up(90) == 90
+  assert helper._model_speed_limit(CS) == limit
 
 
 def test_auto_mode_keeps_its_own_target():

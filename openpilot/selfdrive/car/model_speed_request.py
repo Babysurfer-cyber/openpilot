@@ -1,7 +1,7 @@
 """ApplyModelSpeed asks before it raises the set speed (owner request 2027-01-02, as sunnypilot does for a speed limit).
 
-Outside Auto Mode the driving model may offer a higher set speed for a few seconds. One short RES + takes it, an
-unanswered offer goes away and the set speed stays. Lowering needs no approval and Auto Mode never comes here.
+The driving model may offer a higher set speed for a few seconds, in Auto Mode too. One short RES + takes it, an
+unanswered offer goes away and the set speed stays. The model never lowers the set speed.
 """
 from openpilot.common.realtime import DT_CTRL
 
