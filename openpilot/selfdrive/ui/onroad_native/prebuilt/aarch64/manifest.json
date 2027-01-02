@@ -3,8 +3,8 @@
   "abi": 4,
   "arch": "aarch64",
   "rust": "1.94.1",
-  "inputs": "8bb2e43ce2aa6903fca8f06686cd699657b8a644c3d7a0ef4c094ed34e8f40c5",
+  "inputs": "1050567face88c952a488a5e5a18690f90de8f2fdd9fcd12b9853f384d885259",
   "files": {
-    "libcarrot_onroad.so": "954efce134310b033bcfa14d9e8a2f4ce2bf0af0b9935abd24cc13f477f1d51e"
+    "libcarrot_onroad.so": "981c47ae6adfbae53b4e78c058149839cabcfc514d01a97d825ca0e82ed47b24"
   }
 }

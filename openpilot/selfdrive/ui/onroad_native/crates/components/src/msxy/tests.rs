@@ -282,6 +282,29 @@ fn only_a_pedal_recolours_the_cruise() {
     assert_eq!(colors(ControlState::Disengaged, true, false), [DriveState::Off.color(); 2]);
 }
 
+/// 핸들을 잡아도 길과 차선은 당근색 그대로다. 페달을 밟을 때만 운전자의 색으로 바뀐다.
+#[test]
+fn only_a_pedal_recolours_the_road() {
+    let road = |state, steered, pedal| {
+        let mut now = change(|hud| hud.cruise.pedal = pedal);
+        (now.drive.engaged, now.drive.state) = (true, state);
+        now.car.steering_pressed = steered;
+        now.drive.lat_active = true;
+        now.road.lanes =
+            [-5.4, -1.8, 1.8, 5.4].map(|y| now.road.path.iter().map(|p| Point3 { y, ..*p }).collect());
+        (now.road.lane_probs, now.road.lane_show) = ([1.0; 4], [1.0; 4]);
+        let scene = compose(&now, Layers::only([Layer::Path, Layer::LaneLine, Layer::FollowLine]));
+        scene.vertices.iter().map(|it| (it.x, it.y, it.color)).collect::<Vec<_>>()
+    };
+    let own = road(ControlState::Engaged, false, false);
+    assert!(own.len() > 100);
+    assert!(own == road(ControlState::Engaged, true, false));
+    // 핸들만 잡은 동안에는 `selfdriveState`도 overriding이다.
+    assert!(own == road(ControlState::Override, true, false));
+    let driver = road(ControlState::Override, false, true);
+    assert!(own != driver && driver == road(ControlState::Override, true, true));
+}
+
 /// 차간 단계가 `gaps`로 바뀐 다음 `after`초 뒤의 사각형들. 켜졌는지와 속도 판 안의 자리다.
 fn gap_squares(gaps: &[u8], after: f64) -> Vec<(bool, Rect)> {
     let (fonts, mut scene) = (fonts(), Scene::default());

@@ -95,7 +95,7 @@ pub struct TintMemory {
 impl TintMemory {
     pub fn follow(&mut self, ui: &Ui<'_>) -> PathTint {
         let wish = Wish {
-            drive: ui.drive,
+            drive: ui.cruise_drive(),
             pedal: ui.now.drive.state == ControlState::Override,
             // 이 브랜치의 화면은 감속해도 길을 붉게 하지 않는다.
             drop: ui.now.plan.slowdown_kph.filter(|_| ui.now.hud.is_none()).unwrap_or(0.0),
