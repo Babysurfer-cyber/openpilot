@@ -60,6 +60,8 @@ Manual engagement with openpilot longitudinal control is still requested when th
 | `2` custom 2 | Same as custom 1 | Match current speed or, under some conditions, enter Carrot cruise |
 | `3` custom 3 | First larger value from `CruiseSpeed1` through `5` | Same as custom 2 |
 
+While the lower-left speed panel shows a green `RES +` offer, a short `RES/+` takes the offered speed in every mode. Offers appear only with a nonzero [`ApplyModelSpeed`](speed-deceleration.md#applymodelspeed).
+
 For custom modes 1–3, RES/+ first raises a set speed below 30 km/h to 30. It then searches the grid beginning at 40 km/h with `CruiseSpeedUnit` spacing. Custom mode 3 uses the five presets first and continues on the grid only after the final preset.
 
 SET/- in custom modes 2 and 3 is not a simple subtraction:

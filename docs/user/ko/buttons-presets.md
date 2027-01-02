@@ -62,6 +62,8 @@ Carrot Web의 개별 기본값 복원은 `carrot_settings.json`의 `default`를 
 | 2 사용자2 | 사용자1과 같음 | 현재 차속으로 맞추거나 조건에 따라 당근 크루즈 진입 |
 | 3 사용자3 | `CruiseSpeed1`~`5` 중 현재 설정속도보다 큰 첫 값 | 사용자2와 같음 |
 
+왼쪽 아래 속도 창에 초록색 `RES +` 제안이 보이는 동안에는 어느 모드에서나 `RES/+` 짧게가 제안 속도를 승인합니다. [`ApplyModelSpeed`](speed-deceleration.md#applymodelspeed)에 0이 아닌 값을 넣었을 때만 나타납니다.
+
 사용자1~3의 가속 버튼은 현재 설정속도가 30km/h 미만이면 먼저 30km/h로 올리고, 그 이후에는 40km/h부터 `CruiseSpeedUnit` 간격으로 다음 값을 찾습니다. 사용자3은 프리셋을 모두 지난 다음에만 `CruiseSpeedUnit` 격자로 이어집니다.
 
 사용자2·3의 감속 버튼은 단순히 일정 값을 빼는 모드가 아닙니다.

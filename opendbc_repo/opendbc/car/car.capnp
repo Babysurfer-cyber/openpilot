@@ -386,6 +386,7 @@ struct CarState {
   stockSccAccel @199 :Float32;  # m/s2, what the stock SCC requests (SCC_CONTROL aReqValue); openpilot replaces it on the car side
   stockSccAccelValid @200 :Bool;  # the stock SCC is engaged and its message is recent
   vehicleNaviRoundaboutExit @201 :Bool;  # selected route: the last 25 m before a roundabout exit (right turn signal only)
+  modelSpeedRequest @202 :Float32;  # km/h, the set speed ApplyModelSpeed offers; RES + takes it. 0 without an offer
 
   struct VehicleNaviExitPoint {
     source @0 :UInt8; # 1 stub (0x09A/0x4B5 branch point), 2 taper (0x094 ptype 16 lane zone start)

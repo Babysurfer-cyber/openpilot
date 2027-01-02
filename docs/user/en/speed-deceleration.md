@@ -365,11 +365,27 @@ This is not curve-only. It applies the driving model's `desiredVelocity` to crui
 | Value | Current behavior |
 |---:|---|
 | `0` | Disabled |
-| Positive | Raise set speed to the ceiling only when currently below it |
-| Negative | Directly overwrite set speed with the calculated ceiling |
+| Positive | While the set speed is below the ceiling, ask whether to raise it; raise it once approved |
+| Negative | Lower a set speed above the ceiling at once; ask before raising it, as with a positive value |
+
+It does nothing in Auto Mode (driving mode 5). The automatic speed changes of Auto Mode need no approval, as before.
+
+#### Approving with RES +
+
+The set speed rises only when the driver approves:
+
+1. When the applied model speed has been at least 5 km/h above the set speed for 1 second, one chime sounds and the lower-left speed panel shows `RES +` and the offered speed (in 5 km/h steps) in green beside the set speed.
+2. A short press of `RES/+` within 5 seconds sets the offered speed. The `+` of a Bluetooth remote does the same.
+3. Without a press the offer goes away and the set speed stays. There is no new offer for 30 seconds.
+
+- An offer never exceeds 110% of the road limit or the current slowdown target of a camera, curve or the navigation. There is none without a valid road limit.
+- `SET/-`, the accelerator or brake pedal, a new slowdown target, or a model that no longer wants the speed ends the offer at once.
+- There is no offer while `+` means something else, such as restoring the speed from before braking or leaving Carrot Cruise.
+- A long press of `+` still raises by 30 km/h steps, with or without an offer.
+- There is no offer while automatic speed increases are paused by the minus button or the brake. `+`, the accelerator or a stop ends the pause.
 
 > [!WARNING]
-> A negative value is a strong continuous overwrite, not a “deceleration only” switch. Without a valid road limit, the ceiling can become zero. Leave it at `0` unless you fully understand the input path and behavior.
+> A negative value keeps lowering the set speed to the calculated ceiling. Without a valid road limit, the ceiling can become zero. Leave it at `0` unless you fully understand the input path and behavior.
 
 ### Model longitudinal deceleration ratio (trial) `ModelDecelRatio`
 

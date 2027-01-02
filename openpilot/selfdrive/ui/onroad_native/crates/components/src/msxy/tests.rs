@@ -2,6 +2,7 @@ use model::hud::{Distance, Mode, Record, RouteBar, SlowObject, Tires, TrafficLig
 use model::{Alert, AlertSize, ControlState, Device, Hud, Point3, UiSnapshot};
 use scene::{Item, Rect, Scene};
 
+use super::{AMBER, GREEN};
 use crate::state::DriveState;
 use crate::ui::testing::{fonts, ui};
 use crate::{Frame, Layer, Layers, Screen};
@@ -351,6 +352,28 @@ fn the_reason_of_the_slowdown_is_shown_whole() {
     ] {
         assert_eq!(name(text).len(), text.len(), "{text}: {:?}", name(text));
     }
+}
+
+/// 올리자는 물음은 줄이는 까닭과 같은 자리에 초록으로 온다.
+#[test]
+fn the_offered_speed_is_green_beside_the_set_speed() {
+    let beside = |offer: Option<(&str, &str)>, source: Option<(&str, &str)>| {
+        let own = |it: (&str, &str)| (it.0.to_owned(), it.1.to_owned());
+        let now = change(|hud| {
+            *hud = Hud { live: true, offer: offer.map(own), source: source.map(own), ..Hud::waiting() };
+        });
+        let scene = compose(&now, only(Layer::Hud));
+        let text = |item: &Item| {
+            let Item::Text(text) = item else { return None };
+            let first = scene.glyphs.get(text.glyphs.start as usize)?;
+            ((285.0..420.0).contains(&first.x) && (770.0..910.0).contains(&first.y))
+                .then_some((text.glyphs.end - text.glyphs.start, text.color))
+        };
+        scene.items.iter().filter_map(text).collect::<Vec<_>>()
+    };
+    assert_eq!(beside(Some(("RES+", "80")), None), [(4, GREEN), (2, GREEN)]);
+    assert_eq!(beside(None, Some(("BUMP", "40"))), [(4, AMBER), (2, AMBER)]);
+    assert_eq!(beside(None, None), []);
 }
 
 /// 제한속도 표지판에는 숫자만 있고, 단속 중에만 `CAM`이 붙는다.

@@ -239,6 +239,7 @@ class Car:
     CS.activateCruise = self.v_cruise_helper._activate_cruise
     CS.latEnabled = self.v_cruise_helper._lat_enabled
     CS.carrotCruise = 1 if self.v_cruise_helper.carrot_cruise_active else 0
+    CS.modelSpeedRequest = float(self.v_cruise_helper.model_speed_request.offer_kph)
 
     self.CI.CS.softHoldActive = CS.softHoldActive
     return CS, RD

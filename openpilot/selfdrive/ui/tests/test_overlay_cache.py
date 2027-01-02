@@ -157,7 +157,8 @@ def test_camera_and_critical_states_invalidate_both_layers(layer_env):
   spec.loader.exec_module(module)
   app.mouse_events = []
   cs = SimpleNamespace(leftBlindspot=False, rightBlindspot=False, vCruiseCluster=80, gearShifter=SimpleNamespace(raw=1),
-                       brakePressed=False, gasPressed=False, brakeHoldActive=False, softHoldActive=False, carrotCruise=False)
+                       brakePressed=False, gasPressed=False, brakeHoldActive=False, softHoldActive=False, carrotCruise=False,
+                       modelSpeedRequest=0.)
   ss = SimpleNamespace(alertSize=SimpleNamespace(raw=0), alertHudVisual=SimpleNamespace(raw=0), enabled=True, experimentalMode=True)
   class Messages(dict):
     pass

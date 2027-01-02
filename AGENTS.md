@@ -70,6 +70,11 @@
   their meaning. The bar at the top that moved with the steering angle is gone there; the light at the top
   still shows the steering state. The current (raylib) screen keeps its bar.
 
+- 2027-01-02: Owner request: where `ApplyModelSpeed` raises the set speed, the driver approves it
+  with a short RES +, as sunnypilot does for a speed limit (car/model_speed_request.py; green
+  `RES +` and the offered speed beside the set speed on both driving screens, one chime, 5 s,
+  then 30 s without a question). Lowering needs no approval. Auto Mode works as before: its
+  automatic speed changes are not asked about, and `ApplyModelSpeed` does nothing there.
 - 2027-01-01: Owner request: a slowdown is named after what lowers the speed. The stock
   navigation announces a bump up to 2 km ahead; a camera before it (or a section the car is in)
   stays the event carrotMan publishes (xSpdType, xSpdDist, xSpdLimit, activeCarrot), and a
