@@ -543,7 +543,7 @@ Items in the wip menu are features under test. Their defaults are off or have no
 |  | `VehicleNaviRouteCurveTime` | Stock navi curve arrival time | 2 | 0~10 (±1) |
 |  | `VehicleNaviRouteCurveReserve` | Stock navi curve response reserve | 0 | 0~1 (±1) |
 |  | `VehicleNaviAtcReserve` | Stock navi ATC response reserve | 0 | 0~1 (±1) |
-|  | `AutoModeOption` | Auto mode option | 1 | 1~3 (±1) |
+|  | `AutoModeOption` | Auto mode option | 1 | 1~4 (±1) |
 |  | `LowSpeedNoseIn` | Low-speed nose-in detection | 1 | 0~3 (±1) |
 |  | `SlowObjectAhead` | Slow object in my lane | 1 | 0~2 (±1) |
 |  | `FarLeadAccelSuppress` | Predictive acceleration limit | 0 | 0~3 (±1) |
