@@ -188,6 +188,8 @@ Changes apply on the next gap-button press. If the current level is outside the 
 
 With 3 or 4 levels, every device start begins with gap 3. Turning only the ignition off and on keeps the last gap. With 2 levels the last gap is always kept.
 
+If the device turns off while driving, the stock cruise takes over. On cars whose stock cruise is on the camera side, such as the EV6, its set speed and gap level are kept equal to openpilot's during cruise driving, so the same level stays in use after the takeover. If the stock cruise is based on driving style, that is switched off first. The real distance of the stock cruise can differ from the TF values above at the same level. Holding the gap button to change the driving mode does not switch the stock cruise to driving style.
+
 ### Four base time gaps
 
 Multiply stored values by 0.01 seconds. All four range from 40 to 300 in steps of 5.
